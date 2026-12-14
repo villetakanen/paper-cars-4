@@ -4,6 +4,7 @@ import {
   GRID_CELL_SIZE,
   ROAD_SURFACE_Y,
   getPlacedBlockConnections,
+  getRoadBlockPiece,
   gridCoordToWorldPosition,
   rotationToYawRadians,
   type PlacedRaceMarker,
@@ -271,13 +272,15 @@ export function createRaceMarker3D(
     order: marker.type === 'route-checkpoint' ? marker.order : undefined,
   };
 
+  // Keep the callout above a covered road tile while the marker stays on the road.
+  const tile = underlyingBlock ? getRoadBlockPiece(underlyingBlock.pieceId) : undefined;
   return {
     marker,
     object: built.group,
     worldPosition,
     labelAnchor: {
       x: worldPosition.x,
-      y: worldPosition.y + built.labelOffsetY,
+      y: Math.max(worldPosition.y + built.labelOffsetY, (tile?.bounds.max[1] ?? 0) + 0.12),
       z: worldPosition.z,
     },
   };

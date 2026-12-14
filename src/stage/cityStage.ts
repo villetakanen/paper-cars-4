@@ -2,6 +2,7 @@ import './placement.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
+  canPlaceMarkerAt,
   getBlockAt,
   getBlockWorldTransform,
   getGridBounds,
@@ -75,9 +76,8 @@ export interface MountCityStageOptions {
   /** Retain the WebGL drawing buffer after presentation for `readPixels` verification (defaults to `false`). */
   readonly preserveDrawingBuffer?: boolean;
   /**
-   * Invoked with snapped integer grid coordinates `{ x, z }` when placement mode
-   * (`setPlacementEnabled(true)`) is active, Stage is ready and idle, and the player
-   * clicks or taps an unobstructed free grid cell.
+   * Invoked with snapped coordinates when Stage is ready and idle.
+   * Road mode targets empty cells; marker mode targets visible, unmarked road tiles.
    */
   readonly onTargetCell?: (coord: GridCoord) => void;
 }
@@ -96,6 +96,7 @@ export interface CityStageHandle {
    * Disabled (`false`) by default so inspect mode renders without any grid overlay.
    */
   setPlacementEnabled(enabled: boolean): void;
+  setPlacementMode(mode: 'road' | 'marker' | null): void;
   /**
    * Promptly updates the rendered 3D tabletop blocks, markers, working grid, and framing
    * to match canonical `city` state after autosave without remounting Stage.
@@ -440,7 +441,7 @@ export function mountCityStage(
   const preserveDrawingBuffer = options.preserveDrawingBuffer ?? false;
 
   let activeCity: CityDefinition = cloneCityDefinition(city);
-  let placementEnabled = false;
+  let placementMode: 'road' | 'marker' | null = null;
   let targetStatus: PointerTargetStatus = 'idle';
   let hoveredFreeCoord: GridCoord | null = null;
   let latestRevision = 0;
@@ -560,13 +561,13 @@ export function mountCityStage(
   }
 
   function getFramingBounds(): GridBounds | null {
-    return placementEnabled
+    return placementMode === 'road'
       ? computeWorkingGridBounds(activeCity.blocks)
       : getGridBounds(activeCity.blocks);
   }
 
   function syncPlacementOverlayUI(): void {
-    const showOverlay = placementEnabled && state === 'ready' && !disposed;
+    const showOverlay = placementMode !== null && state === 'ready' && !disposed;
     placementOverlayEl.hidden = !showOverlay;
     if (!showOverlay) {
       return;
@@ -574,6 +575,12 @@ export function mountCityStage(
 
     if (isBusy()) {
       placementTextEl.textContent = 'Updating city grid…';
+      return;
+    }
+    if (placementMode === 'marker') {
+      placementTextEl.textContent = targetStatus === 'free' && hoveredFreeCoord !== null
+        ? `Road tile (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click to place marker`
+        : 'Choose an unmarked road tile to place a marker';
       return;
     }
     if (targetStatus === 'free' && hoveredFreeCoord !== null) {
@@ -762,7 +769,7 @@ export function mountCityStage(
     const workingBounds = computeWorkingGridBounds(activeCity.blocks);
     stageEl.dataset.gridBounds = `${workingBounds.minX},${workingBounds.maxX},${workingBounds.minZ},${workingBounds.maxZ}`;
 
-    if (!placementEnabled || state !== 'ready') {
+    if (placementMode === null || state !== 'ready') {
       placementGridGroup.visible = false;
       hoverReticleGroup.visible = false;
       return;
@@ -774,6 +781,13 @@ export function mountCityStage(
       hoverReticleGroup = createPlacementHoverReticle(activeCity.cellSize);
       hoverReticleCellSize = activeCity.cellSize;
       placementGridGroup.add(hoverReticleGroup);
+    }
+
+    if (placementMode === 'marker') {
+      placementGridGroup.visible = true;
+      if (staticGridContentGroup) staticGridContentGroup.visible = false;
+      hoverReticleGroup.visible = false;
+      return;
     }
 
     const nextGridSignature = serializePlacementGridSignature(workingBounds, activeCity);
@@ -792,6 +806,7 @@ export function mountCityStage(
     }
 
     placementGridGroup.visible = true;
+    staticGridContentGroup!.visible = true;
     if (hoveredFreeCoord && getBlockAt(activeCity.blocks, hoveredFreeCoord) === undefined) {
       hoverReticleGroup.position.set(
         hoveredFreeCoord.x * activeCity.cellSize,
@@ -1023,7 +1038,7 @@ export function mountCityStage(
   }
 
   function resolvePointerTarget(clientX: number, clientY: number): PointerTargetResolution {
-    if (disposed || resourcesReleased || !placementEnabled || state !== 'ready' || isBusy()) {
+    if (disposed || resourcesReleased || placementMode === null || state !== 'ready' || isBusy()) {
       return { kind: 'blocked' };
     }
 
@@ -1069,6 +1084,13 @@ export function mountCityStage(
     markersGroup.updateMatrixWorld(true);
     const occluderHits = raycaster.intersectObjects([blocksGroup, markersGroup], true);
     const firstOccluder = occluderHits[0];
+    if (placementMode === 'marker') {
+      const coord = extractGridCoordFromObject(firstOccluder?.object ?? null);
+      if (coord && canPlaceMarkerAt(activeCity.blocks, activeCity.markers, coord)) {
+        return { kind: 'free', coord };
+      }
+      return { kind: 'occupied', coord };
+    }
     if (firstOccluder && firstOccluder.distance <= planeDistance + 1e-4) {
       return {
         kind: 'occupied',
@@ -1109,9 +1131,11 @@ export function mountCityStage(
       targetStatus = 'free';
       stageEl.dataset.targetStatus = 'free';
       stageEl.dataset.hoveredCell = `${resolution.coord.x},${resolution.coord.z}`;
+      const block = placementMode === 'marker' ? getBlockAt(activeCity.blocks, resolution.coord) : undefined;
+      const height = block ? getRoadBlockPiece(block.pieceId)?.bounds.max[1] ?? 0 : 0;
       hoverReticleGroup.position.set(
         resolution.coord.x * activeCity.cellSize,
-        0,
+        height,
         resolution.coord.z * activeCity.cellSize,
       );
       hoverReticleGroup.visible = true;
@@ -1144,7 +1168,7 @@ export function mountCityStage(
   }
 
   const onCanvasPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || !placementEnabled || disposed || state !== 'ready' || isBusy()) {
+    if (event.button !== 0 || placementMode === null || disposed || state !== 'ready' || isBusy()) {
       pointerDownClientPos = null;
       return;
     }
@@ -1152,7 +1176,7 @@ export function mountCityStage(
   };
 
   const onCanvasPointerMove = (event: PointerEvent): void => {
-    if (!placementEnabled || disposed) {
+    if (placementMode === null || disposed) {
       return;
     }
     applyHoverResolution(resolvePointerTarget(event.clientX, event.clientY));
@@ -1160,7 +1184,7 @@ export function mountCityStage(
 
   const onCanvasPointerLeave = (): void => {
     pointerDownClientPos = null;
-    if (!placementEnabled || disposed) {
+    if (placementMode === null || disposed) {
       return;
     }
     clearHoverState(state === 'ready');
@@ -1170,7 +1194,7 @@ export function mountCityStage(
     const downPos = pointerDownClientPos;
     pointerDownClientPos = null;
 
-    if (event.button !== 0 || !placementEnabled || disposed || state !== 'ready' || isBusy()) {
+    if (event.button !== 0 || placementMode === null || disposed || state !== 'ready' || isBusy()) {
       return;
     }
     if (
@@ -1271,14 +1295,11 @@ export function mountCityStage(
     return getSnapshot();
   });
 
-  function setPlacementEnabled(enabled: boolean): void {
-    const nextEnabled = Boolean(enabled);
-    if (disposed || nextEnabled === placementEnabled) {
-      return;
-    }
+  function setPlacementMode(mode: 'road' | 'marker' | null): void {
+    if (disposed || mode === placementMode) return;
 
-    placementEnabled = nextEnabled;
-    stageEl.dataset.placementEnabled = String(placementEnabled);
+    placementMode = mode;
+    stageEl.dataset.placementEnabled = String(mode !== null);
     pointerDownClientPos = null;
     clearHoverState(false);
 
@@ -1408,7 +1429,8 @@ export function mountCityStage(
       return state;
     },
     getSnapshot,
-    setPlacementEnabled,
+    setPlacementEnabled: (enabled) => setPlacementMode(enabled ? 'road' : null),
+    setPlacementMode,
     updateCity,
     resize,
     dispose,

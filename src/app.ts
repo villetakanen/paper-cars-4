@@ -14,7 +14,13 @@ import {
   type DrivableRoadBlockPieceId,
   type GridCoord,
 } from './city/index.js';
-import { createRoadPiecesToolbar, type RoadPiecesToolbarHandle } from './roadToolbar.js';
+import {
+  createRoadPiecesToolbar,
+  isMarkerTool,
+  MARKER_TOOL_LABELS,
+  type PlacementTool,
+  type RoadPiecesToolbarHandle,
+} from './roadToolbar.js';
 import {
   mountCityStage,
   type CityStageHandle,
@@ -44,6 +50,10 @@ export interface AppController {
 }
 
 let mountInstanceCounter = 0;
+
+function toolLabel(tool: PlacementTool): string {
+  return isMarkerTool(tool) ? MARKER_TOOL_LABELS[tool] : getRoadBlockPiece(tool)?.label ?? tool;
+}
 
 function createBrowserLocalStorageAdapter(): CityLibraryStorage {
   return {
@@ -209,7 +219,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   let currentView: AppView = 'entry';
   let library: CityLibrary | null = null;
   let activeCity: CityDefinition | null = null;
-  let selectedPieceId: DrivableRoadBlockPieceId | null = null;
+  let selectedTool: PlacementTool | null = null;
+
+  function syncStageTool(handle = stageHandle): void {
+    const mode = library === null || selectedTool === null
+      ? null
+      : isMarkerTool(selectedTool) ? 'marker' : 'road';
+    handle?.setPlacementMode(mode);
+  }
   let stageHandle: CityStageHandle | null = null;
   let toolbarHandle: RoadPiecesToolbarHandle | null = null;
   let stageUpdateFailed = false;
@@ -402,18 +419,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (isStageFailed()) {
         return `Stage rendering failed for "${cityName}" · Use Retry stage to reload the 3D view.`;
       }
-      if (selectedPieceId !== null) {
-        const piece = getRoadBlockPiece(selectedPieceId);
-        const label = piece?.label ?? selectedPieceId;
-        return `Selected ${label} · Click an open grid cell on the tabletop stage to place and auto-save.`;
+      if (selectedTool !== null) {
+        const target = isMarkerTool(selectedTool) ? 'an unmarked road tile' : 'an open grid cell';
+        return `Selected ${toolLabel(selectedTool)} · Click ${target} to place and auto-save.`;
       }
-      return `Inspecting "${cityName}" · Select a piece in Road pieces to place roads on open grid cells.`;
+      return `Inspecting "${cityName}" · Select a road piece or race marker to edit the city.`;
     }
 
     function transitionToStorageUnavailable(cause: unknown): void {
       library = null;
-      selectedPieceId = null;
-      toolbarHandle?.setSelectedPieceId(null);
+      selectedTool = null;
+      toolbarHandle?.setSelectedTool(null);
       toolbarHandle?.setDisabled(true);
       stageHandle?.setPlacementEnabled(false);
       syncHeaderAndLibraryControls();
@@ -440,9 +456,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         savedCitiesSelectEl.disabled = true;
         newCityInputEl.disabled = true;
         createCityButtonEl.disabled = true;
-        toolbarHandle?.setSelectedPieceId(null);
+        toolbarHandle?.setSelectedTool(null);
         toolbarHandle?.setDisabled(true);
-        selectedPieceId = null;
+        selectedTool = null;
         return false;
       }
 
@@ -481,15 +497,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     toolbarHandle = createRoadPiecesToolbar({
       idSuffix: instanceId,
-      onSelectPiece: (nextPieceId) => {
-        if (disposed || library === null || isStageUnavailableForPlacement()) {
-          return;
-        }
-        selectedPieceId = nextPieceId;
+      onSelectTool: (nextTool) => {
+        if (disposed || library === null || isStageUnavailableForPlacement()) return;
+        selectedTool = nextTool;
         clearAppError();
-        if (stageHandle !== null && stageHandle.getState() === 'ready') {
-          stageHandle.setPlacementEnabled(selectedPieceId !== null);
-        }
+        syncStageTool();
         setStatus(buildDefaultStatusForCurrentState());
       },
     });
@@ -546,20 +558,20 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (disposed || sourceStage !== stageHandle || isStageUnavailableForPlacement()) {
         return;
       }
-      if (library === null || activeCity === null || selectedPieceId === null) {
-        return;
-      }
+      if (library === null || activeCity === null || selectedTool === null) return;
 
+      const tool = selectedTool;
       const targetCityId = activeCity.id;
       const targetCityName = activeCity.name;
-      const piece = getRoadBlockPiece(selectedPieceId);
-      const pieceLabel = piece?.label ?? selectedPieceId;
+      const pieceLabel = toolLabel(tool);
 
       clearAppError();
 
       let updatedCity: CityDefinition | undefined;
       try {
-        updatedCity = library.placeRoadBlock(targetCityId, selectedPieceId, coord);
+        updatedCity = isMarkerTool(tool)
+          ? library.placeMarker(targetCityId, tool, coord)
+          : library.placeRoadBlock(targetCityId, tool, coord);
       } catch (cause) {
         const detail = formatErrorMessage(cause);
         const storageReadable = syncHeaderAndLibraryControls();
@@ -607,9 +619,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
             });
           }
         }
-        setStatus(
-          `Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose an open grid cell.`,
-        );
+        const target = isMarkerTool(tool) ? 'an unmarked road tile' : 'an open grid cell';
+        setStatus(`Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose ${target}.`);
         return;
       }
 
@@ -685,9 +696,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       mountedHandle = handle;
       stageHandle = handle;
 
-      if (!stageRecovering && library !== null && selectedPieceId !== null) {
-        handle.setPlacementEnabled(true);
-      }
+      if (!stageRecovering) syncStageTool(handle);
 
       syncRecoveryButtons();
 
@@ -708,7 +717,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
         syncHeaderAndLibraryControls();
         syncRecoveryButtons();
-        handle.setPlacementEnabled(library !== null && selectedPieceId !== null);
+        syncStageTool(handle);
         if (library !== null) {
           clearAppError();
         }
@@ -754,7 +763,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const currentHandle = stageHandle!;
       const failureMode = activateOptions.failureMode ?? 'switch';
       stageHostEl.hidden = false;
-      currentHandle.setPlacementEnabled(library !== null && selectedPieceId !== null);
+      syncStageTool(currentHandle);
       setStatus(`Opening "${nextCity.name}"…`);
 
       void currentHandle.updateCity(nextCity).then(
@@ -797,8 +806,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         return;
       }
       const pieceNote =
-        selectedPieceId !== null
-          ? `Ready to place ${getRoadBlockPiece(selectedPieceId)?.label ?? selectedPieceId}.`
+        selectedTool !== null
+          ? `Ready to place ${toolLabel(selectedTool)}.`
           : 'Select a piece in Road pieces to edit streets.';
       activateCity(
         chosenCity,
@@ -862,8 +871,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       newCityInputEl.value = '';
       const pieceNote =
-        selectedPieceId !== null
-          ? `Click an open grid cell to place ${getRoadBlockPiece(selectedPieceId)?.label ?? selectedPieceId}.`
+        selectedTool !== null && !isMarkerTool(selectedTool)
+          ? `Click an open grid cell to place ${toolLabel(selectedTool)}.`
           : 'Select a piece in Road pieces to place your first road.';
       activateCity(createdCity, `Created and opened "${createdCity.name}" · ${pieceNote}`, {
         failureMode: 'create',
@@ -938,12 +947,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       retryStageButtonEl.removeEventListener('click', onRetryStageClick),
     );
 
-    // Event wiring: Escape key deselects active road piece when not typing in an input/select
+    // Escape deselects the active placement tool when not typing in a form control.
     const onBuilderKeyDown = (event: KeyboardEvent): void => {
       if (
         disposed ||
         event.key !== 'Escape' ||
-        selectedPieceId === null ||
+        selectedTool === null ||
         isStageUnavailableForPlacement()
       ) {
         return;
@@ -952,9 +961,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
         return;
       }
-      selectedPieceId = null;
-      toolbarHandle?.setSelectedPieceId(null);
-      stageHandle?.setPlacementEnabled(false);
+      selectedTool = null;
+      toolbarHandle?.setSelectedTool(null);
+      syncStageTool();
       setStatus(buildDefaultStatusForCurrentState());
     };
     builderViewEl.addEventListener('keydown', onBuilderKeyDown);
@@ -1121,7 +1130,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       return activeCity;
     },
     getSelectedPieceId(): DrivableRoadBlockPieceId | null {
-      return selectedPieceId;
+      return selectedTool !== null && !isMarkerTool(selectedTool) ? selectedTool : null;
     },
     openCityBuilder,
     dispose,

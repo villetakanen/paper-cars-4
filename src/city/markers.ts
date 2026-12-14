@@ -4,12 +4,14 @@ import {
   isIntegerGridCoord,
   isOccupiedRoadCell,
   isValidBlockRotation,
+  normalizeGridCoord,
   sameGridCoord,
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
 
 export type RaceMarkerType = 'start-finish' | 'route-checkpoint' | 'repair-slot';
+export type EditableRaceMarkerType = 'start-finish' | 'repair-slot';
 
 export interface CityMarkers {
   readonly startFinish: GridCoord | null;
@@ -144,6 +146,24 @@ export function canPlaceMarkerAt(
     return false;
   }
   return getMarkerAt(markers, coord) === undefined;
+}
+
+/** Place on an unmarked road cell without changing the layout or route order. */
+export function placeRaceMarker(
+  city: CityDefinition,
+  type: EditableRaceMarkerType,
+  coord: GridCoord,
+): CityDefinition | undefined {
+  if (!canPlaceMarkerAt(city.blocks, city.markers, coord)) {
+    return undefined;
+  }
+  const target = normalizeGridCoord(coord);
+  switch (type) {
+    case 'start-finish':
+      return { ...city, markers: { ...city.markers, startFinish: target } };
+    case 'repair-slot':
+      return { ...city, markers: { ...city.markers, repairSlots: [...city.markers.repairSlots, target] } };
+  }
 }
 
 /**
