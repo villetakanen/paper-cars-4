@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+import {
+  GRID_CELL_SIZE,
+  gridCoordKey,
+  type GridBounds,
+  type GridCoord,
+  type PlacedRoadBlock,
+} from '../city/index.js';
+
+function pushHorizontalQuad(
+  positions: number[],
+  normals: number[],
+  cx: number,
+  y: number,
+  cz: number,
+  halfExtent: number,
+): void {
+  const minX = cx - halfExtent;
+  const maxX = cx + halfExtent;
+  const minZ = cz - halfExtent;
+  const maxZ = cz + halfExtent;
+
+  // Triangle 1: NW -> SW -> SE (+Y normal)
+  positions.push(minX, y, minZ, minX, y, maxZ, maxX, y, maxZ);
+  // Triangle 2: NW -> SE -> NE (+Y normal)
+  positions.push(minX, y, minZ, maxX, y, maxZ, maxX, y, minZ);
+
+  for (let i = 0; i < 6; i += 1) {
+    normals.push(0, 1, 0);
+  }
+}
+
+function pushHorizontalRectOutline(
+  linePositions: number[],
+  cx: number,
+  y: number,
+  cz: number,
+  halfExtent: number,
+): void {
+  const minX = cx - halfExtent;
+  const maxX = cx + halfExtent;
+  const minZ = cz - halfExtent;
+  const maxZ = cz + halfExtent;
+
+  linePositions.push(
+    minX,
+    y,
+    minZ,
+    maxX,
+    y,
+    minZ,
+    maxX,
+    y,
+    minZ,
+    maxX,
+    y,
+    maxZ,
+    maxX,
+    y,
+    maxZ,
+    minX,
+    y,
+    maxZ,
+    minX,
+    y,
+    maxZ,
+    minX,
+    y,
+    minZ,
+  );
+}
+
+/**
+ * Builds the procedural 3D tabletop snapping grid for `workingBounds`, highlighting
+ * every unoccupied integer cell as a crisp papercraft target slot while keeping
+ * already-placed 3D tiles clean.
+ */
+export function createPlacementGridContent(
+  workingBounds: GridBounds,
+  blocks: readonly PlacedRoadBlock[],
+  cellSize: number = GRID_CELL_SIZE,
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'placement-grid-static';
+
+  const occupiedKeys = new Set<string>();
+  for (const block of blocks) {
+    occupiedKeys.add(gridCoordKey(block));
+  }
+
+  // 1. Continuous outer & cell-division drafting lines across the working tabletop grid.
+  const gridLinePositions: number[] = [];
+  const lineY = 0.003 * cellSize;
+  const worldMinX = (workingBounds.minX - 0.5) * cellSize;
+  const worldMaxX = (workingBounds.maxX + 0.5) * cellSize;
+  const worldMinZ = (workingBounds.minZ - 0.5) * cellSize;
+  const worldMaxZ = (workingBounds.maxZ + 0.5) * cellSize;
+
+  for (let gx = workingBounds.minX; gx <= workingBounds.maxX + 1; gx += 1) {
+    const x = (gx - 0.5) * cellSize;
+    gridLinePositions.push(x, lineY, worldMinZ, x, lineY, worldMaxZ);
+  }
+  for (let gz = workingBounds.minZ; gz <= workingBounds.maxZ + 1; gz += 1) {
+    const z = (gz - 0.5) * cellSize;
+    gridLinePositions.push(worldMinX, lineY, z, worldMaxX, lineY, z);
+  }
+
+  const gridLineGeo = new THREE.BufferGeometry();
+  gridLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridLinePositions, 3));
+  const gridLineMat = new THREE.LineBasicMaterial({
+    color: 0x6b4f31,
+    transparent: true,
+    opacity: 0.55,
+  });
+  const gridLines = new THREE.LineSegments(gridLineGeo, gridLineMat);
+  gridLines.name = 'placement-grid-lines';
+  group.add(gridLines);
+
+  // 2. Merged free-cell snap pads and inner target crosshairs so buildable slots read at a glance.
+  const padPositions: number[] = [];
+  const padNormals: number[] = [];
+  const slotLinePositions: number[] = [];
+
+  const padY = 0.0022 * cellSize;
+  const slotLineY = 0.0045 * cellSize;
+  const padHalf = 0.41 * cellSize;
+  const tickHalf = 0.065 * cellSize;
+
+  let freeCellCount = 0;
+  for (let gz = workingBounds.minZ; gz <= workingBounds.maxZ; gz += 1) {
+    for (let gx = workingBounds.minX; gx <= workingBounds.maxX; gx += 1) {
+      const coord: GridCoord = { x: gx, z: gz };
+      if (occupiedKeys.has(gridCoordKey(coord))) {
+        continue;
+      }
+      freeCellCount += 1;
+      const cx = gx * cellSize;
+      const cz = gz * cellSize;
+
+      pushHorizontalQuad(padPositions, padNormals, cx, padY, cz, padHalf);
+      pushHorizontalRectOutline(slotLinePositions, cx, slotLineY, cz, padHalf);
+
+      // Center snap crosshair
+      slotLinePositions.push(
+        cx - tickHalf,
+        slotLineY,
+        cz,
+        cx + tickHalf,
+        slotLineY,
+        cz,
+        cx,
+        slotLineY,
+        cz - tickHalf,
+        cx,
+        slotLineY,
+        cz + tickHalf,
+      );
+    }
+  }
+
+  if (freeCellCount > 0) {
+    const padGeo = new THREE.BufferGeometry();
+    padGeo.setAttribute('position', new THREE.Float32BufferAttribute(padPositions, 3));
+    padGeo.setAttribute('normal', new THREE.Float32BufferAttribute(padNormals, 3));
+    const padMat = new THREE.MeshStandardMaterial({
+      color: 0xf7efe1,
+      roughness: 0.9,
+      metalness: 0.01,
+    });
+    const padMesh = new THREE.Mesh(padGeo, padMat);
+    padMesh.name = 'placement-free-cell-pads';
+    padMesh.receiveShadow = true;
+    group.add(padMesh);
+
+    const slotLineGeo = new THREE.BufferGeometry();
+    slotLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(slotLinePositions, 3));
+    const slotLineMat = new THREE.LineBasicMaterial({
+      color: 0x7c5c38,
+      transparent: true,
+      opacity: 0.8,
+    });
+    const slotLines = new THREE.LineSegments(slotLineGeo, slotLineMat);
+    slotLines.name = 'placement-free-cell-frames';
+    group.add(slotLines);
+  }
+
+  return group;
+}
+
+/**
+ * Builds a reusable 3D hover/focus snapping reticle moved across free integer cells.
+ */
+export function createPlacementHoverReticle(cellSize: number = GRID_CELL_SIZE): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'placement-hover-reticle';
+  group.visible = false;
+
+  const fillPositions: number[] = [];
+  const fillNormals: number[] = [];
+  pushHorizontalQuad(fillPositions, fillNormals, 0, 0.007 * cellSize, 0, 0.44 * cellSize);
+
+  const fillGeo = new THREE.BufferGeometry();
+  fillGeo.setAttribute('position', new THREE.Float32BufferAttribute(fillPositions, 3));
+  fillGeo.setAttribute('normal', new THREE.Float32BufferAttribute(fillNormals, 3));
+  const fillMat = new THREE.MeshBasicMaterial({
+    color: 0x2563eb,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+  });
+  const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+  group.add(fillMesh);
+
+  const framePositions: number[] = [];
+  pushHorizontalRectOutline(framePositions, 0, 0.0085 * cellSize, 0, 0.455 * cellSize);
+  pushHorizontalRectOutline(framePositions, 0, 0.0085 * cellSize, 0, 0.42 * cellSize);
+
+  const frameGeo = new THREE.BufferGeometry();
+  frameGeo.setAttribute('position', new THREE.Float32BufferAttribute(framePositions, 3));
+  const frameMat = new THREE.LineBasicMaterial({
+    color: 0x1d4ed8,
+  });
+  const frameLines = new THREE.LineSegments(frameGeo, frameMat);
+  group.add(frameLines);
+
+  return group;
+}

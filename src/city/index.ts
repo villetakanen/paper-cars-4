@@ -2,6 +2,7 @@ export {
   BLOCK_ROTATIONS,
   CARDINAL_DIRECTIONS,
   CURB_SURFACE_Y,
+  DEFAULT_BLOCK_ROTATION,
   DRIVABLE_ROAD_BLOCK_PIECES,
   GRID_CELL_SIZE,
   KENNEY_ROAD_BLOCK_KIT_PROVENANCE,
@@ -10,16 +11,20 @@ export {
   ROAD_BLOCK_PIECES,
   ROAD_SURFACE_Y,
   getRoadBlockPiece,
+  isDrivableRoadBlockPieceId,
   isRoadBlockPieceId,
   type BlockRotation,
   type BoundingBox3D,
   type CardinalDirection,
+  type DrivableRoadBlockPieceId,
   type RoadBlockCategory,
   type RoadBlockPieceDefinition,
   type RoadBlockPieceId,
+  type SceneryBlockPieceId,
 } from './catalog.js';
 
 export {
+  canPlaceRoadBlockAt,
   getBlockAt,
   getBlockWorldTransform,
   getGridBounds,
@@ -31,7 +36,9 @@ export {
   isOccupiedRoadCell,
   isValidBlockRotation,
   normalizeBlockRotation,
+  normalizeGridCoord,
   oppositeCardinalDirection,
+  placeRoadBlockAt,
   rotateCardinalDirection,
   rotateLocalPointXZ,
   rotationToYawRadians,
@@ -68,3 +75,15 @@ export {
   STARTER_CITY_NAME,
   createStarterCity,
 } from './starterCity.js';
+
+export {
+  CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_STORAGE_KEY,
+  CityLibraryError,
+  cloneCityDefinition,
+  openCityLibrary,
+  type CityLibrary,
+  type CityLibraryErrorCode,
+  type CityLibraryHandle,
+  type CityLibraryStorage,
+} from './library.js';

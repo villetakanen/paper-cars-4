@@ -1,4 +1,13 @@
-import { GRID_CELL_SIZE, type GridBounds, type WorldPoint3D } from '../city/index.js';
+import * as THREE from 'three';
+import {
+  GRID_CELL_SIZE,
+  getGridBounds,
+  gridCoordToWorldPosition,
+  type GridBounds,
+  type GridCoord,
+  type PlacedRoadBlock,
+  type WorldPoint3D,
+} from '../city/index.js';
 
 export interface TabletopCameraFrame {
   readonly fovDegrees: number;
@@ -7,6 +16,15 @@ export interface TabletopCameraFrame {
   readonly far: number;
   readonly position: WorldPoint3D;
   readonly target: WorldPoint3D;
+}
+
+export interface StageProjectionContext {
+  readonly viewport: {
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly cameraPosition: WorldPoint3D;
+  readonly cameraTarget: WorldPoint3D;
 }
 
 export interface TabletopPlinthBounds {
@@ -32,6 +50,164 @@ const DEFAULT_GRID_BOUNDS: GridBounds = Object.freeze({
   width: 7,
   depth: 7,
 });
+
+const TABLETOP_CAMERA_FOV_DEGREES = 36;
+const TABLETOP_CAMERA_NEAR = 0.1;
+const MIN_WORKING_GRID_SPAN = 7;
+
+/**
+ * Computes the finite visible working grid bounds for road placement mode.
+ *
+ * - Completely empty cities start with a 7x7 working grid (`[-3..3] x [-3..3]`).
+ * - Existing layouts receive at least `margin` (default `1`) free grid cells beyond
+ *   their outermost placed blocks on every side so players can extend streets outward
+ *   (for example, the 7x7 starter city exposes a 9x9 `[-4..4] x [-4..4]` working grid).
+ * - Layouts whose expanded working grid overlaps the `[-3..3]` origin board preserve
+ *   that `[-3..3]` base span on the overlapping axis so extending streets outward past
+ *   `±4` never drops opposite default columns/rows or causes the tabletop to jump/shrink.
+ */
+export function computeWorkingGridBounds(
+  blocks: readonly PlacedRoadBlock[],
+  margin: number = 1,
+): GridBounds {
+  const safeMargin = Math.max(1, Math.trunc(margin));
+  const blockBounds = getGridBounds(blocks);
+  if (!blockBounds) {
+    return DEFAULT_GRID_BOUNDS;
+  }
+
+  let minX = blockBounds.minX - safeMargin;
+  let maxX = blockBounds.maxX + safeMargin;
+  let minZ = blockBounds.minZ - safeMargin;
+  let maxZ = blockBounds.maxZ + safeMargin;
+
+  const overlapsDefaultX =
+    minX <= DEFAULT_GRID_BOUNDS.maxX && maxX >= DEFAULT_GRID_BOUNDS.minX;
+  const overlapsDefaultZ =
+    minZ <= DEFAULT_GRID_BOUNDS.maxZ && maxZ >= DEFAULT_GRID_BOUNDS.minZ;
+
+  if (overlapsDefaultX) {
+    minX = Math.min(DEFAULT_GRID_BOUNDS.minX, minX);
+    maxX = Math.max(DEFAULT_GRID_BOUNDS.maxX, maxX);
+  } else if (maxX - minX + 1 < MIN_WORKING_GRID_SPAN) {
+    const deficitX = MIN_WORKING_GRID_SPAN - (maxX - minX + 1);
+    minX -= Math.floor(deficitX / 2);
+    maxX += Math.ceil(deficitX / 2);
+  }
+
+  if (overlapsDefaultZ) {
+    minZ = Math.min(DEFAULT_GRID_BOUNDS.minZ, minZ);
+    maxZ = Math.max(DEFAULT_GRID_BOUNDS.maxZ, maxZ);
+  } else if (maxZ - minZ + 1 < MIN_WORKING_GRID_SPAN) {
+    const deficitZ = MIN_WORKING_GRID_SPAN - (maxZ - minZ + 1);
+    minZ -= Math.floor(deficitZ / 2);
+    maxZ += Math.ceil(deficitZ / 2);
+  }
+
+  return {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    width: maxX - minX + 1,
+    depth: maxZ - minZ + 1,
+  };
+}
+
+/**
+ * Maps a `Y = 0` world-space tabletop hit point to an integer `GridCoord` within
+ * `workingBounds`, or returns `null` when the hit falls outside the outer cell borders.
+ */
+export function snapWorldPointToGridCell(
+  worldX: number,
+  worldZ: number,
+  workingBounds: GridBounds,
+  cellSize: number = GRID_CELL_SIZE,
+): GridCoord | null {
+  if (
+    !Number.isFinite(worldX) ||
+    !Number.isFinite(worldZ) ||
+    !Number.isFinite(cellSize) ||
+    cellSize <= 0
+  ) {
+    return null;
+  }
+
+  const scaledX = worldX / cellSize;
+  const scaledZ = worldZ / cellSize;
+
+  if (
+    scaledX < workingBounds.minX - 0.5 ||
+    scaledX > workingBounds.maxX + 0.5 ||
+    scaledZ < workingBounds.minZ - 0.5 ||
+    scaledZ > workingBounds.maxZ + 0.5
+  ) {
+    return null;
+  }
+
+  const clampedX = Math.min(workingBounds.maxX, Math.max(workingBounds.minX, Math.round(scaledX)));
+  const clampedZ = Math.min(workingBounds.maxZ, Math.max(workingBounds.minZ, Math.round(scaledZ)));
+
+  return {
+    x: Object.is(clampedX, -0) ? 0 : clampedX,
+    z: Object.is(clampedZ, -0) ? 0 : clampedZ,
+  };
+}
+
+/**
+ * Projects a 3D world-space point into Stage viewport-relative CSS pixel coordinates
+ * (`{ x, y }` from the top-left of `city-stage-canvas` / `city-stage-viewport`) using
+ * the active camera pose from `CityStageSnapshot`.
+ */
+export function projectWorldPointToViewport(
+  context: StageProjectionContext,
+  worldPoint: WorldPoint3D,
+): { readonly x: number; readonly y: number } {
+  const safeWidth = Math.max(1, context.viewport.width);
+  const safeHeight = Math.max(1, context.viewport.height);
+  const distance = Math.hypot(
+    context.cameraPosition.x - context.cameraTarget.x,
+    context.cameraPosition.y - context.cameraTarget.y,
+    context.cameraPosition.z - context.cameraTarget.z,
+  );
+
+  const camera = new THREE.PerspectiveCamera(
+    TABLETOP_CAMERA_FOV_DEGREES,
+    safeWidth / safeHeight,
+    TABLETOP_CAMERA_NEAR,
+    Math.max(100, distance * 4),
+  );
+  camera.position.set(
+    context.cameraPosition.x,
+    context.cameraPosition.y,
+    context.cameraPosition.z,
+  );
+  camera.lookAt(context.cameraTarget.x, context.cameraTarget.y, context.cameraTarget.z);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+
+  const projected = new THREE.Vector3(worldPoint.x, worldPoint.y, worldPoint.z).project(camera);
+  const x = Number(((projected.x * 0.5 + 0.5) * safeWidth).toFixed(2));
+  const y = Number(((-projected.y * 0.5 + 0.5) * safeHeight).toFixed(2));
+  return {
+    x: Object.is(x, -0) ? 0 : x,
+    y: Object.is(y, -0) ? 0 : y,
+  };
+}
+
+/**
+ * Projects an integer `GridCoord` center on the tabletop (`y = 0` by default) into
+ * Stage viewport-relative CSS pixels (`{ x, y }`). Suitable for deterministic pointer/click
+ * targeting in browser tests (e.g. `canvasLocator.click({ position: pt })`).
+ */
+export function projectGridCellToViewport(
+  context: StageProjectionContext,
+  coord: GridCoord,
+  cellSize: number = GRID_CELL_SIZE,
+  y: number = 0,
+): { readonly x: number; readonly y: number } {
+  return projectWorldPointToViewport(context, gridCoordToWorldPosition(coord, cellSize, y));
+}
 
 const EXTERNAL_OR_DATA_URL_PATTERN = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
@@ -121,7 +297,7 @@ export function computeTabletopCameraFrame(
   const halfMarkerGridX = Math.max(effectiveBounds.width - 1, 2) * cellSize * 0.5;
   const halfMarkerGridZ = Math.max(effectiveBounds.depth - 1, 2) * cellSize * 0.5;
 
-  const fovDegrees = 36;
+  const fovDegrees = TABLETOP_CAMERA_FOV_DEGREES;
   const halfVerticalFovRad = (fovDegrees * Math.PI) / 360;
   const tanHalfVerticalFov = Math.tan(halfVerticalFovRad);
   const tanHalfHorizontalFov = Math.max(aspect, 0.15) * tanHalfVerticalFov;
@@ -219,7 +395,7 @@ export function computeTabletopCameraFrame(
   return {
     fovDegrees,
     aspect,
-    near: 0.1,
+    near: TABLETOP_CAMERA_NEAR,
     far: Math.max(100, distance * 4),
     position,
     target,

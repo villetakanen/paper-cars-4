@@ -1,5 +1,20 @@
 import './styles.css';
-import { createStarterCity, type CityDefinition } from './city/index.js';
+import {
+  CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_STORAGE_KEY,
+  CityLibraryError,
+  STARTER_CITY_ID,
+  createStarterCity,
+  getRoadBlockPiece,
+  hasMarkerPrerequisites,
+  openCityLibrary,
+  type CityDefinition,
+  type CityLibrary,
+  type CityLibraryStorage,
+  type DrivableRoadBlockPieceId,
+  type GridCoord,
+} from './city/index.js';
+import { createRoadPiecesToolbar, type RoadPiecesToolbarHandle } from './roadToolbar.js';
 import {
   mountCityStage,
   type CityStageHandle,
@@ -9,7 +24,12 @@ import {
 export type AppView = 'entry' | 'city-builder';
 
 export interface MountAppOptions extends MountCityStageOptions {
-  /** Optional city factory override for tests; defaults to `createStarterCity()`. */
+  /**
+   * Optional synchronous storage injected into `openCityLibrary`.
+   * Defaults to browser `window.localStorage` when omitted.
+   */
+  readonly storage?: CityLibraryStorage;
+  /** Optional single-city factory override for isolated Stage tests when `storage` is omitted. */
   readonly createCity?: () => CityDefinition;
 }
 
@@ -17,12 +37,138 @@ export interface AppController {
   readonly element: HTMLElement;
   getView(): AppView;
   getStage(): CityStageHandle | null;
+  getActiveCity(): CityDefinition | null;
+  getSelectedPieceId(): DrivableRoadBlockPieceId | null;
   openCityBuilder(): CityStageHandle;
   dispose(): void;
 }
 
+let mountInstanceCounter = 0;
+
+function createBrowserLocalStorageAdapter(): CityLibraryStorage {
+  return {
+    getItem(key: string): string | null {
+      if (typeof window === 'undefined' || !window.localStorage) {
+        throw new Error('Browser localStorage is unavailable.');
+      }
+      return window.localStorage.getItem(key);
+    },
+    setItem(key: string, value: string): void {
+      if (typeof window === 'undefined' || !window.localStorage) {
+        throw new Error('Browser localStorage is unavailable.');
+      }
+      window.localStorage.setItem(key, value);
+    },
+  };
+}
+
+function createSeededMemoryStorage(initialCity: CityDefinition): CityLibraryStorage {
+  const store = new Map<string, string>();
+  store.set(
+    CITY_LIBRARY_STORAGE_KEY,
+    JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [initialCity],
+    }),
+  );
+  return {
+    getItem(key: string): string | null {
+      return store.get(key) ?? null;
+    },
+    setItem(key: string, value: string): void {
+      store.set(key, value);
+    },
+  };
+}
+
+function generateUniqueCityId(name: string, existingCities: readonly CityDefinition[]): string {
+  const existingIds = new Set(existingCities.map((city) => city.id));
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  const base = slug.length > 0 ? `city-${slug}` : 'city-custom';
+  if (!existingIds.has(base)) {
+    return base;
+  }
+  let suffix = 2;
+  while (existingIds.has(`${base}-${suffix}`)) {
+    suffix += 1;
+  }
+  return `${base}-${suffix}`;
+}
+
+function formatBlockCount(count: number): string {
+  return `${count} ${count === 1 ? 'block' : 'blocks'}`;
+}
+
+function formatErrorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+function sameOptionalCoord(a: GridCoord | null, b: GridCoord | null): boolean {
+  if (a === null || b === null) {
+    return a === b;
+  }
+  return a.x === b.x && a.z === b.z;
+}
+
+function sameCoordList(a: readonly GridCoord[], b: readonly GridCoord[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i]!.x !== b[i]!.x || a[i]!.z !== b[i]!.z) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areCityDefinitionsEqual(a: CityDefinition, b: CityDefinition): boolean {
+  if (a.id !== b.id || a.name !== b.name || a.cellSize !== b.cellSize) {
+    return false;
+  }
+  if (a.blocks.length !== b.blocks.length) {
+    return false;
+  }
+  for (let i = 0; i < a.blocks.length; i += 1) {
+    const blockA = a.blocks[i]!;
+    const blockB = b.blocks[i]!;
+    if (
+      blockA.x !== blockB.x ||
+      blockA.z !== blockB.z ||
+      blockA.pieceId !== blockB.pieceId ||
+      blockA.rotation !== blockB.rotation
+    ) {
+      return false;
+    }
+  }
+  return (
+    sameOptionalCoord(a.markers.startFinish, b.markers.startFinish) &&
+    sameCoordList(a.markers.routeCheckpoints, b.markers.routeCheckpoints) &&
+    sameCoordList(a.markers.repairSlots, b.markers.repairSlots)
+  );
+}
+
+type StageUpdateFailureMode = 'placement' | 'create' | 'switch';
+
 export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppController {
-  const createCity = options.createCity ?? createStarterCity;
+  mountInstanceCounter += 1;
+  const instanceId = String(mountInstanceCounter);
+
+  const usesWindowLocalStorage =
+    !options.createCity &&
+    (options.storage === undefined ||
+      (typeof window !== 'undefined' && options.storage === window.localStorage));
+
+  const storage: CityLibraryStorage =
+    options.storage ??
+    (options.createCity
+      ? createSeededMemoryStorage(options.createCity())
+      : createBrowserLocalStorageAdapter());
 
   const appEl = document.createElement('div');
   appEl.className = 'paper-cars-app';
@@ -47,7 +193,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   const summaryEl = document.createElement('p');
   summaryEl.className = 'entry-card__summary';
   summaryEl.textContent =
-    'Inspect the preloaded miniature starter city streets, Start / Finish line, numbered route checkpoints, and pit repair slots.';
+    'Inspect and edit the preloaded miniature starter city streets, Start / Finish line, numbered route checkpoints, and pit repair slots — or create and auto-save new tabletop cities.';
 
   const openButtonEl = document.createElement('button');
   openButtonEl.type = 'button';
@@ -61,15 +207,34 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   root.replaceChildren(appEl);
 
   let currentView: AppView = 'entry';
+  let library: CityLibrary | null = null;
+  let activeCity: CityDefinition | null = null;
+  let selectedPieceId: DrivableRoadBlockPieceId | null = null;
   let stageHandle: CityStageHandle | null = null;
+  let toolbarHandle: RoadPiecesToolbarHandle | null = null;
+  let stageUpdateFailed = false;
+  let stageRecovering = false;
+  let cityEpoch = 0;
   let disposed = false;
+
+  const builderCleanupListeners: Array<() => void> = [];
 
   function openCityBuilder(): CityStageHandle {
     if (stageHandle) {
       return stageHandle;
     }
 
-    const city = createCity();
+    let initialStorageError: string | null = null;
+    try {
+      library = openCityLibrary(storage);
+      const savedCities = library.list();
+      activeCity = library.get(STARTER_CITY_ID) ?? savedCities[0] ?? createStarterCity();
+    } catch (cause) {
+      library = null;
+      activeCity = createStarterCity();
+      initialStorageError = formatErrorMessage(cause);
+    }
+
     currentView = 'city-builder';
     appEl.dataset.view = 'city-builder';
 
@@ -77,6 +242,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     builderViewEl.className = 'city-builder-view';
     builderViewEl.dataset.testid = 'city-builder-view';
 
+    // 1. Header + Local Saved Cities Library Bar
     const headerEl = document.createElement('header');
     headerEl.className = 'city-builder-header';
 
@@ -87,32 +253,834 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     gameLabelEl.className = 'city-builder-header__game';
     gameLabelEl.textContent = 'Paper Cars 4 · City Builder';
 
+    const titleRowEl = document.createElement('div');
+    titleRowEl.className = 'city-builder-header__title-row';
+
     const cityTitleEl = document.createElement('h1');
     cityTitleEl.className = 'city-builder-header__city';
     cityTitleEl.dataset.testid = 'city-name';
-    cityTitleEl.textContent = city.name;
 
-    identityEl.append(gameLabelEl, cityTitleEl);
+    const summaryBadgeEl = document.createElement('span');
+    summaryBadgeEl.className = 'city-builder-header__badge';
+    summaryBadgeEl.dataset.testid = 'city-summary-badge';
 
-    const modeBadgeEl = document.createElement('span');
-    modeBadgeEl.className = 'city-builder-header__badge';
-    modeBadgeEl.textContent = 'Starter city · Read-only stage';
+    titleRowEl.append(cityTitleEl, summaryBadgeEl);
+    identityEl.append(gameLabelEl, titleRowEl);
 
-    headerEl.append(identityEl, modeBadgeEl);
+    const libraryControlsEl = document.createElement('div');
+    libraryControlsEl.className = 'city-library-controls';
+    libraryControlsEl.dataset.testid = 'city-library-controls';
 
+    // Saved cities <select>
+    const savedCitiesFieldEl = document.createElement('div');
+    savedCitiesFieldEl.className = 'city-library-field';
+
+    const savedSelectId = `saved-cities-select-${instanceId}`;
+    const savedCitiesLabelEl = document.createElement('label');
+    savedCitiesLabelEl.className = 'city-library-field__label';
+    savedCitiesLabelEl.htmlFor = savedSelectId;
+    savedCitiesLabelEl.textContent = 'Saved cities';
+
+    const savedCitiesSelectEl = document.createElement('select');
+    savedCitiesSelectEl.id = savedSelectId;
+    savedCitiesSelectEl.className = 'city-library-select';
+    savedCitiesSelectEl.dataset.testid = 'saved-cities-select';
+
+    savedCitiesFieldEl.append(savedCitiesLabelEl, savedCitiesSelectEl);
+
+    // New city creation <form>
+    const createCityFormEl = document.createElement('form');
+    createCityFormEl.className = 'city-create-form';
+    createCityFormEl.dataset.testid = 'create-city-form';
+    createCityFormEl.noValidate = true;
+
+    const newCityInputId = `new-city-name-input-${instanceId}`;
+    const newCityLabelEl = document.createElement('label');
+    newCityLabelEl.className = 'city-library-field__label';
+    newCityLabelEl.htmlFor = newCityInputId;
+    newCityLabelEl.textContent = 'New city name';
+
+    const newCityInputRowEl = document.createElement('div');
+    newCityInputRowEl.className = 'city-create-form__row';
+
+    const newCityInputEl = document.createElement('input');
+    newCityInputEl.id = newCityInputId;
+    newCityInputEl.type = 'text';
+    newCityInputEl.name = 'cityName';
+    newCityInputEl.className = 'city-create-input';
+    newCityInputEl.dataset.testid = 'new-city-name-input';
+    newCityInputEl.placeholder = 'Harbor Loop';
+    newCityInputEl.autocomplete = 'off';
+
+    const createCityButtonEl = document.createElement('button');
+    createCityButtonEl.type = 'submit';
+    createCityButtonEl.className = 'city-create-button';
+    createCityButtonEl.dataset.testid = 'create-city-button';
+    createCityButtonEl.textContent = 'Create city';
+
+    newCityInputRowEl.append(newCityInputEl, createCityButtonEl);
+    createCityFormEl.append(newCityLabelEl, newCityInputRowEl);
+
+    libraryControlsEl.append(savedCitiesFieldEl, createCityFormEl);
+    headerEl.append(identityEl, libraryControlsEl);
+
+    // 2. Road Pieces Toolbar + Status / Error Feedback Bar
+    const workbenchEl = document.createElement('section');
+    workbenchEl.className = 'city-builder-workbench';
+    workbenchEl.setAttribute('aria-label', 'City editing workbench');
+
+    const feedbackBarEl = document.createElement('div');
+    feedbackBarEl.className = 'city-builder-feedback';
+    feedbackBarEl.dataset.testid = 'city-builder-feedback';
+
+    const statusTextEl = document.createElement('p');
+    statusTextEl.className = 'city-builder-status';
+    statusTextEl.dataset.testid = 'builder-status';
+    statusTextEl.setAttribute('role', 'status');
+    statusTextEl.setAttribute('aria-live', 'polite');
+
+    const errorAlertEl = document.createElement('div');
+    errorAlertEl.className = 'city-builder-alert';
+    errorAlertEl.dataset.testid = 'builder-error';
+    errorAlertEl.setAttribute('role', 'alert');
+    errorAlertEl.hidden = true;
+
+    const recoveryActionsEl = document.createElement('div');
+    recoveryActionsEl.className = 'city-builder-feedback__actions';
+
+    const retryStorageButtonEl = document.createElement('button');
+    retryStorageButtonEl.type = 'button';
+    retryStorageButtonEl.className = 'city-builder-action-button';
+    retryStorageButtonEl.dataset.testid = 'retry-storage-button';
+    retryStorageButtonEl.textContent = 'Retry loading saved cities';
+    retryStorageButtonEl.hidden = true;
+
+    const retryStageButtonEl = document.createElement('button');
+    retryStageButtonEl.type = 'button';
+    retryStageButtonEl.className = 'city-builder-action-button';
+    retryStageButtonEl.dataset.testid = 'retry-stage-button';
+    retryStageButtonEl.textContent = 'Retry stage';
+    retryStageButtonEl.hidden = true;
+
+    recoveryActionsEl.append(retryStorageButtonEl, retryStageButtonEl);
+    feedbackBarEl.append(statusTextEl, errorAlertEl, recoveryActionsEl);
+
+    function setStatus(message: string): void {
+      statusTextEl.textContent = message;
+    }
+
+    function showAppError(message: string): void {
+      errorAlertEl.textContent = message;
+      errorAlertEl.hidden = false;
+    }
+
+    function clearAppError(): void {
+      errorAlertEl.textContent = '';
+      errorAlertEl.hidden = true;
+    }
+
+    function isStageFailed(): boolean {
+      return stageUpdateFailed || (stageHandle !== null && stageHandle.getState() === 'error');
+    }
+
+    function isStageUnavailableForPlacement(): boolean {
+      return isStageFailed() || stageRecovering;
+    }
+
+    function syncRecoveryButtons(): void {
+      retryStorageButtonEl.hidden = library !== null;
+      const stageFailed = isStageFailed();
+      retryStageButtonEl.hidden = !stageFailed;
+      recoveryActionsEl.hidden = retryStorageButtonEl.hidden && retryStageButtonEl.hidden;
+    }
+
+    function buildDefaultStatusForCurrentState(): string {
+      const cityName = activeCity?.name ?? 'city';
+      if (library === null) {
+        return 'Local storage is unavailable — editing and saving are disabled until storage can be read.';
+      }
+      if (isStageFailed()) {
+        return `Stage rendering failed for "${cityName}" · Use Retry stage to reload the 3D view.`;
+      }
+      if (selectedPieceId !== null) {
+        const piece = getRoadBlockPiece(selectedPieceId);
+        const label = piece?.label ?? selectedPieceId;
+        return `Selected ${label} · Click an open grid cell on the tabletop stage to place and auto-save.`;
+      }
+      return `Inspecting "${cityName}" · Select a piece in Road pieces to place roads on open grid cells.`;
+    }
+
+    function transitionToStorageUnavailable(cause: unknown): void {
+      library = null;
+      selectedPieceId = null;
+      toolbarHandle?.setSelectedPieceId(null);
+      toolbarHandle?.setDisabled(true);
+      stageHandle?.setPlacementEnabled(false);
+      syncHeaderAndLibraryControls();
+      syncRecoveryButtons();
+      const detail = formatErrorMessage(cause);
+      showAppError(
+        `Could not load saved cities from browser storage: ${detail} Existing saved data was not modified.`,
+      );
+      setStatus(buildDefaultStatusForCurrentState());
+    }
+
+    function syncHeaderAndLibraryControls(knownCities?: readonly CityDefinition[]): boolean {
+      const city = activeCity!;
+      cityTitleEl.textContent = city.name;
+
+      if (library === null) {
+        summaryBadgeEl.textContent = 'Storage unavailable · Read-only';
+        summaryBadgeEl.dataset.readiness = 'unavailable';
+
+        const placeholderOption = document.createElement('option');
+        placeholderOption.value = '';
+        placeholderOption.textContent = 'Storage unavailable';
+        savedCitiesSelectEl.replaceChildren(placeholderOption);
+        savedCitiesSelectEl.disabled = true;
+        newCityInputEl.disabled = true;
+        createCityButtonEl.disabled = true;
+        toolbarHandle?.setSelectedPieceId(null);
+        toolbarHandle?.setDisabled(true);
+        selectedPieceId = null;
+        return false;
+      }
+
+      let cities: readonly CityDefinition[];
+      if (knownCities !== undefined) {
+        cities = knownCities;
+      } else {
+        try {
+          cities = library.list();
+        } catch (cause) {
+          transitionToStorageUnavailable(cause);
+          return false;
+        }
+      }
+
+      const raceReady = hasMarkerPrerequisites(city);
+      summaryBadgeEl.textContent = raceReady
+        ? `Race-ready · ${formatBlockCount(city.blocks.length)}`
+        : `Draft layout · ${formatBlockCount(city.blocks.length)}`;
+      summaryBadgeEl.dataset.readiness = raceReady ? 'race-ready' : 'draft';
+
+      const optionEls = cities.map((entry) => {
+        const opt = document.createElement('option');
+        opt.value = entry.id;
+        opt.textContent = entry.name;
+        return opt;
+      });
+      savedCitiesSelectEl.replaceChildren(...optionEls);
+      savedCitiesSelectEl.value = city.id;
+      savedCitiesSelectEl.disabled = false;
+      newCityInputEl.disabled = false;
+      createCityButtonEl.disabled = false;
+      toolbarHandle?.setDisabled(isStageUnavailableForPlacement());
+      return true;
+    }
+
+    toolbarHandle = createRoadPiecesToolbar({
+      idSuffix: instanceId,
+      onSelectPiece: (nextPieceId) => {
+        if (disposed || library === null || isStageUnavailableForPlacement()) {
+          return;
+        }
+        selectedPieceId = nextPieceId;
+        clearAppError();
+        if (stageHandle !== null && stageHandle.getState() === 'ready') {
+          stageHandle.setPlacementEnabled(selectedPieceId !== null);
+        }
+        setStatus(buildDefaultStatusForCurrentState());
+      },
+    });
+
+    workbenchEl.append(toolbarHandle.element, feedbackBarEl);
+
+    // 3. 3D Stage Host
     const stageHostEl = document.createElement('div');
     stageHostEl.className = 'city-builder-stage-host';
     stageHostEl.dataset.testid = 'city-stage-host';
 
-    builderViewEl.append(headerEl, stageHostEl);
+    builderViewEl.append(headerEl, workbenchEl, stageHostEl);
     appEl.replaceChildren(builderViewEl);
 
-    stageHandle = mountCityStage(stageHostEl, city, {
-      assetBaseUrl: options.assetBaseUrl,
-      preserveDrawingBuffer: options.preserveDrawingBuffer,
-    });
+    function transitionToStageUpdateFailure(
+      targetHandle: CityStageHandle,
+      city: CityDefinition,
+      cause: unknown,
+      mode: StageUpdateFailureMode,
+    ): void {
+      const detail = formatErrorMessage(cause);
+      stageUpdateFailed = true;
+      stageRecovering = false;
+      targetHandle.setPlacementEnabled(false);
+      stageHostEl.hidden = true;
+      syncHeaderAndLibraryControls();
+      syncRecoveryButtons();
 
-    return stageHandle;
+      if (mode === 'placement') {
+        showAppError(
+          `Auto-saved "${city.name}", but could not update city stage: ${detail}`,
+        );
+        setStatus(
+          `Auto-saved "${city.name}", but stage rendering failed · Use Retry stage to reload the 3D view.`,
+        );
+        return;
+      }
+      if (mode === 'create') {
+        showAppError(
+          `Saved new city "${city.name}", but could not render city stage: ${detail}`,
+        );
+        setStatus(
+          `Saved "${city.name}", but stage rendering failed · Use Retry stage to reload the 3D view.`,
+        );
+        return;
+      }
+      showAppError(`Could not render "${city.name}" on city stage: ${detail}`);
+      setStatus(
+        `Stage rendering failed for "${city.name}" · Use Retry stage to reload the 3D view.`,
+      );
+    }
+
+    function handleStageTargetCell(coord: GridCoord, sourceStage: CityStageHandle): void {
+      if (disposed || sourceStage !== stageHandle || isStageUnavailableForPlacement()) {
+        return;
+      }
+      if (library === null || activeCity === null || selectedPieceId === null) {
+        return;
+      }
+
+      const targetCityId = activeCity.id;
+      const targetCityName = activeCity.name;
+      const piece = getRoadBlockPiece(selectedPieceId);
+      const pieceLabel = piece?.label ?? selectedPieceId;
+
+      clearAppError();
+
+      let updatedCity: CityDefinition | undefined;
+      try {
+        updatedCity = library.placeRoadBlock(targetCityId, selectedPieceId, coord);
+      } catch (cause) {
+        const detail = formatErrorMessage(cause);
+        const storageReadable = syncHeaderAndLibraryControls();
+        if (!storageReadable) {
+          return;
+        }
+        showAppError(
+          `Could not auto-save ${pieceLabel} at (${coord.x}, ${coord.z}) in "${targetCityName}": ${detail}`,
+        );
+        setStatus(`Save failed for "${targetCityName}" — placement was not applied.`);
+        return;
+      }
+
+      if (updatedCity === undefined) {
+        let latestCities: readonly CityDefinition[];
+        try {
+          latestCities = library.list();
+        } catch (cause) {
+          transitionToStorageUnavailable(cause);
+          return;
+        }
+        const latestCity = latestCities.find((entry) => entry.id === targetCityId);
+        if (!latestCity) {
+          const fallbackCity =
+            latestCities.find((entry) => entry.id === STARTER_CITY_ID) ??
+            latestCities[0] ??
+            createStarterCity();
+          activateCity(
+            fallbackCity,
+            `Opened "${fallbackCity.name}" because "${targetCityName}" is no longer in saved cities.`,
+          );
+          return;
+        }
+        if (!areCityDefinitionsEqual(activeCity, latestCity)) {
+          activeCity = latestCity;
+          syncHeaderAndLibraryControls(latestCities);
+          if (stageHandle && stageHandle.getState() === 'ready') {
+            const syncEpoch = ++cityEpoch;
+            const currentHandle = stageHandle;
+            void currentHandle.updateCity(latestCity).catch((cause: unknown) => {
+              if (disposed || syncEpoch !== cityEpoch || currentHandle !== stageHandle) {
+                return;
+              }
+              transitionToStageUpdateFailure(currentHandle, latestCity, cause, 'switch');
+            });
+          }
+        }
+        setStatus(
+          `Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose an open grid cell.`,
+        );
+        return;
+      }
+
+      activeCity = updatedCity;
+      syncHeaderAndLibraryControls();
+      setStatus(
+        `Auto-saved ${pieceLabel} at (${coord.x}, ${coord.z}) to "${updatedCity.name}" · Updating tabletop stage…`,
+      );
+
+      const requestEpoch = ++cityEpoch;
+      const currentHandle = stageHandle;
+      if (!currentHandle) {
+        return;
+      }
+
+      void currentHandle.updateCity(updatedCity).then(
+        () => {
+          if (
+            disposed ||
+            requestEpoch !== cityEpoch ||
+            currentHandle !== stageHandle ||
+            isStageUnavailableForPlacement()
+          ) {
+            return;
+          }
+          setStatus(
+            `Placed ${pieceLabel} at (${coord.x}, ${coord.z}) · Auto-saved to "${updatedCity.name}".`,
+          );
+        },
+        (cause: unknown) => {
+          if (disposed || requestEpoch !== cityEpoch || currentHandle !== stageHandle) {
+            return;
+          }
+          transitionToStageUpdateFailure(currentHandle, updatedCity, cause, 'placement');
+        },
+      );
+    }
+
+    function mountStageForActiveCity(
+      request: {
+        readonly loadingStatus?: string;
+        readonly readyStatus?: string;
+        readonly recovering?: boolean;
+      } = {},
+    ): CityStageHandle {
+      const mountEpoch = ++cityEpoch;
+      const wasFailedOrRecovering =
+        Boolean(request.recovering) || isStageUnavailableForPlacement();
+      stageUpdateFailed = false;
+      stageRecovering = wasFailedOrRecovering;
+
+      stageHandle?.dispose();
+      stageHostEl.replaceChildren();
+      stageHostEl.hidden = false;
+
+      syncHeaderAndLibraryControls();
+      if (request.loadingStatus !== undefined) {
+        setStatus(request.loadingStatus);
+      }
+
+      let mountedHandle: CityStageHandle | null = null;
+      const handle = mountCityStage(stageHostEl, activeCity!, {
+        assetBaseUrl: options.assetBaseUrl,
+        preserveDrawingBuffer: options.preserveDrawingBuffer,
+        onTargetCell: (coord) => {
+          if (disposed || mountedHandle === null || mountedHandle !== stageHandle) {
+            return;
+          }
+          handleStageTargetCell(coord, mountedHandle);
+          options.onTargetCell?.(coord);
+        },
+      });
+      mountedHandle = handle;
+      stageHandle = handle;
+
+      if (!stageRecovering && library !== null && selectedPieceId !== null) {
+        handle.setPlacementEnabled(true);
+      }
+
+      syncRecoveryButtons();
+
+      void handle.settled.then((snapshot) => {
+        if (disposed || handle !== stageHandle || mountEpoch !== cityEpoch) {
+          return;
+        }
+        stageRecovering = false;
+        if (snapshot.state === 'error') {
+          handle.setPlacementEnabled(false);
+          syncHeaderAndLibraryControls();
+          syncRecoveryButtons();
+          setStatus(
+            `Stage rendering failed for "${activeCity!.name}" · Use Retry stage or switch saved cities to reopen.`,
+          );
+          return;
+        }
+
+        syncHeaderAndLibraryControls();
+        syncRecoveryButtons();
+        handle.setPlacementEnabled(library !== null && selectedPieceId !== null);
+        if (library !== null) {
+          clearAppError();
+        }
+        if (request.readyStatus !== undefined) {
+          setStatus(request.readyStatus);
+        } else if (wasFailedOrRecovering) {
+          setStatus(buildDefaultStatusForCurrentState());
+        }
+      });
+
+      return handle;
+    }
+
+    function activateCity(
+      nextCity: CityDefinition,
+      announcement: string,
+      activateOptions: {
+        readonly forceRemount?: boolean;
+        readonly failureMode?: StageUpdateFailureMode;
+      } = {},
+    ): void {
+      const wasStageUnavailable = isStageUnavailableForPlacement();
+      const shouldRemount =
+        Boolean(activateOptions.forceRemount) ||
+        stageHandle === null ||
+        stageHandle.getState() !== 'ready' ||
+        wasStageUnavailable;
+
+      activeCity = nextCity;
+      clearAppError();
+      syncHeaderAndLibraryControls();
+
+      if (shouldRemount) {
+        mountStageForActiveCity({
+          loadingStatus: `Loading "${nextCity.name}" on tabletop stage…`,
+          readyStatus: announcement,
+          recovering: wasStageUnavailable,
+        });
+        return;
+      }
+
+      const requestEpoch = ++cityEpoch;
+      const currentHandle = stageHandle!;
+      const failureMode = activateOptions.failureMode ?? 'switch';
+      stageHostEl.hidden = false;
+      currentHandle.setPlacementEnabled(library !== null && selectedPieceId !== null);
+      setStatus(`Opening "${nextCity.name}"…`);
+
+      void currentHandle.updateCity(nextCity).then(
+        () => {
+          if (
+            disposed ||
+            requestEpoch !== cityEpoch ||
+            currentHandle !== stageHandle ||
+            isStageUnavailableForPlacement()
+          ) {
+            return;
+          }
+          setStatus(announcement);
+        },
+        (cause: unknown) => {
+          if (disposed || requestEpoch !== cityEpoch || currentHandle !== stageHandle) {
+            return;
+          }
+          transitionToStageUpdateFailure(currentHandle, nextCity, cause, failureMode);
+        },
+      );
+    }
+
+    // Event wiring: Saved cities <select>
+    const onSavedCityChange = (): void => {
+      if (disposed || library === null) {
+        return;
+      }
+      const chosenId = savedCitiesSelectEl.value;
+      let chosenCity: CityDefinition | undefined;
+      try {
+        chosenCity = library.get(chosenId);
+      } catch (cause) {
+        transitionToStorageUnavailable(cause);
+        return;
+      }
+      if (!chosenCity) {
+        syncHeaderAndLibraryControls();
+        showAppError('Selected city could not be found in saved cities.');
+        return;
+      }
+      const pieceNote =
+        selectedPieceId !== null
+          ? `Ready to place ${getRoadBlockPiece(selectedPieceId)?.label ?? selectedPieceId}.`
+          : 'Select a piece in Road pieces to edit streets.';
+      activateCity(
+        chosenCity,
+        `Opened "${chosenCity.name}" (${formatBlockCount(chosenCity.blocks.length)}) · ${pieceNote}`,
+      );
+    };
+    savedCitiesSelectEl.addEventListener('change', onSavedCityChange);
+    builderCleanupListeners.push(() =>
+      savedCitiesSelectEl.removeEventListener('change', onSavedCityChange),
+    );
+
+    // Event wiring: Create city <form>
+    const onCreateCitySubmit = (event: SubmitEvent): void => {
+      event.preventDefault();
+      if (disposed) {
+        return;
+      }
+      if (library === null) {
+        showAppError('Cannot create a city while browser storage is unavailable.');
+        return;
+      }
+
+      const trimmedName = newCityInputEl.value.trim();
+      if (trimmedName.length === 0) {
+        syncHeaderAndLibraryControls();
+        showAppError('Enter a city name before creating a new city.');
+        newCityInputEl.focus();
+        return;
+      }
+
+      let existingCities: readonly CityDefinition[];
+      try {
+        existingCities = library.list();
+      } catch (cause) {
+        transitionToStorageUnavailable(cause);
+        return;
+      }
+
+      const candidateId = generateUniqueCityId(trimmedName, existingCities);
+
+      let createdCity: CityDefinition;
+      try {
+        createdCity = library.create(candidateId, trimmedName);
+      } catch (cause) {
+        const storageReadable = syncHeaderAndLibraryControls();
+        if (!storageReadable) {
+          return;
+        }
+        if (cause instanceof CityLibraryError && cause.code === 'invalid-city-name') {
+          showAppError('Enter a city name before creating a new city.');
+          newCityInputEl.focus();
+          return;
+        }
+        const detail = formatErrorMessage(cause);
+        showAppError(`Could not save new city "${trimmedName}": ${detail}`);
+        setStatus(
+          `Save failed — "${activeCity?.name ?? 'current city'}" remains open without changes.`,
+        );
+        return;
+      }
+
+      newCityInputEl.value = '';
+      const pieceNote =
+        selectedPieceId !== null
+          ? `Click an open grid cell to place ${getRoadBlockPiece(selectedPieceId)?.label ?? selectedPieceId}.`
+          : 'Select a piece in Road pieces to place your first road.';
+      activateCity(createdCity, `Created and opened "${createdCity.name}" · ${pieceNote}`, {
+        failureMode: 'create',
+      });
+    };
+    createCityFormEl.addEventListener('submit', onCreateCitySubmit);
+    builderCleanupListeners.push(() =>
+      createCityFormEl.removeEventListener('submit', onCreateCitySubmit),
+    );
+
+    // Event wiring: Retry loading saved cities from storage
+    const onRetryStorageClick = (): void => {
+      if (disposed || currentView !== 'city-builder') {
+        return;
+      }
+      try {
+        const loadedLibrary = openCityLibrary(storage);
+        library = loadedLibrary;
+        const cities = loadedLibrary.list();
+        const initialCity =
+          loadedLibrary.get(STARTER_CITY_ID) ?? cities[0] ?? createStarterCity();
+        clearAppError();
+        syncRecoveryButtons();
+        activateCity(
+          initialCity,
+          `Loaded saved cities · Inspecting "${initialCity.name}".`,
+          { forceRemount: true },
+        );
+      } catch (cause) {
+        const detail = formatErrorMessage(cause);
+        showAppError(
+          `Could not load saved cities from browser storage: ${detail} Existing saved data was not modified.`,
+        );
+        syncRecoveryButtons();
+      }
+    };
+    retryStorageButtonEl.addEventListener('click', onRetryStorageClick);
+    builderCleanupListeners.push(() =>
+      retryStorageButtonEl.removeEventListener('click', onRetryStorageClick),
+    );
+
+    // Event wiring: Retry failed 3D stage render
+    const onRetryStageClick = (): void => {
+      if (disposed || currentView !== 'city-builder' || activeCity === null) {
+        return;
+      }
+      if (library !== null) {
+        try {
+          const canonical = library.get(activeCity.id);
+          if (canonical) {
+            activeCity = canonical;
+          } else {
+            const cities = library.list();
+            activeCity =
+              cities.find((entry) => entry.id === STARTER_CITY_ID) ??
+              cities[0] ??
+              createStarterCity();
+          }
+        } catch (cause) {
+          transitionToStorageUnavailable(cause);
+          return;
+        }
+        clearAppError();
+      }
+      mountStageForActiveCity({
+        loadingStatus: `Retrying 3D tabletop stage for "${activeCity.name}"…`,
+        recovering: true,
+      });
+    };
+    retryStageButtonEl.addEventListener('click', onRetryStageClick);
+    builderCleanupListeners.push(() =>
+      retryStageButtonEl.removeEventListener('click', onRetryStageClick),
+    );
+
+    // Event wiring: Escape key deselects active road piece when not typing in an input/select
+    const onBuilderKeyDown = (event: KeyboardEvent): void => {
+      if (
+        disposed ||
+        event.key !== 'Escape' ||
+        selectedPieceId === null ||
+        isStageUnavailableForPlacement()
+      ) {
+        return;
+      }
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
+        return;
+      }
+      selectedPieceId = null;
+      toolbarHandle?.setSelectedPieceId(null);
+      stageHandle?.setPlacementEnabled(false);
+      setStatus(buildDefaultStatusForCurrentState());
+    };
+    builderViewEl.addEventListener('keydown', onBuilderKeyDown);
+    builderCleanupListeners.push(() =>
+      builderViewEl.removeEventListener('keydown', onBuilderKeyDown),
+    );
+
+    // Event wiring: Cross-tab browser `storage` reconciliation for real window.localStorage
+    if (usesWindowLocalStorage && typeof window !== 'undefined') {
+      const onWindowStorage = (event: StorageEvent): void => {
+        if (disposed || currentView !== 'city-builder') {
+          return;
+        }
+        if (event.storageArea !== null && event.storageArea !== window.localStorage) {
+          return;
+        }
+        if (event.key !== null && event.key !== CITY_LIBRARY_STORAGE_KEY) {
+          return;
+        }
+
+        const wasStorageUnavailable = library === null;
+        let nextLibrary: CityLibrary;
+        let cities: readonly CityDefinition[];
+        try {
+          nextLibrary = library ?? openCityLibrary(storage);
+          cities = nextLibrary.list();
+        } catch (cause) {
+          transitionToStorageUnavailable(cause);
+          return;
+        }
+
+        library = nextLibrary;
+
+        const currentOpenId = activeCity?.id ?? null;
+        const matchedOpenCity =
+          currentOpenId !== null
+            ? cities.find((entry) => entry.id === currentOpenId)
+            : undefined;
+        const targetCity =
+          matchedOpenCity ??
+          cities.find((entry) => entry.id === STARTER_CITY_ID) ??
+          cities[0] ??
+          createStarterCity();
+
+        const switchedTargetCity = matchedOpenCity === undefined;
+        const activeCityChanged =
+          wasStorageUnavailable ||
+          activeCity === null ||
+          switchedTargetCity ||
+          !areCityDefinitionsEqual(activeCity, targetCity);
+
+        activeCity = targetCity;
+        syncHeaderAndLibraryControls(cities);
+        syncRecoveryButtons();
+
+        if (!activeCityChanged) {
+          return;
+        }
+
+        if (!wasStorageUnavailable && isStageUnavailableForPlacement()) {
+          return;
+        }
+
+        if (wasStorageUnavailable) {
+          clearAppError();
+          mountStageForActiveCity({
+            loadingStatus: `Loaded saved cities · Opening "${targetCity.name}"…`,
+            readyStatus: `Synced "${targetCity.name}" (${formatBlockCount(targetCity.blocks.length)}) from browser storage.`,
+            recovering: isStageUnavailableForPlacement(),
+          });
+          return;
+        }
+
+        const syncAnnouncement = switchedTargetCity
+          ? `Opened "${targetCity.name}" (${formatBlockCount(targetCity.blocks.length)}) after saved cities changed in another tab.`
+          : `Synced "${targetCity.name}" (${formatBlockCount(targetCity.blocks.length)}) from another tab.`;
+
+        if (stageHandle === null || stageHandle.getState() !== 'ready') {
+          mountStageForActiveCity({
+            loadingStatus: `Syncing "${targetCity.name}" from another tab…`,
+            readyStatus: syncAnnouncement,
+          });
+          return;
+        }
+
+        const requestEpoch = ++cityEpoch;
+        const currentHandle = stageHandle;
+        const hadVisibleAppError = !errorAlertEl.hidden;
+
+        void currentHandle.updateCity(targetCity).then(
+          () => {
+            if (
+              disposed ||
+              requestEpoch !== cityEpoch ||
+              currentHandle !== stageHandle ||
+              isStageUnavailableForPlacement()
+            ) {
+              return;
+            }
+            if (!hadVisibleAppError) {
+              setStatus(syncAnnouncement);
+            }
+          },
+          (cause: unknown) => {
+            if (disposed || requestEpoch !== cityEpoch || currentHandle !== stageHandle) {
+              return;
+            }
+            transitionToStageUpdateFailure(currentHandle, targetCity, cause, 'switch');
+          },
+        );
+      };
+
+      window.addEventListener('storage', onWindowStorage);
+      builderCleanupListeners.push(() => window.removeEventListener('storage', onWindowStorage));
+    }
+
+    // Initialize controls, status, error alert, and Stage for initial visit
+    syncHeaderAndLibraryControls();
+    if (initialStorageError !== null) {
+      showAppError(
+        `Could not load saved cities from browser storage: ${initialStorageError} Existing saved data was not modified.`,
+      );
+    }
+    setStatus(buildDefaultStatusForCurrentState());
+
+    return mountStageForActiveCity();
   }
 
   const onOpenClick = (): void => {
@@ -129,7 +1097,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       return;
     }
     disposed = true;
+    cityEpoch += 1;
     openButtonEl.removeEventListener('click', onOpenClick);
+    for (const remove of builderCleanupListeners) {
+      remove();
+    }
+    builderCleanupListeners.length = 0;
+    toolbarHandle?.dispose();
+    toolbarHandle = null;
     stageHandle?.dispose();
     stageHandle = null;
   }
@@ -141,6 +1116,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     },
     getStage(): CityStageHandle | null {
       return stageHandle;
+    },
+    getActiveCity(): CityDefinition | null {
+      return activeCity;
+    },
+    getSelectedPieceId(): DrivableRoadBlockPieceId | null {
+      return selectedPieceId;
     },
     openCityBuilder,
     dispose,

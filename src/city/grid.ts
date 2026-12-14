@@ -1,8 +1,10 @@
 import {
   BLOCK_ROTATIONS,
   CARDINAL_DIRECTIONS,
+  DEFAULT_BLOCK_ROTATION,
   GRID_CELL_SIZE,
   getRoadBlockPiece,
+  isDrivableRoadBlockPieceId,
   type BlockRotation,
   type CardinalDirection,
   type RoadBlockPieceId,
@@ -61,7 +63,21 @@ export function sameGridCoord(a: GridCoord, b: GridCoord): boolean {
 }
 
 export function isIntegerGridCoord(coord: GridCoord): boolean {
-  return Number.isInteger(coord.x) && Number.isInteger(coord.z);
+  return (
+    typeof coord === 'object' &&
+    coord !== null &&
+    typeof coord.x === 'number' &&
+    typeof coord.z === 'number' &&
+    Number.isInteger(coord.x) &&
+    Number.isInteger(coord.z)
+  );
+}
+
+export function normalizeGridCoord(coord: GridCoord): GridCoord {
+  return {
+    x: Object.is(coord.x, -0) ? 0 : coord.x,
+    z: Object.is(coord.z, -0) ? 0 : coord.z,
+  };
 }
 
 export function isValidBlockRotation(value: number): value is BlockRotation {
@@ -187,6 +203,50 @@ export function isOccupiedRoadCell(
   coord: GridCoord,
 ): boolean {
   return isDrivableBlock(getBlockAt(blocks, coord));
+}
+
+export function canPlaceRoadBlockAt(
+  blocks: readonly PlacedRoadBlock[],
+  pieceId: string,
+  coord: GridCoord,
+): boolean {
+  if (!isIntegerGridCoord(coord)) {
+    return false;
+  }
+  if (!isDrivableRoadBlockPieceId(pieceId)) {
+    return false;
+  }
+  return getBlockAt(blocks, coord) === undefined;
+}
+
+export function placeRoadBlockAt(
+  blocks: readonly PlacedRoadBlock[],
+  pieceId: RoadBlockPieceId,
+  coord: GridCoord,
+): readonly PlacedRoadBlock[] | undefined {
+  if (!isIntegerGridCoord(coord)) {
+    return undefined;
+  }
+  if (!isDrivableRoadBlockPieceId(pieceId)) {
+    return undefined;
+  }
+  if (getBlockAt(blocks, coord) !== undefined) {
+    return undefined;
+  }
+  const normalized = normalizeGridCoord(coord);
+  const nextBlocks = blocks.map((block) => ({
+    x: Object.is(block.x, -0) ? 0 : block.x,
+    z: Object.is(block.z, -0) ? 0 : block.z,
+    pieceId: block.pieceId,
+    rotation: block.rotation,
+  }));
+  nextBlocks.push({
+    x: normalized.x,
+    z: normalized.z,
+    pieceId,
+    rotation: DEFAULT_BLOCK_ROTATION,
+  });
+  return nextBlocks;
 }
 
 export function getGridBounds(blocks: readonly PlacedRoadBlock[]): GridBounds | null {

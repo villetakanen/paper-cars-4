@@ -44,9 +44,11 @@ export type CardinalDirection = 'north' | 'east' | 'south' | 'west';
  */
 export type BlockRotation = 0 | 90 | 180 | 270;
 
+export const DEFAULT_BLOCK_ROTATION: BlockRotation = 0;
+
 export type RoadBlockCategory = 'road' | 'scenery';
 
-export type RoadBlockPieceId =
+export type DrivableRoadBlockPieceId =
   | 'pavement-road'
   | 'pavement-road-corner'
   | 'pavement-road-junction'
@@ -58,10 +60,14 @@ export type RoadBlockPieceId =
   | 'grass-road-corner'
   | 'grass-road-junction'
   | 'grass-road-transition'
-  | 'tunnel-open'
+  | 'tunnel-open';
+
+export type SceneryBlockPieceId =
   | 'terrain-grass'
   | 'terrain-grass-block'
   | 'terrain-sand-block';
+
+export type RoadBlockPieceId = DrivableRoadBlockPieceId | SceneryBlockPieceId;
 
 export interface BoundingBox3D {
   readonly min: readonly [number, number, number];
@@ -218,4 +224,9 @@ export function isRoadBlockPieceId(value: string): value is RoadBlockPieceId {
 
 export function getRoadBlockPiece(pieceId: string): RoadBlockPieceDefinition | undefined {
   return isRoadBlockPieceId(pieceId) ? ROAD_BLOCK_CATALOG[pieceId] : undefined;
+}
+
+export function isDrivableRoadBlockPieceId(value: string): value is DrivableRoadBlockPieceId {
+  const piece = getRoadBlockPiece(value);
+  return Boolean(piece?.drivable);
 }

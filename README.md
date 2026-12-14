@@ -1,7 +1,7 @@
 ---
 generated:
   by: google-ai-ultra/gemini-4-carbon
-  at: "2026-12-14T14:29:04Z"
+  at: "2026-12-14T16:23:00Z"
 verified: []
 ---
 
@@ -27,7 +27,9 @@ If Playwright's Chromium browser binary is not already installed on your machine
 npx playwright install chromium
 ```
 
-## Launch & Manually Confirm a Clean Session
+## Launch & Manual Verification
+
+### 1. Clean Launch & Starter Checkpoint Verification
 
 1. Start the local Vite development server:
 
@@ -36,12 +38,21 @@ npx playwright install chromium
    ```
 
 2. Open the printed local URL (typically `http://localhost:5173/`) in a **new private/incognito window** (or clear site storage for the origin in DevTools → Application → Storage) so no prior browser storage exists.
-3. Confirm the minimal entry screen appears and click **Open City Builder**.
-4. Verify the read-only City Builder **Stage** renders **Paper Harbor Commons** from `createStarterCity()`:
-   - Recognizable 7×7 miniature tabletop streets, intersections, parkside boulevard, building blocks, and covered tunnel from Kenney's Road Block Kit (CC0).
+3. Confirm the entry screen appears and click **Open City Builder**.
+4. Verify **Paper Harbor Commons** (`Race-ready · 49 blocks`) opens immediately on the 3D tabletop **Stage**:
+   - 7×7 miniature streets, intersections, parkside boulevard, building blocks, and covered underpass from Kenney's Road Block Kit (CC0).
    - Clearly distinguishable **Start / Finish** (`S/F` checkered gantry at `(-1, 3)`), **ordered Route Checkpoints** (`1` at `(-3, 1)`, `2` at `(-1, -3)`, `3` at `(3, -1)`, `4` at `(0, 1)`), and **Repair Slots** (`+ PIT` at `(2, 3)` and `(0, -1)`), paired with the **Course Legend**.
-   - Resize the browser window between wide and narrow aspect ratios to confirm the tabletop framing and marker callouts adapt cleanly.
-   - Check DevTools → Application → Local Storage to confirm `localStorage` remains empty.
+   - Check DevTools → Application → Local Storage to confirm `localStorage` remains empty while simply inspecting the unmodified starter city.
+
+### 2. Independent Saved Cities & In-Place Auto-Save
+
+1. Type a name in **New city name** (for example `Harbor Loop`) and click **Create city** to open a blank tabletop city.
+2. Select road blocks in the **Road pieces** toolbar (such as **Urban Straight Road**, **Urban Road Corner**, or **Urban T-Junction**) and click open snapped grid cells on the **Stage** to build streets; click **Deselect** (or click the active piece button again) to hide the snapping grid and inspect the tabletop.
+3. Create a second city (for example `Parkway Sprint`) and place a different road arrangement.
+4. Use **Saved cities** to switch between `Harbor Loop`, `Parkway Sprint`, and **Paper Harbor Commons**:
+   - Confirm each city opens its own independent street layout.
+   - Select a road piece on **Paper Harbor Commons** and place a road block on an open perimeter cell (for example `(0, 4)`), confirming the block count updates in place without creating a duplicate saved-city option and all starter markers (`S/F`, checkpoints `1`–`4`, and both `+ PIT` bays) remain intact.
+5. Reload the browser tab, click **Open City Builder**, and switch through **Saved cities** to confirm all edits to **Paper Harbor Commons** and your custom cities persisted across sessions under `paper-cars-4.saved-cities`.
 
 ## Verification & Build Commands
 
