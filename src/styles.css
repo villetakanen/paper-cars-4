@@ -395,6 +395,10 @@ body {
   font-size: 0.65rem;
 }
 
+.road-toolbar__marker-icon--route-checkpoint {
+  background: #1d4ed8;
+}
+
 .road-toolbar__marker-icon--repair-slot {
   background: #14633a;
 }
