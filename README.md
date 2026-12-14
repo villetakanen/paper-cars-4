@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-14T19:03:09Z"
+  at: "2026-12-14T19:19:49Z"
 verified: []
 ---
 
@@ -61,9 +61,9 @@ npx playwright install chromium
 3. Select **Route checkpoint** and click two distinct unmarked road tiles. Their badges show the next two numbers in click order. Existing checkpoints keep their numbers; there is no reorder or remove control.
 4. Reload and reopen the city. Confirm the marker locations and checkpoint numbers are unchanged. A city without Start / Finish, at least one route checkpoint, or at least one repair slot remains a draft even when saved.
 
-### 4. Mode 2 receiver preview
+### 4. Race the starter or a saved city
 
-Add `?race-preview` to the launch URL to try the standalone two-player race on the starter. Player 1 uses **WASD** and Player 2 uses the **arrow keys**. Each player drives through the numbered checkpoints in order and returns to **Start / Finish**. **Leave race** returns to the launch view. This preview does not edit saved cities; the normal City Builder race action is tracked in [#5](https://github.com/villetakanen/paper-cars-4/issues/5).
+Choose **Race starter city** from launch, or open a race-ready saved city in City Builder and choose **Race this city**. Player 1 uses **WASD**, and Player 2 uses the **arrow keys**. Clear the numbered checkpoints in order and return to **Start / Finish**. **Leave race** returns to where you started without changing saved data. Trying to race a draft shows why it is not ready instead of starting another city.
 
 ## Verification & Build Commands
 

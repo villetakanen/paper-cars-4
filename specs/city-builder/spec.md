@@ -1,10 +1,8 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:36:01Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-14T12:52:00.942Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-14T19:19:49Z"
+verified: []
 ---
 
 # City builder
@@ -16,6 +14,8 @@ Paper Cars 4 pairs city construction with open-city racing: players build miniat
 ## Blueprint
 
 Players can switch into City builder to create a new city or open and edit a saved city's layout and race markers, and hand off a race-ready city definition—its placed road blocks, Start / Finish checkpoint, ordered route checkpoints, and repair slots—to [Mode 2 split-screen racing](../mode-2/spec.md).
+
+The launch view offers **Race starter city** and **Open City Builder** on a clean profile without requiring a save. The race shortcut uses the current starter entry, including saved edits. **Race this city** uses the saved snapshot of the city open in City Builder. Both race actions use the existing grid and marker prerequisites. An unavailable or unready city does not start a race, select another city, or change saved data; the current view explains why. Leaving a race returns to the view it started from, with the same city reopened when leaving back to City Builder.
 
 City builder (Mode 1) composes five child capabilities:
 
@@ -37,8 +37,21 @@ City builder (Mode 1) composes five child capabilities:
 ```gherkin
 Feature: City builder
 
+  Scenario: Choose starter racing or editing on a clean profile
+    Given the game has no saved city data
+    When the player chooses Race starter city
+    Then a playable race starts on the preloaded starter city without creating a save
+    When the player leaves the race and chooses Open City Builder
+    Then the same starter city opens for editing
+
   Scenario: Hand off a race-ready city to Mode 2 racing
     Given a player has built or edited a race-ready city with modular road blocks, a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot
     When the player enters Mode 2 racing with that city
-    Then Mode 2 receives the city's placed road blocks, Start / Finish checkpoint, ordered route checkpoint sequence, and Repair slot
+    Then Mode 2 receives the city's placed road blocks, Start / Finish checkpoint, ordered route checkpoint sequence, and Repair slots
+
+  Scenario: Keep a draft intact when attempting race entry
+    Given the open saved city has no repair slot
+    When the player chooses Race this city
+    Then no race starts and no other city is substituted
+    And the city's saved streets and markers are unchanged
 ```

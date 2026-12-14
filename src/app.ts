@@ -8,12 +8,14 @@ import {
   getRoadBlockPiece,
   hasMarkerPrerequisites,
   openCityLibrary,
+  validateCityMarkerPrerequisites,
   type CityDefinition,
   type CityLibrary,
   type CityLibraryStorage,
   type DrivableRoadBlockPieceId,
   type GridCoord,
 } from './city/index.js';
+import type { Mode2Handle } from './mode2/mountMode2.js';
 import {
   createRoadPiecesToolbar,
   isMarkerTool,
@@ -27,7 +29,8 @@ import {
   type MountCityStageOptions,
 } from './stage/index.js';
 
-export type AppView = 'entry' | 'city-builder';
+export type AppView = 'entry' | 'city-builder' | 'race';
+type RaceOrigin = Exclude<AppView, 'race'>;
 
 export interface MountAppOptions extends MountCityStageOptions {
   /**
@@ -203,15 +206,27 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   const summaryEl = document.createElement('p');
   summaryEl.className = 'entry-card__summary';
   summaryEl.textContent =
-    'Inspect and edit the preloaded miniature starter city streets, Start / Finish line, numbered route checkpoints, and pit repair slots — or create and auto-save new tabletop cities.';
+    'Race the starter city in two-player split-screen, or open City Builder to create and race your own course.';
 
   const openButtonEl = document.createElement('button');
   openButtonEl.type = 'button';
-  openButtonEl.className = 'entry-card__button';
+  openButtonEl.className = 'entry-card__button entry-card__button--secondary';
   openButtonEl.dataset.testid = 'open-city-builder';
   openButtonEl.textContent = 'Open City Builder';
 
-  cardEl.append(eyebrowEl, titleEl, summaryEl, openButtonEl);
+  const raceStarterButtonEl = document.createElement('button');
+  raceStarterButtonEl.type = 'button';
+  raceStarterButtonEl.className = 'entry-card__button';
+  raceStarterButtonEl.textContent = 'Race starter city';
+
+  const entryActionsEl = document.createElement('div');
+  entryActionsEl.className = 'entry-card__actions';
+  entryActionsEl.append(raceStarterButtonEl, openButtonEl);
+  const entryAlertEl = document.createElement('p');
+  entryAlertEl.className = 'entry-card__alert';
+  entryAlertEl.setAttribute('role', 'alert');
+  entryAlertEl.hidden = true;
+  cardEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryAlertEl);
   entryEl.append(cardEl);
   appEl.append(entryEl);
   root.replaceChildren(appEl);
@@ -228,6 +243,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     handle?.setPlacementMode(mode);
   }
   let stageHandle: CityStageHandle | null = null;
+  let mode2Handle: Mode2Handle | null = null;
   let toolbarHandle: RoadPiecesToolbarHandle | null = null;
   let stageUpdateFailed = false;
   let stageRecovering = false;
@@ -236,7 +252,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
   const builderCleanupListeners: Array<() => void> = [];
 
-  function openCityBuilder(): CityStageHandle {
+  function openCityBuilder(returnCity?: CityDefinition): CityStageHandle {
     if (stageHandle) {
       return stageHandle;
     }
@@ -245,10 +261,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     try {
       library = openCityLibrary(storage);
       const savedCities = library.list();
-      activeCity = library.get(STARTER_CITY_ID) ?? savedCities[0] ?? createStarterCity();
+      activeCity = savedCities.find((city) => city.id === (returnCity?.id ?? STARTER_CITY_ID))
+        ?? savedCities.find((city) => city.id === STARTER_CITY_ID) ?? savedCities[0] ?? createStarterCity();
     } catch (cause) {
       library = null;
-      activeCity = createStarterCity();
+      activeCity = returnCity ?? createStarterCity();
       initialStorageError = formatErrorMessage(cause);
     }
 
@@ -338,7 +355,19 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     newCityInputRowEl.append(newCityInputEl, createCityButtonEl);
     createCityFormEl.append(newCityLabelEl, newCityInputRowEl);
 
-    libraryControlsEl.append(savedCitiesFieldEl, createCityFormEl);
+    const raceCityButtonEl = document.createElement('button');
+    raceCityButtonEl.type = 'button';
+    raceCityButtonEl.className = 'city-create-button city-race-button';
+    raceCityButtonEl.textContent = 'Race this city';
+    const onRaceCityClick = (): void => {
+      if (activeCity === null) return;
+      clearAppError();
+      void startRace('city-builder', activeCity.id, raceCityButtonEl, showAppError);
+    };
+    raceCityButtonEl.addEventListener('click', onRaceCityClick);
+    builderCleanupListeners.push(() => raceCityButtonEl.removeEventListener('click', onRaceCityClick));
+
+    libraryControlsEl.append(savedCitiesFieldEl, createCityFormEl, raceCityButtonEl);
     headerEl.append(identityEl, libraryControlsEl);
 
     // 2. Road Pieces Toolbar + Status / Error Feedback Bar
@@ -1092,22 +1121,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     return mountStageForActiveCity();
   }
 
-  const onOpenClick = (): void => {
-    if (disposed) {
-      return;
-    }
-    openCityBuilder();
-  };
-
-  openButtonEl.addEventListener('click', onOpenClick);
-
-  function dispose(): void {
-    if (disposed) {
-      return;
-    }
-    disposed = true;
+  function teardownBuilder(): void {
     cityEpoch += 1;
-    openButtonEl.removeEventListener('click', onOpenClick);
     for (const remove of builderCleanupListeners) {
       remove();
     }
@@ -1116,6 +1131,81 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     toolbarHandle = null;
     stageHandle?.dispose();
     stageHandle = null;
+    stageRecovering = false;
+    stageUpdateFailed = false;
+    selectedTool = null;
+  }
+
+  function readRaceCity(id: string): CityDefinition {
+    const city = openCityLibrary(storage).get(id);
+    if (!city) throw new Error('The requested city is no longer available.');
+    const readiness = validateCityMarkerPrerequisites(city);
+    if (!readiness.valid) {
+      throw new Error(`“${city.name}” is not race-ready. ${readiness.errors.map((error) => error.message).join(' ')}`);
+    }
+    return city;
+  }
+
+  async function startRace(
+    origin: RaceOrigin,
+    cityId: string,
+    button: HTMLButtonElement,
+    reportError: (message: string) => void,
+  ): Promise<void> {
+    if (disposed || currentView !== origin || button.disabled) return;
+    button.disabled = true;
+    try {
+      readRaceCity(cityId);
+      const { mountMode2 } = await import('./mode2/mountMode2.js');
+      if (disposed || currentView !== origin || (origin === 'city-builder' && activeCity?.id !== cityId)) return;
+      // Resolve the current saved snapshot again after loading Mode 2 instead of racing a stale draft.
+      const city = readRaceCity(cityId);
+      mode2Handle = mountMode2(appEl, city, {
+        assetBaseUrl: options.assetBaseUrl,
+        onLeave: () => {
+          mode2Handle = null;
+          if (disposed) return;
+          if (origin === 'city-builder') {
+            openCityBuilder(city);
+          } else {
+            currentView = 'entry';
+            appEl.dataset.view = 'entry';
+            appEl.replaceChildren(entryEl);
+            raceStarterButtonEl.focus();
+          }
+        },
+      });
+      if (origin === 'city-builder') teardownBuilder();
+      currentView = 'race';
+      appEl.dataset.view = 'race';
+    } catch (cause) {
+      if (!disposed && currentView === origin) reportError(`Cannot start race: ${formatErrorMessage(cause)}`);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  const onOpenClick = (): void => {
+    if (!disposed && currentView === 'entry') openCityBuilder();
+  };
+  const onRaceStarterClick = (): void => {
+    entryAlertEl.hidden = true;
+    void startRace('entry', STARTER_CITY_ID, raceStarterButtonEl, (message) => {
+      entryAlertEl.textContent = message;
+      entryAlertEl.hidden = false;
+    });
+  };
+  openButtonEl.addEventListener('click', onOpenClick);
+  raceStarterButtonEl.addEventListener('click', onRaceStarterClick);
+
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    openButtonEl.removeEventListener('click', onOpenClick);
+    raceStarterButtonEl.removeEventListener('click', onRaceStarterClick);
+    teardownBuilder();
+    mode2Handle?.dispose();
+    mode2Handle = null;
   }
 
   return {

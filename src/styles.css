@@ -114,7 +114,24 @@ body {
     background-color 120ms ease;
 }
 
-.entry-card__button:hover {
+.entry-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.entry-card__actions .entry-card__button {
+  flex: 1 1 150px;
+  padding-inline: 12px;
+}
+
+.entry-card__alert {
+  margin: 16px 0 0;
+  color: #921810;
+  font-weight: 700;
+}
+
+.entry-card__button:hover:not(:disabled) {
   background: #b91c1c;
   transform: translate(-1px, -1px);
   box-shadow: 4px 4px 0 #1c1917;
@@ -123,6 +140,20 @@ body {
 .entry-card__button:active {
   transform: translate(2px, 2px);
   box-shadow: 1px 1px 0 #1c1917;
+}
+
+.entry-card__button--secondary {
+  background: #fff8e9;
+  color: #292524;
+}
+
+.entry-card__button--secondary:hover:not(:disabled) {
+  background: #f0dfc2;
+}
+
+.entry-card__button:disabled {
+  opacity: 0.65;
+  cursor: wait;
 }
 
 .entry-card__button:focus-visible {
@@ -306,6 +337,14 @@ body {
 
 .city-create-button:hover:not(:disabled) {
   background: #1e40af;
+}
+
+.city-race-button {
+  background: #b3261f;
+}
+
+.city-race-button:hover:not(:disabled) {
+  background: #922018;
 }
 
 .city-create-button:active:not(:disabled) {
