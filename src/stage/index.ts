@@ -1,7 +1,12 @@
 export {
   computeTabletopCameraFrame,
+  computeWorkingGridBounds,
   getTabletopPlinthBounds,
+  projectGridCellToViewport,
+  projectWorldPointToViewport,
   resolveAssetUrl,
+  snapWorldPointToGridCell,
+  type StageProjectionContext,
   type TabletopCameraFrame,
   type TabletopPlinthBounds,
 } from './assets.js';

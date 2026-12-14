@@ -1,0 +1,772 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import {
+  GRID_CELL_SIZE,
+  STARTER_CITY,
+  createStarterCity,
+  type CityDefinition,
+  type GridCoord,
+} from '../city/index.js';
+import {
+  mountCityStage,
+  projectGridCellToViewport,
+  projectWorldPointToViewport,
+  type CityStageHandle,
+} from './index.js';
+
+function createEmptyCity(id: string = 'new-city-1', name: string = 'Blank Harbor'): CityDefinition {
+  return {
+    id,
+    name,
+    cellSize: GRID_CELL_SIZE,
+    blocks: [],
+    markers: {
+      startFinish: null,
+      routeCheckpoints: [],
+      repairSlots: [],
+    },
+  };
+}
+
+function readCentralPixelHash(gl: WebGLRenderingContext | WebGL2RenderingContext): {
+  readonly distinctBuckets: number;
+  readonly lightPaperPixels: number;
+  readonly checksum: number;
+} {
+  const width = gl.drawingBufferWidth;
+  const height = gl.drawingBufferHeight;
+  const rx = Math.floor(width * 0.25);
+  const ry = Math.floor(height * 0.22);
+  const rw = Math.max(1, Math.floor(width * 0.5));
+  const rh = Math.max(1, Math.floor(height * 0.55));
+
+  const buf = new Uint8Array(rw * rh * 4);
+  gl.readPixels(rx, ry, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+
+  const buckets = new Set<number>();
+  let lightPaperPixels = 0;
+  let checksum = 0;
+
+  for (let y = 0; y < rh; y += 2) {
+    for (let x = 0; x < rw; x += 2) {
+      const idx = (y * rw + x) * 4;
+      const r = buf[idx] ?? 0;
+      const g = buf[idx + 1] ?? 0;
+      const b = buf[idx + 2] ?? 0;
+      const bucket = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      buckets.add(bucket);
+      // Free-cell snap pads (#f7efe1) render noticeably brighter than the kraft mat (#dcc39c).
+      if (r > 234 && g > 224 && b > 206) {
+        lightPaperPixels += 1;
+      }
+      checksum = (checksum * 31 + r + (g << 2) + (b << 4)) >>> 0;
+    }
+  }
+
+  return {
+    distinctBuckets: buckets.size,
+    lightPaperPixels,
+    checksum,
+  };
+}
+
+describe('Stage grid targeting, placement overlay, & prompt city updates', () => {
+  let hostEl: HTMLDivElement;
+  let stage: CityStageHandle | null = null;
+
+  beforeEach(async () => {
+    await page.viewport(1280, 800);
+    hostEl = document.createElement('div');
+    hostEl.style.width = '100%';
+    hostEl.style.height = '680px';
+    hostEl.style.display = 'flex';
+    document.body.append(hostEl);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    stage?.dispose();
+    stage = null;
+    hostEl.remove();
+  });
+
+  it('renders an empty new city without grid in inspect mode, reveals a usable snapping grid when placement is enabled, and maps clicks to integer coordinates', async () => {
+    const targeted: GridCoord[] = [];
+    const emptyCity = createEmptyCity();
+
+    stage = mountCityStage(hostEl, emptyCity, {
+      preserveDrawingBuffer: true,
+      onTargetCell: (coord) => {
+        targeted.push(coord);
+      },
+    });
+
+    const inspectSnapshot = await stage.waitForReady();
+    expect(inspectSnapshot.state).toBe('ready');
+    expect(inspectSnapshot.cityId).toBe(emptyCity.id);
+    expect(inspectSnapshot.renderedBlockCount).toBe(0);
+    expect(inspectSnapshot.renderedMarkerCount).toBe(0);
+    expect(stage.element.dataset.placementEnabled).toBe('false');
+
+    const placementOverlay = page.getByTestId('stage-placement-overlay').element() as HTMLElement;
+    expect(placementOverlay.hidden).toBe(true);
+
+    const gl = (stage.canvas.getContext('webgl2') ?? stage.canvas.getContext('webgl'))!;
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    const inspectPixels = readCentralPixelHash(gl);
+
+    // Clicking the tabletop in inspect mode must not fire onTargetCell.
+    const canvasLocator = page.getByTestId('city-stage-canvas');
+    const originInspectPt = projectGridCellToViewport(inspectSnapshot, { x: 0, z: 0 });
+    await canvasLocator.click({ position: originInspectPt });
+    expect(targeted).toEqual([]);
+
+    // Enabling placement mode reveals the snapping grid overlay on the WebGL tabletop.
+    stage.setPlacementEnabled(true);
+    expect(stage.element.dataset.placementEnabled).toBe('true');
+    expect(placementOverlay.hidden).toBe(false);
+
+    const placementPixels = readCentralPixelHash(gl);
+    expect(placementPixels.checksum).not.toBe(inspectPixels.checksum);
+    expect(placementPixels.lightPaperPixels).toBeGreaterThan(inspectPixels.lightPaperPixels + 150);
+
+    // Click center, negative/positive corners, and interior cells on the 7x7 [-3..3] grid.
+    const activeSnapshot = stage.getSnapshot();
+    const expectedTargets: GridCoord[] = [
+      { x: 0, z: 0 },
+      { x: -3, z: -3 },
+      { x: 3, z: 3 },
+      { x: 2, z: -1 },
+      { x: -2, z: 3 },
+    ];
+
+    for (const coord of expectedTargets) {
+      const clickPos = projectGridCellToViewport(activeSnapshot, coord);
+      await canvasLocator.click({ position: clickPos });
+    }
+    expect(targeted).toEqual(expectedTargets);
+
+    // Disabling placement mode hides the grid overlay and restores clean inspect-mode pixels.
+    stage.setPlacementEnabled(false);
+    expect(stage.element.dataset.placementEnabled).toBe('false');
+    expect(placementOverlay.hidden).toBe(true);
+    const restoredInspectPixels = readCentralPixelHash(gl);
+    expect(restoredInspectPixels.checksum).toBe(inspectPixels.checksum);
+
+    await canvasLocator.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), { x: 1, z: 1 }),
+    });
+    expect(targeted).toHaveLength(expectedTargets.length);
+  });
+
+  it('updates canonical city layouts promptly in place without remounting Stage and expands working bounds beyond outer roads', async () => {
+    const targeted: GridCoord[] = [];
+    let currentCity = createEmptyCity('growing-city', 'Growing Commons');
+
+    stage = mountCityStage(hostEl, currentCity, {
+      preserveDrawingBuffer: true,
+      onTargetCell: (coord) => {
+        targeted.push(coord);
+      },
+    });
+    await stage.waitForReady();
+    stage.setPlacementEnabled(true);
+
+    const initialCanvas = stage.canvas;
+    const initialGl = stage.canvas.getContext('webgl2') ?? stage.canvas.getContext('webgl');
+    const canvasLocator = page.getByTestId('city-stage-canvas');
+
+    expect(stage.element.dataset.gridBounds).toBe('-3,3,-3,3');
+
+    // Step-by-step build eastward from (0, 0) out past the initial x = 3 border to (4, 0).
+    const sequence: GridCoord[] = [
+      { x: 0, z: 0 },
+      { x: 2, z: 0 },
+      { x: 3, z: 0 },
+      { x: 4, z: 0 },
+    ];
+
+    for (let step = 0; step < sequence.length; step += 1) {
+      const targetCoord = sequence[step]!;
+      const pt = projectGridCellToViewport(stage.getSnapshot(), targetCoord);
+      await canvasLocator.click({ position: pt });
+      expect(targeted[targeted.length - 1]).toEqual(targetCoord);
+
+      currentCity = {
+        ...currentCity,
+        blocks: [
+          ...currentCity.blocks,
+          {
+            x: targetCoord.x,
+            z: targetCoord.z,
+            pieceId: step % 2 === 0 ? 'pavement-road' : 'pavement-road-crossing',
+            rotation: 90,
+          },
+        ],
+      };
+
+      await stage.updateCity(currentCity);
+
+      const snap = stage.getSnapshot();
+      expect(stage.canvas).toBe(initialCanvas);
+      expect(stage.canvas.getContext('webgl2') ?? stage.canvas.getContext('webgl')).toBe(initialGl);
+      expect(snap.renderedBlockCount).toBe(step + 1);
+      expect(stage.element.dataset.renderedBlocks).toBe(String(step + 1));
+      expect(snap.blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId }))).toEqual(
+        currentCity.blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId })),
+      );
+    }
+
+    // Working grid expanded east to x = 5 after placing at x = 4, while keeping west anchored at -3.
+    expect(stage.element.dataset.gridBounds).toBe('-3,5,-3,3');
+
+    // Clicking already-occupied cells must not emit duplicate writes.
+    const countBeforeOccupiedClick = targeted.length;
+    await canvasLocator.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }),
+    });
+    await canvasLocator.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), { x: 4, z: 0 }),
+    });
+    expect(targeted).toHaveLength(countBeforeOccupiedClick);
+    expect(stage.element.dataset.targetStatus).toBe('occupied');
+
+    // Newly exposed eastern extension cell (5, 0) is immediately targetable!
+    await canvasLocator.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), { x: 5, z: 0 }),
+    });
+    expect(targeted[targeted.length - 1]).toEqual({ x: 5, z: 0 });
+
+    // Placing at (5, 0) extends east to x = 6 while keeping default west columns (-3..-1) intact (no shrink/jump).
+    currentCity = {
+      ...currentCity,
+      blocks: [
+        ...currentCity.blocks,
+        { x: 5, z: 0, pieceId: 'pavement-road', rotation: 90 },
+      ],
+    };
+    await stage.updateCity(currentCity);
+    expect(stage.element.dataset.gridBounds).toBe('-3,6,-3,3');
+
+    await canvasLocator.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), { x: -3, z: 0 }),
+    });
+    await canvasLocator.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), { x: 6, z: 0 }),
+    });
+    expect(targeted.slice(-2)).toEqual([
+      { x: -3, z: 0 },
+      { x: 6, z: 0 },
+    ]);
+  });
+
+  it('preserves starter city markers while extending perimeter roads and blocks off-grid, occupied, 3D-occluded, and DOM-occluded clicks', async () => {
+    const targeted: GridCoord[] = [];
+    const starter = createStarterCity();
+
+    stage = mountCityStage(hostEl, starter, {
+      preserveDrawingBuffer: true,
+      onTargetCell: (coord) => {
+        targeted.push(coord);
+      },
+    });
+
+    await stage.waitForReady();
+    stage.setPlacementEnabled(true);
+
+    // 7x7 starter city exposes a 9x9 [-4..4] x [-4..4] working grid in placement mode.
+    expect(stage.element.dataset.gridBounds).toBe('-4,4,-4,4');
+    const canvasLocator = page.getByTestId('city-stage-canvas');
+    const snapBefore = stage.getSnapshot();
+    expect(snapBefore.renderedBlockCount).toBe(49);
+    expect(snapBefore.renderedMarkerCount).toBe(7);
+
+    // 1. Off-grid background corner clicks must not write.
+    await canvasLocator.click({ position: { x: 8, y: 8 } });
+    await canvasLocator.click({ position: { x: snapBefore.viewport.width - 8, y: 8 } });
+    expect(targeted).toEqual([]);
+
+    // 2. Occupied road, building, and marker cells must not write.
+    await canvasLocator.click({
+      position: projectGridCellToViewport(snapBefore, { x: 0, z: 0 }),
+    });
+    await canvasLocator.click({
+      position: projectGridCellToViewport(snapBefore, STARTER_CITY.markers.startFinish!),
+    });
+    expect(targeted).toEqual([]);
+
+    // 3. DOM surface occlusion: a floating UI toolbar/button positioned over free cell (4, 0)
+    // must prevent Stage from treating clicks at those coordinates as grid placements.
+    const freeEastPt = projectGridCellToViewport(snapBefore, { x: 4, z: 0 });
+    const canvasRect = stage.canvas.getBoundingClientRect();
+    const floatingUi = document.createElement('button');
+    floatingUi.type = 'button';
+    floatingUi.textContent = 'Floating Toolbar Control';
+    Object.assign(floatingUi.style, {
+      position: 'fixed',
+      left: `${Math.round(canvasRect.left + freeEastPt.x - 24)}px`,
+      top: `${Math.round(canvasRect.top + freeEastPt.y - 16)}px`,
+      width: '48px',
+      height: '32px',
+      zIndex: '50',
+    });
+    document.body.append(floatingUi);
+
+    // Dispatch click directly with the occluded client coordinates on canvas to verify elementFromPoint guard.
+    stage.canvas.dispatchEvent(
+      new MouseEvent('click', {
+        bubbles: true,
+        button: 0,
+        clientX: canvasRect.left + freeEastPt.x,
+        clientY: canvasRect.top + freeEastPt.y,
+      }),
+    );
+    expect(targeted).toEqual([]);
+    floatingUi.remove();
+
+    // Once unoccluded, clicking free perimeter cell (4, 0) targets { x: 4, z: 0 } cleanly.
+    await canvasLocator.click({ position: freeEastPt });
+    expect(targeted).toEqual([{ x: 4, z: 0 }]);
+
+    // Update starter city with a tall building block at (4, 0) and verify all 7 starter markers remain intact.
+    const extendedStarter: CityDefinition = {
+      ...starter,
+      blocks: [
+        ...starter.blocks,
+        { x: 4, z: 0, pieceId: 'terrain-sand-block', rotation: 0 },
+      ],
+    };
+    await stage.updateCity(extendedStarter);
+
+    const snapAfterExtend = stage.getSnapshot();
+    expect(snapAfterExtend.renderedBlockCount).toBe(50);
+    expect(snapAfterExtend.renderedMarkerCount).toBe(7);
+    expect(page.getByTestId('stage-marker').elements()).toHaveLength(7);
+
+    // 4. 3D mesh surface occlusion:
+    // Cell (4, 0) now holds a tall 0.55-unit building block, and cell (4, -1) directly north of it is FREE.
+    // A ray aimed at ground point (4, 0, -0.78) (inside free cell (4, -1)) passes through the upper roof
+    // of the building at (4, 0) (at z = -0.5, ray height ~0.38 < 0.55), so 3D occlusion must block it!
+    const occludedBehindBuildingPt = projectWorldPointToViewport(snapAfterExtend, {
+      x: 4,
+      y: 0,
+      z: -0.78,
+    });
+    await canvasLocator.click({ position: occludedBehindBuildingPt });
+    expect(targeted).toEqual([{ x: 4, z: 0 }]);
+
+    // Clicking the visible center of free cell (4, -1) clears the roof (height ~0.68 > 0.55) and succeeds!
+    const visibleNorthCenterPt = projectGridCellToViewport(snapAfterExtend, { x: 4, z: -1 });
+    await canvasLocator.click({ position: visibleNorthCenterPt });
+    expect(targeted).toEqual([
+      { x: 4, z: 0 },
+      { x: 4, z: -1 },
+    ]);
+  });
+
+  it('ignores clicks while busy loading assets and converges on the latest canonical layout across rapid out-of-order updates', async () => {
+    const originalLoadAsync = GLTFLoader.prototype.loadAsync;
+    const targeted: GridCoord[] = [];
+    const baseEmpty = createEmptyCity('rapid-city', 'Rapid Junction');
+
+    stage = mountCityStage(hostEl, baseEmpty, {
+      preserveDrawingBuffer: true,
+      onTargetCell: (coord) => {
+        targeted.push(coord);
+      },
+    });
+    await stage.waitForReady();
+    stage.setPlacementEnabled(true);
+
+    const gatesByPiece = new Map<string, () => void>();
+    const trackedBitmaps: ImageBitmap[] = [];
+    const startedResolvers = new Map<string, () => void>();
+    const startedByPiece = new Map<string, Promise<void>>();
+    for (const pieceId of ['pavement-road', 'pavement-road-corner', 'pavement-road-crossing']) {
+      startedByPiece.set(
+        pieceId,
+        new Promise<void>((resolve) => {
+          startedResolvers.set(pieceId, resolve);
+        }),
+      );
+    }
+
+    vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(function (
+      this: GLTFLoader,
+      url: string,
+    ): Promise<GLTF> {
+      const matchedPiece = ['pavement-road-crossing', 'pavement-road-corner', 'pavement-road'].find(
+        (id) => url.endsWith(`/${id}.glb`),
+      );
+      return originalLoadAsync.call(this, url).then(async (gltf) => {
+        gltf.scene.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              if (mat instanceof THREE.MeshStandardMaterial && mat.map?.source?.data instanceof ImageBitmap) {
+                trackedBitmaps.push(mat.map.source.data);
+              }
+            }
+          }
+        });
+
+        if (matchedPiece) {
+          let release!: () => void;
+          const gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          gatesByPiece.set(matchedPiece, release);
+          startedResolvers.get(matchedPiece)?.();
+          await gate;
+        }
+        return gltf;
+      });
+    });
+
+    const city1: CityDefinition = {
+      ...baseEmpty,
+      blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 }],
+    };
+    const city2: CityDefinition = {
+      ...baseEmpty,
+      blocks: [
+        { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 },
+        { x: 0, z: 1, pieceId: 'pavement-road-corner', rotation: 0 },
+      ],
+    };
+    const city3: CityDefinition = {
+      ...baseEmpty,
+      blocks: [
+        { x: 0, z: 0, pieceId: 'pavement-road-crossing', rotation: 0 },
+        { x: 0, z: 1, pieceId: 'pavement-road-corner', rotation: 0 },
+        { x: 1, z: 1, pieceId: 'pavement-road-crossing', rotation: 90 },
+      ],
+    };
+
+    // Fire 3 rapid updates without awaiting intermediate ones.
+    const p1 = stage.updateCity(city1);
+    const p2 = stage.updateCity(city2);
+    const p3 = stage.updateCity(city3);
+
+    expect(stage.element.dataset.stageBusy).toBe('true');
+
+    // Clicking free cells while Stage is busy updating must not produce accidental writes.
+    const canvasLocator = page.getByTestId('city-stage-canvas');
+    await canvasLocator.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), { x: -2, z: -2 }),
+    });
+    expect(targeted).toEqual([]);
+
+    await Promise.all([
+      startedByPiece.get('pavement-road'),
+      startedByPiece.get('pavement-road-corner'),
+      startedByPiece.get('pavement-road-crossing'),
+    ]);
+
+    // Complete city3's assets FIRST, and stale city1's asset LAST (out-of-order completion).
+    gatesByPiece.get('pavement-road-corner')!();
+    gatesByPiece.get('pavement-road-crossing')!();
+    await p3;
+
+    expect(stage.element.dataset.stageBusy).toBe('false');
+    expect(stage.getSnapshot().blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId }))).toEqual([
+      { x: 0, z: 0, pieceId: 'pavement-road-crossing' },
+      { x: 0, z: 1, pieceId: 'pavement-road-corner' },
+      { x: 1, z: 1, pieceId: 'pavement-road-crossing' },
+    ]);
+
+    // Now release the stale first piece load and verify it never overwrites city3 or leaks bitmaps.
+    gatesByPiece.get('pavement-road')!();
+    await Promise.all([p1, p2]);
+
+    const finalSnapshot = stage.getSnapshot();
+    expect(finalSnapshot.renderedBlockCount).toBe(3);
+    expect(finalSnapshot.blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId }))).toEqual([
+      { x: 0, z: 0, pieceId: 'pavement-road-crossing' },
+      { x: 0, z: 1, pieceId: 'pavement-road-corner' },
+      { x: 1, z: 1, pieceId: 'pavement-road-crossing' },
+    ]);
+
+    const gl = (stage.canvas.getContext('webgl2') ?? stage.canvas.getContext('webgl'))!;
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+
+    // Stage is idle again and accepts free-cell targeting.
+    await canvasLocator.click({
+      position: projectGridCellToViewport(finalSnapshot, { x: -2, z: -2 }),
+    });
+    expect(targeted).toEqual([{ x: -2, z: -2 }]);
+
+    // Disposing Stage releases all cached template ImageBitmaps (including ones loaded by superseded updates).
+    expect(trackedBitmaps.length).toBeGreaterThanOrEqual(3);
+    stage.dispose();
+    stage = null;
+    for (const bmp of trackedBitmaps) {
+      expect(bmp.width).toBe(0);
+      expect(bmp.height).toBe(0);
+    }
+  });
+
+  it('supports synchronous setPlacementEnabled(true) before initial ready, suppresses mid-load/drag/non-primary clicks, and snaps accurately on mobile viewports', async () => {
+    const targeted: GridCoord[] = [];
+    const starter = createStarterCity();
+
+    stage = mountCityStage(hostEl, starter, {
+      preserveDrawingBuffer: true,
+      onTargetCell: (coord) => {
+        targeted.push(coord);
+      },
+    });
+
+    // Enable placement immediately while Stage is still in 'loading' state.
+    expect(stage.getState()).toBe('loading');
+    stage.setPlacementEnabled(true);
+
+    // Click during initial 'loading' must be ignored.
+    const rectDuringLoad = stage.canvas.getBoundingClientRect();
+    stage.canvas.dispatchEvent(
+      new MouseEvent('click', {
+        bubbles: true,
+        button: 0,
+        clientX: rectDuringLoad.left + rectDuringLoad.width * 0.5,
+        clientY: rectDuringLoad.top + rectDuringLoad.height * 0.5,
+      }),
+    );
+    expect(targeted).toEqual([]);
+
+    await stage.waitForReady();
+    expect(stage.element.dataset.placementEnabled).toBe('true');
+    expect(stage.element.dataset.gridBounds).toBe('-4,4,-4,4');
+
+    // Resize to mobile portrait (375x667) and verify perimeter targeting & gesture guards.
+    await page.viewport(375, 667);
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    stage.resize();
+
+    const mobileSnap = stage.getSnapshot();
+    const southPerimeterPt = projectGridCellToViewport(mobileSnap, { x: 0, z: 4 });
+    const mobileRect = stage.canvas.getBoundingClientRect();
+
+    // Non-primary mouse button (right-click) must not target.
+    stage.canvas.dispatchEvent(
+      new MouseEvent('click', {
+        bubbles: true,
+        button: 2,
+        clientX: mobileRect.left + southPerimeterPt.x,
+        clientY: mobileRect.top + southPerimeterPt.y,
+      }),
+    );
+    expect(targeted).toEqual([]);
+
+    // Pointer drag exceeding slop distance must not accidentally place on release.
+    stage.canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        button: 0,
+        clientX: mobileRect.left + southPerimeterPt.x - 30,
+        clientY: mobileRect.top + southPerimeterPt.y - 30,
+      }),
+    );
+    stage.canvas.dispatchEvent(
+      new MouseEvent('click', {
+        bubbles: true,
+        button: 0,
+        clientX: mobileRect.left + southPerimeterPt.x,
+        clientY: mobileRect.top + southPerimeterPt.y,
+      }),
+    );
+    expect(targeted).toEqual([]);
+
+    // Clean tap/click on mobile portrait snaps accurately to (0, 4) and (-4, 0).
+    const canvasLocator = page.getByTestId('city-stage-canvas');
+    await canvasLocator.click({ position: southPerimeterPt });
+    await canvasLocator.click({
+      position: projectGridCellToViewport(mobileSnap, { x: -4, z: 0 }),
+    });
+    expect(targeted).toEqual([
+      { x: 0, z: 4 },
+      { x: -4, z: 0 },
+    ]);
+  });
+
+  it('keeps strictly monotonic updateCity revisions when an intermediate update fails so an older slow load never prematurely applies a newer uncached city', async () => {
+    const originalLoadAsync = GLTFLoader.prototype.loadAsync;
+    const targeted: GridCoord[] = [];
+    const baseEmpty = createEmptyCity('monotonic-city', 'Monotonic Crossing');
+
+    stage = mountCityStage(hostEl, baseEmpty, {
+      preserveDrawingBuffer: true,
+      onTargetCell: (coord) => {
+        targeted.push(coord);
+      },
+    });
+    await stage.waitForReady();
+    stage.setPlacementEnabled(true);
+
+    interface ControlledLoad {
+      release: () => void;
+      reject: (err: Error) => void;
+    }
+
+    const controlledByPiece = new Map<string, ControlledLoad>();
+    const startedResolvers = new Map<string, () => void>();
+    const startedByPiece = new Map<string, Promise<void>>();
+
+    const prepareGate = (pieceId: string): void => {
+      startedByPiece.set(
+        pieceId,
+        new Promise<void>((resolve) => {
+          startedResolvers.set(pieceId, resolve);
+        }),
+      );
+    };
+
+    for (const pieceId of [
+      'pavement-road',
+      'pavement-road-junction',
+      'pavement-road-crossing',
+      'pavement-road-pedestrian',
+    ]) {
+      prepareGate(pieceId);
+    }
+
+    const interceptedPieces = new Set([
+      'pavement-road',
+      'pavement-road-junction',
+      'pavement-road-crossing',
+      'pavement-road-pedestrian',
+    ]);
+
+    vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(function (
+      this: GLTFLoader,
+      url: string,
+    ): Promise<GLTF> {
+      const matchedPiece = [...interceptedPieces].find((id) => url.endsWith(`/${id}.glb`));
+      if (!matchedPiece) {
+        return originalLoadAsync.call(this, url);
+      }
+
+      return new Promise<void>((resolve, reject) => {
+        controlledByPiece.set(matchedPiece, {
+          release: resolve,
+          reject,
+        });
+        startedResolvers.get(matchedPiece)?.();
+      }).then(() => originalLoadAsync.call(this, url));
+    });
+
+    const slowCity1: CityDefinition = {
+      ...baseEmpty,
+      blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 }],
+    };
+    const failingCity2: CityDefinition = {
+      ...baseEmpty,
+      blocks: [{ x: 1, z: 0, pieceId: 'pavement-road-junction', rotation: 90 }],
+    };
+    const newerSlowCity3: CityDefinition = {
+      ...baseEmpty,
+      blocks: [
+        { x: -1, z: 0, pieceId: 'pavement-road-crossing', rotation: 0 },
+        { x: 2, z: 0, pieceId: 'pavement-road-corner', rotation: 180 },
+      ],
+    };
+
+    // 1. Start slow p1 (rev 1), then failing p2 (rev 2).
+    const p1 = stage.updateCity(slowCity1);
+    const p2 = stage.updateCity(failingCity2);
+    expect(stage.element.dataset.stageBusy).toBe('true');
+
+    await Promise.all([
+      startedByPiece.get('pavement-road'),
+      startedByPiece.get('pavement-road-junction'),
+    ]);
+
+    // p2 fails while p1 is still in-flight: p2 rejects, Stage stays 'ready' without competing error banner.
+    controlledByPiece
+      .get('pavement-road-junction')!
+      .reject(new Error('Simulated 503 on road-junction.glb'));
+    await expect(p2).rejects.toThrow(/Simulated 503 on road-junction\.glb/);
+
+    const stageErrorEl = page.getByTestId('stage-error').element() as HTMLElement;
+    expect(stage.getState()).toBe('ready');
+    expect(stageErrorEl.hidden).toBe(true);
+    expect(stage.element.dataset.stageBusy).toBe('false');
+    expect(stage.getSnapshot().renderedBlockCount).toBe(0);
+
+    // 2. Immediately request p3 (rev 3, uncached pavement-road-crossing) before p1 finishes.
+    const p3 = stage.updateCity(newerSlowCity3);
+    expect(stage.element.dataset.stageBusy).toBe('true');
+    await startedByPiece.get('pavement-road-crossing');
+
+    // 3. Release older p1 FIRST while p3's pavement-road-crossing GLB is still uncached!
+    // Must NOT reuse rev 1 or throw TypeError attempting to clone uncached pavement-road-crossing.
+    controlledByPiece.get('pavement-road')!.release();
+    await expect(p1).resolves.toBeUndefined();
+
+    // p3 is still pending so Stage must remain busy, keep rendered blocks untouched, and block clicks.
+    expect(stage.element.dataset.stageBusy).toBe('true');
+    expect(stage.getSnapshot().renderedBlockCount).toBe(0);
+    const canvasLocator = page.getByTestId('city-stage-canvas');
+    await canvasLocator.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 2 }),
+    });
+    expect(targeted).toEqual([]);
+
+    // 4. Release p3's GLB: p3 applies newerSlowCity3 cleanly and restores idle targeting.
+    controlledByPiece.get('pavement-road-crossing')!.release();
+    await p3;
+
+    expect(stage.element.dataset.stageBusy).toBe('false');
+    expect(stage.getSnapshot().blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId }))).toEqual([
+      { x: -1, z: 0, pieceId: 'pavement-road-crossing' },
+      { x: 2, z: 0, pieceId: 'pavement-road-corner' },
+    ]);
+
+    // 5. Also verify an older slow FAILING update superseded by a newer succeeding update does not clobber Stage,
+    // and that retrying the previously failed piece ('pavement-road-junction') succeeds once network recovers.
+    interceptedPieces.delete('pavement-road-junction');
+
+    const slowFailingCity4: CityDefinition = {
+      ...baseEmpty,
+      blocks: [{ x: 0, z: 1, pieceId: 'pavement-road-pedestrian', rotation: 0 }],
+    };
+    const recoveredCity5: CityDefinition = {
+      ...baseEmpty,
+      blocks: [
+        { x: -1, z: 0, pieceId: 'pavement-road-crossing', rotation: 0 },
+        { x: 1, z: 0, pieceId: 'pavement-road-junction', rotation: 90 },
+      ],
+    };
+
+    const p4 = stage.updateCity(slowFailingCity4);
+    await startedByPiece.get('pavement-road-pedestrian');
+    const p5 = stage.updateCity(recoveredCity5);
+
+    await p5;
+    expect(stage.element.dataset.stageBusy).toBe('false');
+    expect(stage.getSnapshot().blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId }))).toEqual([
+      { x: -1, z: 0, pieceId: 'pavement-road-crossing' },
+      { x: 1, z: 0, pieceId: 'pavement-road-junction' },
+    ]);
+
+    controlledByPiece
+      .get('pavement-road-pedestrian')!
+      .reject(new Error('Late failure on superseded pedestrian.glb'));
+    await expect(p4).rejects.toThrow(/Late failure on superseded pedestrian\.glb/);
+
+    // Superseded p4 failure leaves Stage ready, idle, error-free, and displaying recoveredCity5.
+    expect(stage.getState()).toBe('ready');
+    expect(stageErrorEl.hidden).toBe(true);
+    expect(stage.element.dataset.stageBusy).toBe('false');
+    expect(stage.getSnapshot().blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId }))).toEqual([
+      { x: -1, z: 0, pieceId: 'pavement-road-crossing' },
+      { x: 1, z: 0, pieceId: 'pavement-road-junction' },
+    ]);
+
+    await canvasLocator.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 2 }),
+    });
+    expect(targeted).toEqual([{ x: 0, z: 2 }]);
+  });
+});

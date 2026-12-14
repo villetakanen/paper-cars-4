@@ -1,0 +1,108 @@
+/* Stage structural & placement targeting styles (owned by src/stage/*) */
+
+.city-stage [hidden] {
+  display: none !important;
+}
+
+.city-stage {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.city-stage__viewport {
+  position: relative;
+  flex: 1 0 360px;
+  width: 100%;
+  min-width: 0;
+  min-height: 360px;
+  overflow: hidden;
+  background: #f3ece0;
+}
+
+.city-stage__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+}
+
+.city-stage__markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.stage-marker {
+  pointer-events: none;
+}
+
+/* Placement mode interactive cursors */
+.city-stage[data-placement-enabled='true'] .city-stage__canvas {
+  cursor: crosshair;
+}
+
+.city-stage[data-placement-enabled='true'][data-target-status='free'] .city-stage__canvas {
+  cursor: pointer;
+}
+
+.city-stage[data-placement-enabled='true'][data-target-status='occupied'] .city-stage__canvas {
+  cursor: not-allowed;
+}
+
+.city-stage[data-stage-busy='true'] .city-stage__canvas {
+  cursor: progress;
+}
+
+/* Non-occluding placement grid status & snapped-coordinate callout */
+.city-stage__placement-overlay {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.city-stage__placement-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 11px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #292524;
+  background: rgba(255, 253, 248, 0.94);
+  border: 1.5px solid #2b2520;
+  border-radius: 999px;
+  box-shadow: 2px 2px 0 rgba(28, 25, 23, 0.2);
+  pointer-events: none;
+  user-select: none;
+}
+
+.city-stage__placement-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #7c5c38;
+  border: 1px solid #1c1917;
+}
+
+.city-stage[data-target-status='free'] .city-stage__placement-dot {
+  background: #1d4ed8;
+}
+
+.city-stage[data-target-status='occupied'] .city-stage__placement-dot {
+  background: #b91c1c;
+}

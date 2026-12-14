@@ -11,8 +11,12 @@ import {
 } from '../city/index.js';
 import {
   computeTabletopCameraFrame,
+  computeWorkingGridBounds,
   getTabletopPlinthBounds,
+  projectGridCellToViewport,
+  projectWorldPointToViewport,
   resolveAssetUrl,
+  snapWorldPointToGridCell,
 } from './assets.js';
 import { createRaceMarker3D } from './markers3d.js';
 
@@ -152,6 +156,184 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
         expect(sx + 32, `${vp.label} badge right`).toBeLessThanOrEqual(vp.width);
         expect(sy - 32, `${vp.label} badge top`).toBeGreaterThanOrEqual(0);
         expect(sy + 10, `${vp.label} badge bottom`).toBeLessThanOrEqual(vp.height);
+      }
+    }
+  });
+
+  it('computes a steady 7x7 working grid for empty/early layouts and expands 1 cell beyond existing outer roads', () => {
+    expect(computeWorkingGridBounds([])).toEqual({
+      minX: -3,
+      maxX: 3,
+      minZ: -3,
+      maxZ: 3,
+      width: 7,
+      depth: 7,
+    });
+
+    expect(
+      computeWorkingGridBounds([
+        { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 },
+        { x: -2, z: 2, pieceId: 'pavement-road', rotation: 90 },
+      ]),
+    ).toEqual({
+      minX: -3,
+      maxX: 3,
+      minZ: -3,
+      maxZ: 3,
+      width: 7,
+      depth: 7,
+    });
+
+    // Placing a road on the eastern border x = 3 exposes x = 4 while keeping minX anchored at -3.
+    expect(
+      computeWorkingGridBounds([{ x: 3, z: 0, pieceId: 'pavement-road', rotation: 90 }]),
+    ).toEqual({
+      minX: -3,
+      maxX: 4,
+      minZ: -3,
+      maxZ: 3,
+      width: 8,
+      depth: 7,
+    });
+
+    // Full 7x7 starter city expands to 9x9 [-4..4] x [-4..4] so all 4 sides expose free extension cells.
+    expect(computeWorkingGridBounds(STARTER_CITY.blocks)).toEqual({
+      minX: -4,
+      maxX: 4,
+      minZ: -4,
+      maxZ: 4,
+      width: 9,
+      depth: 9,
+    });
+
+    // Far off-origin layouts stay compact (7x7 around the placed block) without stretching back to origin.
+    expect(
+      computeWorkingGridBounds([{ x: 20, z: -15, pieceId: 'pavement-road', rotation: 0 }]),
+    ).toEqual({
+      minX: 17,
+      maxX: 23,
+      minZ: -18,
+      maxZ: -12,
+      width: 7,
+      depth: 7,
+    });
+  });
+
+  it('expands monotonically without dropping default [-3..3] columns/rows or shrinking when streets extend past +/-4', () => {
+    // Extending east from origin past +4 (+5, +6) keeps minX anchored at -3 and grows width monotonically.
+    const eastBlocks = [];
+    let prevEastBounds = computeWorkingGridBounds([]);
+    for (let x = 0; x <= 6; x += 1) {
+      eastBlocks.push({ x, z: 0, pieceId: 'pavement-road' as const, rotation: 90 as const });
+      const nextBounds = computeWorkingGridBounds(eastBlocks);
+      expect(nextBounds.minX).toBe(-3);
+      expect(nextBounds.maxX).toBe(Math.max(3, x + 1));
+      expect(nextBounds.minZ).toBe(-3);
+      expect(nextBounds.maxZ).toBe(3);
+      expect(nextBounds.width).toBeGreaterThanOrEqual(prevEastBounds.width);
+      prevEastBounds = nextBounds;
+    }
+    expect(prevEastBounds).toEqual({
+      minX: -3,
+      maxX: 7,
+      minZ: -3,
+      maxZ: 3,
+      width: 11,
+      depth: 7,
+    });
+
+    // Extending west past -4 and south past +4 keeps maxX = 3 and minZ = -3 intact without shrinking.
+    const westSouthBlocks = [];
+    let prevWestSouthBounds = computeWorkingGridBounds([]);
+    for (let step = 0; step <= 6; step += 1) {
+      westSouthBlocks.push(
+        { x: -step, z: 0, pieceId: 'pavement-road' as const, rotation: 90 as const },
+        { x: 0, z: step, pieceId: 'pavement-road' as const, rotation: 0 as const },
+      );
+      const nextBounds = computeWorkingGridBounds(westSouthBlocks);
+      expect(nextBounds.maxX).toBe(3);
+      expect(nextBounds.minX).toBe(Math.min(-3, -step - 1));
+      expect(nextBounds.minZ).toBe(-3);
+      expect(nextBounds.maxZ).toBe(Math.max(3, step + 1));
+      expect(nextBounds.width).toBeGreaterThanOrEqual(prevWestSouthBounds.width);
+      expect(nextBounds.depth).toBeGreaterThanOrEqual(prevWestSouthBounds.depth);
+      prevWestSouthBounds = nextBounds;
+    }
+    expect(prevWestSouthBounds).toEqual({
+      minX: -7,
+      maxX: 3,
+      minZ: -3,
+      maxZ: 7,
+      width: 11,
+      depth: 11,
+    });
+
+    // Extending north from a border block (3, -3) past z = -4 to (3, -6) preserves [-3..4] x [-7..3].
+    expect(
+      computeWorkingGridBounds([
+        { x: 3, z: -3, pieceId: 'pavement-road', rotation: 0 },
+        { x: 3, z: -4, pieceId: 'pavement-road', rotation: 0 },
+        { x: 3, z: -5, pieceId: 'pavement-road', rotation: 0 },
+        { x: 3, z: -6, pieceId: 'pavement-road', rotation: 0 },
+      ]),
+    ).toEqual({
+      minX: -3,
+      maxX: 4,
+      minZ: -7,
+      maxZ: 3,
+      width: 8,
+      depth: 11,
+    });
+  });
+
+  it('snaps world tabletop coordinates to integer cells within working bounds and rejects off-grid hits', () => {
+    const working = computeWorkingGridBounds([]);
+
+    expect(snapWorldPointToGridCell(0.01, -0.02, working)).toEqual({ x: 0, z: 0 });
+    expect(snapWorldPointToGridCell(-0.2, -0.1, working)).toEqual({ x: 0, z: 0 });
+    expect(Object.is(snapWorldPointToGridCell(-0.2, -0.1, working)!.x, -0)).toBe(false);
+    expect(snapWorldPointToGridCell(-2.61, 3.48, working)).toEqual({ x: -3, z: 3 });
+    expect(snapWorldPointToGridCell(3.5, -3.5, working)).toEqual({ x: 3, z: -3 });
+
+    expect(snapWorldPointToGridCell(3.51, 0, working)).toBeNull();
+    expect(snapWorldPointToGridCell(-3.51, 0, working)).toBeNull();
+    expect(snapWorldPointToGridCell(0, 3.51, working)).toBeNull();
+    expect(snapWorldPointToGridCell(0, -3.51, working)).toBeNull();
+    expect(snapWorldPointToGridCell(Number.NaN, 0, working)).toBeNull();
+  });
+
+  it('projects working grid cell centers inside viewport bounds across desktop and mobile aspect ratios', () => {
+    const working = computeWorkingGridBounds(STARTER_CITY.blocks);
+    const viewports = [
+      { width: 1280, height: 690 },
+      { width: 375, height: 667 },
+      { width: 844, height: 390 },
+    ] as const;
+
+    for (const vp of viewports) {
+      const frame = computeTabletopCameraFrame(
+        working,
+        STARTER_CITY.cellSize,
+        vp.width,
+        vp.height,
+      );
+      const context = {
+        viewport: vp,
+        cameraPosition: frame.position,
+        cameraTarget: frame.target,
+      };
+
+      const center = projectGridCellToViewport(context, { x: 0, z: 0 });
+      expect(center).toEqual(projectWorldPointToViewport(context, { x: 0, y: 0, z: 0 }));
+
+      for (let gz = working.minZ; gz <= working.maxZ; gz += 1) {
+        for (let gx = working.minX; gx <= working.maxX; gx += 1) {
+          const pt = projectGridCellToViewport(context, { x: gx, z: gz });
+          expect(pt.x).toBeGreaterThan(12);
+          expect(pt.x).toBeLessThan(vp.width - 12);
+          expect(pt.y).toBeGreaterThan(12);
+          expect(pt.y).toBeLessThan(vp.height - 12);
+        }
       }
     }
   });
