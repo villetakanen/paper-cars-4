@@ -2,7 +2,9 @@
 generated:
   by: google-ai-ultra/gemini-4-neon
   at: "2026-12-14T19:31:00Z"
-verified: []
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-14T20:04:55Z"
 ---
 
 # Mode 2 racing
