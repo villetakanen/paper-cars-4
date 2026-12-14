@@ -15,7 +15,7 @@ Paper Cars 4 pairs city construction with open-city racing: players build miniat
 
 ## Blueprint
 
-Players can switch into City builder to create a new city or open and edit a saved city's layout and race markers, and hand off a race-ready city definition—its placed road blocks, Start / Finish checkpoint, ordered route checkpoints, and repair slots—to Mode 2 split-screen racing.
+Players can switch into City builder to create a new city or open and edit a saved city's layout and race markers, and hand off a race-ready city definition—its placed road blocks, Start / Finish checkpoint, ordered route checkpoints, and repair slots—to [Mode 2 split-screen racing](../mode-2/spec.md).
 
 City builder (Mode 1) composes five child capabilities:
 

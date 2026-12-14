@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-14T18:46:02Z"
+  at: "2026-12-14T19:03:09Z"
 verified: []
 ---
 
@@ -60,6 +60,10 @@ npx playwright install chromium
 2. Select **Repair slot** and click a different unmarked road tile to add a `+ PIT` marker. Clicking an empty cell does not add a marker or a road.
 3. Select **Route checkpoint** and click two distinct unmarked road tiles. Their badges show the next two numbers in click order. Existing checkpoints keep their numbers; there is no reorder or remove control.
 4. Reload and reopen the city. Confirm the marker locations and checkpoint numbers are unchanged. A city without Start / Finish, at least one route checkpoint, or at least one repair slot remains a draft even when saved.
+
+### 4. Mode 2 receiver preview
+
+Add `?race-preview` to the launch URL to try the standalone two-player race on the starter. Player 1 uses **WASD** and Player 2 uses the **arrow keys**. Each player drives through the numbered checkpoints in order and returns to **Start / Finish**. **Leave race** returns to the launch view. This preview does not edit saved cities; the normal City Builder race action is tracked in [#5](https://github.com/villetakanen/paper-cars-4/issues/5).
 
 ## Verification & Build Commands
 
