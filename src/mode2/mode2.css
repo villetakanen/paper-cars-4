@@ -1,0 +1,124 @@
+.mode2 {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  min-height: 340px;
+  background: #f3ece0;
+  color: #24201c;
+}
+
+.mode2__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 16px;
+  border-bottom: 2px solid #2e2822;
+  background: #fffdf8;
+}
+
+.mode2__eyebrow,
+.mode2__city,
+.mode2__player,
+.mode2__objective {
+  margin: 0;
+}
+
+.mode2__eyebrow {
+  color: #664a33;
+  font-size: .73rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.mode2__city { font-size: 1.38rem; }
+
+.mode2__leave {
+  padding: 6px 12px;
+  border: 1.5px solid #322b23;
+  border-radius: 6px;
+  background: #fff7e8;
+  color: #24201c;
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mode2__leave:hover { background: #efdfc3; }
+
+.mode2__field {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.mode2__canvas,
+.mode2__panels {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.mode2__panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  pointer-events: none;
+}
+
+.mode2__field--stacked .mode2__panels {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.mode2__panel + .mode2__panel { border-left: 2px solid #2e2822; }
+.mode2__field--stacked .mode2__panel + .mode2__panel {
+  border-left: 0;
+  border-top: 2px solid #2e2822;
+}
+
+.mode2__hud {
+  display: inline-block;
+  margin: 10px;
+  padding: 6px 10px;
+  border: 1px solid #2e2822;
+  border-left: 5px solid #bd3024;
+  border-radius: 6px;
+  background: #fffdf8;
+}
+
+.mode2__panel[data-player='2'] .mode2__hud { border-left-color: #2351b5; }
+.mode2__player { font-size: .8rem; }
+.mode2__objective {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .86rem;
+}
+
+.mode2__direction {
+  display: inline-block;
+  line-height: 1;
+  font-weight: 900;
+}
+
+.mode2__message {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: min(440px, 85%);
+  width: max-content;
+  margin: 0;
+  padding: 12px 20px;
+  border: 2px solid #2e2822;
+  border-radius: 8px;
+  box-shadow: 3px 4px 0 #846b4d;
+  background: #fff8e9;
+  font-weight: 800;
+  text-align: center;
+}
