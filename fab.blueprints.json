@@ -91,6 +91,92 @@
         "input": "A speccable matter (brief, vision section, feature idea, or change request) and its source material",
         "response": "Return the created/amended ./specs diff and its verification status"
       }
+    },
+    {
+      "name": "Assemble-task",
+      "description": "Deliver one isolatable task in an isolated clean Git worktree through lightweight implementation and robust independent review, max 3 rounds.",
+      "stages": {
+        "implement": {
+          "label": "Implement",
+          "worker": {
+            "agent": "pi",
+            "name": "assemble-developer"
+          },
+          "instructions": "Implement the authorized bounded task in the assigned worktree against the governing spec. On revision rounds, address only the review blockers without expanding scope. Run relevant checks and report changed paths, check results, and limitations. Leave changes uncommitted."
+        },
+        "review": {
+          "label": "Review",
+          "worker": {
+            "agent": "pi",
+            "name": "assemble-reviewer"
+          },
+          "instructions": "Independently inspect the live worktree against HEAD, the task brief, and the governing spec without modifying files. Verify scope, correctness, and test evidence. Return strict JSON: {\"verdict\":\"approve\"|\"changes_requested\",\"summary\":\"...\",\"findings\":[]}."
+        }
+      },
+      "edges": {
+        "next": "review",
+        "approve": "approved",
+        "changes": "implement",
+        "exhausted": "exhausted"
+      },
+      "reviewLimit": 3
+    },
+    {
+      "name": "Assemble",
+      "description": "Multi-step assembly workflow: run each isolatable task (in parallel or serially) through a lightweight developer and robust reviewer (max 3 rounds), then verify the integrated batch with a single high-thinking critic.",
+      "visual": {
+        "launchKey": "assemble",
+        "steps": [
+          {
+            "id": "implement-task",
+            "name": "Implement task",
+            "worker": {
+              "agent": "pi",
+              "name": "assemble-developer"
+            },
+            "instructions": "For each isolatable task (dispatched in parallel when independent or serially when dependent, each in an isolated clean Git worktree), implement the authorized scope against the governing ./specs. On revision rounds (max 3), address only the reviewer's blocking findings without expanding scope. Run relevant checks and leave changes uncommitted."
+          },
+          {
+            "id": "review-task",
+            "name": "Review task",
+            "worker": {
+              "agent": "pi",
+              "name": "assemble-reviewer"
+            },
+            "instructions": "Independently review each task worktree against HEAD, its brief, and governing ./specs without modifying files. Return strict JSON verdict (approve or changes_requested with actionable blockers). Loop back to Implement task at most 3 rounds per task.",
+            "returnToStepId": "implement-task"
+          },
+          {
+            "id": "critic-verify",
+            "name": "Batch critic",
+            "worker": {
+              "agent": "pi",
+              "name": "critic"
+            },
+            "instructions": "Once all tasks in the batch have been established and integrated, run a single read-only high-thinking adversarial verification across the entire multi-step delivery. Check cross-task integration, spec compliance, regressions, missing contracts/tests, and edge cases. Return a clear verdict and any blocking findings; if blocking defects require fixes, return to Implement task.",
+            "returnToStepId": "implement-task"
+          }
+        ],
+        "review": {
+          "stepId": "review-task",
+          "changesToStepId": "implement-task",
+          "limit": 3
+        },
+        "groups": [
+          {
+            "id": "assembly-batch",
+            "name": "Assemble & Critic",
+            "stepIds": [
+              "implement-task",
+              "review-task",
+              "critic-verify"
+            ]
+          }
+        ],
+        "trigger": "Assemble an approved batch of isolatable tasks against ./specs",
+        "input": "An approved delivery plan or task batch with governing ./specs, task boundaries, parallel/serial order, and required checks",
+        "response": "Return the integrated batch diff, per-task round evidence, verification results, and final critic verdict for human acceptance"
+      }
     }
   ]
 }

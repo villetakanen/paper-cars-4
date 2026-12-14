@@ -1,7 +1,7 @@
 ---
 generated:
   by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T11:17:08Z"
+  at: "2026-12-14T12:22:15Z"
 verified: []
 ---
 
@@ -51,9 +51,15 @@ When delegation is authorized, dispatch workers in `.pi/agents/` through Pi's
 - `scout` (`google-ai-ultra/gemini-3.5-flash-lite:low`): fast read-only codebase reconnaissance.
 - `spec-writer` (`google-ai-ultra/gemini-4-neon:medium`): living-spec authoring and revision using `write-spec`.
 - `spec-reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): independent read-only living-spec review using `spec-review`.
+- `assemble` (`google-ai-ultra/gemini-3.5-flash-lite:low`): per-task assembly runner invoking the local `assemble_task` extension (max 3 dev ↔ review rounds in an isolated clean worktree).
+- `assemble-developer` (`google-ai-ultra/gemini-4-hydrogen:low`): lightweight bounded task implementer for the inner assembly loop.
+- `assemble-reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): robust independent read-only task reviewer returning a strict JSON verdict.
+- `critic` (`google-ai-ultra/gemini-4-carbon:high`): single high-thinking adversarial critic verifying an entire integrated multi-step assembly batch against `./specs`.
 
 ## Blueprints
 
 Saved workflows live in [fab.blueprints.json](fab.blueprints.json):
 
 - `Spec-flow`: takes a speccable matter (brief, vision section, feature idea, or change request) and drafts, reviews, and writes additions or amendments to `./specs` behind a human approval gate.
+- `Assemble-task`: FAB 2-stage `Implement → Review` blueprint (`assemble-developer` → `assemble-reviewer`, `reviewLimit: 3`) for one isolatable task.
+- `Assemble`: multi-step batch assembly workflow running isolatable tasks (parallel or serial, max 3 dev ↔ review rounds via `.pi/extensions/assemble/index.ts`) followed by a single `critic` verification across the integrated delivery.
