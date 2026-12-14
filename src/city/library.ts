@@ -18,7 +18,7 @@ import {
   placeRaceMarker,
   type CityDefinition,
   type CityMarkers,
-  type EditableRaceMarkerType,
+  type RaceMarkerType,
 } from './markers.js';
 import { createStarterCity } from './starterCity.js';
 
@@ -39,7 +39,7 @@ export interface CityLibrary {
     pieceId: RoadBlockPieceId,
     coord: GridCoord,
   ): CityDefinition | undefined;
-  placeMarker(id: string, type: EditableRaceMarkerType, coord: GridCoord): CityDefinition | undefined;
+  placeMarker(id: string, type: RaceMarkerType, coord: GridCoord): CityDefinition | undefined;
 }
 
 export type CityLibraryHandle = CityLibrary;

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   createStarterCity,
+  hasMarkerPrerequisites,
   listCityMarkers,
   openCityLibrary,
   placeRaceMarker,
@@ -57,4 +58,36 @@ test('moves the start, adds a pit, and autosaves without touching streets, route
   expect(new Set(markers.map(({ x, z }) => `${x},${z}`)).size).toBe(markers.length);
   expect(reopened.get('other')).toEqual(other);
   expect(reopened.list()).toHaveLength(2);
+});
+
+test('saves an incomplete course as a draft and appends checkpoints across sessions', () => {
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+  };
+  const start = { x: 0, z: -2 };
+  const pit = { x: 0, z: 1 };
+  const first = { x: 0, z: 0 };
+  const second = { x: 0, z: -1 };
+  const writer = openCityLibrary(storage);
+  writer.create('course', 'Checkpoint Course');
+  for (const cell of [start, second, first, pit]) {
+    writer.placeRoadBlock('course', 'pavement-road', cell);
+  }
+  writer.placeMarker('course', 'start-finish', start);
+  const draft = writer.placeMarker('course', 'repair-slot', pit)!;
+  let reopened = openCityLibrary(storage);
+  expect(reopened.get('course')).toEqual(draft);
+  expect(hasMarkerPrerequisites(reopened.get('course')!)).toBe(false);
+  expect(reopened.placeMarker('course', 'route-checkpoint', { x: 0, z: 2 })).toBeUndefined();
+  expect(reopened.placeMarker('course', 'route-checkpoint', first)?.markers.routeCheckpoints).toEqual([first]);
+
+  reopened = openCityLibrary(storage);
+  reopened.placeMarker('course', 'route-checkpoint', second);
+  const ready = openCityLibrary(storage).get('course')!;
+  expect(ready.blocks).toEqual(draft.blocks);
+  expect(ready.markers).toEqual({ startFinish: start, repairSlots: [pit], routeCheckpoints: [first, second] });
+  expect(hasMarkerPrerequisites(ready)).toBe(true);
+  expect(openCityLibrary(storage).get(STARTER_CITY_ID)).toEqual(createStarterCity());
 });

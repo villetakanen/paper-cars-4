@@ -2,19 +2,26 @@ import {
   DRIVABLE_ROAD_BLOCK_PIECES,
   type CardinalDirection,
   type DrivableRoadBlockPieceId,
-  type EditableRaceMarkerType,
+  type RaceMarkerType,
   type RoadBlockPieceDefinition,
 } from './city/index.js';
 
-export type PlacementTool = DrivableRoadBlockPieceId | EditableRaceMarkerType;
+export type PlacementTool = DrivableRoadBlockPieceId | RaceMarkerType;
 
 export const MARKER_TOOL_LABELS = {
   'start-finish': 'Start / Finish',
+  'route-checkpoint': 'Route checkpoint',
   'repair-slot': 'Repair slot',
-} as const satisfies Record<EditableRaceMarkerType, string>;
+} as const satisfies Record<RaceMarkerType, string>;
 
-export function isMarkerTool(tool: PlacementTool): tool is EditableRaceMarkerType {
-  return tool === 'start-finish' || tool === 'repair-slot';
+const MARKER_TOOL_ICONS = {
+  'start-finish': 'S/F',
+  'route-checkpoint': '#',
+  'repair-slot': '+',
+} as const satisfies Record<RaceMarkerType, string>;
+
+export function isMarkerTool(tool: PlacementTool): tool is RaceMarkerType {
+  return Object.hasOwn(MARKER_TOOL_LABELS, tool);
 }
 
 export interface RoadPiecesToolbarOptions {
@@ -290,14 +297,14 @@ export function createRoadPiecesToolbar(
   markerTools.className = 'road-toolbar__markers';
   markerTools.setAttribute('role', 'group');
   markerTools.setAttribute('aria-label', 'Race markers');
-  for (const tool of ['start-finish', 'repair-slot'] as const) {
+  for (const tool of Object.keys(MARKER_TOOL_LABELS) as RaceMarkerType[]) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'road-piece-button';
     button.setAttribute('aria-pressed', 'false');
     const icon = document.createElement('span');
     icon.className = `road-toolbar__marker-icon road-toolbar__marker-icon--${tool}`;
-    icon.textContent = tool === 'start-finish' ? 'S/F' : '+';
+    icon.textContent = MARKER_TOOL_ICONS[tool];
     icon.setAttribute('aria-hidden', 'true');
     button.append(icon, MARKER_TOOL_LABELS[tool]);
     markerTools.append(button);

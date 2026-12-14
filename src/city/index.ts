@@ -62,7 +62,6 @@ export {
   placeRaceMarker,
   validateCityMarkerPrerequisites,
   type CityDefinition,
-  type EditableRaceMarkerType,
   type CityMarkers,
   type CityValidationError,
   type CityValidationErrorCode,

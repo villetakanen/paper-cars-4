@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-14T18:20:55Z"
+  at: "2026-12-14T18:46:02Z"
 verified: []
 ---
 
@@ -54,11 +54,12 @@ npx playwright install chromium
    - Select a road piece on **Paper Harbor Commons** and place a road block on an open perimeter cell (for example `(0, 4)`), confirming the block count updates in place without creating a duplicate saved-city option and all starter markers (`S/F`, checkpoints `1`–`4`, and both `+ PIT` bays) remain intact.
 5. Reload the browser tab, click **Open City Builder**, and switch through **Saved cities** to confirm all edits to **Paper Harbor Commons** and your custom cities persisted across sessions under `paper-cars-4.saved-cities`.
 
-### 3. Start / Finish and Repair Slots
+### 3. Race Markers and Checkpoint Order
 
 1. Open a saved city with roads. Select **Start / Finish**, then click an unmarked road tile. Click another unmarked road tile to move the single `S/F` marker.
 2. Select **Repair slot** and click a different unmarked road tile to add a `+ PIT` marker. Clicking an empty cell does not add a marker or a road.
-3. Reload and reopen the city. The new marker locations are saved alongside the original roads and any existing numbered checkpoints. This slice does not edit route checkpoints.
+3. Select **Route checkpoint** and click two distinct unmarked road tiles. Their badges show the next two numbers in click order. Existing checkpoints keep their numbers; there is no reorder or remove control.
+4. Reload and reopen the city. Confirm the marker locations and checkpoint numbers are unchanged. A city without Start / Finish, at least one route checkpoint, or at least one repair slot remains a draft even when saved.
 
 ## Verification & Build Commands
 

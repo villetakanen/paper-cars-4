@@ -1,10 +1,8 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:40:34Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-14T12:52:00.942Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-14T18:46:02Z"
+verified: []
 ---
 
 # Race markers
@@ -24,7 +22,7 @@ Three marker types can be placed at [Grid](../grid/spec.md) locations:
 | Repair slot | Designated pit spot where damaged cars can stop and unfold during Mode 2 racing |
 
 - To be race-ready, a city requires a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot.
-- Placed route checkpoints form an ordered sequence preserved for Mode 2 racing.
+- Route checkpoints are numbered in placement order. Each new checkpoint is appended to the sequence and gets the next number; existing checkpoints keep their order and numbers. City builder does not provide checkpoint reordering or removal. The sequence is preserved for Mode 2 racing.
 - A city has at most one Start / Finish checkpoint; placing a new Start / Finish checkpoint on an unmarked road-block cell replaces the existing Start / Finish checkpoint.
 - Every placed race marker occupies a [Grid](../grid/spec.md) cell containing a placed road block; empty cells cannot hold markers, and placing a marker on an empty cell is rejected.
 - A [Grid](../grid/spec.md) cell can hold at most one race marker.
@@ -64,6 +62,13 @@ Feature: Race markers
     Given a city has an empty grid cell without a placed road block
     When the player attempts to place a Repair slot on that cell
     Then the placement is rejected
+
+  Scenario: Number route checkpoints in placement order
+    Given cells A and B have road blocks and no markers
+    And the city has no route checkpoints
+    When the player places a route checkpoint at B and then another at A
+    Then the checkpoint at B is number 1
+    And the checkpoint at A is number 2
 
   Scenario: Author a course with a Start / Finish checkpoint, route checkpoints, and a Repair slot
     Given a city has placed road blocks on the grid
