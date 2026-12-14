@@ -1,0 +1,467 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BLOCK_ROTATIONS,
+  GRID_CELL_SIZE,
+  KENNEY_ROAD_BLOCK_KIT_PROVENANCE,
+  ROAD_BLOCK_CATALOG,
+  ROAD_BLOCK_PIECES,
+  ROAD_SURFACE_Y,
+  STARTER_CITY,
+  canPlaceMarkerAt,
+  createStarterCity,
+  getBlockAt,
+  getBlockWorldTransform,
+  getGridBounds,
+  getMarkerAt,
+  getPlacedBlockConnections,
+  getRoadBlockPiece,
+  gridCoordKey,
+  hasMarkerPrerequisites,
+  isOccupiedRoadCell,
+  listCityMarkers,
+  rotateLocalPointXZ,
+  stepGridCoord,
+  validateCityMarkerPrerequisites,
+  validateRoadNetworkConnectivity,
+  type CardinalDirection,
+  type CityDefinition,
+} from './index.js';
+
+interface NodeFsPromises {
+  readFile(path: string, encoding?: string): Promise<Uint8Array | string>;
+  readdir(path: string): Promise<string[]>;
+  stat(path: string): Promise<{ isFile(): boolean; size: number }>;
+}
+
+interface NodePathModule {
+  dirname(path: string): string;
+  resolve(...segments: string[]): string;
+}
+
+interface NodeUrlModule {
+  fileURLToPath(url: string): string;
+}
+
+interface GlbJsonChunk {
+  images?: ReadonlyArray<{ uri?: string; name?: string }>;
+  buffers?: ReadonlyArray<{ uri?: string; byteLength: number }>;
+  bufferViews?: ReadonlyArray<{
+    buffer: number;
+    byteOffset?: number;
+    byteLength: number;
+    byteStride?: number;
+  }>;
+  accessors?: ReadonlyArray<{
+    bufferView?: number;
+    byteOffset?: number;
+    componentType: number;
+    count: number;
+    type: string;
+    min?: readonly number[];
+    max?: readonly number[];
+  }>;
+  meshes?: ReadonlyArray<{
+    primitives?: ReadonlyArray<{
+      attributes: Readonly<Record<string, number>>;
+    }>;
+  }>;
+}
+
+async function dynamicImport<T>(specifier: string): Promise<T> {
+  return (await import(/* @vite-ignore */ specifier)) as T;
+}
+
+function decodeAsciiBytes(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += String.fromCharCode(bytes[i]!);
+  }
+  return out;
+}
+
+function parseGlb(raw: Uint8Array): {
+  version: number;
+  json: GlbJsonChunk;
+  bin: DataView;
+} {
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const magic = view.getUint32(0, true);
+  expect(magic).toBe(0x46546c67); // "glTF"
+  const version = view.getUint32(4, true);
+  const totalLength = view.getUint32(8, true);
+  expect(totalLength).toBe(raw.byteLength);
+
+  const jsonChunkLength = view.getUint32(12, true);
+  const jsonChunkType = view.getUint32(16, true);
+  expect(jsonChunkType).toBe(0x4e4f534a); // "JSON"
+
+  const jsonBytes = raw.subarray(20, 20 + jsonChunkLength);
+  const json = JSON.parse(decodeAsciiBytes(jsonBytes)) as GlbJsonChunk;
+
+  const binHeaderOffset = 20 + jsonChunkLength;
+  const binChunkLength = view.getUint32(binHeaderOffset, true);
+  const binChunkType = view.getUint32(binHeaderOffset + 4, true);
+  expect(binChunkType).toBe(0x004e4942); // "BIN\0"
+
+  const binStart = binHeaderOffset + 8;
+  const bin = new DataView(raw.buffer, raw.byteOffset + binStart, binChunkLength);
+  return { version, json, bin };
+}
+
+function extractGlbVertices(glb: { json: GlbJsonChunk; bin: DataView }): Array<[number, number, number]> {
+  const vertices: Array<[number, number, number]> = [];
+  for (const mesh of glb.json.meshes ?? []) {
+    for (const primitive of mesh.primitives ?? []) {
+      const positionAccessorIndex = primitive.attributes['POSITION'];
+      if (positionAccessorIndex === undefined) {
+        continue;
+      }
+      const accessor = glb.json.accessors?.[positionAccessorIndex];
+      if (!accessor || accessor.bufferView === undefined) {
+        continue;
+      }
+      const bufferView = glb.json.bufferViews?.[accessor.bufferView];
+      if (!bufferView) {
+        continue;
+      }
+      const baseOffset = (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+      const stride = bufferView.byteStride ?? 12;
+      for (let i = 0; i < accessor.count; i += 1) {
+        const offset = baseOffset + i * stride;
+        vertices.push([
+          glb.bin.getFloat32(offset, true),
+          glb.bin.getFloat32(offset + 4, true),
+          glb.bin.getFloat32(offset + 8, true),
+        ]);
+      }
+    }
+  }
+  return vertices;
+}
+
+describe('STARTER_CITY headless fixture & prerequisite validation', () => {
+  it('evaluates starter city data and rules without browser globals or Three.js', () => {
+    expect(STARTER_CITY.id).toBe('starter-city');
+    expect(STARTER_CITY.cellSize).toBe(GRID_CELL_SIZE);
+    expect(hasMarkerPrerequisites(STARTER_CITY)).toBe(true);
+    expect(validateCityMarkerPrerequisites(STARTER_CITY)).toEqual({
+      valid: true,
+      errors: [],
+    });
+  });
+
+  it('builds a coherent 7x7 miniature city with rotated streets, intersections, and city blocks', () => {
+    const bounds = getGridBounds(STARTER_CITY.blocks);
+    expect(bounds).toEqual({
+      minX: -3,
+      maxX: 3,
+      minZ: -3,
+      maxZ: 3,
+      width: 7,
+      depth: 7,
+    });
+    expect(STARTER_CITY.blocks).toHaveLength(49);
+
+    const usedRotations = new Set(STARTER_CITY.blocks.map((block) => block.rotation));
+    expect([...usedRotations].sort((a, b) => a - b)).toEqual([...BLOCK_ROTATIONS]);
+
+    const usedPieces = new Set(STARTER_CITY.blocks.map((block) => block.pieceId));
+    expect(usedPieces.has('pavement-road')).toBe(true);
+    expect(usedPieces.has('pavement-road-corner')).toBe(true);
+    expect(usedPieces.has('pavement-road-junction')).toBe(true);
+    expect(usedPieces.has('pavement-road-crossing')).toBe(true);
+    expect(usedPieces.has('grass-road')).toBe(true);
+    expect(usedPieces.has('grass-road-transition')).toBe(true);
+    expect(usedPieces.has('tunnel-open')).toBe(true);
+    expect(usedPieces.has('terrain-sand-block')).toBe(true);
+    expect(usedPieces.has('terrain-grass')).toBe(true);
+
+    const connectivity = validateRoadNetworkConnectivity(STARTER_CITY.blocks);
+    expect(connectivity).toEqual({
+      valid: true,
+      drivableCellCount: 33,
+      componentCount: 1,
+      disconnectedOpenings: [],
+    });
+
+    // Verify open-city multi-route topology: edges > nodes - 1 implies multiple drivable loops/shortcuts.
+    let directedEdges = 0;
+    for (const block of STARTER_CITY.blocks) {
+      directedEdges += getPlacedBlockConnections(block).length;
+    }
+    const undirectedEdges = directedEdges / 2;
+    const independentCycles = undirectedEdges - connectivity.drivableCellCount + 1;
+    expect(independentCycles).toBeGreaterThanOrEqual(4);
+  });
+
+  it('places Start / Finish, multiple ordered route checkpoints, and repair slots on distinct occupied road cells', () => {
+    expect(STARTER_CITY.markers.startFinish).not.toBeNull();
+    expect(STARTER_CITY.markers.routeCheckpoints.length).toBeGreaterThanOrEqual(2);
+    expect(STARTER_CITY.markers.repairSlots.length).toBeGreaterThanOrEqual(1);
+
+    const flatMarkers = listCityMarkers(STARTER_CITY.markers);
+    const startFinishMarkers = flatMarkers.filter((marker) => marker.type === 'start-finish');
+    const routeCheckpoints = flatMarkers.filter((marker) => marker.type === 'route-checkpoint');
+    const repairSlots = flatMarkers.filter((marker) => marker.type === 'repair-slot');
+
+    expect(startFinishMarkers).toHaveLength(1);
+    expect(routeCheckpoints.map((checkpoint) => checkpoint.order)).toEqual([1, 2, 3, 4]);
+    expect(repairSlots).toHaveLength(2);
+
+    const distinctCells = new Set<string>();
+    for (const marker of flatMarkers) {
+      const key = gridCoordKey(marker);
+      expect(distinctCells.has(key)).toBe(false);
+      distinctCells.add(key);
+
+      expect(isOccupiedRoadCell(STARTER_CITY.blocks, marker)).toBe(true);
+      const underlyingBlock = getBlockAt(STARTER_CITY.blocks, marker);
+      expect(underlyingBlock).toBeDefined();
+      expect(getRoadBlockPiece(underlyingBlock!.pieceId)?.drivable).toBe(true);
+      expect(getMarkerAt(STARTER_CITY.markers, marker)).toEqual(marker);
+    }
+  });
+
+  it('returns an independent deep copy from createStarterCity() for clean-session initialization', () => {
+    const copy = createStarterCity();
+    expect(copy).toEqual(STARTER_CITY);
+    expect(copy).not.toBe(STARTER_CITY);
+    expect(copy.blocks).not.toBe(STARTER_CITY.blocks);
+    expect(copy.markers).not.toBe(STARTER_CITY.markers);
+    expect(copy.markers.routeCheckpoints).not.toBe(STARTER_CITY.markers.routeCheckpoints);
+
+    (copy.markers.routeCheckpoints as Array<{ x: number; z: number }>).reverse();
+    expect(STARTER_CITY.markers.routeCheckpoints[0]).toEqual({ x: -3, z: 1 });
+  });
+
+  it('rejects cities missing Start / Finish, a route checkpoint, or a Repair slot', () => {
+    const withoutStartFinish: CityDefinition = {
+      ...createStarterCity(),
+      markers: {
+        ...STARTER_CITY.markers,
+        startFinish: null,
+      },
+    };
+    expect(validateCityMarkerPrerequisites(withoutStartFinish).valid).toBe(false);
+    expect(validateCityMarkerPrerequisites(withoutStartFinish).errors.map((e) => e.code)).toContain(
+      'missing-start-finish',
+    );
+
+    const withoutRouteCheckpoints: CityDefinition = {
+      ...createStarterCity(),
+      markers: {
+        ...STARTER_CITY.markers,
+        routeCheckpoints: [],
+      },
+    };
+    expect(validateCityMarkerPrerequisites(withoutRouteCheckpoints).valid).toBe(false);
+    expect(
+      validateCityMarkerPrerequisites(withoutRouteCheckpoints).errors.map((e) => e.code),
+    ).toContain('missing-route-checkpoint');
+
+    const withoutRepairSlots: CityDefinition = {
+      ...createStarterCity(),
+      markers: {
+        ...STARTER_CITY.markers,
+        repairSlots: [],
+      },
+    };
+    expect(validateCityMarkerPrerequisites(withoutRepairSlots).valid).toBe(false);
+    expect(validateCityMarkerPrerequisites(withoutRepairSlots).errors.map((e) => e.code)).toContain(
+      'missing-repair-slot',
+    );
+  });
+
+  it('rejects markers placed on empty cells, non-road scenery cells, or already-marked road cells', () => {
+    const emptyCell = { x: 10, z: 10 };
+    expect(canPlaceMarkerAt(STARTER_CITY.blocks, STARTER_CITY.markers, emptyCell)).toBe(false);
+
+    const onEmptyCell: CityDefinition = {
+      ...createStarterCity(),
+      markers: {
+        ...STARTER_CITY.markers,
+        repairSlots: [...STARTER_CITY.markers.repairSlots, emptyCell],
+      },
+    };
+    expect(validateCityMarkerPrerequisites(onEmptyCell).errors.map((e) => e.code)).toContain(
+      'marker-on-empty-cell',
+    );
+
+    const sceneryCell = { x: -1, z: -1 }; // terrain-sand-block
+    expect(getBlockAt(STARTER_CITY.blocks, sceneryCell)?.pieceId).toBe('terrain-sand-block');
+    expect(canPlaceMarkerAt(STARTER_CITY.blocks, STARTER_CITY.markers, sceneryCell)).toBe(false);
+
+    const onSceneryCell: CityDefinition = {
+      ...createStarterCity(),
+      markers: {
+        ...STARTER_CITY.markers,
+        repairSlots: [...STARTER_CITY.markers.repairSlots, sceneryCell],
+      },
+    };
+    expect(validateCityMarkerPrerequisites(onSceneryCell).errors.map((e) => e.code)).toContain(
+      'marker-on-non-road-cell',
+    );
+
+    const existingStartFinish = STARTER_CITY.markers.startFinish!;
+    expect(canPlaceMarkerAt(STARTER_CITY.blocks, STARTER_CITY.markers, existingStartFinish)).toBe(
+      false,
+    );
+
+    const duplicateCell: CityDefinition = {
+      ...createStarterCity(),
+      markers: {
+        ...STARTER_CITY.markers,
+        repairSlots: [...STARTER_CITY.markers.repairSlots, existingStartFinish],
+      },
+    };
+    expect(validateCityMarkerPrerequisites(duplicateCell).errors.map((e) => e.code)).toContain(
+      'duplicate-marker-cell',
+    );
+  });
+});
+
+describe('Vendored Kenney Road Block Kit GLB assets & world-space orientation', () => {
+  it('vendors only used CC0 GLB models plus their colormap dependency and aligns road vertices across transforms', async () => {
+    const fs = await dynamicImport<NodeFsPromises>('node:fs/promises');
+    const path = await dynamicImport<NodePathModule>('node:path');
+    const url = await dynamicImport<NodeUrlModule>('node:url');
+
+    const metaUrl = (import.meta as { readonly url: string }).url;
+    const hereDir = path.dirname(url.fileURLToPath(metaUrl));
+    const publicDir = path.resolve(hereDir, '../../public');
+    const kitDir = path.resolve(publicDir, 'assets/kenney/road-block-kit');
+
+    // 1. CC0 license & attribution file present.
+    const licensePath = path.resolve(
+      publicDir,
+      KENNEY_ROAD_BLOCK_KIT_PROVENANCE.licenseFileUrl.slice(1),
+    );
+    const licenseText = (await fs.readFile(licensePath, 'utf8')) as string;
+    expect(licenseText).toContain('Road Block Kit (2.0)');
+    expect(licenseText).toContain('Kenney');
+    expect(licenseText).toContain('CC0');
+
+    // 2. Every catalog piece is used in STARTER_CITY and no extra unused GLBs are vendored.
+    const usedIds = new Set(STARTER_CITY.blocks.map((block) => block.pieceId));
+    const catalogIds = new Set(ROAD_BLOCK_PIECES.map((piece) => piece.id));
+    expect(usedIds).toEqual(catalogIds);
+
+    const dirEntries = await fs.readdir(kitDir);
+    const vendoredGlbs = dirEntries.filter((entry) => entry.endsWith('.glb')).sort();
+    const expectedGlbs = ROAD_BLOCK_PIECES.map((piece) => `${piece.id}.glb`).sort();
+    expect(vendoredGlbs).toEqual(expectedGlbs);
+
+    // 3. Parse every vendored GLB v2 binary, verify texture URI dependency, bounds, and road openings.
+    const verticesByPiece = new Map<string, Array<[number, number, number]>>();
+
+    for (const piece of ROAD_BLOCK_PIECES) {
+      const glbPath = path.resolve(publicDir, piece.modelUrl.slice(1));
+      const rawBytes = (await fs.readFile(glbPath)) as Uint8Array;
+      const glb = parseGlb(rawBytes);
+      expect(glb.version).toBe(2);
+
+      // Verify all external image URIs referenced by the GLB exist relative to the GLB directory.
+      const images = glb.json.images ?? [];
+      expect(images.length).toBeGreaterThan(0);
+      for (const image of images) {
+        if (image.uri) {
+          const resolvedTexture = path.resolve(path.dirname(glbPath), image.uri);
+          const stat = await fs.stat(resolvedTexture);
+          expect(stat.isFile()).toBe(true);
+          expect(stat.size).toBeGreaterThan(0);
+        }
+      }
+
+      const vertices = extractGlbVertices(glb);
+      expect(vertices.length).toBeGreaterThan(0);
+      verticesByPiece.set(piece.id, vertices);
+
+      let minX = Infinity;
+      let minY = Infinity;
+      let minZ = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let maxZ = -Infinity;
+      for (const [vx, vy, vz] of vertices) {
+        if (vx < minX) minX = vx;
+        if (vy < minY) minY = vy;
+        if (vz < minZ) minZ = vz;
+        if (vx > maxX) maxX = vx;
+        if (vy > maxY) maxY = vy;
+        if (vz > maxZ) maxZ = vz;
+      }
+
+      expect(minX).toBeCloseTo(-0.5, 3);
+      expect(maxX).toBeCloseTo(0.5, 3);
+      expect(minY).toBeCloseTo(0, 3);
+      expect(minZ).toBeCloseTo(-0.5, 3);
+      expect(maxZ).toBeCloseTo(0.5, 3);
+      expect(maxY).toBeCloseTo(piece.bounds.max[1], 3);
+    }
+
+    // 4. Transform actual GLB asphalt vertices (y == ROAD_SURFACE_Y) of every placed road block in
+    // STARTER_CITY into world space via getBlockWorldTransform + rotateLocalPointXZ, and verify
+    // that connected neighbors physically meet at the shared cell boundary!
+    const hasWorldRoadVerticesAtBorder = (
+      block: (typeof STARTER_CITY.blocks)[number],
+      direction: CardinalDirection,
+    ): boolean => {
+      const transform = getBlockWorldTransform(block, STARTER_CITY.cellSize);
+      const localVerts = verticesByPiece.get(block.pieceId) ?? [];
+      const borderX =
+        direction === 'east'
+          ? transform.position.x + 0.5
+          : direction === 'west'
+            ? transform.position.x - 0.5
+            : null;
+      const borderZ =
+        direction === 'south'
+          ? transform.position.z + 0.5
+          : direction === 'north'
+            ? transform.position.z - 0.5
+            : null;
+
+      let matchingAsphaltVertices = 0;
+      for (const [lx, ly, lz] of localVerts) {
+        if (Math.abs(ly - ROAD_SURFACE_Y) > 0.005) {
+          continue;
+        }
+        const rotated = rotateLocalPointXZ({ x: lx, z: lz }, block.rotation);
+        const wx = transform.position.x + rotated.x;
+        const wz = transform.position.z + rotated.z;
+
+        if (
+          borderX !== null &&
+          Math.abs(wx - borderX) < 0.005 &&
+          Math.abs(wz - transform.position.z) <= 0.26
+        ) {
+          matchingAsphaltVertices += 1;
+        }
+        if (
+          borderZ !== null &&
+          Math.abs(wz - borderZ) < 0.005 &&
+          Math.abs(wx - transform.position.x) <= 0.26
+        ) {
+          matchingAsphaltVertices += 1;
+        }
+      }
+      return matchingAsphaltVertices >= 2;
+    };
+
+    for (const block of STARTER_CITY.blocks) {
+      if (!ROAD_BLOCK_CATALOG[block.pieceId].drivable) {
+        continue;
+      }
+      const openings = getPlacedBlockConnections(block);
+      for (const direction of ['north', 'east', 'south', 'west'] as const) {
+        const expectedOpen = openings.includes(direction);
+        expect(hasWorldRoadVerticesAtBorder(block, direction)).toBe(expectedOpen);
+        if (expectedOpen) {
+          const neighborCoord = stepGridCoord(block, direction);
+          const neighbor = getBlockAt(STARTER_CITY.blocks, neighborCoord)!;
+          expect(neighbor).toBeDefined();
+        }
+      }
+    }
+  });
+});
