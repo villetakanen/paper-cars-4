@@ -1,0 +1,434 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  background: #f3ece0;
+  color: #1f1b18;
+  font-family:
+    'Trebuchet MS',
+    'Avenir Next',
+    'Segoe UI',
+    system-ui,
+    -apple-system,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  width: 100%;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.paper-cars-app {
+  flex: 1 0 auto;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(circle at 50% 35%, #faf5ec 0%, #f1e7d6 68%, #e5d6be 100%);
+  color: #1f1b18;
+}
+
+/* Minimal Browser Entry */
+.entry-screen {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.entry-card {
+  max-width: 440px;
+  width: 100%;
+  padding: 32px 28px;
+  background: #fffdf8;
+  border: 2px solid #2b2520;
+  border-radius: 12px;
+  box-shadow: 6px 6px 0 #d5c1a1;
+  text-align: center;
+}
+
+.entry-card__eyebrow {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #7c5c38;
+}
+
+.entry-card__title {
+  margin: 0 0 10px;
+  font-size: 2rem;
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #1c1917;
+}
+
+.entry-card__summary {
+  margin: 0 0 24px;
+  font-size: 0.96rem;
+  line-height: 1.45;
+  color: #4a4036;
+}
+
+.entry-card__button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 22px;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #fffdf8;
+  background: #c81e1e;
+  border: 2px solid #1c1917;
+  border-radius: 8px;
+  box-shadow: 3px 3px 0 #1c1917;
+  cursor: pointer;
+  transition:
+    transform 90ms ease,
+    box-shadow 90ms ease,
+    background-color 120ms ease;
+}
+
+.entry-card__button:hover {
+  background: #b91c1c;
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #1c1917;
+}
+
+.entry-card__button:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #1c1917;
+}
+
+.entry-card__button:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 3px;
+}
+
+/* City Builder Read-Only Stage Shell */
+.city-builder-view {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.city-builder-header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 18px;
+  background: #fffdf8;
+  border-bottom: 2px solid #2b2520;
+}
+
+.city-builder-header__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+.city-builder-header__game {
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7c5c38;
+}
+
+.city-builder-header__city {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 900;
+  color: #1c1917;
+}
+
+.city-builder-header__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #44382c;
+  background: #efe4d2;
+  border: 1.5px solid #bfa785;
+  border-radius: 999px;
+}
+
+.city-builder-stage-host {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Stage Component */
+.city-stage {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.city-stage__viewport {
+  position: relative;
+  flex: 1 0 360px;
+  width: 100%;
+  min-width: 0;
+  min-height: 360px;
+  overflow: hidden;
+  background: #f3ece0;
+}
+
+.city-stage__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.city-stage__markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Projected Tabletop Marker Callout Badges */
+.stage-marker {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(28, 25, 23, 0.35));
+}
+
+.stage-marker::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid #1c1917;
+}
+
+.stage-marker--start-finish {
+  padding: 4px 8px;
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  background: #c81e1e;
+  border: 2px solid #1c1917;
+  border-radius: 6px;
+}
+
+.stage-marker--route-checkpoint {
+  min-width: 27px;
+  height: 27px;
+  padding: 0 7px;
+  font-size: 0.84rem;
+  color: #ffffff;
+  background: #1d4ed8;
+  border: 2px solid #ffffff;
+  outline: 1.5px solid #1c1917;
+  border-radius: 999px;
+}
+
+.stage-marker--repair-slot {
+  padding: 4px 7px;
+  font-size: 0.73rem;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  background: #15803d;
+  border: 2px solid #fef08a;
+  outline: 1.5px solid #1c1917;
+  border-radius: 6px;
+}
+
+.stage-marker__checkers {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  border: 1px solid #1c1917;
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #1c1917 25%, transparent 25%),
+    linear-gradient(-45deg, #1c1917 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #1c1917 75%),
+    linear-gradient(-45deg, transparent 75%, #1c1917 75%);
+  background-size: 6px 6px;
+  background-position:
+    0 0,
+    0 3px,
+    3px -3px,
+    -3px 0;
+}
+
+.stage-marker__plus {
+  font-weight: 900;
+  color: #fef08a;
+}
+
+/* Loading & Error Feedback Overlays */
+.city-stage__status,
+.city-stage__error {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: min(460px, calc(100% - 32px));
+  padding: 14px 20px;
+  border-radius: 10px;
+  font-size: 0.94rem;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: 4px 4px 0 rgba(28, 25, 23, 0.22);
+}
+
+.city-stage__status {
+  background: #fffdf8;
+  color: #292524;
+  border: 2px solid #2b2520;
+}
+
+.city-stage__error {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 2px solid #991b1b;
+}
+
+/* Course Marker Legend Bar */
+.city-stage__legend {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 20px;
+  padding: 10px 18px;
+  background: #fffdf8;
+  border-top: 2px solid #2b2520;
+}
+
+.city-stage__legend-title {
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b5335;
+}
+
+.city-stage__legend-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.city-stage__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #292524;
+}
+
+.legend-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.73rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.legend-chip--start-finish {
+  padding: 3px 7px;
+  color: #ffffff;
+  background: #c81e1e;
+  border: 1.5px solid #1c1917;
+  border-radius: 5px;
+}
+
+.legend-chip--route-checkpoint {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  color: #ffffff;
+  background: #1d4ed8;
+  border: 1.5px solid #1c1917;
+  border-radius: 999px;
+}
+
+.legend-chip--repair-slot {
+  padding: 3px 7px;
+  color: #ffffff;
+  background: #15803d;
+  border: 1.5px solid #1c1917;
+  border-radius: 5px;
+}
+
+@media (max-width: 640px) {
+  .city-builder-header {
+    padding: 8px 12px;
+    gap: 6px 12px;
+  }
+
+  .city-stage__legend {
+    justify-content: flex-start;
+    padding: 8px 12px;
+    gap: 6px 14px;
+  }
+
+  .city-stage__legend-list {
+    gap: 6px 12px;
+  }
+}
