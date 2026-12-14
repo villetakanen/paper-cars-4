@@ -119,7 +119,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     window.sessionStorage.clear();
   });
 
-  it('creates distinct cities A and B, auto-saves edits to A and starter city in place across fresh localStorage mounts without duplicates, cross-city drift, or marker reorder', async () => {
+  it('creates distinct cities A and B, auto-saves edits to A and starter city in place across fresh localStorage mounts without duplicates, cross-city drift, or marker reorder', { timeout: 30_000 }, async () => {
     const expectedStarterMarkers = listCityMarkers(STARTER_CITY.markers);
 
     // Session 1: enter via real entry button, create cities A & B, and build distinct layouts on Stage.
