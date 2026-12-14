@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-14T19:03:09Z"
+  by: google-ai-ultra/gemini-4-neon
+  at: "2026-12-14T19:31:00Z"
 verified: []
 ---
 
@@ -13,7 +13,13 @@ verified: []
 
 ## Blueprint
 
-- Two players drive distinct cars simultaneously with WASD and the arrow keys. Each has an angled top-down follow camera in a split-screen view of the same city.
+- Two players drive distinct cars simultaneously with WASD and the arrow keys in a split-screen view of the same city.
+- Each player has an independent high angled top-down follow camera oriented relative to their own car's heading rather than a fixed compass direction:
+  - At spawn, each camera initializes behind its own car's starting heading.
+  - Through turns, the camera smoothly follows the car's heading along the shortest angular path without spinning a full rotation across angle wraparound.
+  - Forward speed adds a modest forward look-ahead that increases with speed and settles back toward the car when stopping.
+  - Reversing does not flip the view around.
+  - Turning in one player's pane does not reorient the other player's camera.
 - Both cars start on the city's Start / Finish cell. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. The first player to finish wins the run.
 - Players choose how to reach each checkpoint. The first playable rule set permits travel across gaps between road tiles rather than only allowing connected street paths. Repair slots are visible but do not repair cars in this slice.
 
@@ -46,4 +52,18 @@ Feature: Mode 2 racing
     And Player 2 has cleared every route checkpoint in order
     When Player 2 re-enters Start / Finish
     Then Player 2 wins the run
+
+  Scenario: Follow a player's heading independently across angle wraparound
+    Given a race has started with each camera initialized behind its own car
+    When Player 1 turns across the heading wraparound boundary while Player 2 drives straight
+    Then Player 1's camera smoothly follows Player 1's new heading without spinning a full rotation
+    And Player 2's camera orientation is unchanged
+
+  Scenario: Look ahead at speed and keep orientation in reverse
+    Given a race is underway with Player 1 stopped
+    When Player 1 accelerates forward
+    Then Player 1's camera shifts its aim modestly ahead of the car in proportion to forward speed
+    When Player 1 slows to a stop and then reverses
+    Then the forward look-ahead settles back toward the car
+    And reversing does not flip Player 1's view around
 ```
