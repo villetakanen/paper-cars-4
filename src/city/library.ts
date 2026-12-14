@@ -13,7 +13,13 @@ import {
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
-import { listCityMarkers, type CityDefinition, type CityMarkers } from './markers.js';
+import {
+  listCityMarkers,
+  placeRaceMarker,
+  type CityDefinition,
+  type CityMarkers,
+  type EditableRaceMarkerType,
+} from './markers.js';
 import { createStarterCity } from './starterCity.js';
 
 export const CITY_LIBRARY_STORAGE_KEY = 'paper-cars-4.saved-cities';
@@ -33,6 +39,7 @@ export interface CityLibrary {
     pieceId: RoadBlockPieceId,
     coord: GridCoord,
   ): CityDefinition | undefined;
+  placeMarker(id: string, type: EditableRaceMarkerType, coord: GridCoord): CityDefinition | undefined;
 }
 
 export type CityLibraryHandle = CityLibrary;
@@ -363,6 +370,20 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
   // Validate initial storage readability and format without eagerly writing starter data.
   readLatestCities();
 
+  function editCity(
+    id: string,
+    edit: (city: CityDefinition) => CityDefinition | undefined,
+  ): CityDefinition | undefined {
+    const cities = readLatestCities();
+    const index = cities.findIndex((city) => city.id === id);
+    if (index === -1) return undefined;
+    const updated = edit(cities[index]!);
+    if (!updated) return undefined;
+    cities[index] = updated;
+    persist(cities);
+    return cloneCityDefinition(updated);
+  }
+
   return {
     list(): readonly CityDefinition[] {
       return readLatestCities().map((city) => cloneCityDefinition(city));
@@ -419,31 +440,14 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
       pieceId: RoadBlockPieceId,
       coord: GridCoord,
     ): CityDefinition | undefined {
-      if (typeof id !== 'string') {
-        return undefined;
-      }
-      const cities = readLatestCities();
-      const index = cities.findIndex((city) => city.id === id);
-      if (index === -1) {
-        return undefined;
-      }
-
-      const targetCity = cities[index]!;
-      const nextBlocks = placeRoadBlockAt(targetCity.blocks, pieceId, coord);
-      if (nextBlocks === undefined) {
-        return undefined;
-      }
-
-      const updated = cloneCityDefinition({
-        ...targetCity,
-        blocks: nextBlocks,
+      return editCity(id, (city) => {
+        const blocks = placeRoadBlockAt(city.blocks, pieceId, coord);
+        return blocks ? { ...city, blocks } : undefined;
       });
+    },
 
-      const nextCities = cities.map((city, cityIndex) =>
-        cityIndex === index ? updated : city,
-      );
-      persist(nextCities);
-      return cloneCityDefinition(updated);
+    placeMarker(id, type, coord) {
+      return editCity(id, (city) => placeRaceMarker(city, type, coord));
     },
   };
 }

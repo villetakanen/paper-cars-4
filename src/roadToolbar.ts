@@ -2,19 +2,30 @@ import {
   DRIVABLE_ROAD_BLOCK_PIECES,
   type CardinalDirection,
   type DrivableRoadBlockPieceId,
+  type EditableRaceMarkerType,
   type RoadBlockPieceDefinition,
 } from './city/index.js';
+
+export type PlacementTool = DrivableRoadBlockPieceId | EditableRaceMarkerType;
+
+export const MARKER_TOOL_LABELS = {
+  'start-finish': 'Start / Finish',
+  'repair-slot': 'Repair slot',
+} as const satisfies Record<EditableRaceMarkerType, string>;
+
+export function isMarkerTool(tool: PlacementTool): tool is EditableRaceMarkerType {
+  return tool === 'start-finish' || tool === 'repair-slot';
+}
 
 export interface RoadPiecesToolbarOptions {
   readonly idSuffix: string;
   readonly pieces?: readonly RoadBlockPieceDefinition[];
-  readonly onSelectPiece: (pieceId: DrivableRoadBlockPieceId | null) => void;
+  readonly onSelectTool: (tool: PlacementTool | null) => void;
 }
 
 export interface RoadPiecesToolbarHandle {
   readonly element: HTMLElement;
-  getSelectedPieceId(): DrivableRoadBlockPieceId | null;
-  setSelectedPieceId(pieceId: DrivableRoadBlockPieceId | null): void;
+  setSelectedTool(tool: PlacementTool | null): void;
   setDisabled(disabled: boolean): void;
   dispose(): void;
 }
@@ -222,22 +233,34 @@ export function createRoadPiecesToolbar(
   const listEl = document.createElement('div');
   listEl.className = 'road-toolbar__list';
 
-  let selectedPieceId: DrivableRoadBlockPieceId | null = null;
+  let selectedTool: PlacementTool | null = null;
   let isDisabled = false;
   let disposed = false;
 
-  const buttonByPieceId = new Map<DrivableRoadBlockPieceId, HTMLButtonElement>();
+  const buttonByTool = new Map<PlacementTool, HTMLButtonElement>();
   const cleanupListeners: Array<() => void> = [];
 
   function syncSelectionDom(): void {
-    toolbarEl.dataset.selectedPiece = selectedPieceId ?? '';
-    for (const [pieceId, button] of buttonByPieceId) {
-      const active = selectedPieceId === pieceId;
+    toolbarEl.dataset.selectedPiece = selectedTool && !isMarkerTool(selectedTool) ? selectedTool : '';
+    for (const [tool, button] of buttonByTool) {
+      const active = selectedTool === tool;
       button.setAttribute('aria-pressed', String(active));
       button.dataset.selected = String(active);
       button.disabled = isDisabled;
     }
-    deselectButtonEl.disabled = isDisabled || selectedPieceId === null;
+    deselectButtonEl.disabled = isDisabled || selectedTool === null;
+  }
+
+  function bindTool(tool: PlacementTool, button: HTMLButtonElement): void {
+    buttonByTool.set(tool, button);
+    const onClick = (): void => {
+      if (disposed || isDisabled) return;
+      selectedTool = selectedTool === tool ? null : tool;
+      syncSelectionDom();
+      options.onSelectTool(selectedTool);
+    };
+    button.addEventListener('click', onClick);
+    cleanupListeners.push(() => button.removeEventListener('click', onClick));
   }
 
   for (const piece of pieces) {
@@ -260,30 +283,33 @@ export function createRoadPiecesToolbar(
 
     button.append(icon, textEl);
     listEl.append(button);
-    buttonByPieceId.set(pieceId, button);
-
-    const onClick = (): void => {
-      if (disposed || isDisabled) {
-        return;
-      }
-      const nextSelection: DrivableRoadBlockPieceId | null =
-        selectedPieceId === pieceId ? null : pieceId;
-      selectedPieceId = nextSelection;
-      syncSelectionDom();
-      options.onSelectPiece(nextSelection);
-    };
-
-    button.addEventListener('click', onClick);
-    cleanupListeners.push(() => button.removeEventListener('click', onClick));
+    bindTool(pieceId, button);
   }
 
+  const markerTools = document.createElement('div');
+  markerTools.className = 'road-toolbar__markers';
+  markerTools.setAttribute('role', 'group');
+  markerTools.setAttribute('aria-label', 'Race markers');
+  for (const tool of ['start-finish', 'repair-slot'] as const) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'road-piece-button';
+    button.setAttribute('aria-pressed', 'false');
+    const icon = document.createElement('span');
+    icon.className = `road-toolbar__marker-icon road-toolbar__marker-icon--${tool}`;
+    icon.textContent = tool === 'start-finish' ? 'S/F' : '+';
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon, MARKER_TOOL_LABELS[tool]);
+    markerTools.append(button);
+    bindTool(tool, button);
+  }
+  headerRowEl.insertBefore(markerTools, deselectButtonEl);
+
   const onDeselectClick = (): void => {
-    if (disposed || isDisabled || selectedPieceId === null) {
-      return;
-    }
-    selectedPieceId = null;
+    if (disposed || isDisabled || selectedTool === null) return;
+    selectedTool = null;
     syncSelectionDom();
-    options.onSelectPiece(null);
+    options.onSelectTool(null);
   };
 
   deselectButtonEl.addEventListener('click', onDeselectClick);
@@ -293,21 +319,12 @@ export function createRoadPiecesToolbar(
 
   return {
     element: toolbarEl,
-    getSelectedPieceId(): DrivableRoadBlockPieceId | null {
-      return selectedPieceId;
-    },
-    setSelectedPieceId(pieceId: DrivableRoadBlockPieceId | null): void {
-      if (pieceId !== null && !buttonByPieceId.has(pieceId)) {
-        return;
-      }
-      selectedPieceId = pieceId;
+    setSelectedTool(tool: PlacementTool | null): void {
+      selectedTool = tool;
       syncSelectionDom();
     },
     setDisabled(disabled: boolean): void {
       isDisabled = disabled;
-      if (isDisabled && selectedPieceId !== null) {
-        selectedPieceId = null;
-      }
       syncSelectionDom();
     },
     dispose(): void {

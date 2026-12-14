@@ -371,6 +371,34 @@ body {
   color: #6b5335;
 }
 
+.road-toolbar__markers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: auto;
+}
+
+.road-toolbar__markers .road-piece-button {
+  width: auto;
+}
+
+.road-toolbar__marker-icon {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 17px;
+  padding-inline: 3px;
+  border-radius: 4px;
+  background: #a21c15;
+  color: #fff;
+  font-size: 0.65rem;
+}
+
+.road-toolbar__marker-icon--repair-slot {
+  background: #14633a;
+}
+
 .road-toolbar__deselect {
   height: 24px;
   padding: 0 9px;
