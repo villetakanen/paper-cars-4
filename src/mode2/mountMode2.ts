@@ -2,7 +2,22 @@ import * as THREE from 'three';
 import { ROAD_SURFACE_Y, type CityDefinition } from '../city/index.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { CAR_COLORS, createCarModel, loadRaceBlocks, populateRaceScenery } from './scene.js';
-import { PLAYERS, createRaceState, prepareRaceCourse, stepRace, type DriveInput, type RaceState } from './race.js';
+import {
+  createFollowCameraState,
+  getFollowCameraPose,
+  stepFollowCamera,
+  type FollowCameraPose,
+  type FollowCameraState,
+} from './camera.js';
+import {
+  MAX_FRAME_SECONDS,
+  PLAYERS,
+  createRaceState,
+  prepareRaceCourse,
+  stepRace,
+  type DriveInput,
+  type RaceState,
+} from './race.js';
 import './mode2.css';
 
 export interface Mode2Options {
@@ -13,6 +28,8 @@ export interface Mode2Options {
 export interface Mode2Handle {
   readonly ready: Promise<boolean>;
   getRaceState(): RaceState;
+  getCameraStates(): readonly [FollowCameraState, FollowCameraState];
+  getCameraPoses(): readonly [FollowCameraPose, FollowCameraPose];
   dispose(): void;
 }
 
@@ -33,6 +50,10 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   // Validate and take ownership of an independent course before touching the caller's view.
   const course = prepareRaceCourse(city);
   let race = createRaceState(course);
+  let cameraStates: readonly [FollowCameraState, FollowCameraState] = [
+    createFollowCameraState(race.cars[0]),
+    createFollowCameraState(race.cars[1]),
+  ];
   const view = element('main', 'mode2');
   view.dataset.mode2State = 'loading';
   const header = element('header', 'mode2__header');
@@ -101,6 +122,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   let lastSize = '';
   const targetInView = new THREE.Vector3();
+  const carInView = new THREE.Vector3();
   function render(): void {
     if (!renderer) return;
     const width = Math.max(2, field.clientWidth);
@@ -126,10 +148,12 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       const h = !stacked ? height : player === 0 ? split : height - split;
       const camera = cameras[player]!;
       const car = race.cars[player];
+      const pose = getFollowCameraPose(cameraStates[player], car);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      camera.position.set(car.x + 1.1, 4.1, car.z + 2.65);
-      camera.lookAt(car.x, ROAD_SURFACE_Y, car.z);
+      camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+      camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+      camera.updateMatrixWorld();
       renderer.setViewport(left, bottom, w, h);
       renderer.setScissor(left, bottom, w, h);
       renderer.render(scene, camera);
@@ -138,18 +162,27 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         ? `Next: checkpoint ${next} of ${course.checkpoints.length}` : 'Next: Start / Finish';
       const { nextLabel, arrow } = progress[player]!;
       if (nextLabel.textContent !== nextText) nextLabel.textContent = nextText;
-      // Point toward the next gate in screen space, even when it is off-camera.
+      // Point from the player's car toward the next gate in screen space, even when off-camera.
       const target = course.checkpoints[car.checkpointsCleared] ?? course.start;
       targetInView.set(target.x * course.city.cellSize, ROAD_SURFACE_Y, target.z * course.city.cellSize)
         .applyMatrix4(camera.matrixWorldInverse);
-      arrow.style.transform = `rotate(${Math.atan2(targetInView.x, targetInView.y)}rad)`;
+      carInView.set(car.x, ROAD_SURFACE_Y, car.z)
+        .applyMatrix4(camera.matrixWorldInverse);
+      arrow.style.transform = `rotate(${Math.atan2(targetInView.x - carInView.x, targetInView.y - carInView.y)}rad)`;
     }
   }
 
   function tick(time: number): void {
     if (disposed || abandoned) return;
     if (lastTime !== undefined) {
-      race = stepRace(course, race, [readInput(0), readInput(1)], (time - lastTime) / 1000);
+      const elapsed = Math.min((time - lastTime) / 1000, MAX_FRAME_SECONDS);
+      if (elapsed > 0) {
+        race = stepRace(course, race, [readInput(0), readInput(1)], elapsed);
+        cameraStates = [
+          stepFollowCamera(cameraStates[0], race.cars[0], elapsed),
+          stepFollowCamera(cameraStates[1], race.cars[1], elapsed),
+        ];
+      }
     }
     lastTime = time;
     render();
@@ -213,5 +246,14 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     }
   })();
 
-  return { ready, getRaceState: () => race, dispose };
+  return {
+    ready,
+    getRaceState: () => race,
+    getCameraStates: () => [cameraStates[0], cameraStates[1]],
+    getCameraPoses: () => [
+      getFollowCameraPose(cameraStates[0], race.cars[0]),
+      getFollowCameraPose(cameraStates[1], race.cars[1]),
+    ],
+    dispose,
+  };
 }

@@ -44,7 +44,7 @@ export interface RaceCourse {
   readonly obstacles: ReadonlySet<string>;
 }
 
-const MAX_FRAME_SECONDS = 0.1;
+export const MAX_FRAME_SECONDS = 0.1;
 const MAX_STEP_SECONDS = 1 / 120;
 const ROAD_EDGE_MARGIN = 0.75;
 
