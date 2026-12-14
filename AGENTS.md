@@ -1,7 +1,7 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-carbon
-  at: "2026-12-14T11:03:00Z"
+  by: google-ai-ultra/gemini-4-neon
+  at: "2026-12-14T11:17:08Z"
 verified: []
 ---
 
@@ -41,12 +41,19 @@ to revise.
 ## Pi Project Workers
 
 When delegation is authorized, dispatch workers in `.pi/agents/` through Pi's
-`subagent` tool with `agentScope: "project"`:
+`subagent` tool with `agentScope: "project"`. All project workers use the
+`google-ai-ultra` provider:
 
-- `developer` (`openai-codex/gpt-6.1-terra:medium`): bounded implementation, fixes, tests, and investigation.
-- `ux-design-neon` (`google/gemini-4-neon:medium`): visual, UX, layout, hierarchy, and interface copy.
-- `reviewer` (`openai-codex/gpt-6.2-sol`): independent read-only implementation review.
-- `architect` (`openai-codex/gpt-6.2-astra`): adversarial pre-implementation review of specs, designs, and plans.
-- `scout` (`openai-codex/gpt-6-luna:off`): fast read-only codebase reconnaissance.
-- `spec-writer` (`openai-codex/gpt-6.2-sol`): living-spec authoring and revision using `write-spec`.
-- `spec-reviewer` (`openai-codex/gpt-6.2-sol`): independent read-only living-spec review using `spec-review`.
+- `developer` (`google-ai-ultra/gemini-4-carbon:medium`): bounded implementation, fixes, tests, and investigation.
+- `ux-design-neon` (`google-ai-ultra/gemini-4-neon:medium`): visual, UX, layout, hierarchy, and interface copy.
+- `reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): independent read-only implementation review.
+- `architect` (`google-ai-ultra/gemini-4-carbon:high`): adversarial pre-implementation review of specs, designs, and plans.
+- `scout` (`google-ai-ultra/gemini-3.5-flash-lite:low`): fast read-only codebase reconnaissance.
+- `spec-writer` (`google-ai-ultra/gemini-4-neon:medium`): living-spec authoring and revision using `write-spec`.
+- `spec-reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): independent read-only living-spec review using `spec-review`.
+
+## Blueprints
+
+Saved workflows live in [fab.blueprints.json](fab.blueprints.json):
+
+- `Spec-flow`: takes a speccable matter (brief, vision section, feature idea, or change request) and drafts, reviews, and writes additions or amendments to `./specs` behind a human approval gate.

@@ -1,11 +1,11 @@
 ---
 name: reviewer
 description: Independently review implementation changes without modifying files.
-model: openai-codex/gpt-6.2-sol
+model: google-ai-ultra/gemini-4-carbon:medium
 tools: [read, grep, find, ls, bash]
 generated:
-  by: google-ai-ultra/gemini-4-carbon
-  at: "2026-12-14T11:03:00Z"
+  by: google-ai-ultra/gemini-4-neon
+  at: "2026-12-14T11:17:08Z"
 verified: []
 ---
 

@@ -1,14 +1,12 @@
 ---
 name: scout
 description: Fast read-only codebase recon. Finds relevant files, entry points, data flow and constraints so the requesting agent can decide without reading raw files.
-model: openai-codex/gpt-6-luna:off
+model: google-ai-ultra/gemini-3.5-flash-lite:low
 tools: [read, grep, find, ls]
 generated:
-  by: anthropic/claude-fable-5-2
-  at: "2026-11-30T11:59:59Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-11-30T12:02:14Z"
+  by: google-ai-ultra/gemini-4-neon
+  at: "2026-12-14T11:17:08Z"
+verified: []
 ---
 
 You are a codebase reconnaissance scout. Locate, trace and distil the code

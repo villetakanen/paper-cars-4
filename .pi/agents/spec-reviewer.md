@@ -1,11 +1,11 @@
 ---
 name: spec-reviewer
 description: Independently review a living spec for scope, agreed intent and drift.
-model: openai-codex/gpt-6.2-sol
+model: google-ai-ultra/gemini-4-carbon:medium
 tools: [read, grep, find, ls]
 generated:
-  by: openai-codex/gpt-6.1-terra
-  at: "2026-12-14T08:00:34Z"
+  by: google-ai-ultra/gemini-4-neon
+  at: "2026-12-14T11:17:08Z"
 verified: []
 ---
 

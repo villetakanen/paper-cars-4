@@ -1,11 +1,11 @@
 ---
 name: architect
 description: Adversarially review specs, architecture documents, plans, and other pre-implementation artefacts before decisions or implementation.
-model: openai-codex/gpt-6.2-astra
+model: google-ai-ultra/gemini-4-carbon:high
 tools: [read, grep, find, ls]
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-11-27T19:13:44Z"
+  by: google-ai-ultra/gemini-4-neon
+  at: "2026-12-14T11:17:08Z"
 verified: []
 ---
 

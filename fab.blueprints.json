@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "blueprints": [
+    {
+      "name": "Spec-flow",
+      "description": "Take a speccable matter (brief, vision section, feature idea, or change request) and create or amend the ./specs living spec tree with independent review and human approval.",
+      "visual": {
+        "launchKey": "spec-flow",
+        "steps": [
+          {
+            "id": "7ea01186-d0c9-451f-ad87-44ff7c2cb479",
+            "name": "Material review",
+            "worker": {
+              "agent": "pi",
+              "name": "scout"
+            },
+            "instructions": "Gather the context for the speccable matter. Inspect vision.md, AGENTS.md, the existing ./specs tree (if any), and any relevant implementation or assets. Return a concise brief citing paths and line ranges, governing specs, affected areas, and any contradictions or missing context."
+          },
+          {
+            "id": "132bf135-a0cf-4cff-b748-9ce0147ac3e4",
+            "name": "Spec review",
+            "worker": {
+              "agent": "pi",
+              "name": "architect"
+            },
+            "instructions": "Determine what ./specs tree creations or amendments are needed based on the material review and the speccable matter. Follow .agents/skills/write-spec/references/spec-tree.md and splitting.md to assign owning feature paths (specs/<feature>/spec.md and any child specs). List each required creation or amendment, flag unsettled product decisions or contradictions with concrete counterexamples, and identify guarantees that must be preserved."
+          },
+          {
+            "id": "propose-amendments",
+            "name": "Propose amendments",
+            "worker": {
+              "agent": "pi",
+              "name": "spec-writer"
+            },
+            "instructions": "Follow .agents/skills/write-spec/SKILL.md and its template to prepare a candidate batch for ./specs without editing files yet. Support both creating new specs in ./specs/<feature>/spec.md (including parent/child links) and amending existing specs in place. For each change, show the target file, section, exact before (or new file) and after text, OKF v0.3 generated/verified frontmatter with actual producer and RFC 3339 timestamp, cited sources, rationale, and any open questions left unwritten for human decision."
+          },
+          {
+            "id": "verify-amendments",
+            "name": "Verify amendments",
+            "worker": {
+              "agent": "pi",
+              "name": "spec-reviewer"
+            },
+            "instructions": "Follow .agents/skills/spec-review/SKILL.md to independently check the candidate batch against the speccable matter, vision.md, existing ./specs, and cited sources. Check for unsupported decisions, lost guarantees, drift-prone claims, missing parent/child links, and valid OKF v0.3 provenance. Return blocking findings to Propose amendments for revision and recheck the revised batch. Present only the exact reviewed candidate and remaining open questions for the human decision.",
+            "returnToStepId": "propose-amendments"
+          },
+          {
+            "id": "write-amendments",
+            "name": "Write amendments",
+            "worker": {
+              "agent": "pi",
+              "name": "spec-writer"
+            },
+            "instructions": "Apply only the authorized batch to ./specs. Check every existing original and new-file target before writing. If any target is stale or collides unexpectedly, stop the entire batch and obtain a fresh decision on a newly reviewed proposal. Preserve the exact approved candidate text and generation provenance when applying it unchanged. Keep existing human verification history pending the diff check."
+          },
+          {
+            "id": "check-resulting-diff",
+            "name": "Check resulting diff",
+            "worker": {
+              "agent": "pi",
+              "name": "spec-reviewer"
+            },
+            "instructions": "Compare the complete resulting ./specs diff and OKF v0.3 generation provenance with the approved candidate. Report discrepancies for a fresh human decision. An exact match records the approver as human verifier using the actual approval event time, which must be at or after generation. A later generation requires a fresh decision. Present the diff, changed paths, and verification status."
+          }
+        ],
+        "review": null,
+        "groups": [
+          {
+            "id": "prepare-amendments",
+            "name": "Draft Spec Updates",
+            "stepIds": [
+              "7ea01186-d0c9-451f-ad87-44ff7c2cb479",
+              "132bf135-a0cf-4cff-b748-9ce0147ac3e4",
+              "propose-amendments",
+              "verify-amendments"
+            ],
+            "question": "Create/amend ./specs as proposed?",
+            "result": "The exact proposed ./specs additions and amendments, generation provenance, cited sources, and any open questions for human approval.",
+            "returnToStepId": "propose-amendments"
+          },
+          {
+            "id": "apply-amendments",
+            "name": "Write changes",
+            "stepIds": [
+              "write-amendments",
+              "check-resulting-diff"
+            ]
+          }
+        ],
+        "trigger": "Request a spec tree creation or amendment",
+        "input": "A speccable matter (brief, vision section, feature idea, or change request) and its source material",
+        "response": "Return the created/amended ./specs diff and its verification status"
+      }
+    }
+  ]
+}

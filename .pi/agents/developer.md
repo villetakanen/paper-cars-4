@@ -1,11 +1,11 @@
 ---
 name: developer
 description: "Default executor for bounded, authorized project work: implement features, fix bugs, refactor code, update tests, investigate failures, and perform routine documentation and configuration changes."
-model: openai-codex/gpt-6.1-terra:medium
+model: google-ai-ultra/gemini-4-carbon:medium
 tools: [read, bash, edit, write]
 generated:
-  by: google-ai-ultra/gemini-4-carbon
-  at: "2026-12-14T11:03:00Z"
+  by: google-ai-ultra/gemini-4-neon
+  at: "2026-12-14T11:17:08Z"
 verified: []
 ---
 
