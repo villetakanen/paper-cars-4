@@ -1,13 +1,13 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-14T19:19:49Z"
+  by: google-ai-ultra/gemini-4-carbon
+  at: "2026-12-15T09:38:28Z"
 verified: []
 ---
 
 # Paper Cars 4
 
-Playful 3D tabletop arcade city-building and split-screen papercraft racing built with TypeScript, Vite, and Three.js.
+Playful 3D arcade city-building and split-screen racing in a warm autumn miniature city with a dark translucent UI shell, built with TypeScript, Vite, and Three.js.
 
 - Product vision: [vision.md](vision.md)
 - Living specifications: [specs/](specs/)
@@ -38,21 +38,23 @@ npx playwright install chromium
    ```
 
 2. Open the printed local URL (typically `http://localhost:5173/`) in a **new private/incognito window** (or clear site storage for the origin in DevTools → Application → Storage) so no prior browser storage exists.
-3. Confirm the entry screen appears and click **Open City Builder**.
-4. Verify **Paper Harbor Commons** (`Race-ready · 49 blocks`) opens immediately on the 3D tabletop **Stage**:
-   - 7×7 miniature streets, intersections, parkside boulevard, building blocks, and covered underpass from Kenney's Road Block Kit (CC0).
+3. Confirm the dark translucent launch menu presents **1 Player**, **2 Player**, and **City Builder** stacked in order:
+   - Clicking **1 Player** shows an inline notice that Time Trial is coming while keeping the menu usable and without creating or modifying saved data.
+   - Click **City Builder** to open the starter city for editing.
+4. Verify **Paper Harbor Commons** (`Race-ready · 49 blocks`) opens immediately on the warm autumn miniature city **Stage**:
+   - 7×7 miniature streets, intersections, parkside boulevard, building blocks, and covered underpass from Kenney's Road Block Kit (CC0), rendered with subtle outlines, non-interactive decorative Kenney Nature autumn foliage off-grid around the city, and no kraft-board base.
    - Clearly distinguishable **Start / Finish** (`S/F` checkered gantry at `(-1, 3)`), **ordered Route Checkpoints** (`1` at `(-3, 1)`, `2` at `(-1, -3)`, `3` at `(3, -1)`, `4` at `(0, 1)`), and **Repair Slots** (`+ PIT` at `(2, 3)` and `(0, -1)`), paired with the **Course Legend**.
    - Check DevTools → Application → Local Storage to confirm `localStorage` remains empty while simply inspecting the unmodified starter city.
 
 ### 2. Independent Saved Cities & In-Place Auto-Save
 
-1. Type a name in **New city name** (for example `Harbor Loop`) and click **Create city** to open a blank tabletop city.
-2. Select road blocks in the **Road pieces** toolbar (such as **Urban Straight Road**, **Urban Road Corner**, or **Urban T-Junction**) and click open snapped grid cells on the **Stage** to build streets; click **Deselect** (or click the active piece button again) to hide the snapping grid and inspect the tabletop.
+1. Type a name in **New city name** (for example `Harbor Loop`) and click **Create city** to open a blank miniature city.
+2. Select road blocks in the **Road pieces** toolbar (such as **Urban Straight Road**, **Urban Road Corner**, or **Urban T-Junction**) and click open snapped grid cells on the **Stage** to build streets; click **Deselect** (or click the active piece button again) to hide the snapping grid and inspect the city.
 3. Create a second city (for example `Parkway Sprint`) and place a different road arrangement.
 4. Use **Saved cities** to switch between `Harbor Loop`, `Parkway Sprint`, and **Paper Harbor Commons**:
    - Confirm each city opens its own independent street layout.
    - Select a road piece on **Paper Harbor Commons** and place a road block on an open perimeter cell (for example `(0, 4)`), confirming the block count updates in place without creating a duplicate saved-city option and all starter markers (`S/F`, checkpoints `1`–`4`, and both `+ PIT` bays) remain intact.
-5. Reload the browser tab, click **Open City Builder**, and switch through **Saved cities** to confirm all edits to **Paper Harbor Commons** and your custom cities persisted across sessions under `paper-cars-4.saved-cities`.
+5. Reload the browser tab, click **City Builder**, and switch through **Saved cities** to confirm all edits to **Paper Harbor Commons** and your custom cities persisted across sessions under `paper-cars-4.saved-cities`.
 
 ### 3. Race Markers and Checkpoint Order
 
@@ -61,9 +63,20 @@ npx playwright install chromium
 3. Select **Route checkpoint** and click two distinct unmarked road tiles. Their badges show the next two numbers in click order. Existing checkpoints keep their numbers; there is no reorder or remove control.
 4. Reload and reopen the city. Confirm the marker locations and checkpoint numbers are unchanged. A city without Start / Finish, at least one route checkpoint, or at least one repair slot remains a draft even when saved.
 
-### 4. Race the starter or a saved city
+### 4. Race the Starter or a Saved City
 
-Choose **Race starter city** from launch, or open a race-ready saved city in City Builder and choose **Race this city**. Player 1 uses **WASD**, and Player 2 uses the **arrow keys**. Clear the numbered checkpoints in order and return to **Start / Finish**. **Leave race** returns to where you started without changing saved data. Trying to race a draft shows why it is not ready instead of starting another city.
+Choose **2 Player** from launch, or open a race-ready saved city in City Builder and choose **Race this city**. Player 1 uses **WASD**, and Player 2 uses the **arrow keys**. Clear the numbered checkpoints in order and return to **Start / Finish**. **Leave race** returns to where you started without changing saved data. Trying to race a draft shows why it is not ready instead of starting another city.
+
+## Assets & Credits (CC0 Kenney Kits)
+
+3D miniature city, foliage, building, and trackside asset kits are created and distributed by **Kenney** ([www.kenney.nl](https://www.kenney.nl)) under [Creative Commons Zero (CC0 1.0)](https://creativecommons.org/publicdomain/zero/1.0/). Compact curated GLB v2 subsets are vendored under `public/assets/kenney/` with each kit's unmodified official `License.txt`, preserved texture dependencies, and typed provenance metadata in [src/city/catalog.ts](src/city/catalog.ts) and [src/stage/kenneyKits.ts](src/stage/kenneyKits.ts):
+
+| Kit | Version | Source | Local Assets & License | Role |
+| --- | --- | --- | --- | --- |
+| **Road Block Kit** | `2.0` | [kenney.nl/assets/road-block-kit](https://kenney.nl/assets/road-block-kit) | `public/assets/kenney/road-block-kit/` (`License.txt`, `Textures/colormap.png`, 15 GLBs) | Placed modular street, intersection, underpass, and city tiles |
+| **Nature Kit** | `2.1` | [kenney.nl/assets/nature-kit](https://kenney.nl/assets/nature-kit) | `public/assets/kenney/nature-kit/` (`License.txt`, 15 GLBs) | Autumn (`*_fall.glb`) & evergreen 3D trees, bushes, boulder, and logs for non-interactive off-grid decorative scene dressing |
+| **City Kit (Suburban)** | `2.0` | [kenney.nl/assets/city-kit-suburban](https://kenney.nl/assets/city-kit-suburban) | `public/assets/kenney/city-kit-suburban/` (`License.txt`, `Textures/colormap.png`, 8 GLBs) | Staged miniature suburban houses, fences, planter, and sidewalk tree |
+| **Racing Kit** | `2.0` | [kenney.nl/assets/racing-kit](https://kenney.nl/assets/racing-kit) | `public/assets/kenney/racing-kit/` (`License.txt`, 10 GLBs) | Staged trackside props (checkered flag, start/finish light gantry, pit garage, barriers, pylon, grandstand, tent) and reference arcade race cars |
 
 ## Verification & Build Commands
 

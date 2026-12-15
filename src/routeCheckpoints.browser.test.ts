@@ -32,7 +32,7 @@ test('authors numbered checkpoints on saved roads and reopens them in placement 
   const stage = page.getByTestId('city-stage');
   const summary = page.getByTestId('city-summary-badge');
   const enter = async () => {
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await app.getStage()!.waitForReady();
   };
   const openDraft = async () => {

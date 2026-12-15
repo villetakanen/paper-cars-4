@@ -124,7 +124,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
     // Session 1: enter via real entry button, create cities A & B, and build distinct layouts on Stage.
     let currentApp = remountFreshApp();
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     let stage = await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
     expect(listSavedCityOptionLabels()).toEqual([STARTER_CITY.name]);
@@ -183,7 +183,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
     // Session 2: fresh mount backed by real localStorage -> reopen City A and add a 4th road block.
     currentApp = remountFreshApp();
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
     await page.getByLabelText('Saved cities').selectOptions('Harbor Loop');
@@ -202,7 +202,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
     // Session 3: fresh mount -> verify no duplicate City A, City B unchanged, then extend Starter City.
     currentApp = remountFreshApp();
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
     expect(listSavedCityOptionLabels()).toEqual([
@@ -241,7 +241,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
     // Session 4: fresh mount -> verify Starter City opens with added block + exact markers/order, and A & B remain intact.
     currentApp = remountFreshApp();
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     stage = await waitForStageIdle(currentApp, starterUpdatedBlocks.length);
 
     expect(listSavedCityOptionLabels()).toEqual([
@@ -295,7 +295,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     };
 
     const currentApp = remountFreshApp(flakyStorage);
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
     await page.getByLabelText('New city name').fill('Quota Ridge');
@@ -372,8 +372,8 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       };
 
       // Both tabs open City Builder while localStorage is still empty.
-      await tab1.getByRole('button', { name: 'Open City Builder' }).click();
-      await tab2.getByRole('button', { name: 'Open City Builder' }).click();
+      await tab1.getByRole('button', { name: 'City Builder', exact: true }).click();
+      await tab2.getByRole('button', { name: 'City Builder', exact: true }).click();
       await tab1App.getStage()!.waitForReady();
       await tab2App.getStage()!.waitForReady();
       await expect.element(tab1.getByTestId('city-stage')).toHaveAttribute('data-stage-busy', 'false');
@@ -576,7 +576,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     );
 
     const currentApp = remountFreshApp();
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await waitForStageIdle(currentApp, 3);
 
     // Initial city currently displays 3D canvas, 3 DOM marker badges, placement overlay, and the Course Legend.

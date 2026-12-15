@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ROAD_SURFACE_Y, type CityDefinition } from '../city/index.js';
+import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { CAR_COLORS, createCarModel, loadRaceBlocks, populateRaceScenery } from './scene.js';
 import {
@@ -204,6 +205,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     scene.clear();
     renderer?.dispose();
     renderer = undefined;
+    canvas.width = 1;
+    canvas.height = 1;
   }
   function dispose(): void {
     if (disposed) return;
@@ -221,7 +224,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   const ready = (async () => {
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: shouldEnableWebGlAntialias() });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       populateRaceScenery(scene, course);
       await loadRaceBlocks(scene, course, options.assetBaseUrl ?? import.meta.env.BASE_URL, () => disposed || abandoned);

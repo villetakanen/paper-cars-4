@@ -1,15 +1,17 @@
 ---
 generated:
   by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T11:10:48Z"
-verified: []
+  at: "2026-12-15T09:14:55Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-15T09:28:05Z"
 ---
 
 # Paper Cars 4 — Vision
 
 ## Pitch
 
-**Paper Cars 4** is a playful, old-school 3D arcade racing game in the spirit of *Slicks 'n' Slide* and *Micro Machines*. Players first build a miniature city from modular road blocks, then race through its streets in **2-player same-keyboard split-screen** driving fragile cardboard "paper cars" that physically crumple when they slam into walls.
+**Paper Cars 4** is a playful, old-school 3D arcade racing game in the spirit of *Slicks 'n' Slide* and *Micro Machines*, presented in a crisp **autumn miniature city** with a clean dark translucent UI. Players first build a miniature city from modular road blocks, then race through its streets in **2-player same-keyboard split-screen** (with **1-player Time Trial** planned). The target car identity is hobby-made, fragile folded-papercraft cars that physically crumple when they slam into walls *(planned product direction)*.
 
 Alongside being a fun couch-arcade game, Paper Cars 4 serves as a live experimental testbed for the **Futurice FAB** scaffolding and Pi agent workflows.
 
@@ -17,14 +19,18 @@ Alongside being a fun couch-arcade game, Paper Cars 4 serves as a live experimen
 
 ## Core Pillars
 
-1. **Cardboard Chaos & Vertex Crumple** — Cars feel light, drifty, and slightly absurd. Crashing visibly deforms the cardboard body and degrades handling until you pit to unfold it.
+1. **Hobby-Made Papercraft Cars & Vertex Crumple (Direction)** — Cars are envisioned as light, drifty, hobby-made deformable papercraft models where crashing visibly deforms the body and degrades handling until you pit to unfold it.
 2. **Build a City, Race Any Route** — Instead of a single rigid track corridor, players build a mini city with intersections and shortcuts, then race across checkpoints choosing their own fastest (or riskiest) line.
-3. **Classic Same-Keyboard Split-Screen** — Two players, one keyboard, two viewports, immediate arcade fun with zero setup friction.
+3. **Classic Same-Keyboard Split-Screen & Quick Arcade Entry** — Clear entry into 1 Player (Time Trial, upcoming), 2 Player split-screen, and City Builder with zero setup friction.
 4. **Cleanly Factored & Spec-Driven** — Modular architecture with clear boundaries between simulation, city data, and Three.js rendering so humans and agents can iterate cleanly in small vertical slices.
 
 ---
 
 ## Game Modes
+
+### 1 Player: Time Trial *(Upcoming)*
+
+- Planned single-player time trial mode; surfaced on the main menu as a coming-soon option until implemented.
 
 ### Mode 1: City Builder
 
@@ -48,7 +54,9 @@ Alongside being a fun couch-arcade game, Paper Cars 4 serves as a live experimen
 
 ## Paper Car Mechanics
 
-- **Procedural Deformable Mesh**: Cars are constructed procedurally in Three.js (optionally inspired by Kenney car silhouettes) as foldable cardboard/papercraft meshes built specifically to support real-time **vertex crumpling** on impact.
+*Product direction (planned).* The following mechanics define the target Paper Cars identity:
+
+- **Procedural Deformable Mesh**: Cars are envisioned as hobby-made foldable papercraft meshes constructed procedurally in Three.js (optionally inspired by Kenney car silhouettes) specifically to support real-time **vertex crumpling** on impact.
 - **Impact & Degradation**: Slamming into walls, buildings, or each other crumples the car's mesh near the impact and progressively degrades driving performance — **wobbly/worse steering, reduced top speed, and sluggish handling**.
 - **Repair Slots**: Driving onto a placed Repair Slot and holding position for **~5 seconds** unfolds and repairs the paper car, restoring its shape and full handling — creating a tactical risk/reward trade-off mid-race.
 
@@ -56,8 +64,10 @@ Alongside being a fun couch-arcade game, Paper Cars 4 serves as a live experimen
 
 ## Visual Direction & Assets
 
-- **City Blocks**: [Kenney Road Block Kit](https://kenney.nl/assets/road-block-kit) for charming, readable, tabletop-scale modular city streets and blocks.
-- **Cars & Effects**: Tactile folded-cardboard / papercraft look with crisp creases, playful proportions, and readable visual feedback for crumple damage, drifting, checkpoints, and repair progress.
+- **Autumn Miniature City**: Warm autumn/fall miniature city rendered with subtle outlines on Kenney models and no kraft-board base, shared across City Builder and racing views.
+- **UI Shell**: Clean, modern dark translucent UI replacing cardboard/parchment styling.
+- **Vendored CC0 Kenney Kits**: [Kenney Road Block Kit](https://kenney.nl/assets/road-block-kit) for modular streets alongside vendored CC0 Kenney Nature, city, and racing kits for decorative autumn foliage and upcoming city/track polish, each retaining its `License.txt`, code provenance, and README credit.
+- **Cars & Effects *(Planned Direction)***: Hobby-made deformable papercraft cars with crisp creases, playful proportions, and readable visual feedback for crumple damage, drifting, checkpoints, and repair progress.
 
 ---
 
@@ -76,7 +86,7 @@ v1 is complete when a player can:
 2. Build/edit a grid-snapped city using Kenney Road Block Kit pieces, placing a Start/Finish checkpoint, route checkpoints, and at least one Repair Slot.
 3. Save the city locally (e.g. `localStorage`) and reload/replay it later.
 4. Race the city in **2-player split-screen on a single keyboard** (WASD + handbrake vs. Arrows + handbrake) with angled top-down follow cameras.
-5. Experience procedural cardboard cars that **vertex-crumple on collision**, suffer degraded/wobbly steering and lower speed when damaged, and **repair after ~5 seconds** on a Repair Slot.
+5. Experience procedural papercraft cars that **vertex-crumple on collision**, suffer degraded/wobbly steering and lower speed when damaged, and **repair after ~5 seconds** on a Repair Slot.
 6. Complete a race by passing through the city's checkpoints via any chosen route and crossing the finish line.
 
 ### Out of Scope for v1

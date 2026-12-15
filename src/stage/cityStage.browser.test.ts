@@ -4,11 +4,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import {
   GRID_CELL_SIZE,
+  ROAD_SURFACE_Y,
   STARTER_CITY,
   createStarterCity,
+  getGridBounds,
   type CityDefinition,
   type GridCoord,
 } from '../city/index.js';
+import { prepareRaceCourse } from '../mode2/race.js';
+import { loadRaceBlocks, populateRaceScenery } from '../mode2/scene.js';
+import {
+  AUTUMN_SCENE_PALETTE,
+  countKenneyCelEdges,
+  planAutumnFoliagePlacements,
+} from '../render/autumnScenery.js';
+import { disposeObject3DResources } from '../render/dispose.js';
 import {
   mountCityStage,
   projectGridCellToViewport,
@@ -768,5 +778,162 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
       position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 2 }),
     });
     expect(targeted).toEqual([{ x: 0, z: 2 }]);
+  });
+
+  it('renders visible off-grid autumn foliage without blocking road or marker picking and shares plinth-free cel-styled scenery with Mode 2', async () => {
+    const targeted: GridCoord[] = [];
+    const starter = createStarterCity();
+
+    stage = mountCityStage(hostEl, starter, {
+      preserveDrawingBuffer: true,
+      onTargetCell: (coord) => {
+        targeted.push(coord);
+      },
+    });
+
+    await stage.waitForReady();
+    expect(Number(stage.element.dataset.renderedFoliage)).toBeGreaterThanOrEqual(16);
+
+    const gl = (stage.canvas.getContext('webgl2') ?? stage.canvas.getContext('webgl'))!;
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+
+    // Confirm warm autumn canopy pixels (#ff9241 / #f2b035 / #d95a2b / #e89e30) rendered around projected off-grid trees
+    // using compact targeted readPixels patches (avoiding multi-megabyte full-canvas GPU readback stalls).
+    const inspectSnap = stage.getSnapshot();
+    const scaleX = gl.drawingBufferWidth / Math.max(1, inspectSnap.viewport.width);
+    const scaleY = gl.drawingBufferHeight / Math.max(1, inspectSnap.viewport.height);
+    const sampleTrees = planAutumnFoliagePlacements(
+      getGridBounds(starter.blocks),
+      starter.cellSize,
+    )
+      .map((t) =>
+        projectWorldPointToViewport(inspectSnap, { x: t.x, y: t.y + 0.45 * t.scale, z: t.z }),
+      )
+      .filter(
+        (pt) =>
+          pt.x > 30 &&
+          pt.x < inspectSnap.viewport.width - 30 &&
+          pt.y > 30 &&
+          pt.y < inspectSnap.viewport.height - 30,
+      )
+      .slice(0, 6);
+    expect(sampleTrees.length).toBeGreaterThanOrEqual(4);
+
+    let autumnCanopyPixels = 0;
+    const patchSize = 36;
+    const patchBuf = new Uint8Array(patchSize * patchSize * 4);
+    for (const pt of sampleTrees) {
+      const px = Math.max(
+        0,
+        Math.min(gl.drawingBufferWidth - patchSize, Math.round(pt.x * scaleX - patchSize / 2)),
+      );
+      const py = Math.max(
+        0,
+        Math.min(
+          gl.drawingBufferHeight - patchSize,
+          Math.round((inspectSnap.viewport.height - pt.y) * scaleY - patchSize / 2),
+        ),
+      );
+      gl.readPixels(px, py, patchSize, patchSize, gl.RGBA, gl.UNSIGNED_BYTE, patchBuf);
+      for (let i = 0; i < patchBuf.length; i += 4) {
+        const r = patchBuf[i] ?? 0;
+        const g = patchBuf[i + 1] ?? 0;
+        const b = patchBuf[i + 2] ?? 0;
+        if (r > 175 && g > 75 && g < 190 && b < 95 && r - b > 105 && r - g > 25) {
+          autumnCanopyPixels += 1;
+        }
+      }
+    }
+    expect(autumnCanopyPixels).toBeGreaterThan(30);
+
+    const canvasLocator = page.getByTestId('city-stage-canvas');
+
+    // Road placement mode: clicking projected off-grid decorative trees never emits placement targets.
+    stage.setPlacementMode('road');
+    const roadSnap = stage.getSnapshot();
+    const workingTrees = planAutumnFoliagePlacements(
+      { minX: -4, maxX: 4, minZ: -4, maxZ: 4, width: 9, depth: 9 },
+      starter.cellSize,
+    )
+      .map((t) =>
+        projectWorldPointToViewport(roadSnap, { x: t.x, y: t.y + 0.45 * t.scale, z: t.z }),
+      )
+      .filter(
+        (pt) =>
+          pt.x > 24 &&
+          pt.x < roadSnap.viewport.width - 24 &&
+          pt.y > 24 &&
+          pt.y < roadSnap.viewport.height - 24,
+      );
+    expect(workingTrees.length).toBeGreaterThanOrEqual(4);
+    for (const treePt of workingTrees.slice(0, 3)) {
+      await canvasLocator.click({ position: treePt });
+    }
+    expect(targeted).toEqual([]);
+
+    // Valid perimeter grid cell targeting still works cleanly.
+    await canvasLocator.click({
+      position: projectGridCellToViewport(roadSnap, { x: 4, z: 0 }),
+    });
+    expect(targeted).toEqual([{ x: 4, z: 0 }]);
+
+    // Marker placement mode: clicking off-grid trees never targets a cell, while unmarked road tiles remain pickable.
+    targeted.length = 0;
+    stage.setPlacementMode('marker');
+    const markerSnap = stage.getSnapshot();
+    const inspectTrees = planAutumnFoliagePlacements(
+      getGridBounds(starter.blocks),
+      starter.cellSize,
+    )
+      .map((t) =>
+        projectWorldPointToViewport(markerSnap, { x: t.x, y: t.y + 0.45 * t.scale, z: t.z }),
+      )
+      .filter(
+        (pt) =>
+          pt.x > 24 &&
+          pt.x < markerSnap.viewport.width - 24 &&
+          pt.y > 24 &&
+          pt.y < markerSnap.viewport.height - 24,
+      );
+    expect(inspectTrees.length).toBeGreaterThanOrEqual(4);
+    for (const treePt of inspectTrees.slice(0, 2)) {
+      await canvasLocator.click({ position: treePt });
+    }
+    expect(targeted).toEqual([]);
+
+    await canvasLocator.click({
+      position: projectWorldPointToViewport(markerSnap, { x: -2, y: ROAD_SURFACE_Y, z: 3 }),
+    });
+    expect(targeted).toEqual([{ x: -2, z: 3 }]);
+
+    // Mode 2 shared scene parity: warm autumn mist backdrop, plinth-free autumn-ground, cel-outlined roads & fall foliage.
+    const raceScene = new THREE.Scene();
+    const course = prepareRaceCourse(STARTER_CITY);
+    populateRaceScenery(raceScene, course);
+    await loadRaceBlocks(raceScene, course, import.meta.env.BASE_URL, () => false);
+    try {
+      expect((raceScene.background as THREE.Color).getHex()).toBe(
+        AUTUMN_SCENE_PALETTE.skyMistColor,
+      );
+      const kraftColors = new Set([0xcaa776, 0xdcc39c, 0xb08d5b]);
+      raceScene.traverse((obj) => {
+        expect(obj.name).not.toBe('tabletop-plinth');
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+          expect(kraftColors.has(obj.material.color.getHex())).toBe(false);
+        }
+      });
+      const raceGround = raceScene.getObjectByName('autumn-ground');
+      const raceBlocks = raceScene.getObjectByName('city-blocks');
+      const raceFoliage = raceScene.getObjectByName('autumn-foliage');
+      expect(raceGround).toBeDefined();
+      expect(raceBlocks?.children.length).toBe(49);
+      expect(raceFoliage?.children.length).toBeGreaterThanOrEqual(16);
+      expect(countKenneyCelEdges(raceBlocks!)).toBeGreaterThanOrEqual(49);
+      expect(countKenneyCelEdges(raceFoliage!)).toBeGreaterThanOrEqual(
+        raceFoliage!.children.length,
+      );
+    } finally {
+      disposeObject3DResources([raceScene]);
+    }
   });
 });

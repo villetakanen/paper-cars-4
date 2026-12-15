@@ -18,7 +18,7 @@ test('places and moves Start / Finish and adds a pit on the saved starter street
   const stageLocator = page.getByTestId('city-stage');
   const canvas = page.getByTestId('city-stage-canvas');
   const enter = async () => {
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await app.getStage()!.waitForReady();
   };
   const selectCity = async (label: string, id: string) => {

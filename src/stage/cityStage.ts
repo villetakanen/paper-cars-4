@@ -21,11 +21,25 @@ import {
 import {
   computeTabletopCameraFrame,
   computeWorkingGridBounds,
-  getTabletopPlinthBounds,
   resolveAssetUrl,
   snapWorldPointToGridCell,
 } from './assets.js';
+import {
+  PERIMETER_AUTUMN_TREE_IDS,
+  applyAutumnSkyBackdrop,
+  applyKenneyCelEdgeStyling,
+  createAutumnGround,
+  createAutumnSceneLighting,
+  createKenneyEdgeMaterial,
+  loadAutumnFoliageTemplates,
+  planAutumnFoliagePlacements,
+  populateAutumnFoliageGroup,
+  serializeAutumnBoundsSignature,
+  shouldEnableWebGlAntialias,
+  syncAutumnSunLight,
+} from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
+import type { NatureAutumnTreeAssetId } from './kenneyKits.js';
 import { createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
 import {
   createPlacementGridContent,
@@ -210,39 +224,6 @@ function extractGridCoordFromObject(object: THREE.Object3D | null): GridCoord | 
     current = current.parent;
   }
   return null;
-}
-
-function createTabletopBoard(bounds: GridBounds | null, cellSize: number): THREE.Group {
-  const plinth = getTabletopPlinthBounds(bounds, cellSize);
-
-  const boardGroup = new THREE.Group();
-  boardGroup.name = 'tabletop-plinth';
-
-  // Warm kraft cardboard mat directly beneath the city tiles (Y <= 0 so tile bases at Y = 0 sit flush).
-  const topBoardGeo = new THREE.BoxGeometry(plinth.topWidth, plinth.topHeight, plinth.topDepth);
-  const topBoardMat = new THREE.MeshStandardMaterial({
-    color: 0xdcc39c,
-    roughness: 0.88,
-    metalness: 0.02,
-  });
-  const topBoard = new THREE.Mesh(topBoardGeo, topBoardMat);
-  topBoard.position.set(plinth.centerX, plinth.topCenterY, plinth.centerZ);
-  topBoard.receiveShadow = true;
-  boardGroup.add(topBoard);
-
-  // Subtle darker cardboard rim beneath the mat for crisp tabletop silhouette.
-  const baseRimGeo = new THREE.BoxGeometry(plinth.rimWidth, plinth.rimHeight, plinth.rimDepth);
-  const baseRimMat = new THREE.MeshStandardMaterial({
-    color: 0xb08d5b,
-    roughness: 0.9,
-    metalness: 0.02,
-  });
-  const baseRim = new THREE.Mesh(baseRimGeo, baseRimMat);
-  baseRim.position.set(plinth.centerX, plinth.rimCenterY, plinth.centerZ);
-  baseRim.receiveShadow = true;
-  boardGroup.add(baseRim);
-
-  return boardGroup;
 }
 
 function createMarkerBadgeElement(marker: PlacedRaceMarker): HTMLElement {
@@ -448,15 +429,22 @@ export function mountCityStage(
   let resourcesReleased = false;
 
   let renderer: THREE.WebGLRenderer | null = null;
+  let appliedRendererSizeKey = '';
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xf3ece0);
+  applyAutumnSkyBackdrop(scene, { enableHorizonFog: false });
+
+  const roadEdgeMaterial = createKenneyEdgeMaterial('road');
+  const foliageEdgeMaterial = createKenneyEdgeMaterial('foliage');
 
   let keyLight: THREE.DirectionalLight | null = null;
-  let tabletopBoardGroup: THREE.Group | null = null;
-  let currentPlinthSignature = '';
+  let autumnGroundMesh: THREE.Group | null = null;
+  let currentGroundSignature = '';
+  let currentFoliageSignature = '';
   let currentMarkersSignature = '';
   let currentPlacementGridSignature = '';
 
+  const foliageGroup = new THREE.Group();
+  foliageGroup.name = 'autumn-foliage';
   const blocksGroup = new THREE.Group();
   blocksGroup.name = 'city-blocks';
   const markersGroup = new THREE.Group();
@@ -473,6 +461,7 @@ export function mountCityStage(
   const ownedRoots = new Set<THREE.Object3D>([scene]);
   const templateByPieceId = new Map<RoadBlockPieceId, THREE.Object3D>();
   const inFlightPieceLoads = new Map<RoadBlockPieceId, Promise<THREE.Object3D>>();
+  let foliageTemplates: ReadonlyMap<NatureAutumnTreeAssetId, THREE.Object3D> = new Map();
 
   const renderedBlocks: RenderedBlockSummary[] = [];
   const markerBadges: MarkerBadgeEntry[] = [];
@@ -563,17 +552,23 @@ export function mountCityStage(
     resourcesReleased = true;
 
     disposeObject3DResources(ownedRoots);
+    roadEdgeMaterial.dispose();
+    foliageEdgeMaterial.dispose();
     ownedRoots.clear();
     templateByPieceId.clear();
     inFlightPieceLoads.clear();
+    foliageTemplates = new Map();
     scene.clear();
-    tabletopBoardGroup = null;
+    autumnGroundMesh = null;
     staticGridContentGroup = null;
 
     if (renderer) {
       renderer.dispose();
       renderer = null;
     }
+    appliedRendererSizeKey = '';
+    canvas.width = 1;
+    canvas.height = 1;
   }
 
   function applyCameraAndProjection(): void {
@@ -603,9 +598,13 @@ export function mountCityStage(
 
     if (renderer) {
       const pixelRatio =
-        typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
-      renderer.setPixelRatio(pixelRatio);
-      renderer.setSize(viewportWidth, viewportHeight, false);
+        typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 1.5) : 1;
+      const nextSizeKey = `${viewportWidth}x${viewportHeight}@${pixelRatio}`;
+      if (nextSizeKey !== appliedRendererSizeKey) {
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(viewportWidth, viewportHeight, false);
+        appliedRendererSizeKey = nextSizeKey;
+      }
     }
 
     for (const badge of markerBadges) {
@@ -627,7 +626,7 @@ export function mountCityStage(
       return;
     }
     renderer.render(scene, camera);
-    if (finishGl) {
+    if (finishGl && preserveDrawingBuffer) {
       renderer.getContext().finish();
     }
   }
@@ -664,38 +663,32 @@ export function mountCityStage(
 
   function syncTabletopAndLighting(): void {
     const framingBounds = getFramingBounds();
-    const plinth = getTabletopPlinthBounds(framingBounds, activeCity.cellSize);
-    const nextPlinthSignature = [
-      plinth.centerX,
-      plinth.centerZ,
-      plinth.topWidth,
-      plinth.topDepth,
-      plinth.rimWidth,
-      plinth.rimDepth,
+    const nextScenerySignature = serializeAutumnBoundsSignature(
+      framingBounds,
       activeCity.cellSize,
-    ].join(',');
+    );
 
-    if (nextPlinthSignature !== currentPlinthSignature || !tabletopBoardGroup) {
-      if (tabletopBoardGroup) {
-        scene.remove(tabletopBoardGroup);
-        disposeObject3DResources([tabletopBoardGroup]);
+    if (nextScenerySignature !== currentGroundSignature || !autumnGroundMesh) {
+      if (autumnGroundMesh) {
+        scene.remove(autumnGroundMesh);
+        disposeObject3DResources([autumnGroundMesh]);
       }
-      tabletopBoardGroup = createTabletopBoard(framingBounds, activeCity.cellSize);
-      scene.add(tabletopBoardGroup);
-      currentPlinthSignature = nextPlinthSignature;
+      autumnGroundMesh = createAutumnGround(framingBounds, activeCity.cellSize, {
+        receiveShadow: false,
+      });
+      scene.add(autumnGroundMesh);
+      currentGroundSignature = nextScenerySignature;
+    }
+
+    if (foliageTemplates.size > 0 && nextScenerySignature !== currentFoliageSignature) {
+      const placements = planAutumnFoliagePlacements(framingBounds, activeCity.cellSize);
+      const count = populateAutumnFoliageGroup(foliageGroup, placements, foliageTemplates);
+      stageEl.dataset.renderedFoliage = String(count);
+      currentFoliageSignature = nextScenerySignature;
     }
 
     if (keyLight) {
-      const span = Math.max(framingBounds?.width ?? 7, framingBounds?.depth ?? 7, 7);
-      const shadowHalfExtent = Math.max(span * activeCity.cellSize * 0.75, 5.5);
-      keyLight.position.set(plinth.centerX + 5.5, 9.8, plinth.centerZ + 6.4);
-      keyLight.target.position.set(plinth.centerX, 0, plinth.centerZ);
-      keyLight.shadow.camera.left = -shadowHalfExtent;
-      keyLight.shadow.camera.right = shadowHalfExtent;
-      keyLight.shadow.camera.top = shadowHalfExtent;
-      keyLight.shadow.camera.bottom = -shadowHalfExtent;
-      keyLight.shadow.camera.updateProjectionMatrix();
-      keyLight.target.updateMatrixWorld(true);
+      syncAutumnSunLight(keyLight, framingBounds, activeCity.cellSize);
     }
   }
 
@@ -754,23 +747,16 @@ export function mountCityStage(
   }
 
   function setupSceneHierarchyAndLighting(): void {
-    const hemiLight = new THREE.HemisphereLight(0xfff9ef, 0xc7d2de, 1.55);
-    hemiLight.position.set(0, 12, 0);
-    scene.add(hemiLight);
+    const lighting = createAutumnSceneLighting({ castShadows: false, includeFillLight: true });
+    keyLight = lighting.sunLight;
+    scene.add(lighting.hemisphereLight);
+    scene.add(lighting.sunLight);
+    scene.add(lighting.sunLight.target);
+    if (lighting.fillLight) {
+      scene.add(lighting.fillLight);
+    }
 
-    keyLight = new THREE.DirectionalLight(0xfff5e4, 2.35);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 36;
-    keyLight.shadow.bias = -0.0008;
-    scene.add(keyLight);
-    scene.add(keyLight.target);
-
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.75);
-    fillLight.position.set(-5.2, 5.8, -4.4);
-    scene.add(fillLight);
-
+    scene.add(foliageGroup);
     scene.add(blocksGroup);
     scene.add(markersGroup);
     scene.add(placementGridGroup);
@@ -817,8 +803,6 @@ export function mountCityStage(
       gltf.scene.traverse((child) => {
         if (child instanceof THREE.Mesh) {
           meshCount += 1;
-          child.castShadow = true;
-          child.receiveShadow = true;
           const materials = Array.isArray(child.material) ? child.material : [child.material];
           for (const mat of materials) {
             if (mat instanceof THREE.MeshStandardMaterial) {
@@ -847,6 +831,12 @@ export function mountCityStage(
         disposeObject3DResources(templateRoots);
         throw new Error(`Failed to load city assets: ${failedAssetUrls.join(', ')}`);
       }
+
+      applyKenneyCelEdgeStyling(gltf.scene, roadEdgeMaterial, {
+        thresholdAngle: 32,
+        minSegmentLength: 0.14,
+        skipFoundationVerticalSeam: true,
+      });
 
       for (const root of templateRoots) {
         ownedRoots.add(root);
@@ -1161,7 +1151,7 @@ export function mountCityStage(
     try {
       renderer = new THREE.WebGLRenderer({
         canvas,
-        antialias: true,
+        antialias: shouldEnableWebGlAntialias(),
         alpha: false,
         preserveDrawingBuffer,
       });
@@ -1173,24 +1163,45 @@ export function mountCityStage(
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1.04;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     setupSceneHierarchyAndLighting();
     applyCameraAndProjection();
 
+    const foliagePromise = loadAutumnFoliageTemplates({
+      assetBaseUrl,
+      assetIds: PERIMETER_AUTUMN_TREE_IDS,
+      edgeMaterial: foliageEdgeMaterial,
+      castShadow: false,
+      isAbandoned: () => disposed || resourcesReleased,
+    });
+
     try {
       await Promise.all([...uniquePieceIds].map((pieceId) => loadPieceTemplate(pieceId)));
     } catch (cause) {
+      void foliagePromise.then(
+        (loaded) => {
+          disposeObject3DResources(loaded.templateRoots);
+        },
+        () => undefined,
+      );
       if (cause instanceof StageDisposedError || disposed || resourcesReleased) {
         return getSnapshot();
       }
       throw cause;
     }
 
+    const loadedFoliage = await foliagePromise;
+
     if (disposed || resourcesReleased) {
+      disposeObject3DResources(loadedFoliage.templateRoots);
       return getSnapshot();
     }
+
+    for (const root of loadedFoliage.templateRoots) {
+      ownedRoots.add(root);
+    }
+    foliageTemplates = loadedFoliage.templates;
+    currentFoliageSignature = '';
 
     populateBlocksAndMarkers(activeCity, true);
 
@@ -1315,6 +1326,13 @@ export function mountCityStage(
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
+      if (disposed) {
+        return;
+      }
+      const measured = measureViewport();
+      if (measured.width === viewportWidth && measured.height === viewportHeight) {
+        return;
+      }
       resize();
     });
     resizeObserver.observe(viewportEl);

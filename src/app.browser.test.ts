@@ -40,6 +40,7 @@ function sampleStageCanvasPixels(
 
   const cornerPixel = new Uint8Array(4);
   gl.readPixels(4, height - 5, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, cornerPixel);
+  expect(cornerPixel[3]).toBe(255);
   const bgR = cornerPixel[0] ?? 0;
   const bgG = cornerPixel[1] ?? 0;
   const bgB = cornerPixel[2] ?? 0;
@@ -167,9 +168,14 @@ function expectHealthyWebGlTabletopFrame(
   expect(gl!.drawingBufferHeight).toBeGreaterThanOrEqual(snapshot.viewport.height);
 
   const pixelStats = sampleStageCanvasPixels(gl!);
-  expect(pixelStats.cornerBackgroundRgb[0]).toBeGreaterThan(215);
-  expect(pixelStats.cornerBackgroundRgb[1]).toBeGreaterThan(205);
-  expect(pixelStats.cornerBackgroundRgb[2]).toBeGreaterThan(190);
+  const [bgR, bgG, bgB] = pixelStats.cornerBackgroundRgb;
+  const bgLuma = 0.2126 * bgR + 0.7152 * bgG + 0.0722 * bgB;
+  // Assert rendered cool, light, non-blank sky/mist backdrop rather than unrendered dark/white clear or legacy warm beige.
+  expect(bgLuma).toBeGreaterThan(180);
+  expect(Math.min(bgR, bgG, bgB)).toBeGreaterThan(165);
+  expect(Math.max(bgR, bgG, bgB)).toBeLessThan(250);
+  expect(bgB).toBeGreaterThan(bgR);
+  expect(bgG).toBeGreaterThanOrEqual(bgR);
   expect(pixelStats.nonBackgroundRatio).toBeGreaterThan(0.22);
   expect(pixelStats.distinctColorBuckets).toBeGreaterThanOrEqual(12);
   expect(pixelStats.luminanceSpan).toBeGreaterThan(60);
@@ -209,7 +215,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     expect(app.getStage()).toBeNull();
     expect(mountRoot.querySelector('canvas')).toBeNull();
 
-    const openBuilderButton = page.getByRole('button', { name: 'Open City Builder' });
+    const openBuilderButton = page.getByRole('button', { name: 'City Builder', exact: true });
     await expect.element(openBuilderButton).toBeVisible();
     await openBuilderButton.click();
 
@@ -693,13 +699,13 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     stageB.dispose();
   });
 
-  it('frames the entire plinth, all 49 starter tiles, and all marker badges inside Stage across desktop (1280x800), narrow mobile portrait (375x667), and short windows (844x390)', async () => {
+  it('frames the tabletop perimeter envelope, all 49 starter tiles, and all marker badges inside Stage across desktop (1280x800), narrow mobile portrait (375x667), and short windows (844x390)', async () => {
     app = mountApp(mountRoot, { preserveDrawingBuffer: true });
     const stage = app.openCityBuilder();
     await stage.waitForReady();
 
     const bounds = getGridBounds(STARTER_CITY.blocks);
-    const plinth = getTabletopPlinthBounds(bounds, STARTER_CITY.cellSize);
+    const framingBounds = getTabletopPlinthBounds(bounds, STARTER_CITY.cellSize);
     const projectPoint = new THREE.Vector3();
 
     const testViewports = [
@@ -723,7 +729,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       ).toBeLessThanOrEqual(vp.width);
 
       // Reconstruct the active PerspectiveCamera from the live Stage viewport and verify
-      // actual plinth rim + all 49 placed block bounding boxes stay strictly within [-0.95, 0.95] NDC.
+      // the outer tabletop framing envelope + all 49 placed block bounding boxes stay strictly within [-0.95, 0.95] NDC.
       const frame = computeTabletopCameraFrame(
         bounds,
         STARTER_CITY.cellSize,
@@ -744,14 +750,23 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld(true);
 
-      const halfRimX = plinth.rimWidth * 0.5;
-      const halfRimZ = plinth.rimDepth * 0.5;
-      for (const x of [plinth.centerX - halfRimX, plinth.centerX + halfRimX]) {
-        for (const y of [plinth.minY, plinth.maxY]) {
-          for (const z of [plinth.centerZ - halfRimZ, plinth.centerZ + halfRimZ]) {
+      const halfFrameX = framingBounds.rimWidth * 0.5;
+      const halfFrameZ = framingBounds.rimDepth * 0.5;
+      for (const x of [framingBounds.centerX - halfFrameX, framingBounds.centerX + halfFrameX]) {
+        for (const y of [framingBounds.minY, framingBounds.maxY]) {
+          for (const z of [
+            framingBounds.centerZ - halfFrameZ,
+            framingBounds.centerZ + halfFrameZ,
+          ]) {
             projectPoint.set(x, y, z).project(camera);
-            expect(Math.abs(projectPoint.x), `${vp.label} plinth ndcX`).toBeLessThanOrEqual(0.95);
-            expect(Math.abs(projectPoint.y), `${vp.label} plinth ndcY`).toBeLessThanOrEqual(0.95);
+            expect(
+              Math.abs(projectPoint.x),
+              `${vp.label} framing envelope ndcX`,
+            ).toBeLessThanOrEqual(0.95);
+            expect(
+              Math.abs(projectPoint.y),
+              `${vp.label} framing envelope ndcY`,
+            ).toBeLessThanOrEqual(0.95);
           }
         }
       }
@@ -805,7 +820,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       assetBaseUrl: '/__missing_road_block_assets__/',
     });
 
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
 
     const stage = app.getStage();
     expect(stage).not.toBeNull();

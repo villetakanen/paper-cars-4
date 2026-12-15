@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  ROAD_SURFACE_Y,
   getBlockAt,
   getBlockWorldTransform,
   getRoadBlockPiece,
@@ -10,6 +9,17 @@ import {
   type PlacedRoadBlock,
   type RoadBlockPieceId,
 } from '../city/index.js';
+import {
+  applyAutumnSkyBackdrop,
+  applyKenneyCelEdgeStyling,
+  createAutumnGround,
+  createAutumnSceneLighting,
+  createKenneyEdgeMaterial,
+  loadAutumnFoliageTemplates,
+  planAutumnFoliagePlacements,
+  populateAutumnFoliageGroup,
+  syncAutumnSunLight,
+} from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { resolveAssetUrl } from '../stage/assets.js';
 import { createRaceMarker3D } from '../stage/markers3d.js';
@@ -67,23 +77,19 @@ function markerFlag(marker: PlacedRaceMarker): THREE.Sprite {
 }
 
 export function populateRaceScenery(scene: THREE.Scene, course: RaceCourse): void {
-  scene.background = new THREE.Color(0xf3ece0);
-  scene.add(new THREE.HemisphereLight(0xfff6df, 0x6e778f, 2.1));
-  const key = new THREE.DirectionalLight(0xfff5e4, 2.0);
-  key.position.set(-5, 9, 6);
-  scene.add(key);
   const { bounds, city } = course;
-  const plinth = new THREE.Mesh(
-    new THREE.BoxGeometry((bounds.width + 0.7) * city.cellSize, 0.2, (bounds.depth + 0.7) * city.cellSize),
-    new THREE.MeshStandardMaterial({ color: 0xcaa776, roughness: 0.94 }),
-  );
-  // The kraft board sits just below the road surface and bridges gaps between tiles.
-  plinth.position.set(
-    (bounds.minX + bounds.maxX) / 2 * city.cellSize,
-    ROAD_SURFACE_Y - 0.128,
-    (bounds.minZ + bounds.maxZ) / 2 * city.cellSize,
-  );
-  scene.add(plinth);
+  applyAutumnSkyBackdrop(scene, { enableHorizonFog: true });
+
+  const lighting = createAutumnSceneLighting({ castShadows: false, includeFillLight: false });
+  syncAutumnSunLight(lighting.sunLight, bounds, city.cellSize);
+  scene.add(lighting.hemisphereLight, lighting.sunLight, lighting.sunLight.target);
+  if (lighting.fillLight) {
+    scene.add(lighting.fillLight);
+  }
+
+  // Seamless plinth-free warm autumn meadow bridging road gaps and framing the city.
+  scene.add(createAutumnGround(bounds, city.cellSize, { receiveShadow: false }));
+
   for (const marker of listCityMarkers(city.markers)) {
     const entry = createRaceMarker3D(marker, getBlockAt(city.blocks, marker), city.cellSize);
     const flag = markerFlag(marker);
@@ -98,33 +104,130 @@ export async function loadRaceBlocks(
   assetBaseUrl: string,
   isAbandoned: () => boolean,
 ): Promise<void> {
+  if (isAbandoned()) {
+    return;
+  }
+
   const loader = new GLTFLoader();
+  const roadEdgeMaterial = createKenneyEdgeMaterial('road');
+  const blocksGroup = new THREE.Group();
+  blocksGroup.name = 'city-blocks';
+
   const blocksByPiece = new Map<RoadBlockPieceId, PlacedRoadBlock[]>();
   for (const block of course.city.blocks) {
     const group = blocksByPiece.get(block.pieceId);
     if (group) group.push(block);
     else blocksByPiece.set(block.pieceId, [block]);
   }
-  await Promise.all([...blocksByPiece].map(async ([id, blocks]) => {
-    const piece = getRoadBlockPiece(id)!;
-    const url = resolveAssetUrl(piece.modelUrl, assetBaseUrl);
-    let model: THREE.Group;
-    try {
-      model = (await loader.loadAsync(url)).scene;
-    } catch (cause) {
-      throw new Error(`Could not load road piece ${piece.label}.`, { cause });
+
+  let failed = false;
+  const shouldAbort = (): boolean => failed || isAbandoned();
+  const loadedBlockRoots = new Set<THREE.Object3D>([blocksGroup]);
+  let styledRoadEdgeCount = 0;
+
+  try {
+    await Promise.all([...blocksByPiece].map(async ([id, blocks]) => {
+      if (shouldAbort()) {
+        return;
+      }
+      const piece = getRoadBlockPiece(id)!;
+      const url = resolveAssetUrl(piece.modelUrl, assetBaseUrl);
+      let gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>>;
+      try {
+        gltf = await loader.loadAsync(url);
+      } catch (cause) {
+        failed = true;
+        throw new Error(`Could not load road piece ${piece.label}.`, { cause });
+      }
+      const model = gltf.scene;
+      const pieceRoots = gltf.scenes?.length ? gltf.scenes : [model];
+      if (shouldAbort()) {
+        disposeObject3DResources(pieceRoots);
+        return;
+      }
+      try {
+        styledRoadEdgeCount += applyKenneyCelEdgeStyling(model, roadEdgeMaterial, {
+          thresholdAngle: 32,
+          minSegmentLength: 0.14,
+          skipFoundationVerticalSeam: true,
+        });
+        for (const [index, block] of blocks.entries()) {
+          const instance = index === 0 ? model : model.clone(true);
+          const { position, yawRadians, scale } = getBlockWorldTransform(block, course.city.cellSize);
+          instance.position.set(position.x, position.y, position.z);
+          instance.rotation.set(0, yawRadians, 0);
+          instance.scale.setScalar(scale);
+          blocksGroup.add(instance);
+        }
+        for (const root of pieceRoots) {
+          loadedBlockRoots.add(root);
+        }
+      } catch (processingError) {
+        failed = true;
+        disposeObject3DResources(pieceRoots);
+        throw processingError;
+      }
+    }));
+  } catch (error) {
+    failed = true;
+    disposeObject3DResources(loadedBlockRoots);
+    roadEdgeMaterial.dispose();
+    throw error;
+  }
+
+  if (shouldAbort()) {
+    disposeObject3DResources(loadedBlockRoots);
+    roadEdgeMaterial.dispose();
+    return;
+  }
+
+  const foliagePlacements = planAutumnFoliagePlacements(course.bounds, course.city.cellSize);
+  const neededFoliageIds = new Set(foliagePlacements.map((p) => p.assetId));
+  const foliageEdgeMaterial = createKenneyEdgeMaterial('foliage');
+  let loadedFoliage: Awaited<ReturnType<typeof loadAutumnFoliageTemplates>>;
+  try {
+    loadedFoliage = await loadAutumnFoliageTemplates({
+      assetBaseUrl,
+      assetIds: neededFoliageIds,
+      edgeMaterial: foliageEdgeMaterial,
+      castShadow: false,
+      isAbandoned: shouldAbort,
+    });
+  } catch (error) {
+    failed = true;
+    disposeObject3DResources(loadedBlockRoots);
+    roadEdgeMaterial.dispose();
+    foliageEdgeMaterial.dispose();
+    throw error;
+  }
+
+  if (shouldAbort()) {
+    disposeObject3DResources(loadedBlockRoots);
+    roadEdgeMaterial.dispose();
+    disposeObject3DResources(loadedFoliage.templateRoots);
+    foliageEdgeMaterial.dispose();
+    return;
+  }
+
+  if (blocksGroup.children.length > 0) {
+    scene.add(blocksGroup);
+    if (styledRoadEdgeCount === 0) {
+      roadEdgeMaterial.dispose();
     }
-    if (isAbandoned()) {
-      disposeObject3DResources([model]);
-      return;
-    }
-    for (const [index, block] of blocks.entries()) {
-      const instance = index === 0 ? model : model.clone(true);
-      const { position, yawRadians, scale } = getBlockWorldTransform(block, course.city.cellSize);
-      instance.position.set(position.x, position.y, position.z);
-      instance.rotation.set(0, yawRadians, 0);
-      instance.scale.setScalar(scale);
-      scene.add(instance);
-    }
-  }));
+  } else {
+    roadEdgeMaterial.dispose();
+  }
+
+  const foliageGroup = new THREE.Group();
+  const placedFoliageCount = populateAutumnFoliageGroup(
+    foliageGroup,
+    foliagePlacements,
+    loadedFoliage.templates,
+  );
+  if (placedFoliageCount > 0) {
+    scene.add(foliageGroup);
+  } else {
+    disposeObject3DResources(loadedFoliage.templateRoots);
+    foliageEdgeMaterial.dispose();
+  }
 }

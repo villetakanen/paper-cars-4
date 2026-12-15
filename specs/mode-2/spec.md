@@ -1,17 +1,17 @@
 ---
 generated:
   by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T19:31:00Z"
+  at: "2026-12-15T09:14:55Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-14T20:04:55Z"
+    at: "2026-12-15T09:28:05Z"
 ---
 
 # Mode 2 racing
 
 ## Context
 
-[City Builder](../city-builder/spec.md) supplies the course for a two-player, shared-keyboard race. The selected city must determine what players actually drive and in which order they clear checkpoints. A first playable run establishes this without requiring the cardboard damage and repair loop from the [vision](../../vision.md#mode-2-split-screen-racing).
+[City Builder](../city-builder/spec.md) supplies the course for a two-player, shared-keyboard race. The selected city must determine what players actually drive and in which order they clear checkpoints. A first playable run establishes this without requiring the papercraft damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
 
 ## Blueprint
 
@@ -24,6 +24,7 @@ verified:
   - Turning in one player's pane does not reorient the other player's camera.
 - Both cars start on the city's Start / Finish cell. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. The first player to finish wins the run.
 - Players choose how to reach each checkpoint. The first playable rule set permits travel across gaps between road tiles rather than only allowing connected street paths. Repair slots are visible but do not repair cars in this slice.
+- Mode 2 renders the supplied city using the miniature city scenery defined in [Stage](../city-builder/stage/spec.md) and presents its race HUD in a dark translucent shell. Decorative scene dressing does not alter collisions, driving across gaps, or checkpoint and finish rules.
 
 ### Architecture
 
@@ -68,4 +69,10 @@ Feature: Mode 2 racing
     When Player 1 slows to a stop and then reverses
     Then the forward look-ahead settles back toward the car
     And reversing does not flip Player 1's view around
+
+  Scenario: Present Stage scenery and race HUD without altering race rules
+    Given a race-ready city snapshot is loaded into Mode 2
+    When the race starts and players drive toward their required checkpoints
+    Then both views render the miniature city scenery defined in Stage with the race HUD in a dark translucent shell
+    And decorative scene dressing does not alter collisions, gap traversal, or checkpoint progression
 ```
