@@ -3,22 +3,26 @@ import {
   CITY_LIBRARY_FORMAT_VERSION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
+  DEFAULT_BLOCK_ROTATION,
   STARTER_CITY_ID,
   createStarterCity,
   getRoadBlockPiece,
   hasMarkerPrerequisites,
   openCityLibrary,
   validateCityMarkerPrerequisites,
+  type BlockRotation,
   type CityDefinition,
   type CityLibrary,
   type CityLibraryStorage,
-  type DrivableRoadBlockPieceId,
   type GridCoord,
+  type RoadBlockPieceId,
 } from './city/index.js';
 import type { Mode2Handle } from './mode2/mountMode2.js';
 import {
   createRoadPiecesToolbar,
+  isEraseTool,
   isMarkerTool,
+  isPieceTool,
   MARKER_TOOL_LABELS,
   type PlacementTool,
   type RoadPiecesToolbarHandle,
@@ -47,7 +51,7 @@ export interface AppController {
   getView(): AppView;
   getStage(): CityStageHandle | null;
   getActiveCity(): CityDefinition | null;
-  getSelectedPieceId(): DrivableRoadBlockPieceId | null;
+  getSelectedPieceId(): RoadBlockPieceId | null;
   openCityBuilder(): CityStageHandle;
   dispose(): void;
 }
@@ -55,7 +59,28 @@ export interface AppController {
 let mountInstanceCounter = 0;
 
 function toolLabel(tool: PlacementTool): string {
+  if (isEraseTool(tool)) {
+    return 'Erase';
+  }
   return isMarkerTool(tool) ? MARKER_TOOL_LABELS[tool] : getRoadBlockPiece(tool)?.label ?? tool;
+}
+
+function nextBlockRotation(rotation: BlockRotation): BlockRotation {
+  return ((rotation + 90) % 360) as BlockRotation;
+}
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  ) {
+    return true;
+  }
+  return target.isContentEditable || target.closest('[contenteditable="true"]') !== null;
 }
 
 function createBrowserLocalStorageAdapter(): CityLibraryStorage {
@@ -267,12 +292,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   let library: CityLibrary | null = null;
   let activeCity: CityDefinition | null = null;
   let selectedTool: PlacementTool | null = null;
+  let selectedRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
 
-  function syncStageTool(handle = stageHandle): void {
-    const mode = library === null || selectedTool === null
-      ? null
-      : isMarkerTool(selectedTool) ? 'marker' : 'road';
-    handle?.setPlacementMode(mode);
+  function syncStageTool(handle: CityStageHandle | null = stageHandle): void {
+    if (!handle) return;
+    const editable = library !== null && !stageRecovering && !stageUpdateFailed && handle.getState() !== 'error';
+    handle.setEraseEnabled(editable);
+    const tool = editable ? selectedTool : null;
+    const piece = tool !== null && isPieceTool(tool) ? tool : null;
+    handle.setPlacementMode(tool === null ? null : piece !== null ? 'piece' : isEraseTool(tool) ? 'erase' : 'marker');
+    handle.setPlacementPreview(piece, selectedRotation);
   }
   let stageHandle: CityStageHandle | null = null;
   let mode2Handle: Mode2Handle | null = null;
@@ -404,9 +433,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     libraryControlsEl.append(savedCitiesFieldEl, createCityFormEl, raceCityButtonEl);
     headerEl.append(identityEl, libraryControlsEl);
 
-    // 2. Road Pieces Toolbar + Status / Error Feedback Bar
-    const workbenchEl = document.createElement('section');
+    // 2. Docked Material Side Sheet (Palette + Status / Error Feedback)
+    const workspaceEl = document.createElement('div');
+    workspaceEl.className = 'city-builder-workspace';
+    workspaceEl.dataset.testid = 'city-builder-workspace';
+
+    const workbenchEl = document.createElement('aside');
     workbenchEl.className = 'city-builder-workbench';
+    workbenchEl.dataset.testid = 'city-builder-side-sheet';
     workbenchEl.setAttribute('aria-label', 'City editing workbench');
 
     const feedbackBarEl = document.createElement('div');
@@ -483,10 +517,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         return `Stage rendering failed for "${cityName}" · Use Retry stage to reload the 3D view.`;
       }
       if (selectedTool !== null) {
-        const target = isMarkerTool(selectedTool) ? 'an unmarked road tile' : 'an open grid cell';
-        return `Selected ${toolLabel(selectedTool)} · Click ${target} to place and auto-save.`;
+        if (isEraseTool(selectedTool)) {
+          return 'Erase tool active · Click a placed block to remove and auto-save (or right-click anytime).';
+        }
+        if (isMarkerTool(selectedTool)) {
+          return `Selected ${toolLabel(selectedTool)} · Click an unmarked road tile to place and auto-save.`;
+        }
+        return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click a grid cell to place or replace and auto-save. Press R to rotate.`;
       }
-      return `Inspecting "${cityName}" · Select a road piece or race marker to edit the city.`;
+      return `Inspecting "${cityName}" · Select a piece, marker, or Erase in the palette (right-click any block to erase).`;
     }
 
     function transitionToStorageUnavailable(cause: unknown): void {
@@ -494,7 +533,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       selectedTool = null;
       toolbarHandle?.setSelectedTool(null);
       toolbarHandle?.setDisabled(true);
-      stageHandle?.setPlacementEnabled(false);
+      syncStageTool();
       syncHeaderAndLibraryControls();
       syncRecoveryButtons();
       const detail = formatErrorMessage(cause);
@@ -558,8 +597,26 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       return true;
     }
 
+    function rotateSelectedPiece(): void {
+      if (disposed || library === null || isStageUnavailableForPlacement()) {
+        return;
+      }
+      selectedRotation = nextBlockRotation(selectedRotation);
+      toolbarHandle?.setRotation(selectedRotation);
+      clearAppError();
+      syncStageTool();
+      if (selectedTool !== null && isPieceTool(selectedTool)) {
+        setStatus(
+          `Rotated ${toolLabel(selectedTool)} to ${selectedRotation}° · Click a grid cell to place or replace.`,
+        );
+      } else {
+        setStatus(`Placement rotation set to ${selectedRotation}°.`);
+      }
+    }
+
     toolbarHandle = createRoadPiecesToolbar({
       idSuffix: instanceId,
+      initialRotation: selectedRotation,
       onSelectTool: (nextTool) => {
         if (disposed || library === null || isStageUnavailableForPlacement()) return;
         selectedTool = nextTool;
@@ -567,16 +624,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         syncStageTool();
         setStatus(buildDefaultStatusForCurrentState());
       },
+      onRotate: rotateSelectedPiece,
     });
 
-    workbenchEl.append(toolbarHandle.element, feedbackBarEl);
+    workbenchEl.append(feedbackBarEl, toolbarHandle.element);
 
     // 3. 3D Stage Host
     const stageHostEl = document.createElement('div');
     stageHostEl.className = 'city-builder-stage-host';
     stageHostEl.dataset.testid = 'city-stage-host';
 
-    builderViewEl.append(headerEl, workbenchEl, stageHostEl);
+    workspaceEl.append(stageHostEl, workbenchEl);
+    builderViewEl.append(headerEl, workspaceEl);
     appEl.replaceChildren(builderViewEl);
 
     function transitionToStageUpdateFailure(
@@ -588,7 +647,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const detail = formatErrorMessage(cause);
       stageUpdateFailed = true;
       stageRecovering = false;
-      targetHandle.setPlacementEnabled(false);
+      syncStageTool(targetHandle);
       stageHostEl.hidden = true;
       syncHeaderAndLibraryControls();
       syncRecoveryButtons();
@@ -617,11 +676,117 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       );
     }
 
+    function handleStageEraseCell(coord: GridCoord, sourceStage: CityStageHandle): void {
+      if (disposed || sourceStage !== stageHandle || isStageUnavailableForPlacement()) {
+        return;
+      }
+      if (library === null || activeCity === null) {
+        return;
+      }
+
+      const targetCityId = activeCity.id;
+      const targetCityName = activeCity.name;
+      clearAppError();
+
+      let updatedCity: CityDefinition | undefined;
+      try {
+        updatedCity = library.eraseBlock(targetCityId, coord);
+      } catch (cause) {
+        const detail = formatErrorMessage(cause);
+        const storageReadable = syncHeaderAndLibraryControls();
+        if (!storageReadable) {
+          return;
+        }
+        showAppError(
+          `Could not auto-save removal at (${coord.x}, ${coord.z}) in "${targetCityName}": ${detail}`,
+        );
+        setStatus(`Save failed for "${targetCityName}" — removal was not applied.`);
+        return;
+      }
+
+      if (updatedCity === undefined) {
+        let latestCities: readonly CityDefinition[];
+        try {
+          latestCities = library.list();
+        } catch (cause) {
+          transitionToStorageUnavailable(cause);
+          return;
+        }
+        const latestCity = latestCities.find((entry) => entry.id === targetCityId);
+        if (!latestCity) {
+          const fallbackCity =
+            latestCities.find((entry) => entry.id === STARTER_CITY_ID) ??
+            latestCities[0] ??
+            createStarterCity();
+          activateCity(
+            fallbackCity,
+            `Opened "${fallbackCity.name}" because "${targetCityName}" is no longer in saved cities.`,
+          );
+          return;
+        }
+        if (!areCityDefinitionsEqual(activeCity, latestCity)) {
+          activeCity = latestCity;
+          syncHeaderAndLibraryControls(latestCities);
+          if (stageHandle && stageHandle.getState() === 'ready') {
+            const syncEpoch = ++cityEpoch;
+            const currentHandle = stageHandle;
+            void currentHandle.updateCity(latestCity).catch((cause: unknown) => {
+              if (disposed || syncEpoch !== cityEpoch || currentHandle !== stageHandle) {
+                return;
+              }
+              transitionToStageUpdateFailure(currentHandle, latestCity, cause, 'switch');
+            });
+          }
+        }
+        setStatus(`No placed block to erase at (${coord.x}, ${coord.z}).`);
+        return;
+      }
+
+      activeCity = updatedCity;
+      syncHeaderAndLibraryControls();
+      setStatus(
+        `Auto-saved removal at (${coord.x}, ${coord.z}) in "${updatedCity.name}" · Updating city stage…`,
+      );
+
+      const requestEpoch = ++cityEpoch;
+      const currentHandle = stageHandle;
+      if (!currentHandle) {
+        return;
+      }
+
+      void currentHandle.updateCity(updatedCity).then(
+        () => {
+          if (
+            disposed ||
+            requestEpoch !== cityEpoch ||
+            currentHandle !== stageHandle ||
+            isStageUnavailableForPlacement()
+          ) {
+            return;
+          }
+          setStatus(
+            `Erased block at (${coord.x}, ${coord.z}) · Auto-saved to "${updatedCity.name}".`,
+          );
+        },
+        (cause: unknown) => {
+          if (disposed || requestEpoch !== cityEpoch || currentHandle !== stageHandle) {
+            return;
+          }
+          transitionToStageUpdateFailure(currentHandle, updatedCity, cause, 'placement');
+        },
+      );
+    }
+
     function handleStageTargetCell(coord: GridCoord, sourceStage: CityStageHandle): void {
       if (disposed || sourceStage !== stageHandle || isStageUnavailableForPlacement()) {
         return;
       }
       if (library === null || activeCity === null || selectedTool === null) return;
+
+      if (isEraseTool(selectedTool)) {
+        handleStageEraseCell(coord, sourceStage);
+        return;
+      }
 
       const tool = selectedTool;
       const targetCityId = activeCity.id;
@@ -632,9 +797,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       let updatedCity: CityDefinition | undefined;
       try {
-        updatedCity = isMarkerTool(tool)
-          ? library.placeMarker(targetCityId, tool, coord)
-          : library.placeRoadBlock(targetCityId, tool, coord);
+        if (isMarkerTool(tool)) {
+          updatedCity = library.placeMarker(targetCityId, tool, coord);
+        } else {
+          updatedCity = library.placeBlock(targetCityId, tool, coord, selectedRotation);
+        }
       } catch (cause) {
         const detail = formatErrorMessage(cause);
         const storageReadable = syncHeaderAndLibraryControls();
@@ -682,7 +849,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
             });
           }
         }
-        const target = isMarkerTool(tool) ? 'an unmarked road tile' : 'an open grid cell';
+        const target = isMarkerTool(tool) ? 'an unmarked road tile' : 'a grid cell';
         setStatus(`Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose ${target}.`);
         return;
       }
@@ -745,7 +912,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
 
       let mountedHandle: CityStageHandle | null = null;
-      const handle = mountCityStage(stageHostEl, activeCity!, {
+      const stageOptions: MountCityStageOptions = {
+        eraseEnabled: false,
         assetBaseUrl: options.assetBaseUrl,
         preserveDrawingBuffer: options.preserveDrawingBuffer,
         onTargetCell: (coord) => {
@@ -755,7 +923,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           handleStageTargetCell(coord, mountedHandle);
           options.onTargetCell?.(coord);
         },
-      });
+        onEraseCell: (coord) => {
+          if (disposed || mountedHandle === null || mountedHandle !== stageHandle) {
+            return;
+          }
+          handleStageEraseCell(coord, mountedHandle);
+        },
+      };
+      const handle = mountCityStage(stageHostEl, activeCity!, stageOptions);
       mountedHandle = handle;
       stageHandle = handle;
 
@@ -769,7 +944,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         }
         stageRecovering = false;
         if (snapshot.state === 'error') {
-          handle.setPlacementEnabled(false);
+          syncStageTool(handle);
           syncHeaderAndLibraryControls();
           syncRecoveryButtons();
           setStatus(
@@ -934,9 +1109,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       newCityInputEl.value = '';
       const pieceNote =
-        selectedTool !== null && !isMarkerTool(selectedTool)
-          ? `Click an open grid cell to place ${toolLabel(selectedTool)}.`
-          : 'Select a piece in Road pieces to place your first road.';
+        selectedTool !== null && isPieceTool(selectedTool)
+          ? `Click a grid cell to place ${toolLabel(selectedTool)} (${selectedRotation}°).`
+          : 'Select a piece in the palette to place your first road.';
       activateCity(createdCity, `Created and opened "${createdCity.name}" · ${pieceNote}`, {
         failureMode: 'create',
       });
@@ -1010,28 +1185,38 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       retryStageButtonEl.removeEventListener('click', onRetryStageClick),
     );
 
-    // Escape deselects the active placement tool when not typing in a form control.
+    // Keyboard shortcuts outside editable controls: Escape deselects, R rotates 90° clockwise.
     const onBuilderKeyDown = (event: KeyboardEvent): void => {
+      if (disposed || currentView !== 'city-builder' || isStageUnavailableForPlacement()) {
+        return;
+      }
+      if (isEditableEventTarget(event.target)) {
+        return;
+      }
+      if (event.key === 'Escape') {
+        if (selectedTool === null) {
+          return;
+        }
+        selectedTool = null;
+        toolbarHandle?.setSelectedTool(null);
+        syncStageTool();
+        setStatus(buildDefaultStatusForCurrentState());
+        return;
+      }
       if (
-        disposed ||
-        event.key !== 'Escape' ||
-        selectedTool === null ||
-        isStageUnavailableForPlacement()
+        (event.key === 'r' || event.key === 'R') &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        library !== null
       ) {
-        return;
+        event.preventDefault();
+        rotateSelectedPiece();
       }
-      const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
-        return;
-      }
-      selectedTool = null;
-      toolbarHandle?.setSelectedTool(null);
-      syncStageTool();
-      setStatus(buildDefaultStatusForCurrentState());
     };
-    builderViewEl.addEventListener('keydown', onBuilderKeyDown);
+    window.addEventListener('keydown', onBuilderKeyDown);
     builderCleanupListeners.push(() =>
-      builderViewEl.removeEventListener('keydown', onBuilderKeyDown),
+      window.removeEventListener('keydown', onBuilderKeyDown),
     );
 
     // Event wiring: Cross-tab browser `storage` reconciliation for real window.localStorage
@@ -1168,6 +1353,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     stageRecovering = false;
     stageUpdateFailed = false;
     selectedTool = null;
+    selectedRotation = DEFAULT_BLOCK_ROTATION;
   }
 
   function readRaceCity(id: string): CityDefinition {
@@ -1265,8 +1451,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     getActiveCity(): CityDefinition | null {
       return activeCity;
     },
-    getSelectedPieceId(): DrivableRoadBlockPieceId | null {
-      return selectedTool !== null && !isMarkerTool(selectedTool) ? selectedTool : null;
+    getSelectedPieceId(): RoadBlockPieceId | null {
+      return selectedTool !== null && isPieceTool(selectedTool) ? selectedTool : null;
     },
     openCityBuilder,
     dispose,

@@ -11,6 +11,7 @@ import {
   type PlacedRoadBlock,
   type WorldPoint3D,
 } from '../city/index.js';
+import { getPieceSeatedTopY } from './pieceRendering.js';
 
 export interface RaceMarker3DEntry {
   readonly marker: PlacedRaceMarker;
@@ -387,7 +388,10 @@ export function createRaceMarker3D(
     worldPosition,
     labelAnchor: {
       x: worldPosition.x,
-      y: Math.max(worldPosition.y + built.labelOffsetY, (tile?.bounds.max[1] ?? 0) + 0.12),
+      y: Math.max(
+        worldPosition.y + built.labelOffsetY,
+        (tile ? getPieceSeatedTopY(tile) : 0) + 0.12,
+      ),
       z: worldPosition.z,
     },
   };

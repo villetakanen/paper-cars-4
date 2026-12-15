@@ -1,10 +1,18 @@
-import { GRID_CELL_SIZE, getRoadBlockPiece } from './catalog.js';
 import {
+  DEFAULT_BLOCK_ROTATION,
+  GRID_CELL_SIZE,
+  getRoadBlockPiece,
+  type BlockRotation,
+  type RoadBlockPieceId,
+} from './catalog.js';
+import {
+  eraseBlockAt,
   gridCoordKey,
   isIntegerGridCoord,
   isOccupiedRoadCell,
   isValidBlockRotation,
   normalizeGridCoord,
+  placeBlockAt,
   sameGridCoord,
   type GridCoord,
   type PlacedRoadBlock,
@@ -168,6 +176,89 @@ export function placeRaceMarker(
     case 'repair-slot':
       return { ...city, markers: { ...city.markers, repairSlots: [...city.markers.repairSlots, target] } };
   }
+}
+
+function cloneNormalizedMarkers(markers: CityMarkers): CityMarkers {
+  return {
+    startFinish: markers.startFinish === null ? null : normalizeGridCoord(markers.startFinish),
+    routeCheckpoints: markers.routeCheckpoints.map((checkpoint) => normalizeGridCoord(checkpoint)),
+    repairSlots: markers.repairSlots.map((slot) => normalizeGridCoord(slot)),
+  };
+}
+
+/**
+ * Clears any race marker (Start / Finish, route checkpoint, or Repair slot) at `coord`,
+ * preserving the relative order of all remaining route checkpoints and repair slots.
+ */
+export function clearMarkerAt(markers: CityMarkers, coord: GridCoord): CityMarkers {
+  if (!isIntegerGridCoord(coord)) {
+    return cloneNormalizedMarkers(markers);
+  }
+  const startFinish =
+    markers.startFinish !== null && sameGridCoord(markers.startFinish, coord)
+      ? null
+      : markers.startFinish === null
+        ? null
+        : normalizeGridCoord(markers.startFinish);
+  const routeCheckpoints = markers.routeCheckpoints
+    .filter((checkpoint) => !sameGridCoord(checkpoint, coord))
+    .map((checkpoint) => normalizeGridCoord(checkpoint));
+  const repairSlots = markers.repairSlots
+    .filter((slot) => !sameGridCoord(slot, coord))
+    .map((slot) => normalizeGridCoord(slot));
+  return {
+    startFinish,
+    routeCheckpoints,
+    repairSlots,
+  };
+}
+
+/**
+ * Inserts or replaces any catalog piece at `coord` with `rotation`.
+ * Preserves an existing race marker at `coord` when the new piece is drivable,
+ * and clears any marker at `coord` (preserving remaining checkpoint order) when non-drivable.
+ */
+export function placeCityBlock(
+  city: CityDefinition,
+  pieceId: RoadBlockPieceId,
+  coord: GridCoord,
+  rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
+): CityDefinition | undefined {
+  const piece = getRoadBlockPiece(pieceId);
+  if (!piece) {
+    return undefined;
+  }
+  const blocks = placeBlockAt(city.blocks, pieceId, coord, rotation);
+  if (!blocks) {
+    return undefined;
+  }
+  const markers = piece.drivable
+    ? cloneNormalizedMarkers(city.markers)
+    : clearMarkerAt(city.markers, coord);
+  return {
+    ...city,
+    blocks,
+    markers,
+  };
+}
+
+/**
+ * Removes the placed block at `coord` and clears any race marker on that cell,
+ * preserving the order of all remaining route checkpoints.
+ */
+export function eraseCityBlock(
+  city: CityDefinition,
+  coord: GridCoord,
+): CityDefinition | undefined {
+  const blocks = eraseBlockAt(city.blocks, coord);
+  if (!blocks) {
+    return undefined;
+  }
+  return {
+    ...city,
+    blocks,
+    markers: clearMarkerAt(city.markers, coord),
+  };
 }
 
 /**

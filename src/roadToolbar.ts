@@ -1,12 +1,16 @@
 import {
-  DRIVABLE_ROAD_BLOCK_PIECES,
+  DEFAULT_BLOCK_ROTATION,
+  ROAD_BLOCK_PIECES,
+  type BlockRotation,
   type CardinalDirection,
-  type DrivableRoadBlockPieceId,
   type RaceMarkerType,
   type RoadBlockPieceDefinition,
+  type RoadBlockPieceId,
 } from './city/index.js';
 
-export type PlacementTool = DrivableRoadBlockPieceId | RaceMarkerType;
+export type PlacementTool = RoadBlockPieceId | RaceMarkerType | 'erase';
+
+export type PaletteCategoryId = 'all' | 'road' | 'building' | 'scenery' | 'marker';
 
 export const MARKER_TOOL_LABELS = {
   'start-finish': 'Start / Finish',
@@ -20,19 +24,64 @@ const MARKER_TOOL_ICONS = {
   'repair-slot': '+',
 } as const satisfies Record<RaceMarkerType, string>;
 
+interface CategoryMeta {
+  readonly id: Exclude<PaletteCategoryId, 'all'>;
+  readonly chipLabel: string;
+  readonly sectionTitle: string;
+  readonly emptyMessage: string;
+}
+
+const PALETTE_CATEGORIES: readonly CategoryMeta[] = [
+  {
+    id: 'road',
+    chipLabel: 'Roads',
+    sectionTitle: 'Roads',
+    emptyMessage: 'No road pieces available.',
+  },
+  {
+    id: 'building',
+    chipLabel: 'Buildings',
+    sectionTitle: 'Buildings',
+    emptyMessage: 'No building pieces in catalog yet.',
+  },
+  {
+    id: 'scenery',
+    chipLabel: 'Scenery',
+    sectionTitle: 'Autumn Scenery & Terrain',
+    emptyMessage: 'No scenery pieces available.',
+  },
+  {
+    id: 'marker',
+    chipLabel: 'Markers',
+    sectionTitle: 'Race Markers',
+    emptyMessage: 'No race markers available.',
+  },
+];
+
 export function isMarkerTool(tool: PlacementTool): tool is RaceMarkerType {
   return Object.hasOwn(MARKER_TOOL_LABELS, tool);
+}
+
+export function isEraseTool(tool: PlacementTool): tool is 'erase' {
+  return tool === 'erase';
+}
+
+export function isPieceTool(tool: PlacementTool): tool is RoadBlockPieceId {
+  return !isMarkerTool(tool) && !isEraseTool(tool);
 }
 
 export interface RoadPiecesToolbarOptions {
   readonly idSuffix: string;
   readonly pieces?: readonly RoadBlockPieceDefinition[];
+  readonly initialRotation?: BlockRotation;
   readonly onSelectTool: (tool: PlacementTool | null) => void;
+  readonly onRotate?: () => void;
 }
 
 export interface RoadPiecesToolbarHandle {
   readonly element: HTMLElement;
   setSelectedTool(tool: PlacementTool | null): void;
+  setRotation(rotation: BlockRotation): void;
   setDisabled(disabled: boolean): void;
   dispose(): void;
 }
@@ -50,12 +99,264 @@ function createSvgElement<K extends keyof SVGElementTagNameMap>(
   return el;
 }
 
-function createPiecePreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
+function createRotateIcon(): SVGSVGElement {
   const svg = createSvgElement('svg', {
-    class: 'road-piece-button__icon',
+    class: 'road-toolbar__action-icon',
+    viewBox: '0 0 20 20',
+    width: '15',
+    height: '15',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.8',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+    focusable: 'false',
+  });
+  svg.append(
+    createSvgElement('path', {
+      d: 'M15.5 10a5.5 5.5 0 1 1-1.6-3.9',
+    }),
+    createSvgElement('polyline', {
+      points: '15.5 3.5 15.5 7 12 7',
+    }),
+  );
+  return svg;
+}
+
+function createEraseIcon(): SVGSVGElement {
+  const svg = createSvgElement('svg', {
+    class: 'road-toolbar__action-icon',
+    viewBox: '0 0 20 20',
+    width: '15',
+    height: '15',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.7',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+    focusable: 'false',
+  });
+  svg.append(
+    createSvgElement('path', {
+      d: 'M11.6 4.1 16.4 8.9a1.4 1.4 0 0 1 0 2l-4.7 4.7H7.2l-3.6-3.6a1.4 1.4 0 0 1 0-2l6-5.9a1.4 1.4 0 0 1 2 0Z',
+    }),
+    createSvgElement('path', {
+      d: 'M8.2 7.5 13 12.3',
+    }),
+    createSvgElement('path', {
+      d: 'M11.2 15.6H16.8',
+    }),
+  );
+  return svg;
+}
+
+function resolvePieceCategory(piece: RoadBlockPieceDefinition): 'road' | 'building' | 'scenery' {
+  const raw = piece.category as string;
+  if (raw === 'road' || raw === 'building' || raw === 'scenery') {
+    return raw;
+  }
+  return piece.drivable ? 'road' : 'scenery';
+}
+
+function createBuildingPreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
+  const svg = createSvgElement('svg', {
+    class: 'road-piece-button__icon road-piece-button__icon--rotatable',
     viewBox: '0 0 24 24',
-    width: '20',
-    height: '20',
+    width: '22',
+    height: '22',
+    'aria-hidden': 'true',
+    focusable: 'false',
+  });
+
+  const id = piece.id.toLowerCase();
+  const roofFill = id.includes('sky') || id.includes('tower') || id.includes('office')
+    ? '#64748b'
+    : id.includes('shop') || id.includes('cafe') || id.includes('market') || id.includes('commercial')
+      ? '#c26d4a'
+      : id.includes('house') || id.includes('home') || id.includes('cottage')
+        ? '#b85d3b'
+        : '#a9714b';
+
+  // Paved lot base
+  svg.append(
+    createSvgElement('rect', {
+      x: '1.5',
+      y: '1.5',
+      width: '21',
+      height: '21',
+      rx: '3',
+      fill: '#cfc5b4',
+    }),
+  );
+  // Building footprint shadow
+  svg.append(
+    createSvgElement('rect', {
+      x: '5',
+      y: '5',
+      width: '14.5',
+      height: '14.5',
+      rx: '2',
+      fill: '#475569',
+    }),
+  );
+  // Roof surface
+  svg.append(
+    createSvgElement('rect', {
+      x: '4.5',
+      y: '4.5',
+      width: '13.5',
+      height: '13.5',
+      rx: '1.8',
+      fill: roofFill,
+      stroke: '#2b2520',
+      'stroke-width': '1.2',
+    }),
+  );
+  // Rooftop accent / front orientation notch (top edge = North)
+  svg.append(
+    createSvgElement('rect', {
+      x: '7.5',
+      y: '7',
+      width: '7.5',
+      height: '3.2',
+      rx: '0.8',
+      fill: 'rgba(255,255,255,0.34)',
+    }),
+    createSvgElement('rect', {
+      x: '9.5',
+      y: '18',
+      width: '4',
+      height: '2.2',
+      rx: '0.6',
+      fill: '#334155',
+    }),
+  );
+  // Outer border
+  svg.append(
+    createSvgElement('rect', {
+      x: '1.5',
+      y: '1.5',
+      width: '21',
+      height: '21',
+      rx: '3',
+      fill: 'none',
+      stroke: '#2b2520',
+      'stroke-width': '1.5',
+    }),
+  );
+  return svg;
+}
+
+function createSceneryPreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
+  const svg = createSvgElement('svg', {
+    class: 'road-piece-button__icon road-piece-button__icon--rotatable',
+    viewBox: '0 0 24 24',
+    width: '22',
+    height: '22',
+    'aria-hidden': 'true',
+    focusable: 'false',
+  });
+
+  const id = piece.id.toLowerCase();
+  const isFoliage =
+    id.includes('tree') ||
+    id.includes('autumn') ||
+    id.includes('foliage') ||
+    id.includes('bush') ||
+    id.includes('park') ||
+    id.includes('maple') ||
+    id.includes('oak') ||
+    id.includes('pine') ||
+    id.includes('birch') ||
+    id.includes('forest') ||
+    id.includes('grove');
+  const isSand = id.includes('sand') || id.includes('plaza') || id.includes('desert');
+  const isRaised = id.includes('block') || id.includes('terrace') || id.includes('hill');
+
+  const baseFill = isSand ? '#d8be92' : '#7ba45a';
+  svg.append(
+    createSvgElement('rect', {
+      x: '1.5',
+      y: '1.5',
+      width: '21',
+      height: '21',
+      rx: '3',
+      fill: baseFill,
+    }),
+  );
+
+  if (isFoliage) {
+    // Warm autumn canopy clusters
+    svg.append(
+      createSvgElement('circle', {
+        cx: '9.5',
+        cy: '10.5',
+        r: '5',
+        fill: '#d97706',
+        stroke: '#2b2520',
+        'stroke-width': '1.1',
+      }),
+      createSvgElement('circle', {
+        cx: '15',
+        cy: '13.5',
+        r: '4.2',
+        fill: '#c2410c',
+        stroke: '#2b2520',
+        'stroke-width': '1.1',
+      }),
+      createSvgElement('circle', {
+        cx: '12.5',
+        cy: '8.5',
+        r: '3',
+        fill: '#f59e0b',
+      }),
+    );
+  } else if (isRaised) {
+    svg.append(
+      createSvgElement('rect', {
+        x: '4.5',
+        y: '4.5',
+        width: '15',
+        height: '15',
+        rx: '2',
+        fill: isSand ? '#e7d3ad' : '#94bd6d',
+        stroke: '#2b2520',
+        'stroke-width': '1.2',
+      }),
+    );
+  } else {
+    // Subtle park lawn texture accents
+    svg.append(
+      createSvgElement('circle', { cx: '8', cy: '9', r: '1.5', fill: '#94bd6d' }),
+      createSvgElement('circle', { cx: '15.5', cy: '14.5', r: '1.8', fill: '#94bd6d' }),
+      createSvgElement('circle', { cx: '14.5', cy: '8', r: '1.1', fill: '#d97706' }),
+    );
+  }
+
+  svg.append(
+    createSvgElement('rect', {
+      x: '1.5',
+      y: '1.5',
+      width: '21',
+      height: '21',
+      rx: '3',
+      fill: 'none',
+      stroke: '#2b2520',
+      'stroke-width': '1.5',
+    }),
+  );
+
+  return svg;
+}
+
+function createRoadPreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
+  const svg = createSvgElement('svg', {
+    class: 'road-piece-button__icon road-piece-button__icon--rotatable',
+    viewBox: '0 0 24 24',
+    width: '22',
+    height: '22',
     'aria-hidden': 'true',
     focusable: 'false',
   });
@@ -203,58 +504,189 @@ function createPiecePreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement 
   return svg;
 }
 
+function createPiecePreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
+  const category = resolvePieceCategory(piece);
+  if (category === 'building') {
+    return createBuildingPreviewIcon(piece);
+  }
+  if (category === 'scenery') {
+    return createSceneryPreviewIcon(piece);
+  }
+  return createRoadPreviewIcon(piece);
+}
+
 /**
- * Modular `Road pieces` selection toolbar.
- * Exposes the player's active road block selection without owning headless city state.
+ * Docked Material-style Build Palette side sheet.
+ * Exposes Roads, Buildings, Autumn Scenery & Terrain, Race Markers, Rotate, and Erase
+ * without owning headless city state.
  */
 export function createRoadPiecesToolbar(
   options: RoadPiecesToolbarOptions,
 ): RoadPiecesToolbarHandle {
-  const pieces = options.pieces ?? DRIVABLE_ROAD_BLOCK_PIECES;
-  const labelId = `road-pieces-label-${options.idSuffix}`;
+  const pieces = options.pieces ?? ROAD_BLOCK_PIECES;
+  let currentRotation: BlockRotation = options.initialRotation ?? DEFAULT_BLOCK_ROTATION;
+  let activeCategory: PaletteCategoryId = 'all';
+  let selectedTool: PlacementTool | null = null;
+  let isDisabled = false;
+  let disposed = false;
 
   const toolbarEl = document.createElement('div');
   toolbarEl.className = 'road-toolbar';
   toolbarEl.dataset.testid = 'road-pieces-toolbar';
   toolbarEl.dataset.selectedPiece = '';
+  toolbarEl.dataset.selectedTool = '';
+  toolbarEl.dataset.rotation = String(currentRotation);
+  toolbarEl.dataset.activeCategory = activeCategory;
+  toolbarEl.style.setProperty('--piece-rotation', `${currentRotation}deg`);
   toolbarEl.setAttribute('role', 'toolbar');
-  toolbarEl.setAttribute('aria-labelledby', labelId);
+  toolbarEl.setAttribute('aria-label', 'Road pieces');
+
+  // Sticky top chrome: title + Rotate / Erase / Deselect actions + Category filter chips
+  const topEl = document.createElement('div');
+  topEl.className = 'road-toolbar__top';
 
   const headerRowEl = document.createElement('div');
   headerRowEl.className = 'road-toolbar__header';
 
   const labelEl = document.createElement('span');
-  labelEl.id = labelId;
+  labelEl.id = `road-pieces-label-${options.idSuffix}`;
   labelEl.className = 'road-toolbar__label';
-  labelEl.textContent = 'Road pieces';
+  labelEl.textContent = 'Build Palette';
+
+  const rotationReadoutEl = document.createElement('span');
+  rotationReadoutEl.className = 'road-toolbar__rotation-pill';
+  rotationReadoutEl.dataset.testid = 'rotation-readout';
+  rotationReadoutEl.setAttribute('aria-hidden', 'true');
+  rotationReadoutEl.textContent = `${currentRotation}°`;
+
+  headerRowEl.append(labelEl, rotationReadoutEl);
+
+  // Action row: Rotate (R), Erase, Deselect
+  const actionsRowEl = document.createElement('div');
+  actionsRowEl.className = 'road-toolbar__actions';
+
+  const rotateButtonEl = document.createElement('button');
+  rotateButtonEl.type = 'button';
+  rotateButtonEl.className = 'road-toolbar__action road-toolbar__rotate';
+  rotateButtonEl.dataset.testid = 'rotate-piece-button';
+  const rotateLabelEl = document.createElement('span');
+  rotateLabelEl.textContent = 'Rotate';
+  const rotateKeyEl = document.createElement('kbd');
+  rotateKeyEl.className = 'road-toolbar__kbd';
+  rotateKeyEl.setAttribute('aria-hidden', 'true');
+  rotateKeyEl.textContent = 'R';
+  rotateButtonEl.append(createRotateIcon(), rotateLabelEl, rotateKeyEl);
+
+  const eraseButtonEl = document.createElement('button');
+  eraseButtonEl.type = 'button';
+  eraseButtonEl.className = 'road-toolbar__action road-toolbar__erase';
+  eraseButtonEl.dataset.testid = 'erase-tool-button';
+  eraseButtonEl.setAttribute('aria-pressed', 'false');
+  eraseButtonEl.dataset.selected = 'false';
+  const eraseLabelEl = document.createElement('span');
+  eraseLabelEl.textContent = 'Erase';
+  eraseButtonEl.append(createEraseIcon(), eraseLabelEl);
 
   const deselectButtonEl = document.createElement('button');
   deselectButtonEl.type = 'button';
-  deselectButtonEl.className = 'road-toolbar__deselect';
+  deselectButtonEl.className = 'road-toolbar__action road-toolbar__deselect';
   deselectButtonEl.dataset.testid = 'deselect-road-piece';
   deselectButtonEl.textContent = 'Deselect';
   deselectButtonEl.disabled = true;
 
-  headerRowEl.append(labelEl, deselectButtonEl);
+  actionsRowEl.append(rotateButtonEl, eraseButtonEl, deselectButtonEl);
 
-  const listEl = document.createElement('div');
-  listEl.className = 'road-toolbar__list';
+  // Category filter chips: All, Roads, Buildings, Scenery, Markers
+  const categoryBarEl = document.createElement('div');
+  categoryBarEl.className = 'road-toolbar__categories';
+  categoryBarEl.dataset.testid = 'palette-category-bar';
+  categoryBarEl.setAttribute('role', 'group');
+  categoryBarEl.setAttribute('aria-label', 'Palette categories');
 
-  let selectedTool: PlacementTool | null = null;
-  let isDisabled = false;
-  let disposed = false;
-
+  const categoryChipButtons = new Map<PaletteCategoryId, HTMLButtonElement>();
+  const sectionByCategory = new Map<Exclude<PaletteCategoryId, 'all'>, HTMLElement>();
   const buttonByTool = new Map<PlacementTool, HTMLButtonElement>();
   const cleanupListeners: Array<() => void> = [];
 
+  function syncCategoryDom(): void {
+    toolbarEl.dataset.activeCategory = activeCategory;
+    for (const [categoryId, chipButton] of categoryChipButtons) {
+      const pressed = activeCategory === categoryId;
+      chipButton.setAttribute('aria-pressed', String(pressed));
+      chipButton.dataset.active = String(pressed);
+    }
+    for (const [categoryId, sectionEl] of sectionByCategory) {
+      sectionEl.hidden = activeCategory !== 'all' && activeCategory !== categoryId;
+    }
+  }
+
+  function createCategoryChip(
+    id: PaletteCategoryId,
+    label: string,
+    ariaLabel?: string,
+  ): HTMLButtonElement {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'road-toolbar__category-chip';
+    chip.dataset.testid = `category-chip-${id}`;
+    chip.dataset.category = id;
+    chip.textContent = label;
+    if (ariaLabel) {
+      chip.setAttribute('aria-label', ariaLabel);
+    }
+    chip.setAttribute('aria-pressed', String(activeCategory === id));
+    chip.dataset.active = String(activeCategory === id);
+
+    const onClick = (): void => {
+      if (disposed) return;
+      activeCategory = id !== 'all' && activeCategory === id ? 'all' : id;
+      syncCategoryDom();
+    };
+    chip.addEventListener('click', onClick);
+    cleanupListeners.push(() => chip.removeEventListener('click', onClick));
+    categoryChipButtons.set(id, chip);
+    return chip;
+  }
+
+  categoryBarEl.append(createCategoryChip('all', 'All', 'All categories'));
+  for (const cat of PALETTE_CATEGORIES) {
+    categoryBarEl.append(
+      createCategoryChip(
+        cat.id,
+        cat.chipLabel,
+        cat.sectionTitle !== cat.chipLabel ? cat.sectionTitle : undefined,
+      ),
+    );
+  }
+
+  topEl.append(headerRowEl, actionsRowEl, categoryBarEl);
+
+  // Scrollable body with categorized sections
+  const bodyEl = document.createElement('div');
+  bodyEl.className = 'road-toolbar__body';
+
+  function syncRotationDom(): void {
+    toolbarEl.dataset.rotation = String(currentRotation);
+    toolbarEl.style.setProperty('--piece-rotation', `${currentRotation}deg`);
+    rotationReadoutEl.textContent = `${currentRotation}°`;
+    rotateButtonEl.setAttribute(
+      'aria-label',
+      `Rotate 90° clockwise (R), current ${currentRotation}°`,
+    );
+  }
+
   function syncSelectionDom(): void {
-    toolbarEl.dataset.selectedPiece = selectedTool && !isMarkerTool(selectedTool) ? selectedTool : '';
+    toolbarEl.dataset.selectedPiece =
+      selectedTool !== null && isPieceTool(selectedTool) ? selectedTool : '';
+    toolbarEl.dataset.selectedTool = selectedTool ?? '';
+
     for (const [tool, button] of buttonByTool) {
       const active = selectedTool === tool;
       button.setAttribute('aria-pressed', String(active));
       button.dataset.selected = String(active);
       button.disabled = isDisabled;
     }
+    rotateButtonEl.disabled = isDisabled;
     deselectButtonEl.disabled = isDisabled || selectedTool === null;
   }
 
@@ -270,47 +702,114 @@ export function createRoadPiecesToolbar(
     cleanupListeners.push(() => button.removeEventListener('click', onClick));
   }
 
+  bindTool('erase', eraseButtonEl);
+
+  // Group catalog pieces by category
+  const piecesByCategory: Record<'road' | 'building' | 'scenery', RoadBlockPieceDefinition[]> = {
+    road: [],
+    building: [],
+    scenery: [],
+  };
   for (const piece of pieces) {
-    if (!piece.drivable) {
-      continue;
+    piecesByCategory[resolvePieceCategory(piece)].push(piece);
+  }
+
+  for (const cat of PALETTE_CATEGORIES) {
+    const sectionEl = document.createElement('section');
+    sectionEl.className = 'road-toolbar__section';
+    sectionEl.dataset.testid = `palette-section-${cat.id}`;
+    sectionEl.dataset.category = cat.id;
+
+    const sectionTitleId = `palette-section-${cat.id}-${options.idSuffix}`;
+    const sectionHeaderEl = document.createElement('div');
+    sectionHeaderEl.className = 'road-toolbar__section-header';
+
+    const titleEl = document.createElement('h2');
+    titleEl.id = sectionTitleId;
+    titleEl.className = 'road-toolbar__section-title';
+    titleEl.textContent = cat.sectionTitle;
+
+    const countEl = document.createElement('span');
+    countEl.className = 'road-toolbar__section-count';
+
+    sectionHeaderEl.append(titleEl, countEl);
+    sectionEl.setAttribute('aria-labelledby', sectionTitleId);
+
+    const listEl = document.createElement('div');
+    listEl.className =
+      cat.id === 'marker'
+        ? 'road-toolbar__list road-toolbar__markers'
+        : 'road-toolbar__list';
+
+    if (cat.id === 'marker') {
+      listEl.setAttribute('role', 'group');
+      listEl.setAttribute('aria-label', 'Race markers');
+      const markerTypes = Object.keys(MARKER_TOOL_LABELS) as RaceMarkerType[];
+      countEl.textContent = String(markerTypes.length);
+      for (const tool of markerTypes) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'road-piece-button road-piece-button--marker';
+        button.dataset.testid = `marker-option-${tool}`;
+        button.setAttribute('aria-pressed', 'false');
+        button.dataset.selected = 'false';
+
+        const icon = document.createElement('span');
+        icon.className = `road-toolbar__marker-icon road-toolbar__marker-icon--${tool}`;
+        icon.textContent = MARKER_TOOL_ICONS[tool];
+        icon.setAttribute('aria-hidden', 'true');
+
+        const textEl = document.createElement('span');
+        textEl.className = 'road-piece-button__label';
+        textEl.textContent = MARKER_TOOL_LABELS[tool];
+
+        button.append(icon, textEl);
+        listEl.append(button);
+        bindTool(tool, button);
+      }
+      sectionEl.append(sectionHeaderEl, listEl);
+    } else {
+      const catPieces = piecesByCategory[cat.id];
+      countEl.textContent = String(catPieces.length);
+      if (catPieces.length === 0) {
+        const emptyEl = document.createElement('p');
+        emptyEl.className = 'road-toolbar__empty';
+        emptyEl.textContent = cat.emptyMessage;
+        sectionEl.append(sectionHeaderEl, emptyEl);
+      } else {
+        for (const piece of catPieces) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'road-piece-button';
+          button.dataset.testid = 'road-piece-option';
+          button.dataset.pieceId = piece.id;
+          button.dataset.pieceCategory = cat.id;
+          button.setAttribute('aria-pressed', 'false');
+          button.dataset.selected = 'false';
+
+          const icon = createPiecePreviewIcon(piece);
+          const textEl = document.createElement('span');
+          textEl.className = 'road-piece-button__label';
+          textEl.textContent = piece.label;
+
+          button.append(icon, textEl);
+          listEl.append(button);
+          bindTool(piece.id, button);
+        }
+        sectionEl.append(sectionHeaderEl, listEl);
+      }
     }
-    const pieceId = piece.id as DrivableRoadBlockPieceId;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'road-piece-button';
-    button.dataset.testid = 'road-piece-option';
-    button.dataset.pieceId = pieceId;
-    button.setAttribute('aria-pressed', 'false');
-    button.dataset.selected = 'false';
 
-    const icon = createPiecePreviewIcon(piece);
-    const textEl = document.createElement('span');
-    textEl.className = 'road-piece-button__label';
-    textEl.textContent = piece.label;
-
-    button.append(icon, textEl);
-    listEl.append(button);
-    bindTool(pieceId, button);
+    sectionByCategory.set(cat.id, sectionEl);
+    bodyEl.append(sectionEl);
   }
 
-  const markerTools = document.createElement('div');
-  markerTools.className = 'road-toolbar__markers';
-  markerTools.setAttribute('role', 'group');
-  markerTools.setAttribute('aria-label', 'Race markers');
-  for (const tool of Object.keys(MARKER_TOOL_LABELS) as RaceMarkerType[]) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'road-piece-button';
-    button.setAttribute('aria-pressed', 'false');
-    const icon = document.createElement('span');
-    icon.className = `road-toolbar__marker-icon road-toolbar__marker-icon--${tool}`;
-    icon.textContent = MARKER_TOOL_ICONS[tool];
-    icon.setAttribute('aria-hidden', 'true');
-    button.append(icon, MARKER_TOOL_LABELS[tool]);
-    markerTools.append(button);
-    bindTool(tool, button);
-  }
-  headerRowEl.insertBefore(markerTools, deselectButtonEl);
+  const onRotateClick = (): void => {
+    if (disposed || isDisabled) return;
+    options.onRotate?.();
+  };
+  rotateButtonEl.addEventListener('click', onRotateClick);
+  cleanupListeners.push(() => rotateButtonEl.removeEventListener('click', onRotateClick));
 
   const onDeselectClick = (): void => {
     if (disposed || isDisabled || selectedTool === null) return;
@@ -318,17 +817,24 @@ export function createRoadPiecesToolbar(
     syncSelectionDom();
     options.onSelectTool(null);
   };
-
   deselectButtonEl.addEventListener('click', onDeselectClick);
   cleanupListeners.push(() => deselectButtonEl.removeEventListener('click', onDeselectClick));
 
-  toolbarEl.append(headerRowEl, listEl);
+  syncRotationDom();
+  syncCategoryDom();
+  syncSelectionDom();
+
+  toolbarEl.append(topEl, bodyEl);
 
   return {
     element: toolbarEl,
     setSelectedTool(tool: PlacementTool | null): void {
       selectedTool = tool;
       syncSelectionDom();
+    },
+    setRotation(rotation: BlockRotation): void {
+      currentRotation = rotation;
+      syncRotationDom();
     },
     setDisabled(disabled: boolean): void {
       isDisabled = disabled;

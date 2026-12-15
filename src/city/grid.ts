@@ -5,6 +5,7 @@ import {
   GRID_CELL_SIZE,
   getRoadBlockPiece,
   isDrivableRoadBlockPieceId,
+  isRoadBlockPieceId,
   type BlockRotation,
   type CardinalDirection,
   type RoadBlockPieceId,
@@ -246,6 +247,96 @@ export function placeRoadBlockAt(
     pieceId,
     rotation: DEFAULT_BLOCK_ROTATION,
   });
+  return nextBlocks;
+}
+
+export function canPlaceBlockAt(
+  pieceId: string,
+  coord: GridCoord,
+  rotation: number = DEFAULT_BLOCK_ROTATION,
+): boolean {
+  return (
+    isIntegerGridCoord(coord) &&
+    typeof pieceId === 'string' &&
+    isRoadBlockPieceId(pieceId) &&
+    typeof rotation === 'number' &&
+    isValidBlockRotation(rotation)
+  );
+}
+
+/**
+ * Inserts or replaces any catalog piece (road, building, or scenery) at an integer grid coordinate
+ * with the requested quarter-turn clockwise `rotation` (`0 | 90 | 180 | 270`).
+ */
+export function placeBlockAt(
+  blocks: readonly PlacedRoadBlock[],
+  pieceId: RoadBlockPieceId,
+  coord: GridCoord,
+  rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
+): readonly PlacedRoadBlock[] | undefined {
+  if (!canPlaceBlockAt(pieceId, coord, rotation)) {
+    return undefined;
+  }
+  const normalized = normalizeGridCoord(coord);
+  const placed: PlacedRoadBlock = {
+    x: normalized.x,
+    z: normalized.z,
+    pieceId,
+    rotation,
+  };
+
+  let replaced = false;
+  const nextBlocks: PlacedRoadBlock[] = [];
+  for (const block of blocks) {
+    if (block.x === normalized.x && block.z === normalized.z) {
+      if (!replaced) {
+        nextBlocks.push(placed);
+        replaced = true;
+      }
+      continue;
+    }
+    nextBlocks.push({
+      x: Object.is(block.x, -0) ? 0 : block.x,
+      z: Object.is(block.z, -0) ? 0 : block.z,
+      pieceId: block.pieceId,
+      rotation: block.rotation,
+    });
+  }
+
+  if (!replaced) {
+    nextBlocks.push(placed);
+  }
+  return nextBlocks;
+}
+
+/**
+ * Removes an existing block at `coord`, returning `undefined` when `coord` is invalid or empty.
+ */
+export function eraseBlockAt(
+  blocks: readonly PlacedRoadBlock[],
+  coord: GridCoord,
+): readonly PlacedRoadBlock[] | undefined {
+  if (!isIntegerGridCoord(coord)) {
+    return undefined;
+  }
+  const existingIndex = blocks.findIndex((block) => block.x === coord.x && block.z === coord.z);
+  if (existingIndex === -1) {
+    return undefined;
+  }
+
+  const nextBlocks: PlacedRoadBlock[] = [];
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i]!;
+    if (i === existingIndex || (block.x === coord.x && block.z === coord.z)) {
+      continue;
+    }
+    nextBlocks.push({
+      x: Object.is(block.x, -0) ? 0 : block.x,
+      z: Object.is(block.z, -0) ? 0 : block.z,
+      pieceId: block.pieceId,
+      rotation: block.rotation,
+    });
+  }
   return nextBlocks;
 }
 

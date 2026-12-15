@@ -936,4 +936,364 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
       disposeObject3DResources([raceScene]);
     }
   });
+
+  it('targets empty and occupied cells (including tall building tops) in piece and erase modes, and gates right-click onEraseCell on read-only state', async () => {
+    const targeted: GridCoord[] = [];
+    const erasedRightClick: GridCoord[] = [];
+
+    const cityWithBuilding: CityDefinition = {
+      ...createEmptyCity('suburban-city', 'Suburban Heights'),
+      blocks: [
+        { x: 0, z: 0, pieceId: 'building-type-c', rotation: 0 },
+        { x: 2, z: 1, pieceId: 'tree-oak-fall', rotation: 90 },
+        { x: -2, z: 0, pieceId: 'pavement-road', rotation: 0 },
+      ],
+    };
+
+    // 1. Read-only mount (no onEraseCell callback): right-clicking an existing building must NOT intercept contextmenu.
+    const readOnlyStage = mountCityStage(hostEl, cityWithBuilding, {
+      preserveDrawingBuffer: true,
+    });
+    const roSnap = await readOnlyStage.waitForReady();
+    const roRect = readOnlyStage.canvas.getBoundingClientRect();
+    const roRoofPt = projectWorldPointToViewport(roSnap, { x: 0, y: 0.92, z: 0 });
+    const roContextEvent = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+      clientX: roRect.left + roRoofPt.x,
+      clientY: roRect.top + roRoofPt.y,
+    });
+    readOnlyStage.canvas.dispatchEvent(roContextEvent);
+    expect(roContextEvent.defaultPrevented).toBe(false);
+    readOnlyStage.dispose();
+
+    // 2. Editable mount with onTargetCell and onEraseCell.
+    stage = mountCityStage(hostEl, cityWithBuilding, {
+      preserveDrawingBuffer: true,
+      onTargetCell: (coord) => targeted.push(coord),
+      onEraseCell: (coord) => erasedRightClick.push(coord),
+    });
+    await stage.waitForReady();
+
+    // Verify placed block transforms include Nature Kit groundOffsetY = 0.05 on tree-oak-fall.
+    const initialSnap = stage.getSnapshot();
+    const treeBlockSnap = initialSnap.blocks.find((b) => b.pieceId === 'tree-oak-fall');
+    const buildingBlockSnap = initialSnap.blocks.find((b) => b.pieceId === 'building-type-c');
+    expect(treeBlockSnap?.position).toEqual({ x: 2, y: 0.05, z: 1 });
+    expect(buildingBlockSnap?.position).toEqual({ x: 0, y: 0, z: 0 });
+
+    const canvasLocator = page.getByTestId('city-stage-canvas');
+
+    // Right-click erase works even in inspect mode (placementMode === null) when editing is enabled,
+    // including clicking the 3D upper roof of building-type-c at (0, 0) (whose ground-plane ray hits z < -0.5!).
+    const inspectBuildingRoofPt = projectWorldPointToViewport(initialSnap, {
+      x: 0,
+      y: 0.92,
+      z: 0,
+    });
+    const inspectRect = stage.canvas.getBoundingClientRect();
+    const activeContextEvent = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+      clientX: inspectRect.left + inspectBuildingRoofPt.x,
+      clientY: inspectRect.top + inspectBuildingRoofPt.y,
+    });
+    stage.canvas.dispatchEvent(activeContextEvent);
+    expect(activeContextEvent.defaultPrevented).toBe(true);
+    expect(erasedRightClick).toEqual([{ x: 0, z: 0 }]);
+
+    // Right-clicking an empty cell does not emit onEraseCell.
+    const emptyInspectPt = projectGridCellToViewport(initialSnap, { x: 1, z: 1 });
+    await canvasLocator.click({ button: 'right', position: emptyInspectPt });
+    expect(erasedRightClick).toEqual([{ x: 0, z: 0 }]);
+
+    // Disabling erase via setEraseEnabled(false) (e.g. storage read-only transition) stops intercepting contextmenu.
+    stage.setEraseEnabled(false);
+    const disabledContextEvent = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+      clientX: inspectRect.left + inspectBuildingRoofPt.x,
+      clientY: inspectRect.top + inspectBuildingRoofPt.y,
+    });
+    stage.canvas.dispatchEvent(disabledContextEvent);
+    expect(disabledContextEvent.defaultPrevented).toBe(false);
+    expect(erasedRightClick).toEqual([{ x: 0, z: 0 }]);
+    stage.setEraseEnabled(true);
+
+    // 3. 'piece' mode: left-click targets empty valid grid cells AND occupied cells (including tall building tops).
+    stage.setPlacementMode('piece');
+    const pieceSnap = stage.getSnapshot();
+
+    // Empty cell (1, -1)
+    await canvasLocator.click({
+      position: projectGridCellToViewport(pieceSnap, { x: 1, z: -1 }),
+    });
+    // Top of tall 2-story building at (0, 0) (y = 0.92 projects over northern cell on Y = 0, must hit (0, 0)!)
+    await canvasLocator.click({
+      position: projectWorldPointToViewport(pieceSnap, { x: 0, y: 0.92, z: 0 }),
+    });
+    // Placed autumn tree canopy at (2, 1)
+    await canvasLocator.click({
+      position: projectWorldPointToViewport(pieceSnap, { x: 2, y: 0.75, z: 1 }),
+    });
+    expect(targeted).toEqual([
+      { x: 1, z: -1 },
+      { x: 0, z: 0 },
+      { x: 2, z: 1 },
+    ]);
+
+    // 4. 'erase' mode: left-click targets occupied cells (including building top), ignores empty cells.
+    targeted.length = 0;
+    stage.setPlacementMode('erase');
+    const eraseSnap = stage.getSnapshot();
+
+    // Empty cell (1, 0) in erase mode -> ignored!
+    await canvasLocator.click({
+      position: projectGridCellToViewport(eraseSnap, { x: 1, z: 0 }),
+    });
+    expect(targeted).toEqual([]);
+
+    // Top of tall building at (0, 0) and road at (-2, 0) -> targeted!
+    await canvasLocator.click({
+      position: projectWorldPointToViewport(eraseSnap, { x: 0, y: 0.92, z: 0 }),
+    });
+    await canvasLocator.click({
+      position: projectWorldPointToViewport(eraseSnap, { x: -2, y: ROAD_SURFACE_Y, z: 0 }),
+    });
+    expect(targeted).toEqual([
+      { x: 0, z: 0 },
+      { x: -2, z: 0 },
+    ]);
+  });
+
+  it('renders translucent actual GLB ghost previews at exact placement transform (including groundOffsetY and live rotation), survives preview load failure, and disposes resources', async () => {
+    const originalLoadAsync = GLTFLoader.prototype.loadAsync;
+    const targeted: GridCoord[] = [];
+    const emptyCity = createEmptyCity('ghost-city', 'Ghost Preview Harbor');
+
+    stage = mountCityStage(hostEl, emptyCity, {
+      preserveDrawingBuffer: true,
+      onTargetCell: (coord) => targeted.push(coord),
+    });
+    await stage.waitForReady();
+    stage.setPlacementMode('piece');
+
+    const gl = (stage.canvas.getContext('webgl2') ?? stage.canvas.getContext('webgl'))!;
+    const snap = stage.getSnapshot();
+    const scaleX = gl.drawingBufferWidth / Math.max(1, snap.viewport.width);
+    const scaleY = gl.drawingBufferHeight / Math.max(1, snap.viewport.height);
+
+    const readPatchStats = (worldPt: { x: number; y: number; z: number }): {
+      checksum: number;
+      warmOrangePixels: number;
+    } => {
+      const vp = projectWorldPointToViewport(stage!.getSnapshot(), worldPt);
+      const size = 44;
+      const buf = new Uint8Array(size * size * 4);
+      const px = Math.max(
+        0,
+        Math.min(gl.drawingBufferWidth - size, Math.round(vp.x * scaleX - size / 2)),
+      );
+      const py = Math.max(
+        0,
+        Math.min(
+          gl.drawingBufferHeight - size,
+          Math.round((snap.viewport.height - vp.y) * scaleY - size / 2),
+        ),
+      );
+      gl.readPixels(px, py, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      let checksum = 0;
+      let warmOrangePixels = 0;
+      for (let i = 0; i < buf.length; i += 4) {
+        const r = buf[i] ?? 0;
+        const g = buf[i + 1] ?? 0;
+        const b = buf[i + 2] ?? 0;
+        checksum = (checksum * 33 + r + (g << 3) + (b << 5)) >>> 0;
+        if (r > 180 && g > 105 && b < 135 && r - b > 65) {
+          warmOrangePixels += 1;
+        }
+      }
+      return { checksum, warmOrangePixels };
+    };
+
+    const rect = stage.canvas.getBoundingClientRect();
+    const originGroundPt = projectGridCellToViewport(snap, { x: 0, z: 0 });
+    const hoverOrigin = (): void => {
+      stage!.canvas.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          clientX: rect.left + originGroundPt.x,
+          clientY: rect.top + originGroundPt.y,
+        }),
+      );
+    };
+
+    // Hover (0, 0) with no preview selected: reticle only, no ghost.
+    hoverOrigin();
+    expect(stage.element.dataset.previewGhostVisible).toBe('false');
+    const baselineCanopyArea = readPatchStats({ x: 0, y: 0.65, z: 0 });
+
+    // Select Nature Kit 'tree-oak-fall' at 270 deg: ghost must load, apply groundOffsetY = 0.05, and render translucent orange canopy.
+    stage.setPlacementPreview('tree-oak-fall', 270);
+    await expect
+      .poll(() => stage?.element.dataset.previewGhostVisible, { timeout: 4000 })
+      .toBe('true');
+
+    expect(stage.element.dataset.previewGhostPiece).toBe('tree-oak-fall');
+    expect(stage.element.dataset.previewGhostPos).toBe('0,0.05,0');
+    expect(Number(stage.element.dataset.previewGhostYaw)).toBeCloseTo((-3 * Math.PI) / 2, 5);
+
+    const ghostTreeCanopyArea = readPatchStats({ x: 0, y: 0.65, z: 0 });
+    expect(ghostTreeCanopyArea.checksum).not.toBe(baselineCanopyArea.checksum);
+    expect(ghostTreeCanopyArea.warmOrangePixels).toBeGreaterThan(
+      baselineCanopyArea.warmOrangePixels + 30,
+    );
+
+    // Switch to asymmetric 'pavement-road-corner' at rotation 0, then rotate live to 180 without moving pointer.
+    stage.setPlacementPreview('pavement-road-corner', 0);
+    await expect
+      .poll(() => stage?.element.dataset.previewGhostPiece, { timeout: 4000 })
+      .toBe('pavement-road-corner');
+    expect(stage.element.dataset.previewGhostPos).toBe('0,0,0');
+    expect(Number(stage.element.dataset.previewGhostYaw)).toBe(0);
+    const cornerRot0 = readPatchStats({ x: 0, y: 0.15, z: 0 });
+
+    stage.setPlacementPreview('pavement-road-corner', 180);
+    expect(Number(stage.element.dataset.previewGhostYaw)).toBeCloseTo(-Math.PI, 5);
+    const cornerRot180 = readPatchStats({ x: 0, y: 0.15, z: 0 });
+    expect(cornerRot180.checksum).not.toBe(cornerRot0.checksum);
+
+    // Rapid out-of-order preview switching + simulated preview load failure + ImageBitmap disposal check.
+    const trackedBitmaps: ImageBitmap[] = [];
+    let releaseSlowHouseA!: () => void;
+    const slowHouseAGate = new Promise<void>((resolve) => {
+      releaseSlowHouseA = resolve;
+    });
+
+    vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(function (
+      this: GLTFLoader,
+      url: string,
+    ): Promise<GLTF> {
+      if (url.endsWith('/building-type-h.glb')) {
+        return Promise.reject(new Error('Simulated 503 loading preview building-type-h.glb'));
+      }
+      return originalLoadAsync.call(this, url).then(async (gltf) => {
+        gltf.scene.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              if (
+                mat instanceof THREE.MeshStandardMaterial &&
+                mat.map?.source?.data instanceof ImageBitmap
+              ) {
+                trackedBitmaps.push(mat.map.source.data);
+              }
+            }
+          }
+        });
+        if (url.endsWith('/building-type-a.glb')) {
+          await slowHouseAGate;
+        }
+        return gltf;
+      });
+    });
+
+    // Request slow building-type-a, then immediately supersede with building-type-c!
+    stage.setPlacementPreview('building-type-a', 0);
+    stage.setPlacementPreview('building-type-c', 90);
+    await expect
+      .poll(() => stage?.element.dataset.previewGhostPiece, { timeout: 4000 })
+      .toBe('building-type-c');
+    expect(stage.element.dataset.previewGhostVisible).toBe('true');
+
+    // Now release the stale slow building-type-a load: it must NOT overwrite building-type-c!
+    releaseSlowHouseA();
+    await slowHouseAGate;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(stage.element.dataset.previewGhostPiece).toBe('building-type-c');
+
+    // Preview load failure on building-type-h degrades gracefully: Stage stays 'ready', error hidden, click still targets!
+    stage.setPlacementPreview('building-type-h', 0);
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    expect(stage.getState()).toBe('ready');
+    expect((page.getByTestId('stage-error').element() as HTMLElement).hidden).toBe(true);
+    expect(stage.element.dataset.previewGhostVisible).toBe('false');
+
+    const canvasLocator = page.getByTestId('city-stage-canvas');
+    await canvasLocator.click({ position: originGroundPt });
+    expect(targeted).toEqual([{ x: 0, z: 0 }]);
+
+    // Disposing Stage releases ImageBitmaps decoded purely for unplaced preview templates.
+    expect(trackedBitmaps.length).toBeGreaterThanOrEqual(2);
+    stage.dispose();
+    stage = null;
+    for (const bmp of trackedBitmaps) {
+      expect(bmp.width).toBe(0);
+      expect(bmp.height).toBe(0);
+    }
+  });
+
+  it('normalizes and cel-outlines placed Nature Kit trees and Suburban houses consistently across Stage and Mode 2 scene', async () => {
+    const mixedCity: CityDefinition = {
+      id: 'mixed-kits-course',
+      name: 'Autumn Suburban Circuit',
+      cellSize: GRID_CELL_SIZE,
+      blocks: [
+        { x: 0, z: -1, pieceId: 'pavement-road', rotation: 0 },
+        { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 },
+        { x: 0, z: 1, pieceId: 'pavement-road', rotation: 0 },
+        { x: -1, z: 0, pieceId: 'building-type-a', rotation: 90 },
+        { x: 1, z: 0, pieceId: 'tree-oak-fall', rotation: 180 },
+      ],
+      markers: {
+        startFinish: { x: 0, z: 0 },
+        routeCheckpoints: [{ x: 0, z: -1 }],
+        repairSlots: [{ x: 0, z: 1 }],
+      },
+    };
+
+    stage = mountCityStage(hostEl, mixedCity, { preserveDrawingBuffer: true });
+    const stageSnap = await stage.waitForReady();
+    expect(stageSnap.renderedBlockCount).toBe(5);
+    expect(stageSnap.blocks.find((b) => b.pieceId === 'tree-oak-fall')?.position.y).toBe(0.05);
+    expect(stageSnap.blocks.find((b) => b.pieceId === 'building-type-a')?.position.y).toBe(0);
+
+    const raceScene = new THREE.Scene();
+    const course = prepareRaceCourse(mixedCity);
+    populateRaceScenery(raceScene, course);
+    await loadRaceBlocks(raceScene, course, import.meta.env.BASE_URL, () => false);
+    try {
+      const raceBlocks = raceScene.getObjectByName('city-blocks')!;
+      expect(raceBlocks.children).toHaveLength(5);
+
+      const placedTree = raceBlocks.children.find(
+        (child) => Math.round(child.position.x) === 1 && Math.round(child.position.z) === 0,
+      )!;
+      expect(placedTree.position.y).toBeCloseTo(0.05, 5);
+      expect(countKenneyCelEdges(placedTree)).toBeGreaterThanOrEqual(1);
+
+      let checkedLeafMaterial = false;
+      placedTree.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+          expect(obj.material.metalness).toBe(0);
+          if (obj.material.name === 'leafsFall') {
+            expect(`#${obj.material.color.getHexString()}`).toBe('#ff9241');
+            checkedLeafMaterial = true;
+          }
+        }
+      });
+      expect(checkedLeafMaterial).toBe(true);
+
+      const placedHouse = raceBlocks.children.find(
+        (child) => Math.round(child.position.x) === -1 && Math.round(child.position.z) === 0,
+      )!;
+      expect(placedHouse.position.y).toBe(0);
+      expect(countKenneyCelEdges(placedHouse)).toBeGreaterThanOrEqual(1);
+    } finally {
+      disposeObject3DResources([raceScene]);
+    }
+  });
 });

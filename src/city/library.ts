@@ -1,7 +1,9 @@
 import {
+  DEFAULT_BLOCK_ROTATION,
   GRID_CELL_SIZE,
   getRoadBlockPiece,
   isRoadBlockPieceId,
+  type BlockRotation,
   type RoadBlockPieceId,
 } from './catalog.js';
 import {
@@ -14,7 +16,9 @@ import {
   type PlacedRoadBlock,
 } from './grid.js';
 import {
+  eraseCityBlock,
   listCityMarkers,
+  placeCityBlock,
   placeRaceMarker,
   type CityDefinition,
   type CityMarkers,
@@ -34,6 +38,13 @@ export interface CityLibrary {
   list(): readonly CityDefinition[];
   get(id: string): CityDefinition | undefined;
   create(id: string, name: string): CityDefinition;
+  placeBlock(
+    id: string,
+    pieceId: RoadBlockPieceId,
+    coord: GridCoord,
+    rotation?: BlockRotation,
+  ): CityDefinition | undefined;
+  eraseBlock(id: string, coord: GridCoord): CityDefinition | undefined;
   placeRoadBlock(
     id: string,
     pieceId: RoadBlockPieceId,
@@ -433,6 +444,19 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
 
       persist([...cities, created]);
       return cloneCityDefinition(created);
+    },
+
+    placeBlock(
+      id: string,
+      pieceId: RoadBlockPieceId,
+      coord: GridCoord,
+      rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
+    ): CityDefinition | undefined {
+      return editCity(id, (city) => placeCityBlock(city, pieceId, coord, rotation));
+    },
+
+    eraseBlock(id: string, coord: GridCoord): CityDefinition | undefined {
+      return editCity(id, (city) => eraseCityBlock(city, coord));
     },
 
     placeRoadBlock(

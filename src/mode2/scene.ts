@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   getBlockAt,
-  getBlockWorldTransform,
   getRoadBlockPiece,
   listCityMarkers,
   type PlacedRaceMarker,
@@ -11,7 +10,6 @@ import {
 } from '../city/index.js';
 import {
   applyAutumnSkyBackdrop,
-  applyKenneyCelEdgeStyling,
   createAutumnGround,
   createAutumnSceneLighting,
   createKenneyEdgeMaterial,
@@ -23,6 +21,10 @@ import {
 import { disposeObject3DResources } from '../render/dispose.js';
 import { resolveAssetUrl } from '../stage/assets.js';
 import { createRaceMarker3D } from '../stage/markers3d.js';
+import {
+  getPiecePlacementTransform,
+  prepareLoadedPieceModel,
+} from '../stage/pieceRendering.js';
 import type { RaceCourse } from './race.js';
 
 export const CAR_COLORS = [0xe84535, 0x3067da] as const;
@@ -110,6 +112,7 @@ export async function loadRaceBlocks(
 
   const loader = new GLTFLoader();
   const roadEdgeMaterial = createKenneyEdgeMaterial('road');
+  const foliageEdgeMaterial = createKenneyEdgeMaterial('foliage');
   const blocksGroup = new THREE.Group();
   blocksGroup.name = 'city-blocks';
 
@@ -124,6 +127,7 @@ export async function loadRaceBlocks(
   const shouldAbort = (): boolean => failed || isAbandoned();
   const loadedBlockRoots = new Set<THREE.Object3D>([blocksGroup]);
   let styledRoadEdgeCount = 0;
+  let styledBlockFoliageEdgeCount = 0;
 
   try {
     await Promise.all([...blocksByPiece].map(async ([id, blocks]) => {
@@ -146,14 +150,26 @@ export async function loadRaceBlocks(
         return;
       }
       try {
-        styledRoadEdgeCount += applyKenneyCelEdgeStyling(model, roadEdgeMaterial, {
-          thresholdAngle: 32,
-          minSegmentLength: 0.14,
-          skipFoundationVerticalSeam: true,
+        const prepared = prepareLoadedPieceModel(model, piece, {
+          resolvedModelUrl: url,
+          assetBaseUrl,
+          roadEdgeMaterial,
+          foliageEdgeMaterial,
+          enforceExternalTexture: false,
         });
+        if (prepared.edgeKind === 'foliage') {
+          styledBlockFoliageEdgeCount += prepared.addedEdgeCount;
+        } else {
+          styledRoadEdgeCount += prepared.addedEdgeCount;
+        }
         for (const [index, block] of blocks.entries()) {
           const instance = index === 0 ? model : model.clone(true);
-          const { position, yawRadians, scale } = getBlockWorldTransform(block, course.city.cellSize);
+          const { position, yawRadians, scale } = getPiecePlacementTransform(
+            block.pieceId,
+            block,
+            block.rotation,
+            course.city.cellSize,
+          );
           instance.position.set(position.x, position.y, position.z);
           instance.rotation.set(0, yawRadians, 0);
           instance.scale.setScalar(scale);
@@ -172,18 +188,19 @@ export async function loadRaceBlocks(
     failed = true;
     disposeObject3DResources(loadedBlockRoots);
     roadEdgeMaterial.dispose();
+    foliageEdgeMaterial.dispose();
     throw error;
   }
 
   if (shouldAbort()) {
     disposeObject3DResources(loadedBlockRoots);
     roadEdgeMaterial.dispose();
+    foliageEdgeMaterial.dispose();
     return;
   }
 
   const foliagePlacements = planAutumnFoliagePlacements(course.bounds, course.city.cellSize);
   const neededFoliageIds = new Set(foliagePlacements.map((p) => p.assetId));
-  const foliageEdgeMaterial = createKenneyEdgeMaterial('foliage');
   let loadedFoliage: Awaited<ReturnType<typeof loadAutumnFoliageTemplates>>;
   try {
     loadedFoliage = await loadAutumnFoliageTemplates({
@@ -209,12 +226,11 @@ export async function loadRaceBlocks(
     return;
   }
 
-  if (blocksGroup.children.length > 0) {
+  const blocksAdded = blocksGroup.children.length > 0;
+  if (blocksAdded) {
     scene.add(blocksGroup);
-    if (styledRoadEdgeCount === 0) {
-      roadEdgeMaterial.dispose();
-    }
-  } else {
+  }
+  if (!blocksAdded || styledRoadEdgeCount === 0) {
     roadEdgeMaterial.dispose();
   }
 
@@ -228,6 +244,8 @@ export async function loadRaceBlocks(
     scene.add(foliageGroup);
   } else {
     disposeObject3DResources(loadedFoliage.templateRoots);
+  }
+  if (placedFoliageCount === 0 && (!blocksAdded || styledBlockFoliageEdgeCount === 0)) {
     foliageEdgeMaterial.dispose();
   }
 }

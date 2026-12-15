@@ -1,10 +1,8 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:40:34Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-14T12:52:00.942Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T15:05:00Z"
+verified: []
 ---
 
 # Saved cities
@@ -19,7 +17,7 @@ Players should be able to race or start editing immediately on launch without bu
 - On first launch, the library includes a race-ready preloaded starter city containing placed road blocks from [Grid](../grid/spec.md) and a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot from [Race markers](../race-markers/spec.md), so players can jump straight into racing or start editing right away.
 - Players can open and edit any saved city in the library (including the starter city) or create a new city.
 - Edits to an open city auto-save in place to that city, replacing its previous saved state rather than creating a copy.
-- Saved cities persist placed road blocks from [Grid](../grid/spec.md) and all placed markers from [Race markers](../race-markers/spec.md), including route-checkpoint order, across sessions.
+- Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations and all [Race markers](../race-markers/spec.md) with route-checkpoint order across sessions. A block replacement or erase and its marker changes are saved together.
 - Persistence logic is headless and decoupled from Three.js rendering and browser UI.
 
 ## Scenarios
@@ -34,8 +32,8 @@ Feature: Saved cities
 
   Scenario: Auto-save edits in place to an existing city across sessions
     Given a player opens an existing saved city from the library
-    When the player modifies its road blocks or race markers and reloads the library in a later session
-    Then that saved city reflects the updated road blocks and race markers with route-checkpoint order preserved
+    When the player modifies its blocks or race markers and reloads the library in a later session
+    Then that saved city reflects the updated blocks with their rotations and race markers with route-checkpoint order preserved
     And the edit did not create a duplicate city entry
 
   Scenario: Persist a newly created city across sessions

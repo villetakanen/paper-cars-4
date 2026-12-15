@@ -846,4 +846,54 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     expect((page.getByTestId('stage-status').element() as HTMLElement).hidden).toBe(true);
     expect((page.getByTestId('stage-markers-overlay').element() as HTMLElement).hidden).toBe(true);
   });
+
+  it('provides a docked Material-style side sheet with category filtering, rotation (button + R outside inputs), Erase toggle, and Escape deselect', async () => {
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    // All four categorized palette sections are visible by default.
+    await expect.element(page.getByTestId('palette-section-road')).toBeVisible();
+    await expect.element(page.getByTestId('palette-section-building')).toBeVisible();
+    await expect.element(page.getByTestId('palette-section-scenery')).toBeVisible();
+    await expect.element(page.getByTestId('palette-section-marker')).toBeVisible();
+
+    // Category filter chips filter to a single category and toggle back to All.
+    await page.getByTestId('category-chip-scenery').click();
+    expect((page.getByTestId('palette-section-scenery').element() as HTMLElement).hidden).toBe(false);
+    expect((page.getByTestId('palette-section-road').element() as HTMLElement).hidden).toBe(true);
+    expect((page.getByTestId('palette-section-building').element() as HTMLElement).hidden).toBe(true);
+    expect((page.getByTestId('palette-section-marker').element() as HTMLElement).hidden).toBe(true);
+
+    await page.getByTestId('category-chip-all').click();
+    expect((page.getByTestId('palette-section-road').element() as HTMLElement).hidden).toBe(false);
+    expect((page.getByTestId('palette-section-marker').element() as HTMLElement).hidden).toBe(false);
+
+    // Rotate button cycles clockwise 0 -> 90, and R outside editable controls cycles 90 -> 180.
+    const toolbarEl = page.getByTestId('road-pieces-toolbar').element() as HTMLElement;
+    expect(toolbarEl.dataset.rotation).toBe('0');
+
+    await page.getByTestId('rotate-piece-button').click();
+    expect(toolbarEl.dataset.rotation).toBe('90');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+    expect(toolbarEl.dataset.rotation).toBe('180');
+
+    // Typing 'r' inside an editable input must NOT rotate placement.
+    const cityNameInput = page.getByLabelText('New city name').element() as HTMLInputElement;
+    cityNameInput.focus();
+    cityNameInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+    expect(toolbarEl.dataset.rotation).toBe('180');
+    cityNameInput.blur();
+
+    // Erase tool toggles active state and Escape outside inputs deselects it.
+    const eraseBtn = page.getByTestId('erase-tool-button');
+    await eraseBtn.click();
+    await expect.element(eraseBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(toolbarEl.dataset.selectedTool).toBe('erase');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await expect.element(eraseBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(toolbarEl.dataset.selectedTool).toBe('');
+  });
 });

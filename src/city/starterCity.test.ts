@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   BLOCK_ROTATIONS,
+  BUILDING_BLOCK_PIECES,
+  DRIVABLE_ROAD_BLOCK_PIECES,
   GRID_CELL_SIZE,
   KENNEY_ROAD_BLOCK_KIT_PROVENANCE,
+  NATURE_KIT_GROUND_OFFSET_Y,
+  ROAD_BLOCK_ASSET_BASE_URL,
   ROAD_BLOCK_CATALOG,
+  ROAD_BLOCK_CATEGORIES,
   ROAD_BLOCK_PIECES,
   ROAD_SURFACE_Y,
+  SCENERY_BLOCK_PIECES,
   STARTER_CITY,
   canPlaceMarkerAt,
   createStarterCity,
@@ -15,6 +21,7 @@ import {
   getMarkerAt,
   getPlacedBlockConnections,
   getRoadBlockPiece,
+  getRoadBlockPiecesByCategory,
   gridCoordKey,
   hasMarkerPrerequisites,
   isOccupiedRoadCell,
@@ -65,6 +72,14 @@ interface GlbJsonChunk {
       attributes: Readonly<Record<string, number>>;
     }>;
   }>;
+  nodes?: ReadonlyArray<{
+    mesh?: number;
+    children?: readonly number[];
+    translation?: readonly [number, number, number];
+  }>;
+  scenes?: ReadonlyArray<{
+    nodes?: readonly number[];
+  }>;
 }
 
 async function dynamicImport<T>(specifier: string): Promise<T> {
@@ -108,33 +123,76 @@ function parseGlb(raw: Uint8Array): {
   return { version, json, bin };
 }
 
+function extractMeshVertices(
+  glb: { json: GlbJsonChunk; bin: DataView },
+  meshIndex: number,
+  translation: readonly [number, number, number],
+  out: Array<[number, number, number]>,
+): void {
+  const mesh = glb.json.meshes?.[meshIndex];
+  if (!mesh) {
+    return;
+  }
+  for (const primitive of mesh.primitives ?? []) {
+    const positionAccessorIndex = primitive.attributes['POSITION'];
+    if (positionAccessorIndex === undefined) {
+      continue;
+    }
+    const accessor = glb.json.accessors?.[positionAccessorIndex];
+    if (!accessor || accessor.bufferView === undefined) {
+      continue;
+    }
+    const bufferView = glb.json.bufferViews?.[accessor.bufferView];
+    if (!bufferView) {
+      continue;
+    }
+    const baseOffset = (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+    const stride = bufferView.byteStride ?? 12;
+    for (let i = 0; i < accessor.count; i += 1) {
+      const offset = baseOffset + i * stride;
+      out.push([
+        glb.bin.getFloat32(offset, true) + translation[0],
+        glb.bin.getFloat32(offset + 4, true) + translation[1],
+        glb.bin.getFloat32(offset + 8, true) + translation[2],
+      ]);
+    }
+  }
+}
+
 function extractGlbVertices(glb: { json: GlbJsonChunk; bin: DataView }): Array<[number, number, number]> {
   const vertices: Array<[number, number, number]> = [];
-  for (const mesh of glb.json.meshes ?? []) {
-    for (const primitive of mesh.primitives ?? []) {
-      const positionAccessorIndex = primitive.attributes['POSITION'];
-      if (positionAccessorIndex === undefined) {
-        continue;
+  const rootNodes = glb.json.scenes?.[0]?.nodes;
+  const nodes = glb.json.nodes;
+  if (rootNodes && nodes) {
+    const visitNode = (
+      nodeIndex: number,
+      parentTranslation: readonly [number, number, number],
+    ): void => {
+      const node = nodes[nodeIndex];
+      if (!node) {
+        return;
       }
-      const accessor = glb.json.accessors?.[positionAccessorIndex];
-      if (!accessor || accessor.bufferView === undefined) {
-        continue;
+      const localT = node.translation ?? [0, 0, 0];
+      const worldT: readonly [number, number, number] = [
+        parentTranslation[0] + localT[0],
+        parentTranslation[1] + localT[1],
+        parentTranslation[2] + localT[2],
+      ];
+      if (node.mesh !== undefined) {
+        extractMeshVertices(glb, node.mesh, worldT, vertices);
       }
-      const bufferView = glb.json.bufferViews?.[accessor.bufferView];
-      if (!bufferView) {
-        continue;
+      for (const childIndex of node.children ?? []) {
+        visitNode(childIndex, worldT);
       }
-      const baseOffset = (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
-      const stride = bufferView.byteStride ?? 12;
-      for (let i = 0; i < accessor.count; i += 1) {
-        const offset = baseOffset + i * stride;
-        vertices.push([
-          glb.bin.getFloat32(offset, true),
-          glb.bin.getFloat32(offset + 4, true),
-          glb.bin.getFloat32(offset + 8, true),
-        ]);
-      }
+    };
+    for (const rootIndex of rootNodes) {
+      visitNode(rootIndex, [0, 0, 0]);
     }
+    return vertices;
+  }
+
+  for (let meshIndex = 0; meshIndex < (glb.json.meshes?.length ?? 0); meshIndex += 1) {
+    extractMeshVertices(glb, meshIndex, [0, 0, 0], vertices);
   }
   return vertices;
 }
@@ -320,8 +378,8 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
   });
 });
 
-describe('Vendored Kenney Road Block Kit GLB assets & world-space orientation', () => {
-  it('vendors only used CC0 GLB models plus their colormap dependency and aligns road vertices across transforms', async () => {
+describe('Vendored Kenney catalog GLB assets, bounds conventions & world-space orientation', () => {
+  it('exposes road, building, and scenery categories with verified GLBs, nullable textureUrl, groundOffsetY seating, and aligned road borders', async () => {
     const fs = await dynamicImport<NodeFsPromises>('node:fs/promises');
     const path = await dynamicImport<NodePathModule>('node:path');
     const url = await dynamicImport<NodeUrlModule>('node:url');
@@ -329,7 +387,32 @@ describe('Vendored Kenney Road Block Kit GLB assets & world-space orientation', 
     const metaUrl = (import.meta as { readonly url: string }).url;
     const hereDir = path.dirname(url.fileURLToPath(metaUrl));
     const publicDir = path.resolve(hereDir, '../../public');
-    const kitDir = path.resolve(publicDir, 'assets/kenney/road-block-kit');
+    const roadKitDir = path.resolve(publicDir, 'assets/kenney/road-block-kit');
+
+    expect(ROAD_BLOCK_CATEGORIES).toEqual(['road', 'building', 'scenery']);
+    expect(getRoadBlockPiecesByCategory('road')).toBe(DRIVABLE_ROAD_BLOCK_PIECES);
+    expect(getRoadBlockPiecesByCategory('building')).toBe(BUILDING_BLOCK_PIECES);
+    expect(getRoadBlockPiecesByCategory('scenery')).toBe(SCENERY_BLOCK_PIECES);
+    expect(DRIVABLE_ROAD_BLOCK_PIECES).toHaveLength(12);
+    expect(BUILDING_BLOCK_PIECES.map((piece) => piece.id)).toEqual([
+      'building-type-a',
+      'building-type-c',
+      'building-type-h',
+      'building-type-i',
+    ]);
+    expect(SCENERY_BLOCK_PIECES.map((piece) => piece.id)).toEqual([
+      'terrain-grass',
+      'terrain-grass-block',
+      'terrain-sand-block',
+      'tree-oak-fall',
+      'tree-detailed-fall',
+      'tree-default-fall',
+      'tree-fat-fall',
+      'tree-simple-fall',
+      'tree-small-fall',
+      'tree-tall-fall',
+      'tree-cone-fall',
+    ]);
 
     // 1. CC0 license & attribution file present.
     const licensePath = path.resolve(
@@ -341,17 +424,20 @@ describe('Vendored Kenney Road Block Kit GLB assets & world-space orientation', 
     expect(licenseText).toContain('Kenney');
     expect(licenseText).toContain('CC0');
 
-    // 2. Every catalog piece is used in STARTER_CITY and no extra unused GLBs are vendored.
+    // 2. Every Road Block Kit piece is used in STARTER_CITY and no extra unused road-block-kit GLBs are vendored.
+    const roadKitPieces = ROAD_BLOCK_PIECES.filter((piece) =>
+      piece.modelUrl.startsWith(`${ROAD_BLOCK_ASSET_BASE_URL}/`),
+    );
     const usedIds = new Set(STARTER_CITY.blocks.map((block) => block.pieceId));
-    const catalogIds = new Set(ROAD_BLOCK_PIECES.map((piece) => piece.id));
-    expect(usedIds).toEqual(catalogIds);
+    const roadKitIds = new Set(roadKitPieces.map((piece) => piece.id));
+    expect(usedIds).toEqual(roadKitIds);
 
-    const dirEntries = await fs.readdir(kitDir);
-    const vendoredGlbs = dirEntries.filter((entry) => entry.endsWith('.glb')).sort();
-    const expectedGlbs = ROAD_BLOCK_PIECES.map((piece) => `${piece.id}.glb`).sort();
-    expect(vendoredGlbs).toEqual(expectedGlbs);
+    const dirEntries = await fs.readdir(roadKitDir);
+    const vendoredRoadGlbs = dirEntries.filter((entry) => entry.endsWith('.glb')).sort();
+    const expectedRoadGlbs = roadKitPieces.map((piece) => `${piece.id}.glb`).sort();
+    expect(vendoredRoadGlbs).toEqual(expectedRoadGlbs);
 
-    // 3. Parse every vendored GLB v2 binary, verify texture URI dependency, bounds, and road openings.
+    // 3. Parse every catalog piece's vendored GLB v2 binary, verify textureUrl contract, bounds, and groundOffsetY seating.
     const verticesByPiece = new Map<string, Array<[number, number, number]>>();
 
     for (const piece of ROAD_BLOCK_PIECES) {
@@ -360,16 +446,25 @@ describe('Vendored Kenney Road Block Kit GLB assets & world-space orientation', 
       const glb = parseGlb(rawBytes);
       expect(glb.version).toBe(2);
 
-      // Verify all external image URIs referenced by the GLB exist relative to the GLB directory.
       const images = glb.json.images ?? [];
-      expect(images.length).toBeGreaterThan(0);
-      for (const image of images) {
-        if (image.uri) {
-          const resolvedTexture = path.resolve(path.dirname(glbPath), image.uri);
-          const stat = await fs.stat(resolvedTexture);
-          expect(stat.isFile()).toBe(true);
-          expect(stat.size).toBeGreaterThan(0);
+      if (piece.textureUrl !== null) {
+        expect(images.length).toBeGreaterThan(0);
+        const catalogTexturePath = path.resolve(publicDir, piece.textureUrl.slice(1));
+        const catalogTextureStat = await fs.stat(catalogTexturePath);
+        expect(catalogTextureStat.isFile()).toBe(true);
+        expect(catalogTextureStat.size).toBeGreaterThan(0);
+        for (const image of images) {
+          if (image.uri) {
+            const resolvedTexture = path.resolve(path.dirname(glbPath), image.uri);
+            const stat = await fs.stat(resolvedTexture);
+            expect(stat.isFile()).toBe(true);
+            expect(stat.size).toBeGreaterThan(0);
+          }
         }
+        expect(piece.groundOffsetY).toBeUndefined();
+      } else {
+        expect(images).toEqual([]);
+        expect(piece.groundOffsetY).toBe(NATURE_KIT_GROUND_OFFSET_Y);
       }
 
       const vertices = extractGlbVertices(glb);
@@ -391,12 +486,14 @@ describe('Vendored Kenney Road Block Kit GLB assets & world-space orientation', 
         if (vz > maxZ) maxZ = vz;
       }
 
-      expect(minX).toBeCloseTo(-0.5, 3);
-      expect(maxX).toBeCloseTo(0.5, 3);
-      expect(minY).toBeCloseTo(0, 3);
-      expect(minZ).toBeCloseTo(-0.5, 3);
-      expect(maxZ).toBeCloseTo(0.5, 3);
+      expect(minX).toBeCloseTo(piece.bounds.min[0], 3);
+      expect(minY).toBeCloseTo(piece.bounds.min[1], 3);
+      expect(minZ).toBeCloseTo(piece.bounds.min[2], 3);
+      expect(maxX).toBeCloseTo(piece.bounds.max[0], 3);
       expect(maxY).toBeCloseTo(piece.bounds.max[1], 3);
+      expect(maxZ).toBeCloseTo(piece.bounds.max[2], 3);
+      // Applying groundOffsetY seats every catalog model's base flush on Y = 0.
+      expect(minY + (piece.groundOffsetY ?? 0)).toBeCloseTo(0, 3);
     }
 
     // 4. Transform actual GLB asphalt vertices (y == ROAD_SURFACE_Y) of every placed road block in

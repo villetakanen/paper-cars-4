@@ -6,6 +6,9 @@ import {
   type GridCoord,
   type PlacedRoadBlock,
 } from '../city/index.js';
+import { disableObjectRaycasting } from '../render/autumnScenery.js';
+
+export type PlacementReticleVariant = 'place' | 'erase';
 
 function pushHorizontalQuad(
   positions: number[],
@@ -184,13 +187,17 @@ export function createPlacementGridContent(
     group.add(slotLines);
   }
 
+  disableObjectRaycasting(group);
   return group;
 }
 
 /**
- * Builds a reusable 3D hover/focus snapping reticle moved across free integer cells.
+ * Builds a reusable 3D hover/focus snapping reticle moved across targetable integer cells.
  */
-export function createPlacementHoverReticle(cellSize: number = GRID_CELL_SIZE): THREE.Group {
+export function createPlacementHoverReticle(
+  cellSize: number = GRID_CELL_SIZE,
+  variant: PlacementReticleVariant = 'place',
+): THREE.Group {
   const group = new THREE.Group();
   group.name = 'placement-hover-reticle';
   group.visible = false;
@@ -209,6 +216,8 @@ export function createPlacementHoverReticle(cellSize: number = GRID_CELL_SIZE): 
     depthWrite: false,
   });
   const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+  fillMesh.name = 'placement-hover-reticle-fill';
+  fillMesh.renderOrder = 5;
   group.add(fillMesh);
 
   const framePositions: number[] = [];
@@ -221,7 +230,39 @@ export function createPlacementHoverReticle(cellSize: number = GRID_CELL_SIZE): 
     color: 0x1d4ed8,
   });
   const frameLines = new THREE.LineSegments(frameGeo, frameMat);
+  frameLines.name = 'placement-hover-reticle-frame';
+  frameLines.renderOrder = 5;
   group.add(frameLines);
 
+  group.userData = {
+    variant: 'place' as PlacementReticleVariant,
+    fillMat,
+    frameMat,
+  };
+  setPlacementHoverReticleVariant(group, variant);
+  disableObjectRaycasting(group);
+
   return group;
+}
+
+export function setPlacementHoverReticleVariant(
+  reticleGroup: THREE.Group,
+  variant: PlacementReticleVariant,
+): void {
+  const data = reticleGroup.userData as {
+    variant?: PlacementReticleVariant;
+    fillMat?: THREE.MeshBasicMaterial;
+    frameMat?: THREE.LineBasicMaterial;
+  };
+  if (data.variant === variant) {
+    return;
+  }
+  data.variant = variant;
+  if (data.fillMat) {
+    data.fillMat.color.setHex(variant === 'erase' ? 0xef4444 : 0x2563eb);
+    data.fillMat.opacity = variant === 'erase' ? 0.26 : 0.24;
+  }
+  if (data.frameMat) {
+    data.frameMat.color.setHex(variant === 'erase' ? 0xdc2626 : 0x1d4ed8);
+  }
 }

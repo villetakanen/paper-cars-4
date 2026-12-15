@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-14T18:46:02Z"
+  at: "2026-12-15T15:05:00Z"
 verified: []
 ---
 
@@ -22,9 +22,9 @@ Three marker types can be placed at [Grid](../grid/spec.md) locations:
 | Repair slot | Designated pit spot where damaged cars can stop and unfold during Mode 2 racing |
 
 - To be race-ready, a city requires a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot.
-- Route checkpoints are numbered in placement order. Each new checkpoint is appended to the sequence and gets the next number; existing checkpoints keep their order and numbers. City builder does not provide checkpoint reordering or removal. The sequence is preserved for Mode 2 racing.
+- Route checkpoints are numbered in placement order. Each new checkpoint is appended to the sequence and gets the next number; existing checkpoints keep their order and numbers. There is no standalone route checkpoint removal or reordering tool. When a road edit clears a checkpoint, the remaining checkpoints keep their relative order and are renumbered consecutively for Mode 2 racing.
 - A city has at most one Start / Finish checkpoint; placing a new Start / Finish checkpoint on an unmarked road-block cell replaces the existing Start / Finish checkpoint.
-- Every placed race marker occupies a [Grid](../grid/spec.md) cell containing a placed road block; empty cells cannot hold markers, and placing a marker on an empty cell is rejected.
+- Every placed race marker occupies a [Grid](../grid/spec.md) cell containing a drivable block. Replacing the block with another drivable block keeps its marker. Erasing the block or replacing it with a non-drivable block clears its marker; race-readiness is evaluated against the edited city.
 - A [Grid](../grid/spec.md) cell can hold at most one race marker.
 
 ### Constraints
@@ -62,6 +62,12 @@ Feature: Race markers
     Given a city has an empty grid cell without a placed road block
     When the player attempts to place a Repair slot on that cell
     Then the placement is rejected
+
+  Scenario: Clear a checkpoint when its road is erased
+    Given checkpoints 1 and 2 occupy distinct road cells
+    When the player erases the road holding checkpoint 1
+    Then its checkpoint is cleared
+    And the remaining checkpoint is now numbered 1
 
   Scenario: Number route checkpoints in placement order
     Given cells A and B have road blocks and no markers

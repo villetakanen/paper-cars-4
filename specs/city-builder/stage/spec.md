@@ -1,10 +1,8 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-15T09:14:55Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-15T09:28:05Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T15:05:00Z"
+verified: []
 ---
 
 # Stage
@@ -18,7 +16,9 @@ In [City builder](../spec.md), players need a readable view of the miniature cit
 The stage renders the current city layout from [Grid](../grid/spec.md) and marker locations from [Race markers](../race-markers/spec.md), and targets grid placement using the active selection from [Toolbar](../toolbar/spec.md).
 
 - The stage presents the city in a warm autumn miniature city scene with subtle outlines on Kenney models and without a kraft-board base.
-- Kenney foliage is rendered as non-interactive, off-grid decorative scene dressing around the city; it is not selectable or editable and does not alter [Grid](../grid/spec.md) state, placement targeting, or city layout data.
+- Off-grid Kenney foliage is non-interactive scene dressing and does not alter grid state or placement targeting. Trees placed from the palette, by contrast, are editable catalog blocks.
+- Hovering a targetable cell with a block selected shows a translucent 3D preview snapped to the cell with the active placement rotation. Clicking uses the same cell and orientation, including when replacing an occupied cell.
+- Clicking a block with **Erase** selected, or right-clicking a block on an editable stage, requests its removal.
 
 ### Architecture
 
@@ -28,7 +28,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 ### Constraints
 
 - Vendored CC0 Kenney asset kits (Road Block Kit plus Nature, city, and racing kits) retain each kit's `License.txt`, code provenance metadata (such as [src/city/catalog.ts](../../../src/city/catalog.ts)), and credit in [README.md](../../../README.md).
-- The vendored Kenney city and racing kits are staged as available asset kits; stage scenery uses Road Block Kit models for placed streets and Nature foliage for non-interactive scene dressing.
+- Placed blocks render with the vendored model defined by the grid catalog.
 
 ## Scenarios
 
@@ -38,8 +38,10 @@ Feature: Stage
   Scenario: Target grid placement with an active selection
     Given the stage is presenting a city layout
     And a road block piece is selected in the toolbar
-    When the player targets an allowed grid location on the stage to place it
-    Then the stage requests placement of that piece at the targeted grid location
+    When the player hovers an allowed grid location on the stage
+    Then a translucent 3D preview shows the selected piece and its active orientation at that location
+    When the player clicks that location
+    Then the stage requests placement at the previewed cell and rotation
     And the rendered city reflects the updated grid state
 
   Scenario: Render warm autumn scenery without changing editable grid placement

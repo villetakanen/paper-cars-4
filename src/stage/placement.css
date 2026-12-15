@@ -106,6 +106,10 @@
   background: #38bdf8;
 }
 
+.city-stage[data-placement-mode='erase'][data-target-status='free'] .city-stage__placement-dot {
+  background: #f87171;
+}
+
 .city-stage[data-target-status='occupied'] .city-stage__placement-dot {
   background: #f87171;
 }
