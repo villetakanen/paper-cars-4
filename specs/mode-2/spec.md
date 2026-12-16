@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T14:29:45Z"
+  at: "2026-12-16T14:54:03Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-16T14:29:45Z"
+    at: "2026-12-16T14:57:13Z"
 ---
 
 # Mode 2 racing
@@ -14,6 +14,8 @@ verified:
 [City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open.
 
 Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
+
+A follow camera that tracks forward travel rather than locking to the car’s nose lets players see the body rotate during a slide while keeping the street ahead readable.
 
 ## Blueprint
 
@@ -60,11 +62,10 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 - Every car starts on the city's Start / Finish cell. Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
 - Each viewport visually distinguishes its player's next required route checkpoint from upcoming and cleared checkpoints. The cue is readable at racing speed in Time Trial and in each split-screen pane, and moves to the next required route checkpoint when that player clears the current one. When the player clears the final route checkpoint, it loses the active cue in that player's viewport. One player's progress does not change the other player's cue. The cue shows where to head, not a required route or gate crossing; marker entry still uses the car's center entering the cell.
 - The Time Trial clock starts when the player gains control, whether they drive immediately or wait. The HUD shows checkpoint progress and elapsed time, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
-- Each player has an independent high angled top-down follow camera oriented relative to their own car's heading rather than a fixed compass direction:
-  - At spawn, each camera initializes behind its own car's starting heading.
-  - Through turns, the camera smoothly follows the car's heading along the shortest angular path without spinning a full rotation across angle wraparound.
-  - Forward speed adds a modest forward look-ahead that increases with speed and settles back toward the car when stopping.
-  - Reversing does not flip the view around.
+- Each player has an independent high angled top-down follow camera. At spawn it starts behind their car, aligned with its starting heading.
+  - While the car travels forward, the view smoothly follows its direction of travel so a sustained slide leaves the nose visibly angled away from the view’s forward axis. When travel and heading align, the view settles toward their common direction. Yaw follows the shortest angular path across wraparound.
+  - As the forward component of motion dwindles, the view eases toward the car’s heading without jitter, even if the car is still sliding sideways. While stopped or reversing the view follows the car’s heading without turning around to follow backward travel.
+  - The look-ahead distance grows modestly with forward speed along the car’s heading, up to a limit. It leads along the view’s forward axis and settles back toward the car when stopping or reversing.
   - Turning in one player's pane does not reorient the other player's camera.
 - Mode 2 renders the supplied city using the miniature city scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation). It presents the race HUD in a dark translucent shell.
 
@@ -180,16 +181,32 @@ Feature: Mode 2 racing
     When Player 2 re-enters Start / Finish
     Then Player 2 wins the run
 
-  Scenario: Follow a player's heading independently across angle wraparound
-    Given a race has started with each camera initialized behind its own car
-    When Player 1 turns across the heading wraparound boundary while Player 2 drives straight
-    Then Player 1's camera smoothly follows Player 1's new heading without spinning a full rotation
+  Scenario Outline: Make a forward slide visible
+    Given a player is approaching their next checkpoint in <mode>
+    When their car sustains a forward slide with its nose pointing away from its direction of travel
+    Then the view settles toward the direction of travel while the nose remains visibly angled away from the view's forward axis
+    And the next checkpoint cue remains distinguishable at racing speed when the checkpoint is in view
+    When the car's heading and direction of travel align again
+    Then the view settles smoothly toward their common direction
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | Split-screen |
+
+  Scenario: Follow forward travel independently across angle wraparound
+    Given both cameras have settled behind their cars' forward directions of travel
+    When Player 1's direction of travel crosses the angle wraparound boundary without the car's nose crossing it
+    And Player 2 continues straight
+    Then Player 1's camera follows the new direction along the short arc without spinning around
     And Player 2's camera orientation is unchanged
 
-  Scenario: Look ahead at speed and keep orientation in reverse
+  Scenario: Look ahead at speed and stay stable through stop and reverse
     Given a race is underway with Player 1 stopped
     When Player 1 accelerates forward
-    Then Player 1's camera shifts its aim modestly ahead of the car in proportion to forward speed
+    Then Player 1's camera shifts its aim modestly ahead of the car in proportion to forward speed up to its limit
+    When Player 1's forward speed dwindles while their car is still sliding sideways
+    Then the view eases toward the car's heading without jitter
     When Player 1 slows to a stop and then reverses
     Then the forward look-ahead settles back toward the car
     And reversing does not flip Player 1's view around

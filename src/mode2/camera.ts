@@ -9,6 +9,7 @@ export const CAMERA_LOOK_AHEAD_PER_SPEED = 0.2;
 export const CAMERA_MAX_LOOK_AHEAD = 0.64;
 
 const TAU = Math.PI * 2;
+const CAMERA_FULL_TRAVEL_SPEED = 1.3; // Longitudinal world units per second.
 
 export interface FollowCameraState {
   /** Smoothed camera heading in radians (`[-Math.PI, Math.PI)`), where `0` faces North (`-Z`) and `+Math.PI / 2` faces East (`+X`). */
@@ -47,9 +48,21 @@ export function createFollowCameraState(car: Pick<RaceCar, 'heading'>): FollowCa
   };
 }
 
+type CameraMotion = Pick<RaceCar, 'heading' | 'speed' | 'velocityX' | 'velocityZ'>;
+
+function targetFollowYaw(car: CameraMotion): number {
+  if (car.speed <= 0) return car.heading;
+  // Fade by signed longitudinal speed, not total speed: a fast sideways slide
+  // near zero forward speed should still leave the camera pointing along the nose.
+  const t = Math.min(1, car.speed / CAMERA_FULL_TRAVEL_SPEED);
+  const travelWeight = t * t * (3 - 2 * t);
+  const travelYaw = Math.atan2(car.velocityX, -car.velocityZ);
+  return car.heading + shortestAngleDelta(car.heading, travelYaw) * travelWeight;
+}
+
 export function stepFollowCamera(
   state: FollowCameraState,
-  car: Pick<RaceCar, 'heading' | 'speed'>,
+  car: CameraMotion,
   elapsedSeconds: number,
 ): FollowCameraState {
   if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) {
@@ -57,7 +70,7 @@ export function stepFollowCamera(
   }
   const yawAlpha = 1 - Math.exp(-CAMERA_YAW_DAMPING * elapsedSeconds);
   const lookAheadAlpha = 1 - Math.exp(-CAMERA_LOOK_AHEAD_DAMPING * elapsedSeconds);
-  const yaw = normalizeAngle(state.yaw + shortestAngleDelta(state.yaw, car.heading) * yawAlpha);
+  const yaw = normalizeAngle(state.yaw + shortestAngleDelta(state.yaw, targetFollowYaw(car)) * yawAlpha);
   const targetLookAhead = computeTargetLookAhead(car.speed);
   const lookAhead = cleanZero(
     Math.max(0, state.lookAhead + (targetLookAhead - state.lookAhead) * lookAheadAlpha),

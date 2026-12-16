@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-15T19:55:03Z"
+  at: "2026-12-16T14:54:03Z"
 verified: []
 ---
 
@@ -42,7 +42,7 @@ Alongside being a fun couch-arcade game, Paper Cars 4 serves as a live experimen
 
 ### Mode 2: Split-Screen Racing
 
-- **2-player local split-screen** with an **angled top-down follow camera** per player (classic overhead/3D arcade racing readability).
+- **2-player local split-screen** with an **angled top-down follow camera** per player for arcade readability. The camera follows forward travel loosely enough that the car can visibly rotate during a slide; a lower chase view is a longer-term direction.
 - **Open-city checkpoint racing**: players race to clear the city's checkpoints in order and cross the finish line, free to take different streets and shortcuts between points.
 - **Shared-keyboard controls** (left & right sides of the keyboard):
   - **Player 1**: `W A S D` + dedicated handbrake/drift key (e.g. `Left Shift` or `Space`)

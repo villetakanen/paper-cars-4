@@ -6,10 +6,17 @@ import {
   CAMERA_MAX_LOOK_AHEAD,
   createFollowCameraState,
   getFollowCameraPose,
-  normalizeAngle,
   shortestAngleDelta,
   stepFollowCamera,
 } from './camera.js';
+
+function motion(heading: number, speed: number, lateral = 0) {
+  return {
+    heading, speed,
+    velocityX: speed * Math.sin(heading) + lateral * Math.cos(heading),
+    velocityZ: -speed * Math.cos(heading) + lateral * Math.sin(heading),
+  };
+}
 
 describe('Mode 2 follow camera math', () => {
   test('initializes behind each car heading at a high top-down angle', () => {
@@ -55,46 +62,84 @@ describe('Mode 2 follow camera math', () => {
     }
   });
 
-  test('smoothly follows across +/-pi and 2*pi wraparound along the shortest angular path', () => {
-    // Clockwise across +pi -> -pi (both wrapped and unwrapped target representations)
-    for (const targetHeading of [-Math.PI + 0.12, Math.PI + 0.12]) {
-      let state = createFollowCameraState({ heading: Math.PI - 0.12 });
-      let totalTravel = 0;
-      for (let i = 0; i < 45; i += 1) {
-        const next = stepFollowCamera(state, { heading: targetHeading, speed: 2 }, 1 / 60);
-        const stepDelta = shortestAngleDelta(state.yaw, next.yaw);
-        expect(stepDelta).toBeGreaterThanOrEqual(0);
-        expect(stepDelta).toBeLessThan(0.25);
-        // Camera stays near South (+/-pi) and never swings near North (0).
-        expect(Math.abs(next.yaw)).toBeGreaterThan(Math.PI - 0.25);
-        totalTravel += stepDelta;
-        state = next;
+  test.each([1, -1])('takes the short arc when only travel crosses the wrap seam (direction %i)', (direction) => {
+    const heading = direction * (Math.PI - 0.35);
+    const targetTravel = -direction * (Math.PI - 0.12);
+    const before = motion(heading, 2, 2 * Math.tan(direction * 0.23));
+    const after = motion(heading, 2, 2 * Math.tan(direction * 0.47));
+    let state = stepFollowCamera(createFollowCameraState(before), before, 2);
+    expect(state.yaw).toBeCloseTo(direction * (Math.PI - 0.12), 5);
+
+    let other = createFollowCameraState({ heading: 0 });
+    let crossed = false;
+    for (let i = 0; i < 60; i += 1) {
+      const next = stepFollowCamera(state, after, 1 / 60);
+      const step = direction * shortestAngleDelta(state.yaw, next.yaw);
+      expect(step).toBeGreaterThan(0);
+      expect(step).toBeLessThan(0.04);
+      expect(Math.abs(next.yaw)).toBeGreaterThan(Math.PI - 0.13);
+      crossed ||= Math.sign(next.yaw) !== Math.sign(state.yaw);
+      state = next;
+      other = stepFollowCamera(other, motion(0, 2), 1 / 60);
+      expect(other.yaw).toBe(0);
+    }
+    expect(crossed).toBe(true);
+    expect(shortestAngleDelta(state.yaw, targetTravel)).toBeCloseTo(0, 3);
+  });
+
+  test('settles toward sustained forward travel, leads along the view axis, then settles when aligned', () => {
+    const heading = 0;
+    const sliding = motion(heading, 2, -1.5);
+    const travelYaw = Math.atan2(-1.5, 2);
+    const initial = createFollowCameraState(sliding);
+    expect(initial).toEqual({ yaw: heading, lookAhead: 0 });
+
+    const first = stepFollowCamera(initial, sliding, 1 / 60);
+    expect(first.yaw).toBeLessThan(heading);
+    expect(first.yaw).toBeGreaterThan(travelYaw);
+    const settled = stepFollowCamera(first, sliding, 1.5);
+    expect(settled.yaw).toBeCloseTo(travelYaw, 3);
+    expect(settled.lookAhead).toBeCloseTo(0.4, 3); // Forward speed is 2, total speed is 2.5.
+    const { target } = getFollowCameraPose(settled, { x: 0, z: 0 });
+    expect(Math.atan2(target.x, -target.z)).toBeCloseTo(settled.yaw, 10);
+
+    const recovering = stepFollowCamera(settled, motion(heading, 2), 1 / 60);
+    expect(recovering.yaw).toBeGreaterThan(settled.yaw);
+    expect(recovering.yaw).toBeLessThan(heading);
+    expect(stepFollowCamera(recovering, motion(heading, 2), 1.5).yaw).toBeCloseTo(heading, 3);
+  });
+
+  test('fades toward the nose as forward speed dwindles even with fast sideways motion', () => {
+    const heading = 0.4;
+    let state = stepFollowCamera(createFollowCameraState({ heading }), motion(heading, 1.5, 2), 1.5);
+    expect(state.yaw - heading).toBeGreaterThan(0.8);
+    for (const speed of [0.8, 0.5, 0.2, 0.01]) {
+      const next = stepFollowCamera(state, motion(heading, speed, 2), 1.5);
+      expect(next.yaw).toBeGreaterThan(heading);
+      expect(next.yaw).toBeLessThan(state.yaw);
+      state = next;
+    }
+    expect(state.yaw).toBeCloseTo(heading, 3);
+    expect(state.lookAhead).toBeLessThan(0.003);
+    // Tiny forward components on either side of zero must not chase noisy velocity bearings.
+    for (const lateral of [2, -2, 0.0001, -0.0001]) {
+      for (const speed of [0.0001, 0, -0.0001]) {
+        state = stepFollowCamera(state, motion(heading, speed, lateral), 1 / 60);
+        expect(state.yaw).toBeCloseTo(heading, 3);
       }
-      expect(totalTravel).toBeLessThan(0.25);
-      expect(Math.abs(shortestAngleDelta(state.yaw, targetHeading))).toBeLessThan(0.01);
     }
 
-    // Counter-clockwise across -pi -> +pi
-    let ccwState = createFollowCameraState({ heading: -Math.PI + 0.1 });
-    for (let i = 0; i < 45; i += 1) {
-      const next = stepFollowCamera(ccwState, { heading: Math.PI - 0.1, speed: 2 }, 1 / 60);
-      const stepDelta = shortestAngleDelta(ccwState.yaw, next.yaw);
-      expect(stepDelta).toBeLessThanOrEqual(0);
-      expect(Math.abs(next.yaw)).toBeGreaterThan(Math.PI - 0.21);
-      ccwState = next;
-    }
-    expect(Math.abs(shortestAngleDelta(ccwState.yaw, Math.PI - 0.1))).toBeLessThan(0.01);
-
-    // Across 0 <-> 2*pi
-    let tauState = createFollowCameraState({ heading: 0.08 });
-    tauState = stepFollowCamera(tauState, { heading: Math.PI * 2 - 0.08, speed: 1.5 }, 0.05);
-    expect(tauState.yaw).toBeLessThan(0.08);
-    expect(tauState.yaw).toBeGreaterThan(-0.08);
+    const stopped = stepFollowCamera(state, motion(heading, 0), 1.5);
+    expect(stopped.yaw).toBeCloseTo(heading, 7);
+    expect(stopped.lookAhead).toBeCloseTo(0, 5);
+    const reversing = stepFollowCamera(stopped, motion(heading + 0.2, -1, 2), 1.5);
+    expect(reversing.yaw).toBeCloseTo(heading + 0.2, 4);
+    expect(reversing.lookAhead).toBeCloseTo(0, 7);
   });
 
   test('damping is frame-rate-independent and ignores non-positive or non-finite deltas', () => {
     const initial = createFollowCameraState({ heading: Math.PI - 0.15 });
-    const car = { heading: -Math.PI + 0.15, speed: 2.5 };
+    const car = motion(-Math.PI + 0.15, 2.5, 0.8);
 
     function runFor(totalSeconds: number, steps: number) {
       let state = initial;
@@ -105,21 +150,15 @@ describe('Mode 2 follow camera math', () => {
       return state;
     }
 
-    const at120Hz = runFor(0.3, 36);
-    const at60Hz = runFor(0.3, 18);
-    const at30Hz = runFor(0.3, 9);
-    const singleStep = runFor(0.3, 1);
-
-    expect(at60Hz.yaw).toBeCloseTo(at120Hz.yaw, 12);
-    expect(at30Hz.yaw).toBeCloseTo(at120Hz.yaw, 12);
-    expect(singleStep.yaw).toBeCloseTo(at120Hz.yaw, 12);
-    expect(at60Hz.lookAhead).toBeCloseTo(at120Hz.lookAhead, 12);
-    expect(at30Hz.lookAhead).toBeCloseTo(at120Hz.lookAhead, 12);
-    expect(singleStep.lookAhead).toBeCloseTo(at120Hz.lookAhead, 12);
-
-    expect(stepFollowCamera(at60Hz, { heading: 0, speed: 3.2 }, 0)).toBe(at60Hz);
-    expect(stepFollowCamera(at60Hz, { heading: 0, speed: 3.2 }, -1 / 60)).toBe(at60Hz);
-    expect(stepFollowCamera(at60Hz, { heading: 0, speed: 3.2 }, Number.NaN)).toBe(at60Hz);
+    const at144Hz = runFor(1 / 3, 48);
+    for (const steps of [10, 20, 1]) {
+      const result = runFor(1 / 3, steps);
+      expect(result.yaw).toBeCloseTo(at144Hz.yaw, 12);
+      expect(result.lookAhead).toBeCloseTo(at144Hz.lookAhead, 12);
+    }
+    for (const dt of [0, -1 / 60, Number.NaN]) {
+      expect(stepFollowCamera(at144Hz, motion(0, 3.2), dt)).toBe(at144Hz);
+    }
   });
 
   test('shifts aim modestly ahead in proportion to forward speed, settles on stop, and does not flip in reverse', () => {
@@ -128,14 +167,14 @@ describe('Mode 2 follow camera math', () => {
     let fastCam = createFollowCameraState({ heading });
 
     for (let i = 0; i < 60; i += 1) {
-      slowCam = stepFollowCamera(slowCam, { heading, speed: 1.2 }, 1 / 60);
-      fastCam = stepFollowCamera(fastCam, { heading, speed: 2.4 }, 1 / 60);
+      slowCam = stepFollowCamera(slowCam, motion(heading, 1.2), 1 / 60);
+      fastCam = stepFollowCamera(fastCam, motion(heading, 2.4), 1 / 60);
     }
 
     expect(slowCam.lookAhead).toBeGreaterThan(0.15);
     expect(fastCam.lookAhead).toBeGreaterThan(slowCam.lookAhead);
     expect(fastCam.lookAhead / slowCam.lookAhead).toBeCloseTo(2, 2);
-    expect(fastCam.lookAhead).toBeLessThanOrEqual(CAMERA_MAX_LOOK_AHEAD);
+    expect(stepFollowCamera(fastCam, motion(heading, 5), 2).lookAhead).toBeCloseTo(CAMERA_MAX_LOOK_AHEAD, 5);
 
     const car = { x: 3, z: -1 };
     const fastPose = getFollowCameraPose(fastCam, car);
@@ -147,18 +186,18 @@ describe('Mode 2 follow camera math', () => {
     // Slowing to a stop settles look-ahead back toward the car.
     let settling = fastCam;
     for (let i = 0; i < 45; i += 1) {
-      settling = stepFollowCamera(settling, { heading, speed: 0 }, 1 / 60);
+      settling = stepFollowCamera(settling, motion(heading, 0), 1 / 60);
     }
     expect(settling.lookAhead).toBeLessThan(0.05);
 
     // Reversing keeps settling toward zero look-ahead and does not flip camera orientation around.
     let reversing = settling;
     for (let i = 0; i < 60; i += 1) {
-      reversing = stepFollowCamera(reversing, { heading, speed: -1.3 }, 1 / 60);
+      reversing = stepFollowCamera(reversing, motion(heading, -1.3), 1 / 60);
     }
     expect(reversing.lookAhead).toBeGreaterThanOrEqual(0);
     expect(reversing.lookAhead).toBeLessThan(0.005);
-    expect(normalizeAngle(reversing.yaw)).toBeCloseTo(heading, 10);
+    expect(reversing.yaw).toBeCloseTo(heading, 10);
     const reversePose = getFollowCameraPose(reversing, car);
     expect(reversePose.position.x).toBeLessThan(car.x);
     expect(reversePose.target.x).toBeCloseTo(car.x, 2);

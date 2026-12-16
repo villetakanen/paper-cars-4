@@ -464,6 +464,59 @@ test('follows Player 1 across heading wraparound independently of Player 2 and u
   }
 });
 
+test('shows a sustained handbrake slide in the rendered Time Trial view, then realigns', { timeout: 15_000 }, async () => {
+  const start = { x: 0, z: 0 };
+  const checkpoint = { x: 5, z: -5 };
+  const repair = { x: -8, z: -8 };
+  const slideCourse: CityDefinition = {
+    id: 'handbrake-camera-course',
+    name: 'Handbrake Camera Course',
+    cellSize: 1,
+    // Sparse tiles bound a clear board with room to accelerate, slide, and straighten out.
+    blocks: [repair, { x: 8, z: 8 }, start, checkpoint]
+      .map((cell) => ({ ...cell, pieceId: 'pavement-road', rotation: 0 })),
+    markers: { startFinish: start, routeCheckpoints: [checkpoint], repairSlots: [repair] },
+  };
+  const root = document.createElement('div');
+  document.body.append(root);
+  const mode = mountMode2(root, slideCourse, { mode: 'time-trial', onLeave: () => {} });
+  const direction = new THREE.Vector3();
+  let consecutiveSlideFrames = 0;
+  let showedSlide = false;
+  let aligned = false;
+  const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((_renderer, _scene, camera) => {
+    const car = mode.getRaceState().cars[0];
+    camera.getWorldDirection(direction);
+    const viewYaw = Math.atan2(direction.x, -direction.z);
+    const travelYaw = Math.atan2(car.velocityX, -car.velocityZ);
+    const slip = shortestAngleDelta(travelYaw, car.heading);
+    const viewToNose = shortestAngleDelta(viewYaw, car.heading);
+    const viewToTravel = shortestAngleDelta(viewYaw, travelYaw);
+    // In this right turn the moving view should lag travel, not simply lag the nose
+    // by a small amount and already be pointed inside the slide.
+    const showsSlide = car.speed > 1.3 && slip > 0.4 && viewToNose > 0.55
+      && viewToTravel > 0.08 && viewToTravel < 0.45;
+    consecutiveSlideFrames = showsSlide ? consecutiveSlideFrames + 1 : 0;
+    showedSlide ||= consecutiveSlideFrames >= 3;
+    aligned = car.speed > 1.8 && Math.abs(slip) < 0.04 && Math.abs(viewToNose) < 0.08;
+  });
+  try {
+    await page.getByRole('radio', { name: 'Sports Car' }).click();
+    await startRace(mode);
+    await keyboard('keydown', 'KeyW');
+    await expect.poll(() => mode.getRaceState().cars[0].speed, { timeout: 4000 }).toBeGreaterThan(2.35);
+    await keyboard('keydown', 'KeyD', 'Space');
+    await expect.poll(() => showedSlide, { timeout: 4000 }).toBe(true);
+    await keyboard('keyup', 'KeyD', 'Space');
+    await expect.poll(() => aligned, { timeout: 4000 }).toBe(true);
+  } finally {
+    await keyboard('keyup', 'KeyW', 'KeyD', 'Space');
+    draw.mockRestore();
+    mode.dispose();
+    root.remove();
+  }
+});
+
 test('shifts camera aim ahead with forward speed, settles without flipping in reverse, and does not advance on resize', { timeout: 15_000 }, async () => {
   const longCourse: CityDefinition = {
     id: 'straight-camera-course',
