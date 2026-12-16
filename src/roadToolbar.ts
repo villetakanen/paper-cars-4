@@ -76,6 +76,7 @@ export interface RoadPiecesToolbarOptions {
   readonly initialRotation?: BlockRotation;
   readonly onSelectTool: (tool: PlacementTool | null) => void;
   readonly onRotate?: () => void;
+  readonly onFocusStage: () => void;
 }
 
 export interface RoadPiecesToolbarHandle {
@@ -83,6 +84,7 @@ export interface RoadPiecesToolbarHandle {
   setSelectedTool(tool: PlacementTool | null): void;
   setRotation(rotation: BlockRotation): void;
   setDisabled(disabled: boolean): void;
+  setStageFocusAvailable(available: boolean): void;
   dispose(): void;
 }
 
@@ -541,7 +543,7 @@ export function createRoadPiecesToolbar(
   toolbarEl.setAttribute('role', 'toolbar');
   toolbarEl.setAttribute('aria-label', 'Road pieces');
 
-  // Sticky top chrome: title + Rotate / Erase / Deselect actions + Category filter chips
+  // Sticky top chrome: title, editing actions, search, and category filter chips
   const topEl = document.createElement('div');
   topEl.className = 'road-toolbar__top';
 
@@ -596,6 +598,34 @@ export function createRoadPiecesToolbar(
 
   actionsRowEl.append(rotateButtonEl, eraseButtonEl, deselectButtonEl);
 
+  const searchRowEl = document.createElement('div');
+  searchRowEl.className = 'road-toolbar__search';
+
+  const searchInputEl = document.createElement('input');
+  searchInputEl.type = 'text';
+  searchInputEl.className = 'road-toolbar__search-input';
+  searchInputEl.placeholder = 'Search palette';
+  searchInputEl.setAttribute('aria-label', 'Search palette');
+
+  const clearSearchButtonEl = document.createElement('button');
+  clearSearchButtonEl.type = 'button';
+  clearSearchButtonEl.className = 'road-toolbar__action';
+  clearSearchButtonEl.textContent = 'Clear';
+  clearSearchButtonEl.setAttribute('aria-label', 'Clear search');
+
+  const focusStageButtonEl = document.createElement('button');
+  focusStageButtonEl.type = 'button';
+  focusStageButtonEl.className = 'road-toolbar__action';
+  focusStageButtonEl.textContent = 'Focus stage';
+  focusStageButtonEl.disabled = true;
+
+  searchRowEl.append(searchInputEl, clearSearchButtonEl, focusStageButtonEl);
+
+  const noMatchesEl = document.createElement('p');
+  noMatchesEl.className = 'road-toolbar__empty';
+  noMatchesEl.setAttribute('role', 'status');
+  noMatchesEl.textContent = 'No matching pieces or markers.';
+
   // Category filter chips: All, Roads, Buildings, Scenery, Markers
   const categoryBarEl = document.createElement('div');
   categoryBarEl.className = 'road-toolbar__categories';
@@ -604,21 +634,53 @@ export function createRoadPiecesToolbar(
   categoryBarEl.setAttribute('aria-label', 'Palette categories');
 
   const categoryChipButtons = new Map<PaletteCategoryId, HTMLButtonElement>();
-  const sectionByCategory = new Map<Exclude<PaletteCategoryId, 'all'>, HTMLElement>();
+  const sectionByCategory = new Map<CategoryMeta['id'], {
+    readonly element: HTMLElement;
+    readonly countEl: HTMLElement;
+    readonly choices: ReadonlyArray<{ button: HTMLButtonElement; searchLabel: string }>;
+  }>();
   const buttonByTool = new Map<PlacementTool, HTMLButtonElement>();
   const cleanupListeners: Array<() => void> = [];
 
-  function syncCategoryDom(): void {
+  function syncFilterDom(): void {
+    const query = searchInputEl.value.toLowerCase();
+    clearSearchButtonEl.hidden = query === '';
     toolbarEl.dataset.activeCategory = activeCategory;
     for (const [categoryId, chipButton] of categoryChipButtons) {
       const pressed = activeCategory === categoryId;
       chipButton.setAttribute('aria-pressed', String(pressed));
       chipButton.dataset.active = String(pressed);
     }
-    for (const [categoryId, sectionEl] of sectionByCategory) {
-      sectionEl.hidden = activeCategory !== 'all' && activeCategory !== categoryId;
+
+    let visibleMatches = 0;
+    for (const [categoryId, { element, countEl, choices }] of sectionByCategory) {
+      const inCategory = activeCategory === 'all' || activeCategory === categoryId;
+      let matches = 0;
+      for (const { button, searchLabel } of choices) {
+        const matchesQuery = searchLabel.includes(query);
+        button.hidden = !matchesQuery;
+        if (matchesQuery) matches++;
+      }
+      countEl.textContent = String(matches);
+      element.hidden = !inCategory || (query !== '' && matches === 0);
+      if (inCategory) visibleMatches += matches;
     }
+    noMatchesEl.hidden = query === '' || visibleMatches !== 0;
   }
+
+  const onClearSearch = (): void => {
+    searchInputEl.value = '';
+    searchInputEl.focus();
+    syncFilterDom();
+  };
+  searchInputEl.addEventListener('input', syncFilterDom);
+  clearSearchButtonEl.addEventListener('click', onClearSearch);
+  focusStageButtonEl.addEventListener('click', options.onFocusStage);
+  cleanupListeners.push(
+    () => searchInputEl.removeEventListener('input', syncFilterDom),
+    () => clearSearchButtonEl.removeEventListener('click', onClearSearch),
+    () => focusStageButtonEl.removeEventListener('click', options.onFocusStage),
+  );
 
   function createCategoryChip(
     id: PaletteCategoryId,
@@ -640,7 +702,7 @@ export function createRoadPiecesToolbar(
     const onClick = (): void => {
       if (disposed) return;
       activeCategory = id !== 'all' && activeCategory === id ? 'all' : id;
-      syncCategoryDom();
+      syncFilterDom();
     };
     chip.addEventListener('click', onClick);
     cleanupListeners.push(() => chip.removeEventListener('click', onClick));
@@ -659,11 +721,12 @@ export function createRoadPiecesToolbar(
     );
   }
 
-  topEl.append(headerRowEl, actionsRowEl, categoryBarEl);
+  topEl.append(headerRowEl, actionsRowEl, searchRowEl, categoryBarEl);
 
   // Scrollable body with categorized sections
   const bodyEl = document.createElement('div');
   bodyEl.className = 'road-toolbar__body';
+  bodyEl.append(noMatchesEl);
 
   function syncRotationDom(): void {
     toolbarEl.dataset.rotation = String(currentRotation);
@@ -741,11 +804,11 @@ export function createRoadPiecesToolbar(
         ? 'road-toolbar__list road-toolbar__markers'
         : 'road-toolbar__list';
 
+    const choices: Array<{ button: HTMLButtonElement; searchLabel: string }> = [];
     if (cat.id === 'marker') {
       listEl.setAttribute('role', 'group');
       listEl.setAttribute('aria-label', 'Race markers');
       const markerTypes = Object.keys(MARKER_TOOL_LABELS) as RaceMarkerType[];
-      countEl.textContent = String(markerTypes.length);
       for (const tool of markerTypes) {
         const button = document.createElement('button');
         button.type = 'button';
@@ -766,11 +829,11 @@ export function createRoadPiecesToolbar(
         button.append(icon, textEl);
         listEl.append(button);
         bindTool(tool, button);
+        choices.push({ button, searchLabel: MARKER_TOOL_LABELS[tool].toLowerCase() });
       }
       sectionEl.append(sectionHeaderEl, listEl);
     } else {
       const catPieces = piecesByCategory[cat.id];
-      countEl.textContent = String(catPieces.length);
       if (catPieces.length === 0) {
         const emptyEl = document.createElement('p');
         emptyEl.className = 'road-toolbar__empty';
@@ -795,12 +858,13 @@ export function createRoadPiecesToolbar(
           button.append(icon, textEl);
           listEl.append(button);
           bindTool(piece.id, button);
+          choices.push({ button, searchLabel: piece.label.toLowerCase() });
         }
         sectionEl.append(sectionHeaderEl, listEl);
       }
     }
 
-    sectionByCategory.set(cat.id, sectionEl);
+    sectionByCategory.set(cat.id, { element: sectionEl, countEl, choices });
     bodyEl.append(sectionEl);
   }
 
@@ -821,7 +885,7 @@ export function createRoadPiecesToolbar(
   cleanupListeners.push(() => deselectButtonEl.removeEventListener('click', onDeselectClick));
 
   syncRotationDom();
-  syncCategoryDom();
+  syncFilterDom();
   syncSelectionDom();
 
   toolbarEl.append(topEl, bodyEl);
@@ -839,6 +903,9 @@ export function createRoadPiecesToolbar(
     setDisabled(disabled: boolean): void {
       isDisabled = disabled;
       syncSelectionDom();
+    },
+    setStageFocusAvailable(available: boolean): void {
+      focusStageButtonEl.disabled = !available;
     },
     dispose(): void {
       if (disposed) {

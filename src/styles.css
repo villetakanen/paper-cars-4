@@ -428,6 +428,7 @@ body {
 .city-builder-action-button:focus-visible,
 .road-toolbar__action:focus-visible,
 .road-toolbar__category-chip:focus-visible,
+.road-toolbar__search-input:focus-visible,
 .road-piece-button:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
@@ -601,6 +602,28 @@ body {
 .road-toolbar__deselect {
   color: var(--ui-text-secondary);
   background: var(--ui-control-bg);
+}
+
+.road-toolbar__search {
+  display: flex;
+  gap: 6px;
+}
+
+.road-toolbar__search-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--ui-text);
+  background: var(--ui-control-bg);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 10px;
+}
+
+.road-toolbar__search-input::placeholder {
+  color: var(--ui-text-muted);
 }
 
 /* Material 3 Filter Chips */
@@ -907,6 +930,15 @@ body {
   min-height: 360px;
   overflow: hidden;
   background: #11151d;
+}
+
+.city-stage:focus-visible .city-stage__viewport::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 2px solid var(--ui-focus);
+  pointer-events: none;
 }
 
 .city-stage__canvas {

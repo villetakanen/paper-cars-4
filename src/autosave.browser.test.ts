@@ -595,6 +595,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     const statusLocator = page.getByTestId('builder-status');
     const retryStageButton = page.getByTestId('retry-stage-button');
     const stageHost = page.getByTestId('city-stage-host');
+    const focusStage = page.getByRole('button', { name: 'Focus stage' });
 
     await expect.element(alertLocator).toBeVisible();
     await expect
@@ -609,6 +610,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     // Entire stale Starter City stage host (canvas, prior markers, legend, placement grid/overlay) is hidden & placement disabled.
     expect((stageHost.element() as HTMLElement).hidden).toBe(true);
     await expect.element(stageHost).not.toBeVisible();
+    await expect.element(focusStage).toBeDisabled();
     await expect.element(page.getByTestId('city-stage-canvas')).not.toBeVisible();
     await expect.element(page.getByTestId('stage-legend')).not.toBeVisible();
     await expect.element(page.getByTestId('stage-placement-overlay')).not.toBeVisible();
@@ -629,6 +631,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await retryStageButton.click();
     let stage = await waitForStageIdle(currentApp, 1);
     await expect.element(stageHost).toBeVisible();
+    await expect.element(focusStage).toBeEnabled();
     expect((alertLocator.element() as HTMLElement).hidden).toBe(true);
     expect((retryStageButton.element() as HTMLElement).hidden).toBe(true);
     expect((urbanRoadButton.element() as HTMLButtonElement).disabled).toBe(false);

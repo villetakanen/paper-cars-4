@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { mountApp, type AppController } from './app.js';
 import {
+  CITY_LIBRARY_STORAGE_KEY,
   ROAD_SURFACE_Y,
   STARTER_CITY,
   createStarterCity,
@@ -19,6 +20,8 @@ import {
   computeTabletopCameraFrame,
   getTabletopPlinthBounds,
   mountCityStage,
+  projectGridCellToViewport,
+  projectWorldPointToViewport,
   type CityStageHandle,
   type CityStageSnapshot,
   type RenderedMarkerSummary,
@@ -845,6 +848,160 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
 
     expect((page.getByTestId('stage-status').element() as HTMLElement).hidden).toBe(true);
     expect((page.getByTestId('stage-markers-overlay').element() as HTMLElement).hidden).toBe(true);
+  });
+
+  function visiblePaletteLabels(): string[] {
+    return [...mountRoot.querySelectorAll('.road-piece-button__label')]
+      .filter((label) => label.checkVisibility())
+      .map((label) => label.textContent!);
+  }
+
+  it('places road and repair-slot search results and restores each category without deselecting', async () => {
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    const stage = app.getStage()!;
+    await stage.waitForReady();
+
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    const clear = page.getByRole('button', { name: 'Clear search' });
+    const canvas = page.getByTestId('city-stage-canvas');
+    const roads = page.getByTestId('category-chip-road');
+    const markers = page.getByTestId('category-chip-marker');
+    const corner = page.getByRole('button', { name: 'Urban Road Corner', exact: true });
+    const repair = page.getByRole('button', { name: 'Repair slot', exact: true });
+    const roadCell = { x: 4, z: 0 };
+    const repairCell = { x: -3, z: 2 };
+
+    await roads.click();
+    const roadLabels = visiblePaletteLabels();
+    await search.click();
+    await userEvent.keyboard('CORNER');
+    expect(visiblePaletteLabels()).toEqual(['Urban Road Corner', 'Parkside Road Corner']);
+    await corner.click();
+    await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), roadCell) });
+    expect(app.getActiveCity()!.blocks).toContainEqual({
+      ...roadCell, pieceId: 'pavement-road-corner', rotation: 0,
+    });
+
+    await clear.click();
+    await expect.element(search).toHaveValue('');
+    await expect.element(search).toHaveFocus();
+    expect(visiblePaletteLabels()).toEqual(roadLabels);
+    await expect.element(roads).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(corner).toHaveAttribute('aria-pressed', 'true');
+
+    await markers.click();
+    const markerLabels = visiblePaletteLabels();
+    await search.click();
+    await userEvent.keyboard('PAIR');
+    expect(visiblePaletteLabels()).toEqual(['Repair slot']);
+    await repair.click();
+    await canvas.click({
+      position: projectWorldPointToViewport(stage.getSnapshot(), { ...repairCell, y: ROAD_SURFACE_Y }),
+    });
+    expect(app.getActiveCity()!.markers.repairSlots).toContainEqual(repairCell);
+
+    await clear.click();
+    expect(visiblePaletteLabels()).toEqual(markerLabels);
+    await expect.element(markers).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(repair).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps hidden tools selected, searches across All, and restores stage editing via keyboard', async () => {
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    const stage = app.getStage()!;
+    await stage.waitForReady();
+
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    const clear = page.getByRole('button', { name: 'Clear search' });
+    const focusStage = page.getByRole('button', { name: 'Focus stage' });
+    const roads = page.getByTestId('category-chip-road');
+    const all = page.getByTestId('category-chip-all');
+    const toolbar = page.getByTestId('road-pieces-toolbar');
+    const rotation = page.getByTestId('rotation-readout');
+    const corner = page.getByRole('button', { name: 'Urban Road Corner', exact: true });
+    const noMatches = page.getByText('No matching pieces or markers.', { exact: true });
+
+    await roads.click();
+    await corner.click();
+    await expect.element(rotation).toHaveTextContent('0°');
+    await search.click();
+    await userEvent.keyboard('r');
+    await expect.element(search).toHaveValue('r');
+    await expect.element(rotation).toHaveTextContent('0°');
+    await userEvent.keyboard('{Escape}epair');
+    await expect.element(search).toHaveValue('repair');
+    await expect.element(rotation).toHaveTextContent('0°');
+    await expect.element(noMatches).toBeVisible();
+    expect(visiblePaletteLabels()).toEqual([]);
+    await expect.element(roads).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(toolbar).toHaveAttribute('data-selected-tool', 'pavement-road-corner');
+
+    await all.click();
+    await expect.element(noMatches).not.toBeVisible();
+    expect(visiblePaletteLabels()).toEqual(['Repair slot']);
+    await expect.element(toolbar).toHaveAttribute('data-selected-tool', 'pavement-road-corner');
+    await roads.click();
+    await expect.element(noMatches).toBeVisible();
+
+    // Clear is reachable from search; activating it returns focus there even as it disappears.
+    await search.click();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(clear).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(search).toHaveFocus();
+    await expect.element(roads).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(corner).toHaveAttribute('aria-pressed', 'true');
+
+    await userEvent.keyboard('{Tab}');
+    await expect.element(focusStage).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).toBe(stage.element);
+    await userEvent.keyboard('r');
+    await expect.element(rotation).toHaveTextContent('90°');
+    await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-preview-rotation', '90');
+
+    await all.click();
+    await search.click();
+    await userEvent.keyboard('corner');
+    expect(visiblePaletteLabels()).toEqual([
+      'Urban Road Corner', 'Parkside Road Corner', 'Suburban Corner House I',
+    ]);
+  });
+
+  it('moves keyboard focus from palette search to the visible read-only stage when storage is unavailable', async () => {
+    const corruptPayload = '{invalid-json';
+    window.localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, corruptPayload);
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await app.getStage()!.waitForReady();
+
+    const stage = page.getByTestId('city-stage');
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    const clear = page.getByRole('button', { name: 'Clear search' });
+    const focusStage = page.getByRole('button', { name: 'Focus stage' });
+    const corner = page.getByRole('button', { name: 'Urban Road Corner', exact: true });
+    await expect.element(page.getByTestId('city-summary-badge')).toHaveTextContent('Storage unavailable · Read-only');
+    await expect.element(stage).toBeVisible();
+
+    await search.click();
+    await userEvent.keyboard('corner');
+    await expect.element(search).toHaveValue('corner');
+    await expect.element(corner).toBeVisible();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(clear).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(focusStage).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(stage).toHaveFocus();
+
+    await userEvent.keyboard('r');
+    await expect.element(page.getByTestId('rotation-readout')).toHaveTextContent('0°');
+    await expect.element(page.getByTestId('rotate-piece-button')).toBeDisabled();
+    await expect.element(corner).toBeDisabled();
+    await expect.element(stage).toHaveAttribute('data-placement-enabled', 'false');
+    expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(corruptPayload);
   });
 
   it('provides a docked Material-style side sheet with category filtering, rotation (button + R outside inputs), Erase toggle, and Escape deselect', async () => {

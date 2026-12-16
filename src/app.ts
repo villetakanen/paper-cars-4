@@ -649,6 +649,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         setStatus(buildDefaultStatusForCurrentState());
       },
       onRotate: rotateSelectedPiece,
+      onFocusStage: () => getFocusableStage()?.focus(),
     });
 
     workbenchEl.append(feedbackBarEl, toolbarHandle.element);
@@ -662,6 +663,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     builderViewEl.append(headerEl, workspaceEl);
     appEl.replaceChildren(builderViewEl);
 
+    function getFocusableStage(): HTMLElement | null {
+      return stageHandle?.getState() === 'ready' && !stageHostEl.hidden
+        ? stageHandle.element
+        : null;
+    }
+
+    function syncStageFocusAction(): void {
+      toolbarHandle?.setStageFocusAvailable(getFocusableStage() !== null);
+    }
+
     function transitionToStageUpdateFailure(
       targetHandle: CityStageHandle,
       city: CityDefinition,
@@ -673,6 +684,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       stageRecovering = false;
       syncStageTool(targetHandle);
       stageHostEl.hidden = true;
+      syncStageFocusAction();
       syncHeaderAndLibraryControls();
       syncRecoveryButtons();
 
@@ -955,8 +967,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         },
       };
       const handle = mountCityStage(stageHostEl, activeCity!, stageOptions);
+      handle.element.tabIndex = -1;
       mountedHandle = handle;
       stageHandle = handle;
+      syncStageFocusAction();
 
       if (!stageRecovering) syncStageTool(handle);
 
@@ -967,6 +981,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           return;
         }
         stageRecovering = false;
+        syncStageFocusAction();
         if (snapshot.state === 'error') {
           syncStageTool(handle);
           syncHeaderAndLibraryControls();
@@ -1022,6 +1037,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const currentHandle = stageHandle!;
       const failureMode = activateOptions.failureMode ?? 'switch';
       stageHostEl.hidden = false;
+      syncStageFocusAction();
       syncStageTool(currentHandle);
       setStatus(`Opening "${nextCity.name}"…`);
 
