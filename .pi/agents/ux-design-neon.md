@@ -1,11 +1,11 @@
 ---
 name: ux-design-neon
 description: "Visual, UX, and content design worker for bounded, authorized project work: interaction flows, layout, visual hierarchy, design-system alignment, and interface copy."
-model: google-ai-ultra/gemini-4-neon:medium
+model: openai-codex/gpt-6.2-sol:medium
 tools: [read, bash, edit, write]
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T11:17:08Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T19:46:24Z"
 verified: []
 ---
 

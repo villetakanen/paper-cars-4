@@ -61,19 +61,19 @@ to revise.
 
 When delegation is authorized, dispatch workers in `.pi/agents/` through Pi's
 `subagent` tool with `agentScope: "project"`. All project workers use the
-`google-ai-ultra` provider:
+`openai-codex` provider:
 
-- `developer` (`google-ai-ultra/gemini-4-carbon:medium`): bounded implementation, fixes, tests, and investigation.
-- `ux-design-neon` (`google-ai-ultra/gemini-4-neon:medium`): visual, UX, layout, hierarchy, and interface copy.
-- `reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): independent read-only implementation review.
-- `architect` (`google-ai-ultra/gemini-4-carbon:high`): adversarial pre-implementation review of specs, designs, and plans.
-- `scout` (`google-ai-ultra/gemini-3.5-flash-lite:low`): fast read-only codebase reconnaissance.
-- `spec-writer` (`google-ai-ultra/gemini-4-neon:medium`): living-spec authoring and revision using `write-spec`.
-- `spec-reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): independent read-only living-spec review using `spec-review`.
-- `assemble` (`google-ai-ultra/gemini-3.5-flash-lite:low`): per-task assembly runner invoking the local `assemble_task` extension (max 3 dev ↔ review rounds in an isolated clean worktree).
-- `assemble-developer` (`google-ai-ultra/gemini-4-hydrogen:low`): lightweight bounded task implementer for the inner assembly loop.
-- `assemble-reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): robust independent read-only task reviewer returning a strict JSON verdict.
-- `critic` (`google-ai-ultra/gemini-4-carbon:high`): single high-thinking adversarial critic verifying an entire integrated multi-step assembly batch against `./specs`.
+- `developer` (`openai-codex/gpt-6.2-sol:medium`): bounded implementation, fixes, tests, and investigation.
+- `ux-design-neon` (`openai-codex/gpt-6.2-sol:medium`): visual, UX, layout, hierarchy, and interface copy.
+- `reviewer` (`openai-codex/gpt-6.2-sol:medium`): independent read-only implementation review.
+- `architect` (`openai-codex/gpt-6.2-astra:high`): adversarial pre-implementation review of specs, designs, and plans.
+- `scout` (`openai-codex/gpt-6-luna:low`): fast read-only codebase reconnaissance.
+- `spec-writer` (`openai-codex/gpt-6.2-sol:medium`): living-spec authoring and revision using `write-spec`.
+- `spec-reviewer` (`openai-codex/gpt-6.2-sol:medium`): independent read-only living-spec review using `spec-review`.
+- `assemble` (`openai-codex/gpt-6-luna:low`): per-task assembly runner invoking the local `assemble_task` extension (max 3 dev ↔ review rounds in an isolated clean worktree).
+- `assemble-developer` (`openai-codex/gpt-6.1-terra:low`): lightweight bounded task implementer for the inner assembly loop.
+- `assemble-reviewer` (`openai-codex/gpt-6.2-sol:medium`): robust independent read-only task reviewer returning a strict JSON verdict.
+- `critic` (`openai-codex/gpt-6.2-astra:high`): single high-thinking adversarial critic verifying an entire integrated multi-step assembly batch against `./specs`.
 
 ## Blueprints
 

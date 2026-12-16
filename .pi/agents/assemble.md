@@ -1,11 +1,11 @@
 ---
 name: assemble
 description: Deliver one bounded, isolatable task through lightweight implementation and robust independent review, at most three rounds.
-model: google-ai-ultra/gemini-3.5-flash-lite:low
+model: openai-codex/gpt-6-luna:low
 tools: [assemble_task, subagent]
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:22:15Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T19:46:24Z"
 verified: []
 ---
 

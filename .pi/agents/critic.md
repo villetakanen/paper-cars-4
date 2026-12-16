@@ -1,11 +1,11 @@
 ---
 name: critic
 description: Single high-thinking adversarial critic that verifies an entire integrated multi-step assembly batch against governing specs, cross-task contracts, and verification evidence.
-model: google-ai-ultra/gemini-4-carbon:high
+model: openai-codex/gpt-6.2-astra:high
 tools: [read, grep, find, ls, bash]
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:22:15Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T19:46:24Z"
 verified: []
 ---
 

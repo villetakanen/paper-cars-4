@@ -17,6 +17,8 @@ export default defineConfig({
         extends: true,
         test: {
           include: ['src/**/*.browser.test.ts'],
+          // Concurrent WebGL pages can starve the frame-driven race tests.
+          fileParallelism: false,
           browser: {
             enabled: true,
             headless: true,

@@ -1,11 +1,11 @@
 ---
 name: assemble-developer
 description: Lightweight implementer for one bounded, isolatable assemble task or review revision round in an isolated Git worktree.
-model: google-ai-ultra/gemini-4-hydrogen:low
+model: openai-codex/gpt-6.1-terra:low
 tools: [read, bash, edit, write]
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:22:15Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T19:46:24Z"
 verified: []
 ---
 

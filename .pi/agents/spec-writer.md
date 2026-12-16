@@ -1,11 +1,11 @@
 ---
 name: spec-writer
 description: Draft and substantively revise ASDLC living specs.
-model: google-ai-ultra/gemini-4-neon:medium
+model: openai-codex/gpt-6.2-sol:medium
 tools: [read, bash, edit, write]
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T11:17:08Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T19:46:24Z"
 verified: []
 ---
 

@@ -1,11 +1,11 @@
 ---
 name: assemble-reviewer
 description: Robust, independent read-only reviewer for one assemble task worktree against its authorized scope, acceptance criteria, and governing specs.
-model: google-ai-ultra/gemini-4-carbon:medium
+model: openai-codex/gpt-6.2-sol:medium
 tools: [read, grep, find, ls, bash]
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:22:15Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T19:46:24Z"
 verified: []
 ---
 
