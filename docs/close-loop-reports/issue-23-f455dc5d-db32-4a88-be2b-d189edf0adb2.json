@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "run_id": "f455dc5d-db32-4a88-be2b-d189edf0adb2",
+  "recorded_at": "2026-12-16T15:16:32Z",
+  "loop": "Paper Cars 4 GitHub #23: specify, implement, and validate forward-travel race camera yaw",
+  "worked": [
+    "I paused at the verified heading-follow spec, obtained explicit approval for the new travel-follow behavior and fallback toward the nose, and committed the spec and implementation together in f25737c.",
+    "Independent spec review caught that the initial slide scenario could pass with the old camera. The revised scenario checks the angle between the nose and the view, and the browser regression was reported to fail with nose-only yaw.",
+    "The playtest worker used real handbrake inputs in Time Trial and split-screen and reported checkpoint clears in both. I inspected both slide captures and independently ran typecheck, 129 headless tests, and all 50 browser tests. Independent implementation review found no blockers. The user subsequently said it works really well."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "The original slide scenario compared the nose to the direction of travel rather than to the view axis. The first wraparound scenario also did not establish that the cameras had settled.",
+      "effect": "The draft needed another round of review before it could distinguish the new camera behavior and pane independence from the old behavior.",
+      "interpretation": "I had specified properties of the maneuver without making the camera’s observable response the condition for passing."
+    },
+    {
+      "area": "project",
+      "observation": "The initial visual replay fixture’s next checkpoint was offscreen during the chosen slide.",
+      "effect": "The playtest worker moved the checkpoint in an external fixture and repeated the replay to show both the slide and a usable cue. The evidence covers a sparse course, not a full race.",
+      "interpretation": "For this acceptance check the fixture needed to put the checkpoint on the slide approach, not merely somewhere ahead on the course."
+    }
+  ]
+}
