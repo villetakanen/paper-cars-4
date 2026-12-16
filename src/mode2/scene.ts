@@ -4,7 +4,6 @@ import {
   getBlockAt,
   getRoadBlockPiece,
   listCityMarkers,
-  type PlacedRaceMarker,
   type PlacedRoadBlock,
   type RoadBlockPieceId,
 } from '../city/index.js';
@@ -20,7 +19,7 @@ import {
 } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { resolveAssetUrl } from '../stage/assets.js';
-import { createRaceMarker3D } from '../stage/markers3d.js';
+import { createRaceMarker3D, type RaceMarker3DEntry } from '../stage/markers3d.js';
 import {
   getPiecePlacementTransform,
   prepareLoadedPieceModel,
@@ -31,33 +30,39 @@ export { createCarModel } from './carModel.js';
 
 export const CAR_COLORS = [0xe84535, 0x3067da] as const;
 
-function markerFlag(marker: PlacedRaceMarker): THREE.Sprite {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  const [color, label] = marker.type === 'route-checkpoint' ? ['#1844b5', String(marker.order)]
-    : marker.type === 'start-finish' ? ['#a21c15', 'S/F'] : ['#14633a', '+ PIT'];
-  ctx.beginPath();
-  ctx.roundRect(4, 4, 120, 56, 14);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.strokeStyle = '#fff5e3';
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 36px system-ui';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, 64, 34, 112);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const flag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, depthWrite: false }));
-  flag.scale.set(0.45, 0.225, 1);
-  return flag;
+interface CheckpointCue {
+  readonly paint: THREE.MeshBasicMaterial;
+  readonly occludedAccent: THREE.Mesh;
 }
 
-export function populateRaceScenery(scene: THREE.Scene, course: RaceCourse): void {
+export interface RaceScenery {
+  /** Scene-owned cues keyed by one-based checkpoint order. */
+  readonly checkpointCues: ReadonlyMap<number, CheckpointCue>;
+}
+
+const ACTIVE_CHECKPOINT_COLOR = 0xd7ff44;
+
+function createCheckpointCue(surface: NonNullable<RaceMarker3DEntry['checkpointAccent']>): CheckpointCue {
+  // Draw a smaller, translucent echo at the paint's location, and only where opaque
+  // scene geometry is closer. The lift puts it just above the glyph's own ivory core.
+  const material = new THREE.MeshBasicMaterial({
+    color: ACTIVE_CHECKPOINT_COLOR,
+    transparent: true,
+    opacity: 0.8,
+    depthFunc: THREE.GreaterDepth,
+    depthWrite: false,
+  });
+  const occludedAccent = new THREE.Mesh(surface.geometry, material);
+  occludedAccent.name = 'checkpoint-occluded-accent';
+  occludedAccent.position.y = 0.004;
+  occludedAccent.scale.set(0.8, 1, 0.8);
+  occludedAccent.visible = false;
+  occludedAccent.renderOrder = 2;
+  surface.add(occludedAccent);
+  return { paint: surface.material, occludedAccent };
+}
+
+export function populateRaceScenery(scene: THREE.Scene, course: RaceCourse): RaceScenery {
   const { bounds, city } = course;
   applyAutumnSkyBackdrop(scene, { enableHorizonFog: true });
 
@@ -71,11 +76,36 @@ export function populateRaceScenery(scene: THREE.Scene, course: RaceCourse): voi
   // Seamless plinth-free warm autumn meadow bridging road gaps and framing the city.
   scene.add(createAutumnGround(bounds, city.cellSize, { receiveShadow: false }));
 
+  const checkpointCues = new Map<number, CheckpointCue>();
   for (const marker of listCityMarkers(city.markers)) {
     const entry = createRaceMarker3D(marker, getBlockAt(city.blocks, marker), city.cellSize);
-    const flag = markerFlag(marker);
-    flag.position.set(entry.labelAnchor.x, entry.labelAnchor.y, entry.labelAnchor.z);
-    scene.add(entry.object, flag);
+    scene.add(entry.object);
+    if (marker.type === 'route-checkpoint' && entry.checkpointAccent !== null) {
+      checkpointCues.set(marker.order, createCheckpointCue(entry.checkpointAccent));
+    }
+  }
+  return { checkpointCues };
+}
+
+export function drawWithNextCheckpointAccent(
+  { checkpointCues }: RaceScenery,
+  checkpointsCleared: number,
+  draw: () => void,
+): void {
+  const cue = checkpointCues.get(checkpointsCleared + 1);
+  if (!cue) {
+    draw();
+    return;
+  }
+  const { paint, occludedAccent } = cue;
+  const ordinaryColor = paint.color.clone();
+  paint.color.setHex(ACTIVE_CHECKPOINT_COLOR);
+  occludedAccent.visible = true;
+  try {
+    draw();
+  } finally {
+    occludedAccent.visible = false;
+    paint.color.copy(ordinaryColor);
   }
 }
 

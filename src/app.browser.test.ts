@@ -152,9 +152,9 @@ function findRenderedMarker(
 const isRedGantryPixel = (r: number, g: number, b: number): boolean =>
   r > 150 && r - g > 70 && r - b > 70;
 const isBlueCheckpointPixel = (r: number, g: number, b: number): boolean =>
-  b > 165 && b - r > 60 && b - g > 15;
-const isEmeraldPitPixel = (r: number, g: number, b: number): boolean =>
-  g > 115 && g - r > 45 && g - b > 25;
+  b > 170 && g > 145 && g - r > 65 && b - g > 8;
+const isPetrolPitPixel = (r: number, g: number, b: number): boolean =>
+  r < 65 && g > 75 && g < 120 && g - r > 42 && Math.abs(g - b) < 14;
 
 function expectHealthyWebGlTabletopFrame(
   stage: CityStageHandle,
@@ -270,8 +270,8 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         ROAD_SURFACE_Y,
       );
       expect(entry.worldPosition).toEqual(expectedWorld);
-      expect(entry.labelAnchor.x).toBe(expectedWorld.x);
-      expect(entry.labelAnchor.z).toBe(expectedWorld.z);
+      expect(Math.abs(entry.labelAnchor.x - expectedWorld.x)).toBeLessThan(STARTER_CITY.cellSize / 2);
+      expect(Math.abs(entry.labelAnchor.z - expectedWorld.z)).toBeLessThan(STARTER_CITY.cellSize / 2);
       expect(entry.labelAnchor.y).toBeGreaterThan(expectedWorld.y);
 
       expect(entry.screenPosition.x).toBeGreaterThan(0);
@@ -430,7 +430,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         gl,
         snapshot.viewport,
         startFinish.screenPosition,
-        isEmeraldPitPixel,
+        isPetrolPitPixel,
       ),
     ).toBe(false);
     expect(
@@ -455,7 +455,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
 
     for (const pitSlot of [pitSouth, pitNorth]) {
       expect(
-        hasWebGlPixelBelowMarker(gl, snapshot.viewport, pitSlot.screenPosition, isEmeraldPitPixel),
+        hasWebGlPixelBelowMarker(gl, snapshot.viewport, pitSlot.screenPosition, isPetrolPitPixel),
       ).toBe(true);
     }
   });
@@ -527,7 +527,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         thirdGl,
         thirdSnapshot.viewport,
         pitSouth.screenPosition,
-        isEmeraldPitPixel,
+        isPetrolPitPixel,
       ),
     ).toBe(true);
   });

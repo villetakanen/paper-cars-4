@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-15T15:05:00Z"
+  at: "2026-12-16T07:55:25Z"
 verified: []
 ---
 
@@ -9,7 +9,9 @@ verified: []
 
 ## Context
 
-In [City builder](../spec.md), race markers turn a collection of streets into an open-city race course with tactical pit stops. Placing markers directly on the [Grid](../grid/spec.md) keeps course metadata aligned with the city layout while staying decoupled from rendering and UI.
+In [City builder](../spec.md), race markers turn a collection of streets into an open-city race course. Placing markers directly on the [Grid](../grid/spec.md) keeps course metadata aligned with the city layout while staying decoupled from rendering and UI.
+
+Roadside structures and asphalt markings make the course recognizable in the editor and from the race camera, without relying on floating text to identify landmarks.
 
 ## Blueprint
 
@@ -19,7 +21,7 @@ Three marker types can be placed at [Grid](../grid/spec.md) locations:
 | --- | --- |
 | Start / Finish checkpoint | Marks the race start and finish line |
 | Route checkpoint | Pass-through point cleared in order during Mode 2 racing; racers may take any route between points |
-| Repair slot | Designated pit spot where damaged cars can stop and unfold during Mode 2 racing |
+| Repair slot | Designated pit spot for the planned [damage and repair loop](../../../vision.md#paper-car-mechanics); visual only in current [Mode 2 racing](../../mode-2/spec.md) |
 
 - To be race-ready, a city requires a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot.
 - Route checkpoints are numbered in placement order. Each new checkpoint is appended to the sequence and gets the next number; existing checkpoints keep their order and numbers. There is no standalone route checkpoint removal or reordering tool. When a road edit clears a checkpoint, the remaining checkpoints keep their relative order and are renumbered consecutively for Mode 2 racing.
@@ -27,8 +29,20 @@ Three marker types can be placed at [Grid](../grid/spec.md) locations:
 - Every placed race marker occupies a [Grid](../grid/spec.md) cell containing a drivable block. Replacing the block with another drivable block keeps its marker. Erasing the block or replacing it with a non-drivable block clears its marker; race-readiness is evaluated against the edited city.
 - A [Grid](../grid/spec.md) cell can hold at most one race marker.
 
+### Shared presentation
+
+[Stage](../stage/spec.md) and [Mode 2 racing](../../mode-2/spec.md) use the same physical marker designs on starter and custom courses, styled to fit the warm autumn Kenney scenery and anime-style outlines.
+
+- Start / Finish uses a checkered 3D gantry and a painted asphalt start/finish line, aligned with the road on the marked tile. The gantry is overhead on uncovered roads. Adapt its form as needed to keep Start / Finish recognizable, including under cover.
+- Route checkpoints appear as road-integrated markers, not floating labels, and are scaled to the local road width.
+- Repair slots read as trackside service bays, with painted pit-box markings on the asphalt and trackside props or signage that leave the driving lane clear.
+
+Every marker type remains readable at every valid placement, including the covered underpass. In City Builder, players can identify marker types and inspect checkpoint numbers at their cells without clutter that obscures the layout or interferes with targeting valid placements. In Mode 2, the physical markers remain readable from the angled follow camera without floating text pills; active-next guidance is defined by [Mode 2 racing](../../mode-2/spec.md#race-progress-and-presentation).
+
 ### Constraints
 
+- Marker presentation does not change placement eligibility or race-readiness, and marker geometry does not add driving obstacles.
+- Disposing either view releases its marker rendering resources so they do not accumulate on remount.
 - Marker state and validation are headless and decoupled from Three.js rendering and browser UI.
 - Mid-race repair hold timing and damage restoration belong to Mode 2 racing, not City builder.
 
@@ -80,4 +94,20 @@ Feature: Race markers
     Given a city has placed road blocks on the grid
     When the player places a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot on distinct road-block cells
     Then the city records the Start / Finish checkpoint, the ordered route checkpoint sequence, and the Repair slot
+    And the builder shows each marker's type and each checkpoint's number at its cell without blocking valid placement targets
+
+  Scenario: Keep road-aligned markings across views after a road edit
+    Given a custom race-ready city has its Start / Finish on an uncovered straight road
+    When the player replaces that road with the same piece turned a quarter turn
+    Then the Start / Finish remains on the same cell and its gantry and painted line align with the new road direction
+    When the player races the updated city
+    Then the same checkered gantry and painted line are visible at that cell without a floating marker pill
+
+  Scenario: Keep Start / Finish readable when its road is replaced by a covered underpass
+    Given a race-ready city has its Start / Finish on an uncovered road
+    When the player replaces that road with a covered underpass
+    Then the city stays race-ready and Start / Finish remains identifiable at the same cell in City Builder
+    When the player races the updated city
+    Then the checkered marker remains recognizable from the race camera, with its painted line aligned to the underpass road
+    And cars can drive through the underpass without being obstructed by the marker
 ```

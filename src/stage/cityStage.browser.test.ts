@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import {
+  CURB_SURFACE_Y,
   GRID_CELL_SIZE,
   ROAD_SURFACE_Y,
   STARTER_CITY,
@@ -935,6 +936,52 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     } finally {
       disposeObject3DResources([raceScene]);
     }
+  });
+
+  it('uses the visible gantry owner for replacement and both kinds of erase, but not through a house', async () => {
+    const owner = { x: 0, z: 0 };
+    const neighbor = { x: 0, z: -1 };
+    const city: CityDefinition = {
+      ...createEmptyCity(),
+      blocks: [
+        { ...owner, pieceId: 'pavement-road-crossing', rotation: 180 },
+        { ...neighbor, pieceId: 'pavement-road', rotation: 0 },
+      ],
+      markers: { startFinish: owner, routeCheckpoints: [], repairSlots: [] },
+    };
+    const target = vi.fn<(coord: GridCoord) => void>();
+    const erase = vi.fn<(coord: GridCoord) => void>();
+    stage = mountCityStage(hostEl, city, { onTargetCell: target, onEraseCell: erase });
+    await stage.waitForReady();
+    const canvas = page.getByTestId('city-stage-canvas');
+    const header = (z: number) => projectWorldPointToViewport(stage!.getSnapshot(), {
+      x: 0, y: CURB_SURFACE_Y + 0.39, z,
+    });
+    const position = header(-0.38); // The ray continues down onto the neighboring road.
+
+    stage.setPlacementMode('piece');
+    stage.setPlacementPreview('pavement-road', 90);
+    await canvas.hover({ position });
+    expect(stage.element.dataset.hoveredCell).toBe('0,0');
+    await expect.poll(() => stage?.element.dataset.previewGhostVisible).toBe('true');
+    await canvas.click({ position });
+    expect(target).toHaveBeenLastCalledWith(owner);
+
+    stage.setPlacementMode('erase');
+    await canvas.click({ position });
+    expect(target).toHaveBeenLastCalledWith(owner);
+    stage.setPlacementMode(null);
+    await canvas.click({ position, button: 'right' });
+    expect(erase).toHaveBeenLastCalledWith(owner);
+
+    stage.setPlacementMode('marker');
+    await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), neighbor) });
+    expect(target).toHaveBeenLastCalledWith(neighbor);
+
+    const house = { x: 0, z: 1, pieceId: 'building-type-c', rotation: 270 } as const;
+    await stage.updateCity({ ...city, blocks: [{ ...city.blocks[0]!, rotation: 0 }, city.blocks[1]!, house] });
+    await canvas.click({ position: header(0.42), button: 'right' });
+    expect(erase.mock.calls).toEqual([[owner], [{ x: house.x, z: house.z }]]);
   });
 
   it('targets empty and occupied cells (including tall building tops) in piece and erase modes, and gates right-click onEraseCell on read-only state', async () => {

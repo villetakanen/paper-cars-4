@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-15T19:55:03Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-15T19:55:03Z"
+  at: "2026-12-16T07:51:53Z"
+verified: []
 ---
 
 # Mode 2 racing
@@ -46,6 +44,7 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 ### Race progress and presentation
 
 - Every car starts on the city's Start / Finish cell. Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
+- Each viewport visually distinguishes its player's next required route checkpoint from upcoming and cleared checkpoints. The cue is readable at racing speed in Time Trial and in each split-screen pane, and moves to the next required route checkpoint when that player clears the current one. When the player clears the final route checkpoint, it loses the active cue in that player's viewport. One player's progress does not change the other player's cue. The cue shows where to head, not a required route or gate crossing; marker entry still uses the car's center entering the cell.
 - The Time Trial clock starts when the player gains control, whether they drive immediately or wait. The HUD shows checkpoint progress and elapsed time, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
 - Each player has an independent high angled top-down follow camera oriented relative to their own car's heading rather than a fixed compass direction:
   - At spawn, each camera initializes behind its own car's starting heading.
@@ -53,7 +52,7 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
   - Forward speed adds a modest forward look-ahead that increases with speed and settles back toward the car when stopping.
   - Reversing does not flip the view around.
   - Turning in one player's pane does not reorient the other player's camera.
-- Mode 2 renders the supplied city using the miniature city scenery defined in [Stage](../city-builder/stage/spec.md) and presents its race HUD in a dark translucent shell.
+- Mode 2 renders the supplied city using the miniature city scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation). It presents the race HUD in a dark translucent shell.
 
 ### Architecture
 
@@ -118,6 +117,22 @@ Feature: Mode 2 racing
     When Player 1 enters checkpoint 2 first
     Then checkpoint 1 remains the next required checkpoint for Player 1
     And Player 2's progress is unchanged
+
+  Scenario: Move the active checkpoint cue in Time Trial
+    Given checkpoint 1 is active and checkpoint 2 is visible ahead in the Time Trial viewport
+    When the player's car center enters checkpoint 1's cell
+    Then checkpoint 2 is visually distinguished as next and checkpoint 1 no longer has the active cue
+
+  Scenario: Show different active checkpoints in split-screen
+    Given both players are approaching checkpoint 1 and can see checkpoints 1 and 2 in their views
+    When Player 1 clears checkpoint 1 while Player 2 has not yet entered it
+    Then Player 1's pane distinguishes checkpoint 2 as next
+    And Player 2's pane still distinguishes checkpoint 1 as next
+
+  Scenario: Clear the only active route checkpoint in split-screen
+    Given both players see the course's only route checkpoint as active in their panes
+    When Player 1 clears it before Player 2
+    Then it loses the active cue in Player 1's pane and remains active in Player 2's pane
 
   Scenario: Complete the run after clearing checkpoints
     Given neither player has finished

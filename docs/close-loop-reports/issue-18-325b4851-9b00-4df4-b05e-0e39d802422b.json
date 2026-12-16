@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "run_id": "325b4851-9b00-4df4-b05e-0e39d802422b",
+  "recorded_at": "2026-12-16T08:51:27Z",
+  "loop": "Paper Cars 4 GitHub #18: arcade track markers, living specs, and agent context map",
+  "worked": [
+    "Separating player-visible guarantees from design candidates kept the specs useful without locking down shapes, effects or underpass details.",
+    "Building the shared markers before the per-viewport cue gave each assignment a clear interface. Independent review reproduced two problems missed by the first pass, which were fixed and covered by regressions.",
+    "The final typecheck, build, 103 headless tests and 46 Chromium tests passed in the working tree. Inspecting screenshots helped check the starter city, covered road and stacked split-screen presentation."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I turned the requested context map first into a source inventory and then into a docs-only index. The user had to redirect me to ASDLC and sibling repository examples.",
+      "effect": "Several avoidable revisions delayed the feature and frustrated the user.",
+      "interpretation": "I interpreted feedback as an instruction about size or file kinds rather than about useful architectural responsibilities and hard-to-discover knowledge."
+    },
+    {
+      "area": "harness",
+      "observation": "The initial spec reviewer had file-read access but could not run the Git or GitHub commands in the brief.",
+      "effect": "That reviewer could assess both drafts but could not fully compare them against the current baseline and issue; I checked those sources independently.",
+      "interpretation": "I should have included the issue text and baseline excerpts needed for the comparison rather than assuming command access."
+    },
+    {
+      "area": "project",
+      "observation": "The first integrated pass let gantry clicks target a road behind the visible header and let a building hide an in-frame active checkpoint.",
+      "effect": "Both problems needed a follow-up implementation and browser regressions.",
+      "interpretation": "The initial tests covered fit and per-pane cue changes, but did not exercise the interaction between visible geometry and picking or foreground occlusion."
+    }
+  ]
+}

@@ -7,8 +7,9 @@ import {
   clearCreaseEdgesCache,
   countKenneyCelEdges,
 } from '../render/autumnScenery.js';
+import { disposeObject3DResources } from '../render/dispose.js';
 import { prepareRaceCourse } from './race.js';
-import { loadRaceBlocks } from './scene.js';
+import { drawWithNextCheckpointAccent, loadRaceBlocks, populateRaceScenery } from './scene.js';
 
 interface TrackedMockGltf {
   readonly gltf: GLTF;
@@ -65,6 +66,57 @@ const multiPieceCity: CityDefinition = {
     repairSlots: [{ x: 0, z: 1 }],
   },
 };
+
+it('populates physical markers headlessly and exposes one accent per checkpoint in course order', () => {
+  const course = prepareRaceCourse({
+    ...multiPieceCity,
+    blocks: [...multiPieceCity.blocks, { x: 0, z: 2, pieceId: 'tunnel-open', rotation: 90 }],
+    markers: { ...multiPieceCity.markers, routeCheckpoints: [{ x: 0, z: 2 }, { x: 0, z: -1 }] },
+  });
+  const scene = new THREE.Scene();
+  try {
+    const { checkpointCues } = populateRaceScenery(scene, course);
+    expect([...checkpointCues.keys()]).toEqual([1, 2]);
+    expect(checkpointCues.get(1)?.paint).not.toBe(checkpointCues.get(2)?.paint);
+    for (const [order, { paint, occludedAccent }] of checkpointCues) {
+      const marker = scene.children.find((child) => child.userData.order === order)!;
+      expect(marker.userData.z).toBe(course.checkpoints[order - 1]!.z);
+      const expectedGlyphs = order === 1 ? ['checkpoint-road-glyph', 'checkpoint-roof-glyph'] : ['checkpoint-road-glyph'];
+      for (const name of expectedGlyphs) {
+        expect(marker.getObjectByName(name)?.children.some((child) => child instanceof THREE.Mesh && child.material === paint)).toBe(true);
+      }
+      expect(occludedAccent.parent?.parent?.name).toBe(expectedGlyphs.at(-1));
+      expect(occludedAccent.visible).toBe(false);
+    }
+    scene.traverse((child) => expect(child).not.toBeInstanceOf(THREE.Sprite));
+  } finally {
+    disposeObject3DResources([scene]);
+  }
+});
+
+it('tints only the next checkpoint for a draw and restores its exact ordinary color even if drawing fails', () => {
+  const first = new THREE.MeshBasicMaterial({ color: 0x64bed0 });
+  const second = new THREE.MeshBasicMaterial({ color: 0x52aec0 });
+  const cues = [first, second].map((paint) => ({ paint, occludedAccent: new THREE.Mesh(undefined, paint) }));
+  const scenery = { checkpointCues: new Map(cues.map((cue, i) => [i + 1, cue])) };
+  for (const cue of cues) cue.occludedAccent.visible = false;
+  const states = () => cues.map(({ paint, occludedAccent }) => [paint.color.getHex(), occludedAccent.visible]);
+  const ordinary = states();
+  try {
+    drawWithNextCheckpointAccent(scenery, 0, () => expect(states()).toEqual([[0xd7ff44, true], ordinary[1]]));
+    expect(states()).toEqual(ordinary);
+    expect(() => drawWithNextCheckpointAccent(scenery, 1, () => {
+      expect(states()).toEqual([ordinary[0], [0xd7ff44, true]]);
+      throw new Error('draw failed');
+    })).toThrow('draw failed');
+    expect(states()).toEqual(ordinary);
+    const returnLeg = vi.fn(() => expect(states()).toEqual(ordinary));
+    drawWithNextCheckpointAccent(scenery, 2, returnLeg);
+    expect(returnLeg).toHaveBeenCalledOnce();
+  } finally {
+    disposeObject3DResources(cues.map((cue) => cue.occludedAccent));
+  }
+});
 
 describe('Mode 2 loadRaceBlocks failure and late-sibling cleanup', () => {
   afterEach(() => {

@@ -1,11 +1,30 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:22:15Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-16T08:02:28Z"
 verified: []
 ---
 
 # Paper Cars 4
+
+## Context map
+
+```yaml
+vision.md: Long-term game direction, not current requirements.
+specs/:
+  city-builder/: City authoring and saved cities; race-markers/ owns marker rules shared with racing.
+  mode-2/: Time Trial and split-screen driving, race progression, and race presentation.
+docs/:
+  design-notes/: Design rationale, candidate treatments, and open questions; not requirements.
+  close-loop-reports/: Agent retrospectives for workflow improvement, not product decisions.
+proposals/: Earlier proposals and decisions; use living specs for current requirements.
+src/:
+  app.ts: Launch menu and City Builder-to-race handoff.
+  city/: Headless city data, placement and marker rules, starter layout, and saved-city library.
+  stage/: Three.js City Builder viewport and placement targeting; also houses shared piece and marker rendering.
+  mode2/: Race simulation and progression, separate from the race scene, camera, and browser UI.
+  render/: Scenery, lighting, and Three.js resource cleanup shared by Builder and racing.
+```
 
 ## Workflow & Coordination
 

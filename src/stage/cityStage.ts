@@ -1202,6 +1202,16 @@ export function mountCityStage(
     return 'ok';
   }
 
+  function firstPlacedSurfaceHit(includeMarkerStructures: boolean): THREE.Intersection | undefined {
+    blocksGroup.updateMatrixWorld(true);
+    if (!includeMarkerStructures) {
+      return raycaster.intersectObject(blocksGroup, true)[0];
+    }
+    // Pick solids in depth order, so a gantry is part of its road but never selectable through a wall.
+    markersGroup.updateMatrixWorld(true);
+    return raycaster.intersectObjects([blocksGroup, markersGroup], true)[0];
+  }
+
   function resolveExistingCellAtPointer(
     clientX: number,
     clientY: number,
@@ -1216,10 +1226,7 @@ export function mountCityStage(
     const validGroundHit =
       hitPoint !== null && Number.isFinite(planeDistance) && planeDistance > 0;
 
-    blocksGroup.updateMatrixWorld(true);
-    markersGroup.updateMatrixWorld(true);
-    const occluderHits = raycaster.intersectObjects([blocksGroup, markersGroup], true);
-    const firstOccluder = occluderHits[0];
+    const firstOccluder = firstPlacedSurfaceHit(true);
     if (firstOccluder && (!validGroundHit || firstOccluder.distance <= planeDistance + 1e-4)) {
       const occluderCoord = extractGridCoordFromObject(firstOccluder.object);
       if (occluderCoord && hasExistingCityContentAt(activeCity, occluderCoord)) {
@@ -1261,11 +1268,8 @@ export function mountCityStage(
     const validGroundHit =
       hitPoint !== null && Number.isFinite(planeDistance) && planeDistance > 0;
 
-    // Intersect 3D block & marker meshes (including tops of tall buildings and trees).
-    blocksGroup.updateMatrixWorld(true);
-    markersGroup.updateMatrixWorld(true);
-    const occluderHits = raycaster.intersectObjects([blocksGroup, markersGroup], true);
-    const firstOccluder = occluderHits[0];
+    // Marker authoring and the legacy empty grid tool still target the grid itself.
+    const firstOccluder = firstPlacedSurfaceHit(placementMode === 'piece' || placementMode === 'erase');
 
     if (placementMode === 'marker') {
       if (!validGroundHit) {

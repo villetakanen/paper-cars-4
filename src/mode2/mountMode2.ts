@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ROAD_SURFACE_Y, type CityDefinition } from '../city/index.js';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
-import { CAR_COLORS, createCarModel, loadRaceBlocks, populateRaceScenery } from './scene.js';
+import { CAR_COLORS, createCarModel, drawWithNextCheckpointAccent, loadRaceBlocks, populateRaceScenery, type RaceScenery } from './scene.js';
 import {
   createFollowCameraState,
   getFollowCameraPose,
@@ -123,6 +123,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const cameras: THREE.PerspectiveCamera[] = [];
   const pressed = new Set<string>();
   let renderer: THREE.WebGLRenderer | undefined;
+  let scenery: RaceScenery | undefined;
   let raf = 0;
   let lastTime = 0;
   let disposed = false;
@@ -154,17 +155,18 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const targetInView = new THREE.Vector3();
   const carInView = new THREE.Vector3();
   function render(): void {
-    if (!renderer) return;
+    const drawRenderer = renderer;
+    if (!drawRenderer || !scenery) return;
     const width = Math.max(2, field.clientWidth);
     const height = Math.max(2, field.clientHeight);
     const stacked = !solo && width < 720;
     const split = Math.floor((stacked ? height : width) / 2);
     if (lastSize !== `${width},${height}`) {
-      renderer.setSize(width, height, false);
+      drawRenderer.setSize(width, height, false);
       lastSize = `${width},${height}`;
     }
     field.classList.toggle('mode2__field--stacked', stacked);
-    renderer.setScissorTest(true);
+    drawRenderer.setScissorTest(true);
     for (const player of players) {
       const car = race.cars[player]!;
       const model = cars[player]!;
@@ -184,9 +186,9 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       camera.position.set(pose.position.x, pose.position.y, pose.position.z);
       camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
       camera.updateMatrixWorld();
-      renderer.setViewport(left, bottom, w, h);
-      renderer.setScissor(left, bottom, w, h);
-      renderer.render(scene, camera);
+      drawRenderer.setViewport(left, bottom, w, h);
+      drawRenderer.setScissor(left, bottom, w, h);
+      drawWithNextCheckpointAccent(scenery, car.checkpointsCleared, () => drawRenderer.render(scene, camera));
       const next = car.checkpointsCleared + 1;
       const nextText = solo && race.finishSeconds !== null ? `Checkpoints: ${course.checkpoints.length} / ${course.checkpoints.length}`
         : next <= course.checkpoints.length ? `Next: checkpoint ${next} of ${course.checkpoints.length}` : 'Next: Start / Finish';
@@ -243,6 +245,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     resize.disconnect();
     disposeObject3DResources([scene]);
     scene.clear();
+    scenery = undefined;
     renderer?.dispose();
     renderer = undefined;
     canvas.width = 1;
@@ -286,7 +289,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       }
       renderer = new THREE.WebGLRenderer({ canvas, antialias: shouldEnableWebGlAntialias() });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      populateRaceScenery(scene, course);
+      scenery = populateRaceScenery(scene, course);
       await loadRaceBlocks(scene, course, options.assetBaseUrl ?? import.meta.env.BASE_URL, () => disposed);
       if (disposed) return;
       render();
