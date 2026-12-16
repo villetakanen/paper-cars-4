@@ -19,6 +19,8 @@ import {
 const idle: DriveInput = { accelerate: false, brake: false, left: false, right: false };
 const forward = { ...idle, accelerate: true };
 const reverse = { ...idle, brake: true };
+const forwardLeft = { ...forward, left: true };
+const forwardRight = { ...forward, right: true };
 const city: CityDefinition = {
   id: 'authored-course',
   name: 'Authored Course',
@@ -253,6 +255,130 @@ test('fixed ticks produce the same driving and progress at 30 Hz and 144 Hz', ()
   expect(high.elapsedSeconds).toBeCloseTo(low.elapsedSeconds, 10);
 });
 
+test('a steering tap turns less than immediate lock, and release centres steering without restoring heading', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, ['family']);
+  const car = moving(start.cars[0], 8, 0, 0, 1.25);
+  expect(car.steeringLevel).toBe(0);
+  const tapped = run(course, { ...start, cars: [car] }, [forwardLeft], 3);
+  const immediate = run(course, { ...start, cars: [{ ...car, steeringLevel: -1 }] }, [forwardLeft], 3);
+  expect(tapped.cars[0].heading).toBeLessThan(car.heading);
+  expect(tapped.cars[0].heading).toBeGreaterThan(immediate.cars[0].heading);
+
+  const easingBack = run(course, tapped, [forward], 1);
+  expect(easingBack.cars[0].steeringLevel).toBeGreaterThan(tapped.cars[0].steeringLevel);
+  expect(easingBack.cars[0].steeringLevel).toBeLessThan(0);
+  const released = run(course, easingBack, [forward], 12);
+  expect(released.cars[0].steeringLevel).toBe(0);
+  expect(released.cars[0].heading).toBeLessThan(tapped.cars[0].heading);
+  expect(run(course, released, [forward], 1).cars[0].heading).toBe(released.cars[0].heading);
+});
+
+test('holding steering reaches lock in 100 ms and reversing crosses centre before the opposite lock', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, ['family']);
+  const building = run(course, start, [forwardLeft], 11);
+  expect(building.cars[0].steeringLevel).toBeGreaterThan(-1);
+  expect(building.cars[0].steeringLevel).toBeLessThan(0);
+  const locked = run(course, building, [forwardLeft], 1);
+  expect(locked.cars[0].steeringLevel).toBe(-1);
+  expect(run(course, locked, [forwardLeft], 4).cars[0].steeringLevel).toBe(-1);
+
+  const reversing = run(course, locked, [forwardRight], 11);
+  expect(reversing.cars[0].steeringLevel).toBeLessThan(0);
+  const neutral = run(course, reversing, [forwardRight], 1);
+  expect(neutral.cars[0].steeringLevel).toBe(0);
+  expect(neutral.cars[0].heading).toBe(reversing.cars[0].heading);
+  expect(run(course, neutral, [forwardRight], 1).cars[0].steeringLevel).toBeGreaterThan(0);
+  expect(run(course, neutral, [forwardRight], 12).cars[0].steeringLevel).toBe(1);
+});
+
+test.each(CAR_IDS)('%s turns less per tick at high forward speed than at mid speed with settled steering', (id) => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, [id]);
+  const locked = run(course, start, [{ ...idle, right: true }], 12);
+  const top = CAR_ARCHETYPES[id].topSpeed;
+  function turnAt(speed: number) {
+    const car = moving(locked.cars[0], 8, 0, 0, speed);
+    const turned = run(course, { ...locked, cars: [car] }, [forwardRight], 1).cars[0];
+    expect(turned.steeringLevel).toBe(1);
+    return turned.heading - car.heading;
+  }
+  const mid = turnAt(top * 0.5);
+  const high = turnAt(top);
+  expect(high).toBeGreaterThan(0);
+  expect(high).toBeLessThan(mid);
+  expect(turnAt(0.5)).toBeCloseTo(CAR_ARCHETYPES[id].steering * 0.5 * 0.95 / 120, 10);
+});
+
+test('steering alone does not pivot at rest, but can turn when pulling away or reversing', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, ['family']);
+  const right = { ...idle, right: true };
+  const still = run(course, start, [right], 12);
+  expect(still.cars[0]).toMatchObject({ ...start.cars[0], steeringLevel: 1 });
+  const pullingAway = run(course, still, [forwardRight], 1).cars[0];
+  expect(pullingAway.speed).toBeGreaterThan(0);
+  expect(pullingAway.heading).toBeGreaterThan(still.cars[0].heading);
+  const backingAway = run(course, still, [{ ...reverse, right: true }], 1).cars[0];
+  expect(backingAway.speed).toBeLessThan(0);
+  expect(backingAway.heading).toBeLessThan(still.cars[0].heading);
+
+  const ahead = moving(still.cars[0], 8, 0, 0, 1);
+  const behind = moving(still.cars[0], 8, 0, 0, -1);
+  const aheadTurn = run(course, { ...still, cars: [ahead] }, [right], 1).cars[0].heading;
+  const behindTurn = run(course, { ...still, cars: [behind] }, [right], 1).cars[0].heading;
+  expect(aheadTurn).toBeGreaterThan(0);
+  expect(behindTurn).toBeCloseTo(-aheadTurn, 10);
+
+  const slowReverse = moving(still.cars[0], 8, 0, 0, -0.2);
+  const braking = run(course, { ...still, cars: [slowReverse] }, [forwardRight], 1).cars[0];
+  expect(braking.speed).toBeLessThan(0);
+  expect(braking.heading).toBeLessThan(slowReverse.heading);
+});
+
+test('tick-aligned taps, holds, reversals and releases yield identical poses at 30, 60 and 120 Hz', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, ['sports']);
+  const initial: RaceState = { ...start, cars: [moving(start.cars[0], 8, 0, 0, 1.5)] };
+  const schedule = [forwardLeft, forward, ...Array<DriveInput>(5).fill(forwardRight),
+    ...Array<DriveInput>(6).fill(forwardLeft), ...Array<DriveInput>(4).fill(forward)];
+  function posesAt(hz: number) {
+    let race = initial;
+    // Each input block is four simulation ticks, so the input changes land on the same ticks.
+    return schedule.map((input) => {
+      race = run(course, race, [input], hz / 30, 1 / hz);
+      const { x, z, heading, steeringLevel } = race.cars[0];
+      return { x, z, heading, steeringLevel };
+    });
+  }
+  const fixedTickPoses = posesAt(120);
+  expect(fixedTickPoses.at(-1)!.z).toBeLessThan(initial.cars[0].z);
+  expect(posesAt(30)).toEqual(fixedTickPoses);
+  expect(posesAt(60)).toEqual(fixedTickPoses);
+});
+
+test('Player 2 steering and pose are independent of Player 1 steering without contact', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course);
+  const [a, b] = start.cars;
+  let left: RaceState = { ...start, cars: [moving(a, 5, 0, 0, 1), moving(b, 11, 0, 0, 1)] };
+  let right = left;
+  for (let tick = 0; tick < 60; tick += 1) {
+    const p2 = tick < 20 ? forwardRight : tick < 48 ? forwardLeft : forward;
+    left = run(course, left, [forwardLeft, p2], 1);
+    right = run(course, right, [forwardRight, p2], 1);
+    expect(left.cars[1]).toEqual(right.cars[1]);
+    expect(left.winner).toBeNull();
+    expect(right.winner).toBeNull();
+    if (tick === 19) {
+      expect(left.cars[1]!.steeringLevel).toBe(1);
+      expect(left.cars[1]!.heading).toBeGreaterThan(0);
+    }
+  }
+  expect(left.cars[0].heading).toBeLessThan(right.cars[0].heading);
+});
+
 test('quarter-turn footprints preserve unequal axes and an off-center catalog pivot', () => {
   const tree = { x: 9, z: -1, pieceId: 'tree-detailed-fall' as const, rotation: 90 as const };
   const footprint = prepareRaceCourse({ ...openCity, blocks: [...openCity.blocks, tree] }).obstacles.get('9,-1')!;
@@ -375,13 +501,24 @@ test('a Jeep pinched between two trees can retry driving without stopping an uni
     markers: { startFinish, routeCheckpoints: [checkpoint], repairSlots: [repair] },
   });
   const start = createRaceState(course, ['jeep', 'sports']);
-  const jeep = moving(start.cars[0], 0.5, 1, 0.12, 2.23);
+  // At this heading the Jeep fits between the trees, but turning farther right doesn't.
+  const jeep = { ...moving(start.cars[0], 0.5, 1, 0.12, 2.23), steeringLevel: 0.5 };
   const sports = moving(start.cars[1], 2, 0, 0, 1);
   let race: RaceState = { ...start, cars: [jeep, sports] };
   let solo: RaceState = { ...start, cars: [sports] };
+  const free = run({ ...course, obstacles: new Map() }, race, [forwardRight, forward], 1).cars[0];
+  const straight = run(course, { ...start, cars: [{ ...jeep, steeringLevel: 0 }, sports] },
+    [forward, forward], 1).cars[0];
+  expect(free.heading).toBeGreaterThan(jeep.heading);
+  expect(straight.z).toBeLessThan(jeep.z);
   for (let tick = 0; tick < 120; tick += 1) {
-    race = stepRace(course, race, [{ ...forward, right: true }, forward], 1 / 120);
+    race = stepRace(course, race, [forwardRight, forward], 1 / 120);
     solo = stepRace(course, solo, [forward], 1 / 120);
+    if (tick === 0) {
+      // The unturned translation succeeded (not rollback), and only the pose was retried.
+      expect(race.cars[0]).toEqual({ ...straight, steeringLevel: free.steeringLevel });
+      expect(free.steeringLevel).toBeCloseTo(0.5 + 1 / 12, 10);
+    }
     expect(race.cars[1]).toEqual(solo.cars[0]);
     for (const car of race.cars) {
       if (!car) continue;
@@ -421,10 +558,12 @@ test('partial rollback keeps only motion that clears the stalled car’s restore
   const jeep = moving(start.cars[0], edge + 0.105, 0.146, 0, 2.23);
   const following = moving(start.cars[1], jeep.x, 0.443, 0, 1.5);
   const distant = { ...following, x: edge + 2 };
-  const coupled = stepRace(course, { ...start, cars: [jeep, following] }, [forward, forward], 1 / 120);
-  const independent = stepRace(course, { ...start, cars: [jeep, distant] }, [forward, forward], 1 / 120);
-  expect(coupled.cars[0]).toMatchObject({ x: jeep.x, z: jeep.z, heading: jeep.heading });
-  expect(independent.cars[0]).toMatchObject({ x: jeep.x, z: jeep.z, heading: jeep.heading });
+  const coupled = stepRace(course, { ...start, cars: [jeep, following] }, [forwardRight, forward], 1 / 120);
+  const independent = stepRace(course, { ...start, cars: [jeep, distant] }, [forwardRight, forward], 1 / 120);
+  for (const race of [coupled, independent]) {
+    expect(race.cars[0]).toMatchObject({ x: jeep.x, z: jeep.z, heading: jeep.heading });
+    expect(race.cars[0].steeringLevel).toBeCloseTo(1 / 12, 10);
+  }
   // The follower's proposed pose would clear the Jeep's proposed pose, but not
   // the restored Jeep. Do not mix those two poses even if no pair impulse ran.
   expect(coupled.cars[1]!.z - extent(following, 'z')).toBeGreaterThanOrEqual(jeep.z + extent(jeep, 'z'));

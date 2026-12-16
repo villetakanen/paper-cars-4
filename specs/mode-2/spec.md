@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T07:51:53Z"
-verified: []
+  at: "2026-12-16T11:08:47Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-16T11:58:30Z"
 ---
 
 # Mode 2 racing
@@ -36,6 +38,14 @@ Each archetype has a distinct low-poly silhouette with a hobby-made folded paper
 | Player 2 | Arrow keys | Right Shift or Enter |
 
 Baseline top speed and baseline acceleration are both lower than in the previous split-screen driving tune, giving players more time to read and steer through city corners. Using the handbrake while cornering lets the car slide with reduced grip; drift response, grip, and speed differ noticeably by archetype.
+
+Each car starts with centred steering. On each fixed simulation tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
+
+At settled full lock, the steering-induced heading change per tick is smaller at high forward speed than at mid forward speed for the same car under otherwise matching conditions. The same steering direction turns the body in the opposite direction when reversing. Steering alone does not pivot a stationary car, but the car can turn as it pulls away.
+
+Each car advances its steering exactly once per fixed tick. A same-tick collision retry may reject the proposed heading change, but does not advance steering again, undo that tick's steering advance, or treat a held input as released. With the same starting race state and inputs on the same ticks, car poses match at equal tick counts regardless of how frames group those ticks.
+
+The steering response does not retune grip, drag, or the follow camera.
 
 Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised terrain and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface instead of killing its speed, and direct impacts rebound lightly rather than letting the body clip into the obstacle or through the edge.
 
@@ -159,4 +169,27 @@ Feature: Mode 2 racing
     When the race starts and players drive toward their required checkpoints
     Then both views render the miniature city scenery defined in Stage with the race HUD in a dark translucent shell
     And decorative scene dressing does not alter collisions, gap traversal, or checkpoint progression
+
+  Scenario: Tap, release, hold, and reverse steering
+    Given a car is moving forward without contact and its steering is centred
+    When the player briefly taps left
+    Then the body turns less during the tap than it would with immediate full left lock under the same conditions
+    When the player releases left
+    Then the steering returns to centre without restoring the body's earlier heading
+    When the player holds left
+    Then the steering builds to full left lock
+    When the player switches directly from holding left to holding right
+    Then the steering crosses neutral before building to full right lock
+
+  Scenario: Keep Player 2's steering independent of Player 1
+    Given two split-screen runs start from the same race state
+    And neither car makes contact and neither race finishes at any point in the comparison
+    When Player 2 gives the same inputs on the same ticks in both runs and only Player 1's steering input differs
+    Then Player 2's steering level and car pose match at every compared tick
+
+  Scenario: Preserve the steering advance when contact rejects a turn
+    Given a car is holding a steering input and has not yet reached full lock
+    When a same-tick collision retry rejects its proposed heading change
+    Then the car keeps its previous heading for that tick
+    And its steering level is the result of exactly one advance toward the held input
 ```

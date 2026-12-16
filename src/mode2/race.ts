@@ -36,6 +36,8 @@ export interface RaceCar {
   readonly x: number;
   readonly z: number;
   readonly heading: number;
+  /** Steering from full left (-1) through centre (0) to full right (1). */
+  readonly steeringLevel: number;
   /** Signed longitudinal speed (world units per second). */
   readonly speed: number;
   readonly velocityX: number;
@@ -64,6 +66,8 @@ export const MAX_FRAME_SECONDS = 0.1;
 // Even the fastest two cars closing head-on move < 0.048 world units relative to one
 // another per tick, well below a car's half-width and the thinnest catalog collider.
 const STEP_SECONDS = 1 / 120;
+const STEERING_STEP = STEP_SECONDS / 0.1; // 100 ms from centre to lock.
+const HIGH_SPEED_STEERING_LOSS = 0.25;
 const IDLE: DriveInput = { accelerate: false, brake: false, left: false, right: false };
 
 type CarChoices = readonly [CarId] | readonly [CarId, CarId];
@@ -102,7 +106,7 @@ export function createRaceState(course: RaceCourse, choices: CarChoices = ['fami
     return {
       x: start.x + Math.cos(heading) * lane,
       z: start.z + Math.sin(heading) * lane,
-      heading, archetype,
+      heading, archetype, steeringLevel: 0,
       speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0,
     };
   }
@@ -123,14 +127,28 @@ function cellAt(x: number, z: number, cellSize: number): GridCoord {
   return { x: Math.floor(x / cellSize + 0.5), z: Math.floor(z / cellSize + 0.5) };
 }
 
-function drive(car: RaceCar, input: DriveInput, allowTurn = true) {
+function proposeDrive(car: RaceCar, input: DriveInput) {
+  const target = Number(input.right) - Number(input.left);
+  const delta = target - car.steeringLevel;
+  // Snap away floating-point residue at lock and when crossing centre.
+  const eased = Math.abs(delta) <= STEERING_STEP + 1e-12 ? target
+    : car.steeringLevel + clamp(delta, -STEERING_STEP, STEERING_STEP);
+  const steeringLevel = Math.abs(eased) < 1e-12 ? 0 : eased;
+  return { ...car, ...drive(car, input, steeringLevel), steeringLevel };
+}
+
+// Integrate only the body so contact retries cannot overwrite this tick's steering level.
+function drive(car: RaceCar, input: DriveInput, steeringLevel: number) {
   const dt = STEP_SECONDS;
   const tune = CAR_ARCHETYPES[car.archetype];
   const throttle = Number(input.accelerate) - Number(input.brake);
-  const steering = allowTurn ? Number(input.right) - Number(input.left) : 0;
   const drift = Boolean(input.handbrake);
-  const signedTurnSpeed = Math.abs(car.speed) < 0.35 && throttle !== 0 ? throttle * 0.35 : car.speed;
-  const turn = steering * tune.steering * clamp(signedTurnSpeed * 0.95, -1, 1) * (drift ? 1.15 : 1);
+  const pullingAway = throttle !== 0 && car.speed * throttle >= 0 && Math.abs(car.speed) < 0.35;
+  const signedTurnSpeed = pullingAway ? throttle * 0.35 : car.speed;
+  // Preserve the low-speed and reverse turn response; taper from half to full forward speed.
+  const highSpeed = clamp(2 * car.speed / tune.topSpeed - 1, 0, 1);
+  const turn = steeringLevel * tune.steering * clamp(signedTurnSpeed * 0.95, -1, 1)
+    * (1 - HIGH_SPEED_STEERING_LOSS * highSpeed) * (drift ? 1.15 : 1);
   const heading = car.heading + turn * dt;
   const sin = Math.sin(heading);
   const cos = Math.cos(heading);
@@ -147,7 +165,8 @@ function drive(car: RaceCar, input: DriveInput, allowTurn = true) {
   const limit = Math.max(1, Math.hypot(longitudinal, lateral) / tune.topSpeed);
   const velocityX = (longitudinal * sin + lateral * cos) / limit;
   const velocityZ = (-longitudinal * cos + lateral * sin) / limit;
-  return { ...car, heading, velocityX, velocityZ, x: car.x + velocityX * dt, z: car.z + velocityZ * dt };
+  return { archetype: car.archetype, heading, velocityX, velocityZ,
+    x: car.x + velocityX * dt, z: car.z + velocityZ * dt };
 }
 
 export function stepRace(
@@ -165,10 +184,10 @@ export function stepRace(
   let cars = state.cars;
   while (remaining + 1e-12 >= STEP_SECONDS) {
     remaining = Math.max(0, remaining - STEP_SECONDS);
-    const next: [ReturnType<typeof drive>, ReturnType<typeof drive>?] = cars[1]
-      ? [drive(cars[0], inputs[0] ?? IDLE), drive(cars[1], inputs[1] ?? IDLE)]
-      : [drive(cars[0], inputs[0] ?? IDLE)];
-    resolveContacts(course, next, cars, (player) => drive(cars[player]!, inputs[player] ?? IDLE, false));
+    const next: [ReturnType<typeof proposeDrive>, ReturnType<typeof proposeDrive>?] = cars[1]
+      ? [proposeDrive(cars[0], inputs[0] ?? IDLE), proposeDrive(cars[1], inputs[1] ?? IDLE)]
+      : [proposeDrive(cars[0], inputs[0] ?? IDLE)];
+    resolveContacts(course, next, cars, (player) => drive(cars[player]!, inputs[player] ?? IDLE, 0));
     let winner: PlayerIndex | null = null;
     for (const player of PLAYERS) {
       const car = next[player];
