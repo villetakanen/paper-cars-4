@@ -12,33 +12,47 @@ import {
 } from './camera.js';
 import {
   MAX_FRAME_SECONDS,
-  PLAYERS,
   createRaceState,
   prepareRaceCourse,
   stepRace,
   type DriveInput,
+  type PlayerIndex,
   type RaceState,
 } from './race.js';
+import { createGarage, type CarChoices } from './garage.js';
+import { createLocalBest, formatRaceTime, type BestStorage } from './timeTrial.js';
 import './mode2.css';
 
 export interface Mode2Options {
   readonly onLeave: () => void;
   readonly assetBaseUrl?: string;
+  readonly mode?: 'time-trial' | 'split-screen';
+  readonly storage?: BestStorage;
 }
+
+type PlayerViews<T> = readonly [T, T?];
 
 export interface Mode2Handle {
   readonly ready: Promise<boolean>;
   getRaceState(): RaceState;
-  getCameraStates(): readonly [FollowCameraState, FollowCameraState];
-  getCameraPoses(): readonly [FollowCameraPose, FollowCameraPose];
+  getCameraStates(): PlayerViews<FollowCameraState>;
+  getCameraPoses(): PlayerViews<FollowCameraPose>;
   dispose(): void;
 }
 
 const CONTROLS = [
-  { keys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], hint: 'WASD' },
-  { keys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], hint: 'Arrow keys' },
+  { keys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], brakeKeys: ['ShiftLeft', 'Space'], hint: 'WASD · Left Shift or Space to drift' },
+  { keys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], brakeKeys: ['ShiftRight', 'Enter'], hint: 'Arrow keys · Right Shift or Enter to drift' },
 ] as const;
-const KEY_CODES = new Set<string>(CONTROLS.flatMap(({ keys }) => keys));
+
+function guardRepeatedActivation(event: KeyboardEvent): void {
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+}
+
+function initialCameras(race: RaceState): PlayerViews<FollowCameraState> {
+  const first = createFollowCameraState(race.cars[0]);
+  return race.cars[1] ? [first, createFollowCameraState(race.cars[1])] : [first];
+}
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) {
   const node = document.createElement(tag);
@@ -50,28 +64,37 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mode2Options): Mode2Handle {
   // Validate and take ownership of an independent course before touching the caller's view.
   const course = prepareRaceCourse(city);
-  let race = createRaceState(course);
-  let cameraStates: readonly [FollowCameraState, FollowCameraState] = [
-    createFollowCameraState(race.cars[0]),
-    createFollowCameraState(race.cars[1]),
-  ];
+  const solo = options.mode === 'time-trial';
+  const players: readonly PlayerIndex[] = solo ? [0] : [0, 1];
+  const defaults: CarChoices = solo ? ['family'] : ['sports', 'family'];
+  const keyCodes = new Set<string>(players.flatMap((player) => [...CONTROLS[player].keys, ...CONTROLS[player].brakeKeys]));
+  const best = solo ? createLocalBest(course.city.id, options.storage) : undefined;
+  const bestText = () => `Local best: ${best?.seconds != null ? formatRaceTime(best.seconds) : '—'}`;
+  const garage = createGarage(defaults, players.map((player) => CONTROLS[player].hint), solo ? bestText() : undefined);
+  let race = createRaceState(course, defaults);
+  let cameraStates = initialCameras(race);
   const view = element('main', 'mode2');
-  view.dataset.mode2State = 'loading';
+  view.dataset.mode2State = 'garage';
   const header = element('header', 'mode2__header');
   const title = element('div', 'mode2__title');
   title.append(
-    element('p', 'mode2__eyebrow', 'Paper Cars 4 · Split-screen race'),
+    element('p', 'mode2__eyebrow', `Paper Cars 4 · ${solo ? 'Time Trial' : 'Split-screen race'}`),
     element('h1', 'mode2__city', course.city.name),
   );
   const leave = element('button', 'mode2__leave', 'Leave race');
   leave.type = 'button';
   header.append(title, leave);
 
-  const field = element('div', 'mode2__field');
+  const field = element('div', `mode2__field${solo ? ' mode2__field--solo' : ''}`);
+  field.tabIndex = 0;
+  field.setAttribute('aria-label', 'Race controls');
+  field.setAttribute('role', 'group');
   const canvas = element('canvas', 'mode2__canvas');
-  canvas.setAttribute('aria-label', 'Two split-screen views of the tabletop race');
+  canvas.setAttribute('aria-label', solo ? 'Follow view of the tabletop race' : 'Two split-screen views of the tabletop race');
   const panels = element('div', 'mode2__panels');
-  const progress = PLAYERS.map((player) => {
+  const clock = element('p', 'mode2__clock', 'Time: 0:00.00');
+  const record = element('p', 'mode2__best', bestText());
+  const progress = players.map((player) => {
     const panel = element('section', 'mode2__panel');
     panel.dataset.player = String(player + 1);
     panel.setAttribute('aria-label', `Player ${player + 1} view`);
@@ -83,6 +106,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     arrow.setAttribute('aria-hidden', 'true');
     objective.append(nextLabel, arrow);
     hud.append(objective);
+    if (solo) hud.append(clock, record);
     panel.append(hud);
     panels.append(panel);
     return { nextLabel, arrow };
@@ -90,25 +114,29 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const message = element('p', 'mode2__message', 'Setting up the tabletop…');
   message.setAttribute('role', 'status');
   field.append(canvas, panels, message);
-  view.append(header, field);
+  view.append(header, garage.garage);
   root.replaceChildren(view);
+  garage.heading.focus({ preventScroll: true });
 
   const scene = new THREE.Scene();
-  const cars = CAR_COLORS.map(createCarModel);
-  const cameras = PLAYERS.map(() => new THREE.PerspectiveCamera(40, 1, 0.1, 80));
-  scene.add(...cars);
+  const cars: THREE.Group[] = [];
+  const cameras: THREE.PerspectiveCamera[] = [];
   const pressed = new Set<string>();
   let renderer: THREE.WebGLRenderer | undefined;
   let raf = 0;
-  let lastTime: number | undefined;
+  let lastTime = 0;
   let disposed = false;
-  let abandoned = false;
+  let settleReady: (value: boolean) => void = () => {};
+  const ready = new Promise<boolean>((resolve) => { settleReady = resolve; });
 
-  const onBlur = () => { pressed.clear(); };
+  const clearInput = () => { pressed.clear(); };
   function onKeyDown(event: KeyboardEvent): void {
-    if (!KEY_CODES.has(event.code) || event.ctrlKey || event.metaKey || event.altKey || view.dataset.mode2State !== 'playing') return;
+    if (!keyCodes.has(event.code) || event.ctrlKey || event.metaKey || event.altKey || view.dataset.mode2State !== 'playing') return;
+    // Never steal native keyboard activation from Leave race or another focused control.
+    if (event.target instanceof Element && event.target.closest('button, input, select, textarea, a[href], [contenteditable]')) return;
     event.preventDefault();
-    pressed.add(event.code);
+    // A repeat may be from a key held before the race became interactive.
+    if (!event.repeat) pressed.add(event.code);
   }
   function onKeyUp(event: KeyboardEvent): void {
     pressed.delete(event.code);
@@ -118,6 +146,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     return {
       accelerate: pressed.has(forward), brake: pressed.has(back),
       left: pressed.has(left), right: pressed.has(right),
+      handbrake: CONTROLS[player].brakeKeys.some((key) => pressed.has(key)),
     };
   }
 
@@ -128,7 +157,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     if (!renderer) return;
     const width = Math.max(2, field.clientWidth);
     const height = Math.max(2, field.clientHeight);
-    const stacked = width < 720;
+    const stacked = !solo && width < 720;
     const split = Math.floor((stacked ? height : width) / 2);
     if (lastSize !== `${width},${height}`) {
       renderer.setSize(width, height, false);
@@ -136,20 +165,20 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     }
     field.classList.toggle('mode2__field--stacked', stacked);
     renderer.setScissorTest(true);
-    for (const player of PLAYERS) {
-      const car = race.cars[player];
+    for (const player of players) {
+      const car = race.cars[player]!;
       const model = cars[player]!;
       model.position.set(car.x, ROAD_SURFACE_Y, car.z);
       model.rotation.y = -car.heading;
     }
-    for (const player of PLAYERS) {
-      const left = !stacked && player === 1 ? split : 0;
+    for (const player of players) {
+      const left = !solo && !stacked && player === 1 ? split : 0;
       const bottom = stacked && player === 0 ? height - split : 0;
-      const w = stacked ? width : player === 0 ? split : width - split;
+      const w = solo || stacked ? width : player === 0 ? split : width - split;
       const h = !stacked ? height : player === 0 ? split : height - split;
       const camera = cameras[player]!;
-      const car = race.cars[player];
-      const pose = getFollowCameraPose(cameraStates[player], car);
+      const car = race.cars[player]!;
+      const pose = getFollowCameraPose(cameraStates[player]!, car);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       camera.position.set(pose.position.x, pose.position.y, pose.position.z);
@@ -159,8 +188,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       renderer.setScissor(left, bottom, w, h);
       renderer.render(scene, camera);
       const next = car.checkpointsCleared + 1;
-      const nextText = next <= course.checkpoints.length
-        ? `Next: checkpoint ${next} of ${course.checkpoints.length}` : 'Next: Start / Finish';
+      const nextText = solo && race.finishSeconds !== null ? `Checkpoints: ${course.checkpoints.length} / ${course.checkpoints.length}`
+        : next <= course.checkpoints.length ? `Next: checkpoint ${next} of ${course.checkpoints.length}` : 'Next: Start / Finish';
       const { nextLabel, arrow } = progress[player]!;
       if (nextLabel.textContent !== nextText) nextLabel.textContent = nextText;
       // Point from the player's car toward the next gate in screen space, even when off-camera.
@@ -171,30 +200,41 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         .applyMatrix4(camera.matrixWorldInverse);
       arrow.style.transform = `rotate(${Math.atan2(targetInView.x - carInView.x, targetInView.y - carInView.y)}rad)`;
     }
+    if (solo) {
+      const timeText = race.finishSeconds === null ? `Time: ${formatRaceTime(race.elapsedSeconds)}`
+        : `Final time: ${formatRaceTime(race.finishSeconds)}`;
+      if (clock.textContent !== timeText) clock.textContent = timeText;
+    }
   }
 
-  function tick(time: number): void {
-    if (disposed || abandoned) return;
-    if (lastTime !== undefined) {
-      const elapsed = Math.min((time - lastTime) / 1000, MAX_FRAME_SECONDS);
-      if (elapsed > 0) {
-        race = stepRace(course, race, [readInput(0), readInput(1)], elapsed);
-        cameraStates = [
-          stepFollowCamera(cameraStates[0], race.cars[0], elapsed),
-          stepFollowCamera(cameraStates[1], race.cars[1], elapsed),
-        ];
-      }
-    }
+  function tick(): void {
+    if (disposed) return;
+    // Start the wall clock as soon as controls are enabled, including idle/background time.
+    const time = performance.now();
+    const elapsed = (time - lastTime) / 1000;
     lastTime = time;
-    render();
-    if (race.winner === null) {
-      raf = requestAnimationFrame(tick);
-    } else {
-      view.dataset.mode2State = 'finished';
-      message.textContent = `Player ${race.winner + 1} wins`;
-      message.hidden = false;
-      pressed.clear();
+    if (elapsed > 0) {
+      race = stepRace(course, race, players.map(readInput), elapsed);
+      const cameraElapsed = Math.min(elapsed, MAX_FRAME_SECONDS);
+      const first = stepFollowCamera(cameraStates[0], race.cars[0], cameraElapsed);
+      cameraStates = race.cars[1] && cameraStates[1]
+        ? [first, stepFollowCamera(cameraStates[1], race.cars[1], cameraElapsed)] : [first];
     }
+    const finished = solo ? race.finishSeconds !== null : race.winner !== null;
+    if (finished) {
+      view.dataset.mode2State = 'finished';
+      if (solo && race.finishSeconds !== null) {
+        const newRecord = best?.complete(race.finishSeconds);
+        record.textContent = bestText();
+        message.textContent = `Time Trial complete · ${formatRaceTime(race.finishSeconds)}${newRecord ? ' · New local best' : ''}`;
+        progress[0]!.arrow.hidden = true;
+      } else if (race.winner !== null) {
+        message.textContent = `Player ${race.winner + 1} wins`;
+      }
+      clearInput();
+    }
+    render();
+    if (!finished) raf = requestAnimationFrame(tick);
   }
 
   const resize = new ResizeObserver(() => render());
@@ -211,10 +251,13 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   function dispose(): void {
     if (disposed) return;
     disposed = true;
-    if (!abandoned) releaseRendering();
+    settleReady(false);
+    releaseRendering();
+    clearInput();
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
-    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('blur', clearInput);
+    document.removeEventListener('visibilitychange', clearInput);
     view.remove();
   }
   leave.addEventListener('click', () => {
@@ -222,41 +265,59 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     options.onLeave();
   }, { once: true });
 
-  const ready = (async () => {
+  leave.addEventListener('keydown', guardRepeatedActivation);
+  garage.start.addEventListener('keydown', guardRepeatedActivation);
+  garage.start.addEventListener('click', () => { void startRace(); }, { once: true });
+
+  async function startRace(): Promise<void> {
+    if (disposed) return;
+    const choices = garage.choices();
+    view.dataset.mode2State = 'loading';
+    garage.garage.replaceWith(field);
+    field.focus({ preventScroll: true });
     try {
+      race = createRaceState(course, choices);
+      cameraStates = initialCameras(race);
+      for (const player of players) {
+        const car = createCarModel(CAR_COLORS[player], choices[player]!);
+        cars.push(car);
+        scene.add(car);
+        cameras.push(new THREE.PerspectiveCamera(40, 1, 0.1, 80));
+      }
       renderer = new THREE.WebGLRenderer({ canvas, antialias: shouldEnableWebGlAntialias() });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       populateRaceScenery(scene, course);
-      await loadRaceBlocks(scene, course, options.assetBaseUrl ?? import.meta.env.BASE_URL, () => disposed || abandoned);
-      if (disposed) return false;
+      await loadRaceBlocks(scene, course, options.assetBaseUrl ?? import.meta.env.BASE_URL, () => disposed);
+      if (disposed) return;
       render();
       resize.observe(field);
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
-      window.addEventListener('blur', onBlur);
-      message.hidden = true;
+      window.addEventListener('blur', clearInput);
+      document.addEventListener('visibilitychange', clearInput);
+      message.textContent = '';
       view.dataset.mode2State = 'playing';
+      lastTime = performance.now();
       raf = requestAnimationFrame(tick);
-      return true;
+      settleReady(true);
     } catch (error) {
-      if (disposed) return false;
-      abandoned = true;
+      if (disposed) return;
       releaseRendering();
       view.dataset.mode2State = 'error';
       message.setAttribute('role', 'alert');
       message.textContent = error instanceof Error ? error.message : 'Could not render the race.';
-      return false;
+      settleReady(false);
     }
-  })();
+  }
 
   return {
     ready,
     getRaceState: () => race,
-    getCameraStates: () => [cameraStates[0], cameraStates[1]],
-    getCameraPoses: () => [
-      getFollowCameraPose(cameraStates[0], race.cars[0]),
-      getFollowCameraPose(cameraStates[1], race.cars[1]),
-    ],
+    getCameraStates: () => [...cameraStates],
+    getCameraPoses: () => {
+      const first = getFollowCameraPose(cameraStates[0], race.cars[0]);
+      return race.cars[1] && cameraStates[1] ? [first, getFollowCameraPose(cameraStates[1], race.cars[1])] : [first];
+    },
     dispose,
   };
 }

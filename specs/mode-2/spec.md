@@ -1,30 +1,59 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-15T09:14:55Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T19:55:03Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-15T09:28:05Z"
+    at: "2026-12-15T19:55:03Z"
 ---
 
 # Mode 2 racing
 
 ## Context
 
-[City Builder](../city-builder/spec.md) supplies the course for a two-player, shared-keyboard race. The selected city must determine what players actually drive and in which order they clear checkpoints. A first playable run establishes this without requiring the papercraft damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
+[City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open.
+
+Distinct paper cars let players trade speed and drift for grip and control. Readable corner speeds and contact that lets a car slide along a wall keep shortcuts and close racing playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
 
 ## Blueprint
 
-- Two players drive distinct cars simultaneously with WASD and the arrow keys in a split-screen view of the same city.
+### Race modes and car choice
+
+- **Time Trial** is a solo race in a single full-screen viewport. **Split-screen** is a shared-keyboard race: two players drive simultaneously in separate views of the same city. [City Builder and the launch menu](../city-builder/spec.md) select which city's snapshot to supply.
+- Before either kind of race starts, each participating player independently chooses their car from these three options:
+
+| Car | Handling |
+| --- | --- |
+| Sports Car | Highest top speed, agile and drifty, with a light feel |
+| Family Car | Balanced speed, acceleration, and grip, with predictable handling |
+| Jeep | Sturdy, heavier feel, higher grip and slightly lower top speed than the Family Car, with stronger control through tight corners |
+
+Each archetype has a distinct low-poly silhouette with a hobby-made folded paper, cardboard, and tape look and anime-style outlines. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Meshes allow for future vertex crumpling; impacts do not cause damage in this version. Repair slots remain visible but do not repair cars.
+
+### Driving and contact
+
+| Player | Driving | Handbrake / drift |
+| --- | --- | --- |
+| Player 1 (including Time Trial) | WASD | Left Shift or Space |
+| Player 2 | Arrow keys | Right Shift or Enter |
+
+Baseline top speed and baseline acceleration are both lower than in the previous split-screen driving tune, giving players more time to read and steer through city corners. Using the handbrake while cornering lets the car slide with reduced grip; drift response, grip, and speed differ noticeably by archetype.
+
+Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised terrain and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface instead of killing its speed, and direct impacts rebound lightly rather than letting the body clip into the obstacle or through the edge.
+
+Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
+
+### Race progress and presentation
+
+- Every car starts on the city's Start / Finish cell. Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
+- The Time Trial clock starts when the player gains control, whether they drive immediately or wait. The HUD shows checkpoint progress and elapsed time, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
 - Each player has an independent high angled top-down follow camera oriented relative to their own car's heading rather than a fixed compass direction:
   - At spawn, each camera initializes behind its own car's starting heading.
   - Through turns, the camera smoothly follows the car's heading along the shortest angular path without spinning a full rotation across angle wraparound.
   - Forward speed adds a modest forward look-ahead that increases with speed and settles back toward the car when stopping.
   - Reversing does not flip the view around.
   - Turning in one player's pane does not reorient the other player's camera.
-- Both cars start on the city's Start / Finish cell. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. The first player to finish wins the run.
-- Players choose how to reach each checkpoint. The first playable rule set permits travel across gaps between road tiles rather than only allowing connected street paths. Repair slots are visible but do not repair cars in this slice.
-- Mode 2 renders the supplied city using the miniature city scenery defined in [Stage](../city-builder/stage/spec.md) and presents its race HUD in a dark translucent shell. Decorative scene dressing does not alter collisions, driving across gaps, or checkpoint and finish rules.
+- Mode 2 renders the supplied city using the miniature city scenery defined in [Stage](../city-builder/stage/spec.md) and presents its race HUD in a dark translucent shell.
 
 ### Architecture
 
@@ -37,12 +66,52 @@ verified:
 ```gherkin
 Feature: Mode 2 racing
 
+  Scenario: Start Time Trial on the active city
+    Given the active city is race-ready and differs from the starter layout
+    When the player chooses 1 Player and selects the Jeep
+    Then one full-screen follow view shows the Jeep at the supplied Start / Finish
+    And the HUD shows elapsed run time and progress through the supplied checkpoint sequence
+
   Scenario: Run the supplied city instead of a default course
     Given a race-ready city snapshot whose streets and marker locations differ from the starter
-    When Mode 2 starts a race on that snapshot
-    Then both cars start at the supplied Start / Finish
+    When two players start split-screen with that snapshot after choosing Sports Car and Family Car respectively
+    Then both chosen cars start at the supplied Start / Finish
     And both views present the supplied streets and markers
     And each player must clear the supplied route checkpoint sequence
+
+  Scenario: Tell the players apart when they choose the same archetype
+    Given Player 1 has chosen the Jeep for a split-screen race
+    When Player 2 also chooses the Jeep and the race starts
+    Then both players drive Jeeps
+    And both views show which Jeep belongs to each player
+
+  Scenario: Keep a Time Trial best for the city across sessions
+    Given the local best for this city is 40 seconds
+    When the player clears every checkpoint in order and re-enters Start / Finish in 38 seconds
+    Then the finish time and new local best both show 38 seconds
+    When the player returns in a later browser session and finishes the same city in 42 seconds
+    Then the finish time shows 42 seconds and the local best remains 38 seconds
+    And the result has not changed any other city's best or saved layout
+
+  Scenario: Slide along a building without clipping into it
+    Given a car is moving diagonally toward a placed building
+    When the edge of its body meets the building before the car's center reaches it
+    Then the body stays outside the building and the car continues sliding along the surface
+
+  Scenario: Contain the car at the city board edge
+    Given a car is moving directly toward the outer edge of the city board
+    When its body reaches the edge
+    Then it rebounds lightly without passing beyond the edge
+
+  Scenario: Make contact with the other car in split-screen
+    Given both cars are approaching the same gap from opposite directions
+    When their bodies meet
+    Then they collide instead of driving through one another
+
+  Scenario: Take a shortcut through an unobstructed gap
+    Given a required checkpoint is across a gap in the streets within the board
+    When the player drives through the unobstructed gap and enters that checkpoint
+    Then the car crosses the gap and clears the checkpoint
 
   Scenario: Enter a later checkpoint early
     Given checkpoint 1 is the next required checkpoint for Player 1
@@ -71,7 +140,7 @@ Feature: Mode 2 racing
     And reversing does not flip Player 1's view around
 
   Scenario: Present Stage scenery and race HUD without altering race rules
-    Given a race-ready city snapshot is loaded into Mode 2
+    Given a race-ready city snapshot is loaded into split-screen Mode 2
     When the race starts and players drive toward their required checkpoints
     Then both views render the miniature city scenery defined in Stage with the race HUD in a dark translucent shell
     And decorative scene dressing does not alter collisions, gap traversal, or checkpoint progression

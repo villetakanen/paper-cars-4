@@ -17,7 +17,7 @@ import {
   type GridCoord,
   type RoadBlockPieceId,
 } from './city/index.js';
-import type { Mode2Handle } from './mode2/mountMode2.js';
+import type { Mode2Handle, Mode2Options } from './mode2/mountMode2.js';
 import {
   createRoadPiecesToolbar,
   isEraseTool,
@@ -35,6 +35,7 @@ import {
 
 export type AppView = 'entry' | 'city-builder' | 'race';
 type RaceOrigin = Exclude<AppView, 'race'>;
+type RaceMode = NonNullable<Mode2Options['mode']>;
 
 export interface MountAppOptions extends MountCityStageOptions {
   /**
@@ -81,6 +82,11 @@ function isEditableEventTarget(target: EventTarget | null): boolean {
     return true;
   }
   return target.isContentEditable || target.closest('[contenteditable="true"]') !== null;
+}
+
+function guardRepeatedActivation(event: KeyboardEvent): void {
+  // Focus can return to a launch button before the key that left the race is released.
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 }
 
 function createBrowserLocalStorageAdapter(): CityLibraryStorage {
@@ -257,31 +263,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   entryActionsEl.dataset.testid = 'entry-actions';
   entryActionsEl.append(onePlayerButtonEl, twoPlayerButtonEl, openButtonEl);
 
-  const entryNoticeId = `entry-time-trial-notice-${instanceId}`;
-  const entryNoticeEl = document.createElement('p');
-  entryNoticeEl.id = entryNoticeId;
-  entryNoticeEl.className = 'entry-card__notice';
-  entryNoticeEl.dataset.testid = 'entry-notice';
-  entryNoticeEl.setAttribute('role', 'status');
-  entryNoticeEl.setAttribute('aria-live', 'polite');
-  entryNoticeEl.hidden = true;
-
   const entryAlertEl = document.createElement('p');
   entryAlertEl.className = 'entry-card__alert';
   entryAlertEl.dataset.testid = 'entry-alert';
   entryAlertEl.setAttribute('role', 'alert');
   entryAlertEl.hidden = true;
 
-  cardEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryNoticeEl, entryAlertEl);
+  cardEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryAlertEl);
   entryEl.append(cardEl);
   appEl.append(entryEl);
   root.replaceChildren(appEl);
-
-  function hideEntryNotice(): void {
-    entryNoticeEl.hidden = true;
-    entryNoticeEl.textContent = '';
-    onePlayerButtonEl.removeAttribute('aria-describedby');
-  }
 
   function hideEntryAlert(): void {
     entryAlertEl.hidden = true;
@@ -291,6 +282,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   let currentView: AppView = 'entry';
   let library: CityLibrary | null = null;
   let activeCity: CityDefinition | null = null;
+  let lastOpenedCityId = STARTER_CITY_ID;
+
+  function setOpenedCity(city: CityDefinition): void {
+    activeCity = city;
+    lastOpenedCityId = city.id;
+  }
+
   let selectedTool: PlacementTool | null = null;
   let selectedRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
 
@@ -309,6 +307,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   let stageUpdateFailed = false;
   let stageRecovering = false;
   let cityEpoch = 0;
+  let raceStarting = false;
   let disposed = false;
 
   const builderCleanupListeners: Array<() => void> = [];
@@ -319,18 +318,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
 
     let initialStorageError: string | null = null;
+    let missingReturnCity = false;
     try {
       library = openCityLibrary(storage);
       const savedCities = library.list();
-      activeCity = savedCities.find((city) => city.id === (returnCity?.id ?? STARTER_CITY_ID))
-        ?? savedCities.find((city) => city.id === STARTER_CITY_ID) ?? savedCities[0] ?? createStarterCity();
+      const reopenedCity = returnCity && savedCities.find((city) => city.id === returnCity.id);
+      missingReturnCity = returnCity !== undefined && reopenedCity === undefined;
+      setOpenedCity(
+        reopenedCity ?? savedCities.find((city) => city.id === STARTER_CITY_ID)
+          ?? savedCities[0] ?? createStarterCity(),
+      );
     } catch (cause) {
       library = null;
-      activeCity = returnCity ?? createStarterCity();
+      setOpenedCity(returnCity ?? createStarterCity());
       initialStorageError = formatErrorMessage(cause);
     }
 
-    hideEntryNotice();
     hideEntryAlert();
     currentView = 'city-builder';
     appEl.dataset.view = 'city-builder';
@@ -356,6 +359,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     const cityTitleEl = document.createElement('h1');
     cityTitleEl.className = 'city-builder-header__city';
     cityTitleEl.dataset.testid = 'city-name';
+    cityTitleEl.tabIndex = -1;
 
     const summaryBadgeEl = document.createElement('span');
     summaryBadgeEl.className = 'city-builder-header__badge';
@@ -422,15 +426,35 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     raceCityButtonEl.type = 'button';
     raceCityButtonEl.className = 'city-create-button city-race-button';
     raceCityButtonEl.textContent = 'Race this city';
+    const backButtonEl = document.createElement('button');
+    backButtonEl.type = 'button';
+    backButtonEl.className = 'city-create-button city-menu-button';
+    backButtonEl.textContent = 'Back to menu';
+
     const onRaceCityClick = (): void => {
-      if (activeCity === null) return;
+      if (raceStarting || activeCity === null) return;
       clearAppError();
-      void startRace('city-builder', activeCity.id, raceCityButtonEl, showAppError);
+      void startRace('city-builder', activeCity.id, 'split-screen', raceCityButtonEl,
+        [raceCityButtonEl, backButtonEl], showAppError);
+    };
+    const onBackClick = (): void => {
+      if (disposed || raceStarting || currentView !== 'city-builder') return;
+      teardownBuilder();
+      showEntry(openButtonEl);
     };
     raceCityButtonEl.addEventListener('click', onRaceCityClick);
-    builderCleanupListeners.push(() => raceCityButtonEl.removeEventListener('click', onRaceCityClick));
+    raceCityButtonEl.addEventListener('keydown', guardRepeatedActivation);
+    backButtonEl.addEventListener('click', onBackClick);
+    builderCleanupListeners.push(
+      () => raceCityButtonEl.removeEventListener('click', onRaceCityClick),
+      () => raceCityButtonEl.removeEventListener('keydown', guardRepeatedActivation),
+      () => backButtonEl.removeEventListener('click', onBackClick),
+    );
 
-    libraryControlsEl.append(savedCitiesFieldEl, createCityFormEl, raceCityButtonEl);
+    const navigationEl = document.createElement('div');
+    navigationEl.className = 'city-builder-navigation';
+    navigationEl.append(raceCityButtonEl, backButtonEl);
+    libraryControlsEl.append(savedCitiesFieldEl, createCityFormEl, navigationEl);
     headerEl.append(identityEl, libraryControlsEl);
 
     // 2. Docked Material Side Sheet (Palette + Status / Error Feedback)
@@ -956,9 +980,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         syncHeaderAndLibraryControls();
         syncRecoveryButtons();
         syncStageTool(handle);
-        if (library !== null) {
-          clearAppError();
-        }
         if (request.readyStatus !== undefined) {
           setStatus(request.readyStatus);
         } else if (wasFailedOrRecovering) {
@@ -984,7 +1005,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         stageHandle.getState() !== 'ready' ||
         wasStageUnavailable;
 
-      activeCity = nextCity;
+      setOpenedCity(nextCity);
       clearAppError();
       syncHeaderAndLibraryControls();
 
@@ -1164,10 +1185,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
             activeCity = canonical;
           } else {
             const cities = library.list();
-            activeCity =
-              cities.find((entry) => entry.id === STARTER_CITY_ID) ??
-              cities[0] ??
-              createStarterCity();
+            setOpenedCity(
+              cities.find((entry) => entry.id === STARTER_CITY_ID) ?? cities[0] ?? createStarterCity(),
+            );
           }
         } catch (cause) {
           transitionToStorageUnavailable(cause);
@@ -1263,7 +1283,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           switchedTargetCity ||
           !areCityDefinitionsEqual(activeCity, targetCity);
 
-        activeCity = targetCity;
+        setOpenedCity(targetCity);
         syncHeaderAndLibraryControls(cities);
         syncRecoveryButtons();
 
@@ -1334,10 +1354,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       showAppError(
         `Could not load saved cities from browser storage: ${initialStorageError} Existing saved data was not modified.`,
       );
+    } else if (missingReturnCity && returnCity) {
+      showAppError(`“${returnCity.name}” is no longer available in saved cities. Opened “${activeCity!.name}” instead.`);
     }
     setStatus(buildDefaultStatusForCurrentState());
 
-    return mountStageForActiveCity();
+    const handle = mountStageForActiveCity();
+    (returnCity && !missingReturnCity ? raceCityButtonEl : cityTitleEl).focus();
+    return handle;
   }
 
   function teardownBuilder(): void {
@@ -1354,6 +1378,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     stageUpdateFailed = false;
     selectedTool = null;
     selectedRotation = DEFAULT_BLOCK_ROTATION;
+    activeCity = null;
+    library = null;
+  }
+
+  function showEntry(focusButton: HTMLButtonElement): void {
+    hideEntryAlert();
+    currentView = 'entry';
+    appEl.dataset.view = 'entry';
+    appEl.replaceChildren(entryEl);
+    focusButton.focus();
   }
 
   function readRaceCity(id: string): CityDefinition {
@@ -1369,11 +1403,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   async function startRace(
     origin: RaceOrigin,
     cityId: string,
+    mode: RaceMode,
     button: HTMLButtonElement,
+    launchControls: readonly HTMLButtonElement[],
     reportError: (message: string) => void,
   ): Promise<void> {
-    if (disposed || currentView !== origin || button.disabled) return;
-    button.disabled = true;
+    if (disposed || currentView !== origin || raceStarting) return;
+    raceStarting = true;
+    const hadFocus = document.activeElement === button;
+    for (const control of launchControls) control.disabled = true;
     try {
       readRaceCity(cityId);
       const { mountMode2 } = await import('./mode2/mountMode2.js');
@@ -1382,16 +1420,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const city = readRaceCity(cityId);
       mode2Handle = mountMode2(appEl, city, {
         assetBaseUrl: options.assetBaseUrl,
+        mode,
+        storage: mode === 'time-trial' ? storage : undefined,
         onLeave: () => {
           mode2Handle = null;
           if (disposed) return;
           if (origin === 'city-builder') {
             openCityBuilder(city);
           } else {
-            currentView = 'entry';
-            appEl.dataset.view = 'entry';
-            appEl.replaceChildren(entryEl);
-            twoPlayerButtonEl.focus();
+            showEntry(button);
           }
         },
       });
@@ -1401,33 +1438,32 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     } catch (cause) {
       if (!disposed && currentView === origin) reportError(`Cannot start race: ${formatErrorMessage(cause)}`);
     } finally {
-      button.disabled = false;
+      raceStarting = false;
+      for (const control of launchControls) control.disabled = false;
+      if (hadFocus && !disposed && currentView === origin && document.activeElement === document.body) {
+        button.focus();
+      }
     }
   }
 
-  const onOnePlayerClick = (): void => {
-    if (disposed || currentView !== 'entry') return;
+  const entryButtons = [onePlayerButtonEl, twoPlayerButtonEl, openButtonEl];
+  function launchFromEntry(mode: RaceMode, cityId: string, button: HTMLButtonElement): void {
+    if (disposed || currentView !== 'entry' || raceStarting) return;
     hideEntryAlert();
-    entryNoticeEl.textContent =
-      'Time Trial is coming soon — race in 2 Player or build a course in City Builder.';
-    entryNoticeEl.hidden = false;
-    onePlayerButtonEl.setAttribute('aria-describedby', entryNoticeId);
-  };
-  const onTwoPlayerClick = (): void => {
-    if (disposed || currentView !== 'entry') return;
-    hideEntryNotice();
-    hideEntryAlert();
-    void startRace('entry', STARTER_CITY_ID, twoPlayerButtonEl, (message) => {
+    void startRace('entry', cityId, mode, button, entryButtons, (message) => {
       entryAlertEl.textContent = message;
       entryAlertEl.hidden = false;
     });
-  };
+  }
+  const onOnePlayerClick = (): void => launchFromEntry('time-trial', lastOpenedCityId, onePlayerButtonEl);
+  const onTwoPlayerClick = (): void => launchFromEntry('split-screen', STARTER_CITY_ID, twoPlayerButtonEl);
   const onOpenClick = (): void => {
-    if (!disposed && currentView === 'entry') openCityBuilder();
+    if (!disposed && !raceStarting && currentView === 'entry') openCityBuilder();
   };
   onePlayerButtonEl.addEventListener('click', onOnePlayerClick);
   twoPlayerButtonEl.addEventListener('click', onTwoPlayerClick);
   openButtonEl.addEventListener('click', onOpenClick);
+  for (const button of entryButtons) button.addEventListener('keydown', guardRepeatedActivation);
 
   function dispose(): void {
     if (disposed) return;
@@ -1435,6 +1471,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     onePlayerButtonEl.removeEventListener('click', onOnePlayerClick);
     twoPlayerButtonEl.removeEventListener('click', onTwoPlayerClick);
     openButtonEl.removeEventListener('click', onOpenClick);
+    for (const button of entryButtons) button.removeEventListener('keydown', guardRepeatedActivation);
     teardownBuilder();
     mode2Handle?.dispose();
     mode2Handle = null;

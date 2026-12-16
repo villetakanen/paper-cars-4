@@ -1,0 +1,247 @@
+import {
+  getBlockWorldTransform,
+  rotateLocalPointXZ,
+  type GridBounds,
+  type PlacedRoadBlock,
+  type RoadBlockPieceDefinition,
+} from '../city/index.js';
+import { CAR_ARCHETYPES, type CarId } from './cars.js';
+
+export interface Footprint {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+export interface CollisionField {
+  readonly board: Footprint;
+  readonly obstacles: ReadonlyMap<string, Footprint>;
+}
+
+export interface CarBody {
+  readonly archetype: CarId;
+  x: number;
+  z: number;
+  heading: number;
+  velocityX: number;
+  velocityZ: number;
+}
+
+interface Axis { readonly x: number; readonly z: number }
+interface Box {
+  readonly x: number;
+  readonly z: number;
+  readonly across: Axis;
+  readonly along: Axis;
+  readonly halfWidth: number;
+  readonly halfLength: number;
+}
+interface Contact { readonly normal: Axis; readonly depth: number }
+
+const X: Axis = { x: 1, z: 0 };
+const Z: Axis = { x: 0, z: 1 };
+const EPSILON = 1e-10;
+const SKIN = 1e-8;
+
+export function boardFootprint(bounds: GridBounds, cellSize: number): Footprint {
+  return {
+    minX: (bounds.minX - 0.5) * cellSize, maxX: (bounds.maxX + 0.5) * cellSize,
+    minZ: (bounds.minZ - 0.5) * cellSize, maxZ: (bounds.maxZ + 0.5) * cellSize,
+  };
+}
+
+export function placedFootprint(block: PlacedRoadBlock, piece: RoadBlockPieceDefinition, cellSize: number): Footprint {
+  // Match rendering's XZ placement and yaw, including local bounds not centered at the origin.
+  // Catalog rotations are quarter turns, so an AABB of the transformed corners is exact.
+  const { position, scale } = getBlockWorldTransform(block, cellSize);
+  const corners = [piece.bounds.min[0], piece.bounds.max[0]].flatMap((x) =>
+    [piece.bounds.min[2], piece.bounds.max[2]].map((z) =>
+      rotateLocalPointXZ({ x: x * scale, z: z * scale }, block.rotation)));
+  return {
+    minX: position.x + Math.min(...corners.map((p) => p.x)),
+    maxX: position.x + Math.max(...corners.map((p) => p.x)),
+    minZ: position.z + Math.min(...corners.map((p) => p.z)),
+    maxZ: position.z + Math.max(...corners.map((p) => p.z)),
+  };
+}
+
+function carBox(car: CarBody): Box {
+  const cos = Math.cos(car.heading);
+  const sin = Math.sin(car.heading);
+  const { width, length } = CAR_ARCHETYPES[car.archetype];
+  return { x: car.x, z: car.z, across: { x: cos, z: sin }, along: { x: -sin, z: cos },
+    halfWidth: width / 2, halfLength: length / 2 };
+}
+
+function staticBox({ minX, maxX, minZ, maxZ }: Footprint): Box {
+  return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, across: X, along: Z,
+    halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2 };
+}
+
+function radiusOn(box: Box, axis: Axis): number {
+  return Math.abs(box.across.x * axis.x + box.across.z * axis.z) * box.halfWidth
+    + Math.abs(box.along.x * axis.x + box.along.z * axis.z) * box.halfLength;
+}
+
+/** SAT: shallowest separating translation, pointing away from b toward a. */
+function boxContact(a: Box, b: Box): Contact | undefined {
+  let result: Contact | undefined;
+  for (const axis of [b.across, b.along, a.across, a.along]) {
+    const offset = (a.x - b.x) * axis.x + (a.z - b.z) * axis.z;
+    const depth = radiusOn(a, axis) + radiusOn(b, axis) - Math.abs(offset);
+    if (depth <= EPSILON) return undefined;
+    if (!result || depth < result.depth - EPSILON) {
+      result = { normal: offset < 0 ? { x: -axis.x, z: -axis.z } : axis, depth };
+    }
+  }
+  return result;
+}
+
+function* staticContacts(field: CollisionField, car: CarBody): Generator<Contact> {
+  let box = carBox(car);
+  const rx = radiusOn(box, X);
+  const rz = radiusOn(box, Z);
+  const { minX, maxX, minZ, maxZ } = field.board;
+  if (box.x - rx < minX - EPSILON) yield { normal: X, depth: minX - (box.x - rx) };
+  if (box.x + rx > maxX + EPSILON) yield { normal: { x: -1, z: 0 }, depth: box.x + rx - maxX };
+  if (box.z - rz < minZ - EPSILON) yield { normal: Z, depth: minZ - (box.z - rz) };
+  if (box.z + rz > maxZ + EPSILON) yield { normal: { x: 0, z: -1 }, depth: box.z + rz - maxZ };
+
+  for (const footprint of field.obstacles.values()) {
+    // Projection of an earlier contact may have moved the car into another footprint.
+    if (box.x !== car.x || box.z !== car.z) box = { ...box, x: car.x, z: car.z };
+    if (box.x + rx <= footprint.minX || box.x - rx >= footprint.maxX
+      || box.z + rz <= footprint.minZ || box.z - rz >= footprint.maxZ) continue;
+    const contact = boxContact(box, staticBox(footprint));
+    if (contact) yield contact;
+  }
+}
+
+function restitution(closingSpeed: number): number {
+  // Don't chatter under gentle or sustained pressure; attenuate only the normal component.
+  return closingSpeed > 0.18 ? 0.2 : 0;
+}
+
+function resolveStatic(car: CarBody, { normal, depth }: Contact): void {
+  car.x += normal.x * (depth + SKIN);
+  car.z += normal.z * (depth + SKIN);
+  const closingSpeed = -(car.velocityX * normal.x + car.velocityZ * normal.z);
+  if (closingSpeed <= 0) return;
+  const impulse = closingSpeed * (1 + restitution(closingSpeed));
+  car.velocityX += impulse * normal.x;
+  car.velocityZ += impulse * normal.z;
+}
+
+function resolvePair(a: CarBody, b: CarBody, { normal, depth }: Contact): void {
+  const invA = 1 / CAR_ARCHETYPES[a.archetype].mass;
+  const invB = 1 / CAR_ARCHETYPES[b.archetype].mass;
+  const weight = invA / (invA + invB);
+  const correction = depth + SKIN;
+  a.x += normal.x * correction * weight;
+  a.z += normal.z * correction * weight;
+  b.x -= normal.x * correction * (1 - weight);
+  b.z -= normal.z * correction * (1 - weight);
+  const closingSpeed = -((a.velocityX - b.velocityX) * normal.x + (a.velocityZ - b.velocityZ) * normal.z);
+  if (closingSpeed <= 0) return;
+  const impulse = closingSpeed * (1 + restitution(closingSpeed));
+  a.velocityX += impulse * weight * normal.x;
+  a.velocityZ += impulse * weight * normal.z;
+  b.velocityX -= impulse * (1 - weight) * normal.x;
+  b.velocityZ -= impulse * (1 - weight) * normal.z;
+}
+
+type Bodies = readonly [CarBody, CarBody?];
+const BODY_INDICES = [0, 1] as const;
+
+function solve(field: CollisionField, cars: Bodies) {
+  const [a, b] = cars;
+  // Check the proposed poses too: static projection could move the bodies apart before
+  // the first pair resolution, but those proposals aren't safe to roll back independently.
+  let pairTouched = Boolean(b && boxContact(carBox(a), carBox(b)));
+  for (let iteration = 0; iteration < 24; iteration += 1) {
+    let contacted = false;
+    for (const car of cars) {
+      if (!car) continue;
+      for (const contact of staticContacts(field, car)) {
+        resolveStatic(car, contact);
+        contacted = true;
+      }
+    }
+    const pair = b && boxContact(carBox(a), carBox(b));
+    if (b && pair) {
+      resolvePair(a, b, pair);
+      contacted = true;
+      pairTouched = true;
+    }
+    if (!contacted) return undefined;
+  }
+  const blocked = [
+    !staticContacts(field, a).next().done,
+    Boolean(b && !staticContacts(field, b).next().done),
+  ] as const;
+  if (blocked.some(Boolean) || (b && boxContact(carBox(a), carBox(b)))) return { blocked, pairTouched };
+  return undefined;
+}
+
+/** Certify separation for the whole accepted motion against a car that stays put. */
+function clearsParkedCar(from: CarBody, to: CarBody, parked: CarBody): boolean {
+  const start = carBox(from);
+  const fixed = carBox(parked);
+  // Any corner's projection can grow by at most its distance from the center times
+  // the angle turned. Use a single separating axis for the entire pose sweep.
+  const turnPadding = Math.hypot(start.halfWidth, start.halfLength) * Math.abs(to.heading - from.heading);
+  return [start.across, start.along, fixed.across, fixed.along].some((axis) => {
+    const first = (from.x - parked.x) * axis.x + (from.z - parked.z) * axis.z;
+    const last = (to.x - parked.x) * axis.x + (to.z - parked.z) * axis.z;
+    const clearance = radiusOn(start, axis) + radiusOn(fixed, axis) + turnPadding;
+    return Math.min(first, last) >= clearance - EPSILON || Math.max(first, last) <= -clearance + EPSILON;
+  });
+}
+
+/** Solve competing static and two-car contacts before committing the new poses. */
+export function resolveContacts(
+  field: CollisionField, cars: Bodies, previous: Bodies, driveWithoutTurn: (player: 0 | 1) => CarBody,
+): void {
+  const proposed = cars.map((car) => car && { ...car });
+  const initialFailure = solve(field, cars);
+  if (!initialFailure) return;
+  let failure = initialFailure;
+  let pairTouched = initialFailure.pairTouched;
+
+  // Competing contacts can leave no room for the new heading (e.g. between two trees).
+  // Reintegrate translation at the last valid heading and solve again from fresh proposals.
+  const retry = BODY_INDICES.map((player) => {
+    const car = proposed[player];
+    const old = previous[player];
+    return car && old && car.heading !== old.heading && (initialFailure.pairTouched || initialFailure.blocked[player]);
+  });
+  if (retry.some(Boolean)) {
+    for (const player of BODY_INDICES) {
+      const car = cars[player];
+      if (car) Object.assign(car, retry[player] ? driveWithoutTurn(player) : proposed[player]);
+    }
+    const retryFailure = solve(field, cars);
+    if (!retryFailure) return;
+    failure = retryFailure;
+    pairTouched ||= retryFailure.pairTouched;
+  }
+
+  // Retain a clear car's motion only when there was no pair contact and that motion
+  // also clears the other car's restored pose. Otherwise roll the pair back together.
+  let keep: 0 | 1 | undefined;
+  if (!pairTouched && failure.blocked[0] !== failure.blocked[1]) {
+    const clear = failure.blocked[0] ? 1 : 0;
+    const parked = previous[clear === 0 ? 1 : 0];
+    const from = previous[clear];
+    const to = cars[clear];
+    if (parked && from && to && clearsParkedCar(from, to, parked)) keep = clear;
+  }
+  for (const player of BODY_INDICES) {
+    if (player === keep) continue;
+    const car = cars[player];
+    const old = previous[player];
+    // Keep the constrained velocities so the cars can slide or steer out next tick.
+    if (car && old) Object.assign(car, { x: old.x, z: old.z, heading: old.heading });
+  }
+}

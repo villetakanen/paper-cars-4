@@ -1,0 +1,34 @@
+export const CAR_IDS = ['sports', 'family', 'jeep'] as const;
+export type CarId = typeof CAR_IDS[number];
+
+interface CarArchetype {
+  readonly name: string;
+  readonly description: string;
+  /** Full body dimensions in world units, shared by collision and presentation. */
+  readonly width: number;
+  readonly length: number;
+  readonly topSpeed: number;
+  readonly acceleration: number;
+  readonly steering: number;
+  readonly grip: number;
+  readonly driftGrip: number;
+  readonly mass: number;
+}
+
+export const CAR_ARCHETYPES: Readonly<Record<CarId, CarArchetype>> = {
+  sports: {
+    name: 'Sports Car', description: 'Fast and agile, with loose drifts.',
+    width: 0.18, length: 0.30,
+    topSpeed: 2.85, acceleration: 3.25, steering: 2.65, grip: 7, driftGrip: 1.6, mass: 0.8,
+  },
+  family: {
+    name: 'Family Car', description: 'Balanced speed and predictable grip.',
+    width: 0.185, length: 0.28,
+    topSpeed: 2.5, acceleration: 2.85, steering: 2.4, grip: 12, driftGrip: 3.2, mass: 1,
+  },
+  jeep: {
+    name: 'Jeep', description: 'Sturdy and grippy through tight corners.',
+    width: 0.21, length: 0.29,
+    topSpeed: 2.25, acceleration: 2.5, steering: 2.8, grip: 19, driftGrip: 6, mass: 1.3,
+  },
+};

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-15T15:05:00Z"
+  at: "2026-12-15T19:55:03Z"
 verified: []
 ---
 
@@ -17,11 +17,11 @@ Players can switch into City builder to create a new city or open and edit a sav
 
 The launch view uses a dark translucent UI shell and stacks three primary actions in order—**1 Player**, **2 Player**, and **City Builder**:
 
-- **1 Player** displays an inline notice that Time Trial is coming while keeping the launch menu usable, without raising errors or creating or modifying saved data regardless of profile.
+- **1 Player** opens [Time Trial](../mode-2/spec.md) on the last city opened in City Builder during the current app session, or the current starter city entry on a fresh launch. It uses the current saved snapshot, including saved edits.
 - **2 Player** starts a race on the current starter city entry, including saved edits, without creating a save on a clean profile.
 - **City Builder** opens the current starter city entry, including saved edits, for editing without creating a save on a clean profile.
 
-**Race this city** uses the saved snapshot of the city open in City Builder. Both race actions (**2 Player** and **Race this city**) use the existing grid and marker prerequisites. An unavailable or unready city does not start a race, select another city, or change saved data; the current view explains why. Leaving a race returns to the view it started from, with the same city reopened when leaving back to City Builder.
+**Race this city** uses the saved snapshot of the city open in City Builder. All three race actions use the existing grid and marker prerequisites. An unavailable or unready city does not start a race, select another city, or change saved cities; the current view explains why. City Builder can return to the launch menu without discarding the active city for Time Trial. Leaving a race or cancelling car selection returns to the view it started from, with the same city reopened when returning to City Builder.
 
 City builder (Mode 1) composes five child capabilities:
 
@@ -53,11 +53,21 @@ Feature: City builder
     When the player leaves the race and chooses City Builder
     Then the same starter city opens for editing without creating a save
 
-  Scenario: Select 1 Player before Time Trial is available
-    Given the launch view is open with or without saved city data
-    When the player chooses 1 Player on the launch view
-    Then an inline notice states that Time Trial is coming
-    And the launch menu remains usable with no errors and no saved data is created or modified
+  Scenario: Start Time Trial on a fresh launch
+    Given the game has no saved city data and no city has been opened in City Builder
+    When the player chooses 1 Player and selects a car
+    Then a solo race starts on the preloaded starter city without creating a city save
+
+  Scenario: Open Time Trial on the last city opened in City Builder
+    Given the player opens a different race-ready saved city in City Builder and returns to the launch menu
+    When the player chooses 1 Player and selects a car
+    Then the solo race uses that city's saved layout and markers
+
+  Scenario: Do not substitute a different city for an unready Time Trial course
+    Given the player opens an unready city in City Builder and returns to the launch menu
+    When the player chooses 1 Player
+    Then the launch menu explains why that city cannot be raced
+    And no race starts and saved cities are unchanged
 
   Scenario: Hand off a race-ready city to Mode 2 racing
     Given a player has built or edited a race-ready city with modular road blocks, a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot

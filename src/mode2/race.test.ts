@@ -10,7 +10,11 @@ import {
   placeCityBlock,
   type CityDefinition,
 } from '../city/index.js';
-import { createRaceState, prepareRaceCourse, stepRace, type DriveInput, type RaceState } from './race.js';
+import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
+import {
+  createRaceState, MAX_FRAME_SECONDS, prepareRaceCourse, stepRace,
+  type DriveInput, type RaceCar, type RaceCourse, type RaceState,
+} from './race.js';
 
 const idle: DriveInput = { accelerate: false, brake: false, left: false, right: false };
 const forward = { ...idle, accelerate: true };
@@ -41,7 +45,7 @@ test('takes an independent snapshot of the supplied city and refuses drafts', ()
 
 test('scores entries per player in course order and only finishes on re-entering Start / Finish', () => {
   const course = prepareRaceCourse(city);
-  let race = createRaceState(course);
+  let race: RaceState = createRaceState(course);
   function driveUntil(input: DriveInput, done: (state: RaceState) => boolean): void {
     for (let i = 0; i < 400 && !done(race); i += 1) {
       race = stepRace(course, race, [input, idle], 1 / 60);
@@ -57,7 +61,7 @@ test('scores entries per player in course order and only finishes on re-entering
 
   driveUntil(forward, (state) => state.cars[0].checkpointsCleared === 1);
   driveUntil(reverse, (state) => state.cars[0].checkpointsCleared === 2);
-  expect(race.cars[1].checkpointsCleared).toBe(0);
+  expect(race.cars[1]?.checkpointsCleared).toBe(0);
   expect(race.winner).toBeNull();
   driveUntil(reverse, (state) => state.winner === 0);
   expect(stepRace(course, race, [forward, forward], 0.1)).toBe(race);
@@ -70,11 +74,11 @@ test('cars can cross gaps between road tiles without adding a readiness restrict
     blocks: [...city.blocks.filter(({ z }) => z >= 0), { ...gap, pieceId: 'pavement-road', rotation: 0 }],
     markers: { ...city.markers, routeCheckpoints: [gap] },
   });
-  let race = createRaceState(course);
+  let race: RaceState = createRaceState(course);
   for (let i = 0; i < 120; i += 1) {
     race = stepRace(course, race, [forward, forward], 1 / 60);
   }
-  expect(race.cars.map((car) => car.checkpointsCleared)).toEqual([1, 1]);
+  expect(race.cars.map((car) => car?.checkpointsCleared)).toEqual([1, 1]);
   expect(race.winner).toBeNull();
 });
 
@@ -129,7 +133,7 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
     const blockedCourse = prepareRaceCourse(blockedCity);
     expect(blockedCourse.obstacles.has('8,-1')).toBe(true);
 
-    let blockedRace = createRaceState(blockedCourse);
+    let blockedRace: RaceState = createRaceState(blockedCourse);
     for (let i = 0; i < 120; i += 1) {
       blockedRace = stepRace(blockedCourse, blockedRace, [forward, forward], 1 / 60);
     }
@@ -140,11 +144,11 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
   const lawnCity = placeCityBlock(baseCourseCity, 'terrain-grass', { x: 8, z: -1 }, 90)!;
   const lawnCourse = prepareRaceCourse(lawnCity);
   expect(lawnCourse.obstacles.has('8,-1')).toBe(false);
-  let lawnRace = createRaceState(lawnCourse);
+  let lawnRace: RaceState = createRaceState(lawnCourse);
   for (let i = 0; i < 120; i += 1) {
     lawnRace = stepRace(lawnCourse, lawnRace, [forward, forward], 1 / 60);
   }
-  expect(lawnRace.cars.map((car) => car.checkpointsCleared)).toEqual([1, 1]);
+  expect(lawnRace.cars.map((car) => car?.checkpointsCleared)).toEqual([1, 1]);
 
   const erasedCity = eraseCityBlock(
     placeCityBlock(baseCourseCity, 'building-type-a', { x: 8, z: -1 }, 270)!,
@@ -158,4 +162,328 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
   expect(() => prepareRaceCourse(invalidatedByReplace)).toThrow(/route checkpoint/);
   const invalidatedByErase = eraseCityBlock(baseCourseCity, { x: 8, z: 0 })!;
   expect(() => prepareRaceCourse(invalidatedByErase)).toThrow(/Start \/ Finish/);
+});
+
+const openCity: CityDefinition = {
+  ...city,
+  blocks: [
+    ...city.blocks,
+    ...[{ x: 2, z: -6 }, { x: 14, z: 6 }].map((coord) => ({
+      ...coord, pieceId: 'terrain-grass' as const, rotation: 0 as const,
+    })),
+  ],
+};
+
+function run(course: RaceCourse, state: RaceState, inputs: readonly DriveInput[], frames: number, dt = 1 / 120): RaceState {
+  for (let frame = 0; frame < frames; frame += 1) state = stepRace(course, state, inputs, dt);
+  return state;
+}
+
+function moving(car: RaceCar, x: number, z: number, heading: number, speed: number): RaceCar {
+  return { ...car, x, z, heading, speed, velocityX: speed * Math.sin(heading), velocityZ: -speed * Math.cos(heading) };
+}
+
+function extent(car: RaceCar, axis: 'x' | 'z'): number {
+  const { width, length } = CAR_ARCHETYPES[car.archetype];
+  const sin = Math.abs(Math.sin(car.heading));
+  const cos = Math.abs(Math.cos(car.heading));
+  return axis === 'x' ? (width * cos + length * sin) / 2 : (width * sin + length * cos) / 2;
+}
+
+test('shares distinct world dimensions and spawns every archetype pairing clear on the start tile', () => {
+  const course = prepareRaceCourse(city);
+  expect(CAR_IDS).toEqual(['sports', 'family', 'jeep']);
+  expect(createRaceState(course).cars.map((car) => car.archetype)).toEqual(['family', 'family']);
+  expect(CAR_IDS.map((id) => [CAR_ARCHETYPES[id].width, CAR_ARCHETYPES[id].length]))
+    .toEqual([[0.18, 0.30], [0.185, 0.28], [0.21, 0.29]]);
+  for (const first of CAR_IDS) {
+    const solo = createRaceState(course, [first]);
+    expect(solo.cars).toHaveLength(1);
+    expect(solo.cars[0]).toMatchObject({ ...course.start, archetype: first });
+    for (const second of CAR_IDS) {
+      const [a, b] = createRaceState(course, [first, second]).cars;
+      expect(a.x + extent(a, 'x')).toBeLessThan(b.x - extent(b, 'x'));
+      expect(a.x - extent(a, 'x')).toBeGreaterThan(course.board.minX);
+      expect(b.x + extent(b, 'x')).toBeLessThan(course.board.maxX);
+      expect([a.archetype, b.archetype]).toEqual([first, second]);
+    }
+  }
+});
+
+test('sports, family and jeep differ in acceleration, speed and handbrake slip', () => {
+  const course = prepareRaceCourse(openCity);
+  function speeds(id: CarId) {
+    const start = createRaceState(course, [id]);
+    const early = run(course, start, [forward], 30);
+    const settled = run(course, early, [forward], 115);
+    return [early.cars[0].speed, settled.cars[0].speed] as const;
+  }
+  const sports = speeds('sports');
+  const family = speeds('family');
+  const jeep = speeds('jeep');
+  for (const column of [0, 1] as const) {
+    expect(sports[column]).toBeGreaterThan(family[column]);
+    expect(family[column]).toBeGreaterThan(jeep[column]);
+  }
+  expect(sports[1]).toBeLessThan(3.2);
+  expect(sports[0] / 0.25).toBeLessThan(3.8);
+
+  function corner(id: CarId, handbrake: boolean) {
+    const straight = run(course, createRaceState(course, [id]), [forward], 84);
+    const { heading, velocityX, velocityZ } = run(course, straight,
+      [{ ...forward, right: true, handbrake }], 42).cars[0];
+    return { heading, slip: Math.abs(velocityX * Math.cos(heading) + velocityZ * Math.sin(heading)) };
+  }
+  const sportsDrift = corner('sports', true);
+  const familyDrift = corner('family', true);
+  const jeepDrift = corner('jeep', true);
+  expect(sportsDrift.slip).toBeGreaterThan(familyDrift.slip);
+  expect(familyDrift.slip).toBeGreaterThan(jeepDrift.slip);
+  expect(sportsDrift.slip).toBeGreaterThan(corner('sports', false).slip * 1.5);
+  expect(jeepDrift.heading).toBeGreaterThan(0.7);
+});
+
+test('fixed ticks produce the same driving and progress at 30 Hz and 144 Hz', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, ['sports']);
+  const inputs = [{ ...forward, right: true, handbrake: true }];
+  const low = run(course, start, inputs, 60, 1 / 30);
+  const high = run(course, start, inputs, 288, 1 / 144);
+  expect(high.cars).toEqual(low.cars);
+  expect(high.elapsedSeconds).toBeCloseTo(low.elapsedSeconds, 10);
+});
+
+test('quarter-turn footprints preserve unequal axes and an off-center catalog pivot', () => {
+  const tree = { x: 9, z: -1, pieceId: 'tree-detailed-fall' as const, rotation: 90 as const };
+  const footprint = prepareRaceCourse({ ...openCity, blocks: [...openCity.blocks, tree] }).obstacles.get('9,-1')!;
+  expect(footprint.minX).toBeCloseTo(9 - 0.3895, 10);
+  expect(footprint.maxX).toBeCloseTo(9 + 0.3721, 10);
+  expect(footprint.minZ).toBeCloseTo(-1 - 0.4325, 10);
+  expect(footprint.maxZ).toBeCloseTo(-1 + 0.4146, 10);
+});
+
+test('drives inside an obstacle cell outside its footprint, but hits when rotation brings the body into contact', () => {
+  function pass(rotation: 0 | 90) {
+    const course = prepareRaceCourse({ ...openCity, blocks: [...openCity.blocks.filter(({ x, z }) => x !== 8 || z !== -1),
+      { x: 8, z: -1, pieceId: 'tree-simple-fall', rotation }],
+      markers: { ...openCity.markers, routeCheckpoints: [{ x: 8, z: -2 }] } });
+    const start = createRaceState(course, ['sports']);
+    const car = moving(start.cars[0], 8.27, 0, 0, CAR_ARCHETYPES.sports.topSpeed);
+    return run(course, { ...start, cars: [car] }, [forward], 100).cars[0];
+  }
+  const clear = pass(0);
+  const blocked = pass(90);
+  expect(clear.z).toBeLessThan(-1.5);
+  expect(clear.checkpointsCleared).toBe(1);
+  expect(blocked.z).toBeGreaterThanOrEqual(-1 + 0.1773 + CAR_ARCHETYPES.sports.length / 2 - 1e-8);
+  expect(blocked.checkpointsCleared).toBe(0);
+});
+
+test('the covered underpass does not block travel through its cell', () => {
+  const course = prepareRaceCourse({ ...city, blocks: city.blocks.map((block) =>
+    block.z === -1 ? { ...block, pieceId: 'tunnel-open', rotation: 90 } : block) });
+  const result = run(course, createRaceState(course, ['jeep']), [forward], 160);
+  expect(result.cars[0].checkpointsCleared).toBe(1);
+});
+
+test('glancing contact slides along a building and does not pin the car to its face', () => {
+  const course = prepareRaceCourse({ ...openCity, blocks: [...openCity.blocks,
+    { x: 9, z: 0, pieceId: 'building-type-h', rotation: 0 }] });
+  let race = createRaceState(course, ['sports']);
+  race = { ...race, cars: [moving(race.cars[0], 8.15, 0.08, 3 * Math.PI / 4, CAR_ARCHETYPES.sports.topSpeed)] };
+  let slid = false;
+  for (let step = 0; step < 100; step += 1) {
+    race = stepRace(course, race, [forward], 1 / 120);
+    const car = race.cars[0];
+    if (car.z < 0.4) expect(car.x + extent(car, 'x')).toBeLessThanOrEqual(8.35 + 1e-8);
+    if (car.velocityX <= 0 && car.z < 0.4) {
+      expect(car.velocityZ).toBeGreaterThan(0.7);
+      slid = true;
+    }
+  }
+  expect(slid).toBe(true);
+  expect(race.cars[0].z).toBeGreaterThan(0.75);
+  expect(race.cars[0].x).toBeGreaterThan(8.6);
+});
+
+test('a fast direct board-edge impact rebounds lightly, stays contained, and can steer away', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, ['sports']);
+  const car = moving(start.cars[0], 8, course.board.minZ + 0.34, 0, CAR_ARCHETYPES.sports.topSpeed);
+  let race: RaceState = { ...start, cars: [car] };
+  let rebound = 0;
+  for (let i = 0; i < 80; i += 1) {
+    race = stepRace(course, race, [forward], 1 / 120);
+    const active = race.cars[0];
+    expect(active.z - extent(active, 'z')).toBeGreaterThanOrEqual(course.board.minZ - 1e-8);
+    rebound = Math.max(rebound, active.velocityZ);
+  }
+  expect(rebound).toBeGreaterThan(0.35);
+  expect(rebound).toBeLessThan(0.75);
+  const turning = run(course, race, [{ ...forward, right: true }], 260).cars[0];
+  expect(turning.z - extent(turning, 'z')).toBeGreaterThan(course.board.minZ + 0.25);
+});
+
+test('two cars closing head-on collide without crossing each other even on a capped frame', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, ['sports', 'jeep']);
+  let race: RaceState = { ...start, cars: [
+    moving(start.cars[0], 8.7, 0.36, 0, CAR_ARCHETYPES.sports.topSpeed),
+    moving(start.cars[1], 8.7, -0.36, Math.PI, CAR_ARCHETYPES.jeep.topSpeed),
+  ] };
+  race = stepRace(course, race, [forward, forward], 2);
+  const [a, b] = race.cars;
+  expect(b).toBeDefined();
+  expect(a.z - extent(a, 'z')).toBeGreaterThanOrEqual(b!.z + extent(b!, 'z') - 1e-8);
+  expect(a.velocityZ).toBeGreaterThan(0.3);
+  expect(b!.velocityZ).toBeLessThanOrEqual(0.15);
+  race = run(course, race, [forward, forward], 120);
+  expect(race.cars[0].z).toBeGreaterThan(race.cars[1]!.z);
+});
+
+test('a car pressed against the board by another car can drive away along the edge', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course);
+  const edge = course.board.maxZ;
+  let race: RaceState = { ...start, cars: [
+    moving(start.cars[0], 8.7, edge - 0.6, Math.PI, 2.5),
+    moving(start.cars[1], 8.7, edge - CAR_ARCHETYPES.family.width / 2, Math.PI / 2, 0),
+  ] };
+  for (let frame = 0; frame < 180; frame += 1) {
+    race = stepRace(course, race, [forward, frame < 80 ? idle : forward], 1 / 120);
+    const [a, b] = race.cars;
+    for (const car of [a, b!]) expect(car.z + extent(car, 'z')).toBeLessThanOrEqual(edge + 1e-8);
+    const separated = Math.abs(a.x - b!.x) >= extent(a, 'x') + extent(b!, 'x') - 1e-8
+      || Math.abs(a.z - b!.z) >= extent(a, 'z') + extent(b!, 'z') - 1e-8;
+    expect(separated).toBe(true);
+  }
+  expect(race.cars[1]!.x).toBeGreaterThan(9.6);
+});
+
+test('a Jeep pinched between two trees can retry driving without stopping an uninvolved car', () => {
+  const startFinish = { x: 0, z: 0 };
+  const checkpoint = { x: 0, z: 4 };
+  const repair = { x: 2, z: -4 };
+  const course = prepareRaceCourse({
+    ...city,
+    blocks: [
+      ...[startFinish, checkpoint, repair].map((coord) => ({
+        ...coord, pieceId: 'pavement-road' as const, rotation: 0 as const,
+      })),
+      ...[0, 1].map((x) => ({ x, z: 1, pieceId: 'tree-fat-fall' as const, rotation: 0 as const })),
+    ],
+    markers: { startFinish, routeCheckpoints: [checkpoint], repairSlots: [repair] },
+  });
+  const start = createRaceState(course, ['jeep', 'sports']);
+  const jeep = moving(start.cars[0], 0.5, 1, 0.12, 2.23);
+  const sports = moving(start.cars[1], 2, 0, 0, 1);
+  let race: RaceState = { ...start, cars: [jeep, sports] };
+  let solo: RaceState = { ...start, cars: [sports] };
+  for (let tick = 0; tick < 120; tick += 1) {
+    race = stepRace(course, race, [{ ...forward, right: true }, forward], 1 / 120);
+    solo = stepRace(course, solo, [forward], 1 / 120);
+    expect(race.cars[1]).toEqual(solo.cars[0]);
+    for (const car of race.cars) {
+      if (!car) continue;
+      expect(car.x - extent(car, 'x')).toBeGreaterThanOrEqual(course.board.minX - 1e-8);
+      expect(car.x + extent(car, 'x')).toBeLessThanOrEqual(course.board.maxX + 1e-8);
+      expect(car.z - extent(car, 'z')).toBeGreaterThanOrEqual(course.board.minZ - 1e-8);
+      expect(car.z + extent(car, 'z')).toBeLessThanOrEqual(course.board.maxZ + 1e-8);
+      for (const tree of course.obstacles.values()) {
+        const { width, length } = CAR_ARCHETYPES[car.archetype];
+        const cos = Math.cos(car.heading);
+        const sin = Math.sin(car.heading);
+        const dx = car.x - (tree.minX + tree.maxX) / 2;
+        const dz = car.z - (tree.minZ + tree.maxZ) / 2;
+        const rx = (tree.maxX - tree.minX) / 2;
+        const rz = (tree.maxZ - tree.minZ) / 2;
+        const separated = Math.abs(dx) >= rx + extent(car, 'x') - 1e-8
+          || Math.abs(dz) >= rz + extent(car, 'z') - 1e-8
+          || Math.abs(dx * cos + dz * sin) >= width / 2 + rx * Math.abs(cos) + rz * Math.abs(sin) - 1e-8
+          || Math.abs(-dx * sin + dz * cos) >= length / 2 + rx * Math.abs(sin) + rz * Math.abs(cos) - 1e-8;
+        expect(separated).toBe(true);
+      }
+    }
+  }
+  expect(race.cars[0].z).toBeLessThan(0.5);
+  expect(race.cars[1]!.z).toBeLessThan(-2);
+});
+
+test('partial rollback keeps only motion that clears the stalled car’s restored pose', () => {
+  const base = prepareRaceCourse(openCity);
+  const edge = base.board.minX;
+  // The slot beside the obstacle is 0.005 narrower than the Jeep. On entry the
+  // solver alternates sideways corrections against the obstacle and board edge.
+  const course: RaceCourse = { ...base, obstacles: new Map([
+    ['slot wall', { minX: edge + 0.205, maxX: edge + 0.8, minZ: -1, maxZ: 0 }],
+  ]) };
+  const start = createRaceState(course, ['jeep', 'sports']);
+  const jeep = moving(start.cars[0], edge + 0.105, 0.146, 0, 2.23);
+  const following = moving(start.cars[1], jeep.x, 0.443, 0, 1.5);
+  const distant = { ...following, x: edge + 2 };
+  const coupled = stepRace(course, { ...start, cars: [jeep, following] }, [forward, forward], 1 / 120);
+  const independent = stepRace(course, { ...start, cars: [jeep, distant] }, [forward, forward], 1 / 120);
+  expect(coupled.cars[0]).toMatchObject({ x: jeep.x, z: jeep.z, heading: jeep.heading });
+  expect(independent.cars[0]).toMatchObject({ x: jeep.x, z: jeep.z, heading: jeep.heading });
+  // The follower's proposed pose would clear the Jeep's proposed pose, but not
+  // the restored Jeep. Do not mix those two poses even if no pair impulse ran.
+  expect(coupled.cars[1]!.z - extent(following, 'z')).toBeGreaterThanOrEqual(jeep.z + extent(jeep, 'z'));
+  expect(independent.cars[1]!.z).toBeLessThan(distant.z);
+});
+
+test('split-screen keeps Player 1 priority for a same-tick finish, otherwise the first finisher wins', () => {
+  const course = prepareRaceCourse(city);
+  const start = createRaceState(course);
+  const [a, b] = start.cars.map((car) => ({
+    ...moving(car, car.x, -0.506, 0, -1.2), checkpointsCleared: course.checkpoints.length,
+  }));
+  const tied = stepRace(course, { ...start, cars: [a!, b!] }, [reverse, reverse], 1 / 120);
+  expect(tied.winner).toBe(0);
+  const secondFirst = stepRace(course, { ...start, cars: [start.cars[0], b!] }, [idle, reverse], 1 / 120);
+  expect(secondFirst.winner).toBe(1);
+  expect(secondFirst.finishSeconds).toBeNull();
+});
+
+test('marker entry uses the center, not the nose of the vehicle', () => {
+  const course = prepareRaceCourse(city);
+  const start = createRaceState(course, ['sports']);
+  const approaching = moving(start.cars[0], 8, -1.42, 0, 1);
+  const race = stepRace(course, { ...start, cars: [approaching] }, [forward], 1 / 120);
+  expect(race.cars[0].z - extent(race.cars[0], 'z')).toBeLessThan(-1.5);
+  expect(race.cars[0].z).toBeGreaterThan(-1.5);
+  expect(race.cars[0].checkpointsCleared).toBe(0);
+  expect(run(course, race, [forward], 18).cars[0].checkpointsCleared).toBe(1);
+});
+
+test('Time Trial counts raw idle and hitch time, clears ordered checkpoints, and freezes the result', () => {
+  const course = prepareRaceCourse(city);
+  const start = createRaceState(course, ['family']);
+  for (const dt of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(stepRace(course, start, [], dt)).toBe(start);
+  }
+  const wait = stepRace(course, start, [], 0.001);
+  expect(wait.elapsedSeconds).toBe(0.001);
+  expect(wait.finishSeconds).toBeNull();
+  expect(wait.cars).toEqual(start.cars);
+  let race = stepRace(course, wait, [forward], 3);
+  expect(race.elapsedSeconds).toBeCloseTo(3.001, 10);
+  expect(race.cars).toEqual(stepRace(course, wait, [forward], MAX_FRAME_SECONDS).cars);
+  function until(input: DriveInput, done: (state: RaceState) => boolean) {
+    for (let frame = 0; frame < 360 && !done(race); frame += 1) race = stepRace(course, race, [input], 1 / 60);
+    expect(done(race)).toBe(true);
+  }
+  // The nearer marker is second in this city; crossing it on the outward leg doesn't score it.
+  until(forward, (state) => state.cars[0].z < -0.75);
+  expect(race.cars[0].checkpointsCleared).toBe(0);
+  until(forward, (state) => state.cars[0].checkpointsCleared === 1);
+  until(reverse, (state) => state.cars[0].checkpointsCleared === 2);
+  expect(race.finishSeconds).toBeNull();
+  until(reverse, (state) => state.cars[0].z > -0.56);
+  const beforeFinish = race.elapsedSeconds;
+  race = stepRace(course, race, [reverse], 2);
+  expect(race.finishSeconds).toBeGreaterThan(beforeFinish + 1.9);
+  expect(race.finishSeconds).toBeLessThanOrEqual(beforeFinish + 2);
+  expect(race.elapsedSeconds).toBe(race.finishSeconds);
+  expect(race.winner).toBeNull();
+  expect(stepRace(course, race, [forward], 3)).toBe(race);
 });

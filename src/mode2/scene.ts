@@ -27,30 +27,9 @@ import {
 } from '../stage/pieceRendering.js';
 import type { RaceCourse } from './race.js';
 
-export const CAR_COLORS = [0xe84535, 0x3067da] as const;
+export { createCarModel } from './carModel.js';
 
-export function createCarModel(color: number): THREE.Group {
-  const car = new THREE.Group();
-  const body = new THREE.MeshStandardMaterial({ color, roughness: 0.82 });
-  const window = new THREE.MeshStandardMaterial({ color: 0xe9f1ef, roughness: 0.5 });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x25231f, roughness: 0.88 });
-  const wheels = new THREE.CylinderGeometry(0.033, 0.033, 0.027, 8);
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.061, 0.28), body);
-  chassis.position.y = 0.048;
-  car.add(chassis);
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.123, 0.045, 0.119), window);
-  cabin.position.set(0, 0.095, 0.025);
-  car.add(cabin);
-  for (const x of [-0.079, 0.079]) {
-    for (const z of [-0.085, 0.085]) {
-      const wheel = new THREE.Mesh(wheels, rubber);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(x, 0.032, z);
-      car.add(wheel);
-    }
-  }
-  return car;
-}
+export const CAR_COLORS = [0xe84535, 0x3067da] as const;
 
 function markerFlag(marker: PlacedRaceMarker): THREE.Sprite {
   const canvas = document.createElement('canvas');

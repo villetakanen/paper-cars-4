@@ -1,17 +1,15 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-15T09:14:55Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-15T09:28:05Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-15T19:55:03Z"
+verified: []
 ---
 
 # Paper Cars 4 — Vision
 
 ## Pitch
 
-**Paper Cars 4** is a playful, old-school 3D arcade racing game in the spirit of *Slicks 'n' Slide* and *Micro Machines*, presented in a crisp **autumn miniature city** with a clean dark translucent UI. Players first build a miniature city from modular road blocks, then race through its streets in **2-player same-keyboard split-screen** (with **1-player Time Trial** planned). The target car identity is hobby-made, fragile folded-papercraft cars that physically crumple when they slam into walls *(planned product direction)*.
+**Paper Cars 4** is a playful, old-school 3D arcade racing game in the spirit of *Slicks 'n' Slide* and *Micro Machines*, presented in a crisp **autumn miniature city** with a clean dark translucent UI. Players first build a miniature city from modular road blocks, then race through its streets in **2-player same-keyboard split-screen** or **1-player Time Trial**. The target car identity is hobby-made, fragile folded-papercraft cars that physically crumple when they slam into walls *(planned product direction)*.
 
 Alongside being a fun couch-arcade game, Paper Cars 4 serves as a live experimental testbed for the **Futurice FAB** scaffolding and Pi agent workflows.
 
@@ -21,16 +19,16 @@ Alongside being a fun couch-arcade game, Paper Cars 4 serves as a live experimen
 
 1. **Hobby-Made Papercraft Cars & Vertex Crumple (Direction)** — Cars are envisioned as light, drifty, hobby-made deformable papercraft models where crashing visibly deforms the body and degrades handling until you pit to unfold it.
 2. **Build a City, Race Any Route** — Instead of a single rigid track corridor, players build a mini city with intersections and shortcuts, then race across checkpoints choosing their own fastest (or riskiest) line.
-3. **Classic Same-Keyboard Split-Screen & Quick Arcade Entry** — Clear entry into 1 Player (Time Trial, upcoming), 2 Player split-screen, and City Builder with zero setup friction.
+3. **Classic Same-Keyboard Split-Screen & Quick Arcade Entry** — Clear entry into 1 Player (Time Trial), 2 Player split-screen, and City Builder with zero setup friction.
 4. **Cleanly Factored & Spec-Driven** — Modular architecture with clear boundaries between simulation, city data, and Three.js rendering so humans and agents can iterate cleanly in small vertical slices.
 
 ---
 
 ## Game Modes
 
-### 1 Player: Time Trial *(Upcoming)*
+### 1 Player: Time Trial
 
-- Planned single-player time trial mode; surfaced on the main menu as a coming-soon option until implemented.
+- **Full-screen solo racing** against the clock, with a local best for each city. See [Mode 2 racing](specs/mode-2/spec.md).
 
 ### Mode 1: City Builder
 
