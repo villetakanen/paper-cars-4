@@ -245,6 +245,59 @@ test('sports, family and jeep differ in acceleration, speed and handbrake slip',
   expect(jeepDrift.heading).toBeGreaterThan(0.7);
 });
 
+test.each(CAR_IDS)('%s carries more momentum off throttle without weakening braking', (id) => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, [id]);
+  // Use a clear lane away from the board edges and route markers.
+  const car = moving(start.cars[0], 7, 0, 0, CAR_ARCHETYPES[id].topSpeed);
+  const initial: RaceState = { ...start, cars: [car] };
+  const coast = run(course, initial, [idle], 60);
+  // Unobstructed 60-tick distances from e5de5bc, rounded up to six decimals.
+  const parentDistance = { sports: 0.663021, family: 0.581597, jeep: 0.523438 };
+  expect(car.z - coast.cars[0].z).toBeGreaterThan(parentDistance[id]);
+  for (const hz of [30, 60]) {
+    expect(run(course, initial, [idle], hz / 2, 1 / hz).cars).toEqual(coast.cars);
+  }
+  expect(run(course, initial, [forward], 12).cars[0].speed).toBe(car.speed);
+
+  expect(stepRace(course, initial, [reverse], 1 / 120).cars[0].speed)
+    .toBeLessThan(stepRace(course, initial, [idle], 1 / 120).cars[0].speed);
+  const coasting = run(course, initial, [idle], 24).cars[0];
+  const braking = run(course, initial, [reverse], 24);
+  expect(braking.cars[0].speed).toBeGreaterThan(0);
+  expect(braking.cars[0].speed).toBeLessThan(coasting.speed);
+  expect(run(course, braking, [reverse], 96).cars[0].speed).toBe(-1.2);
+
+  let settling = initial;
+  for (let tick = 0; tick < 480; tick += 1) {
+    const next = stepRace(course, settling, [idle], 1 / 120);
+    expect(next.cars[0].speed).toBeGreaterThanOrEqual(0);
+    expect(next.cars[0].z).toBeLessThanOrEqual(settling.cars[0].z);
+    settling = next;
+  }
+  // Settling means negligible speed and travel, not an exact stop.
+  const settled = settling.cars[0];
+  expect(settled.speed).toBeLessThan(0.001);
+  const later = run(course, settling, [idle], 120).cars[0];
+  expect(later.z).toBeLessThanOrEqual(settled.z);
+  expect(settled.z - later.z).toBeLessThan(0.001);
+});
+
+test('reverse release, opposing pedals and handbrake-only retain their previous damping', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = createRaceState(course, ['family']);
+  const opposing = { ...forward, brake: true };
+  function speedAfter(speed: number, input: DriveInput) {
+    const car = moving(start.cars[0], 7, 0, 0, speed);
+    return run(course, { ...start, cars: [car] }, [input], 24).cars[0].speed;
+  }
+  const oldDecay = Math.exp(-3.5 * 0.2);
+  expect(speedAfter(-1.2, idle)).toBeCloseTo(-1.2 * oldDecay, 10);
+  expect(speedAfter(-1.2, opposing)).toBeCloseTo(-1.2 * oldDecay, 10);
+  expect(speedAfter(2, opposing)).toBeCloseTo(2 * oldDecay, 10);
+  expect(speedAfter(2, { ...idle, handbrake: true })).toBeCloseTo(2 * oldDecay * Math.exp(-0.75 * 0.2), 10);
+});
+
 test('fixed ticks produce the same driving and progress at 30 Hz and 144 Hz', () => {
   const course = prepareRaceCourse(openCity);
   const start = createRaceState(course, ['sports']);

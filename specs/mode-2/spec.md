@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T11:08:47Z"
+  at: "2026-12-16T12:14:16Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-16T11:58:30Z"
+    at: "2026-12-16T12:14:16Z"
 ---
 
 # Mode 2 racing
@@ -46,6 +46,8 @@ At settled full lock, the steering-induced heading change per tick is smaller at
 Each car advances its steering exactly once per fixed tick. A same-tick collision retry may reject the proposed heading change, but does not advance steering again, undo that tick's steering advance, or treat a held input as released. With the same starting race state and inputs on the same ticks, car poses match at equal tick counts regardless of how frames group those ticks.
 
 The steering response does not retune grip, drag, or the follow camera.
+
+Lifting off the accelerator without braking lets the car carry momentum into a corner. From the same forward-driving state, with no contact and all other inputs equal, braking slows the car faster than coasting. With neutral input, the car settles without reversing. Holding the brake brings the car through zero speed into reverse without a second press.
 
 Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised terrain and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface instead of killing its speed, and direct impacts rebound lightly rather than letting the body clip into the obstacle or through the edge.
 

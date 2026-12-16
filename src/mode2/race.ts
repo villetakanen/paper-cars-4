@@ -68,6 +68,8 @@ export const MAX_FRAME_SECONDS = 0.1;
 const STEP_SECONDS = 1 / 120;
 const STEERING_STEP = STEP_SECONDS / 0.1; // 100 ms from centre to lock.
 const HIGH_SPEED_STEERING_LOSS = 0.25;
+const FORWARD_COAST_DRAG = 2;
+const DEFAULT_UNPOWERED_DRAG = 3.5;
 const IDLE: DriveInput = { accelerate: false, brake: false, left: false, right: false };
 
 type CarChoices = readonly [CarId] | readonly [CarId, CarId];
@@ -153,8 +155,10 @@ function drive(car: RaceCar, input: DriveInput, steeringLevel: number) {
   const sin = Math.sin(heading);
   const cos = Math.cos(heading);
   let longitudinal = car.velocityX * sin - car.velocityZ * cos;
-  if (throttle === 0) longitudinal *= Math.exp(-3.5 * dt);
-  else {
+  if (throttle === 0) {
+    const coastingForward = longitudinal > 0 && !input.accelerate && !input.brake && !drift;
+    longitudinal *= Math.exp(-(coastingForward ? FORWARD_COAST_DRAG : DEFAULT_UNPOWERED_DRAG) * dt);
+  } else {
     const acceleration = longitudinal * throttle < 0 ? 7 : tune.acceleration;
     longitudinal = clamp(longitudinal + throttle * acceleration * dt, -1.2, tune.topSpeed);
   }
