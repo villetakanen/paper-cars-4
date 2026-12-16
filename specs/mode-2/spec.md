@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T12:14:16Z"
+  at: "2026-12-16T14:29:45Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-16T12:14:16Z"
+    at: "2026-12-16T14:29:45Z"
 ---
 
 # Mode 2 racing
@@ -13,7 +13,7 @@ verified:
 
 [City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open.
 
-Distinct paper cars let players trade speed and drift for grip and control. Readable corner speeds and contact that lets a car slide along a wall keep shortcuts and close racing playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
+Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
 
 ## Blueprint
 
@@ -37,7 +37,9 @@ Each archetype has a distinct low-poly silhouette with a hobby-made folded paper
 | Player 1 (including Time Trial) | WASD | Left Shift or Space |
 | Player 2 | Arrow keys | Right Shift or Enter |
 
-Baseline top speed and baseline acceleration are both lower than in the previous split-screen driving tune, giving players more time to read and steer through city corners. Using the handbrake while cornering lets the car slide with reduced grip; drift response, grip, and speed differ noticeably by archetype.
+In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away most readily, then the Family Car, then the Jeep. The handbrake reduces lateral grip while cornering. Handbrake drift response, grip, and speed differ noticeably by archetype.
+
+Before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
 
 Each car starts with centred steering. On each fixed simulation tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
 
@@ -45,7 +47,7 @@ At settled full lock, the steering-induced heading change per tick is smaller at
 
 Each car advances its steering exactly once per fixed tick. A same-tick collision retry may reject the proposed heading change, but does not advance steering again, undo that tick's steering advance, or treat a held input as released. With the same starting race state and inputs on the same ticks, car poses match at equal tick counts regardless of how frames group those ticks.
 
-The steering response does not retune grip, drag, or the follow camera.
+Steering input does not directly change longitudinal drag or follow-camera settings.
 
 Lifting off the accelerator without braking lets the car carry momentum into a corner. From the same forward-driving state, with no contact and all other inputs equal, braking slows the car faster than coasting. With neutral input, the car settles without reversing. Holding the brake brings the car through zero speed into reverse without a second press.
 
@@ -103,6 +105,32 @@ Feature: Mode 2 racing
     When the player returns in a later browser session and finishes the same city in 42 seconds
     Then the finish time shows 42 seconds and the local best remains 38 seconds
     And the result has not changed any other city's best or saved layout
+
+  Scenario: Track a gentle bend and slide under sustained steering
+    Given the same car enters two turns from the same fast forward state on a clear, flat course
+    When the player uses brief steering taps for a gentle bend in one run and holds steering in the same direction in the other
+    And accelerator and brake inputs match across both runs and the handbrake is not used
+    Then the car's direction of travel stays close to its heading through the gentle bend
+    And the held turn produces a noticeable slip angle between the car's heading and direction of travel
+
+  Scenario: Reduce a slide by countersteering
+    Given two runs on a clear, flat course start from the same slide in the same car
+    When the player steers opposite the original turn in one run and keeps steering into it in the other
+    And accelerator and brake inputs match across both runs and the handbrake is not used
+    Then at the end of the same recovery window, the countersteered car's slip angle is smaller than it was at the start of the window
+    And it is smaller than the slip angle in the run that continued steering into the turn
+
+  Scenario: Reach noticeable slide onset in archetype order
+    Given the Sports Car, Family Car, and Jeep each start a separate run on the same clear, flat course at the same fast forward speed attainable by all three
+    And each car starts with centred steering and its direction of travel aligned with its heading
+    When the player applies the same sustained steering and pedal inputs in all three runs without using the handbrake
+    Then the Sports Car reaches a common noticeable slip-angle threshold first
+    And the Family Car reaches that same threshold next, followed by the Jeep
+
+  Scenario: Initiate a slide with the handbrake
+    Given a car takes a bend on a clear, flat course with its direction of travel staying close to its heading without the handbrake
+    When the player repeats the bend from the same entry state with the same steering, accelerator, and brake inputs but applies the handbrake while cornering
+    Then the car begins to slide, with a noticeable slip angle between its heading and direction of travel
 
   Scenario: Slide along a building without clipping into it
     Given a car is moving diagonally toward a placed building

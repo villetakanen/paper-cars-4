@@ -245,6 +245,125 @@ test('sports, family and jeep differ in acceleration, speed and handbrake slip',
   expect(jeepDrift.heading).toBeGreaterThan(0.7);
 });
 
+// Clear flat lane with the same fast, attainable entry speed for all three cars.
+const fastEntrySpeed = 2.1;
+const noticeableSlip = 10 * Math.PI / 180;
+
+function fastEntry(course: RaceCourse, id: CarId): RaceState {
+  const start = createRaceState(course, [id]);
+  return { ...start, cars: [moving(start.cars[0], 7, 0, 0, fastEntrySpeed)] };
+}
+
+function lateralSpeed(car: RaceCar, heading = car.heading): number {
+  return car.velocityX * Math.cos(heading) + car.velocityZ * Math.sin(heading);
+}
+
+function slipAngle(car: RaceCar): number {
+  return Math.atan2(Math.abs(lateralSpeed(car)), car.speed);
+}
+
+test('brief taps track a gentle bend while matched sustained steering starts a slide', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = fastEntry(course, 'sports');
+  let tapped = start;
+  let peakSlip = 0;
+  const ticks = 72;
+  for (let tick = 0; tick < ticks; tick += 1) {
+    tapped = run(course, tapped, [tick % 12 < 4 ? forwardRight : forward], 1);
+    peakSlip = Math.max(peakSlip, slipAngle(tapped.cars[0]));
+  }
+  expect(tapped.cars[0].heading - start.cars[0].heading).toBeGreaterThan(noticeableSlip / 2);
+  expect(peakSlip).toBeLessThan(noticeableSlip / 2);
+  expect(slipAngle(run(course, start, [forwardRight], ticks).cars[0])).toBeGreaterThan(noticeableSlip);
+});
+
+test.each(CAR_IDS)('%s countersteers out of actual slip better than continuing the turn', (id) => {
+  const course = prepareRaceCourse(openCity);
+  const sliding = run(course, fastEntry(course, id), [forwardRight], 72);
+  const initialSlip = slipAngle(sliding.cars[0]);
+  expect(initialSlip).toBeGreaterThan(noticeableSlip);
+  // Allow the steering to pass centre, but not enough time to establish an opposite slide.
+  const countered = run(course, sliding, [forwardLeft], 20).cars[0];
+  const held = run(course, sliding, [forwardRight], 20).cars[0];
+  expect(slipAngle(countered)).toBeLessThan(initialSlip / 2);
+  expect(slipAngle(countered)).toBeLessThan(slipAngle(held) / 2);
+});
+
+test('sports, family and jeep cross the same noticeable slip angle in order', () => {
+  const course = prepareRaceCourse(openCity);
+  function onsetTick(id: CarId): number {
+    let state = fastEntry(course, id);
+    for (let tick = 1; tick <= 120; tick += 1) {
+      state = run(course, state, [forwardRight], 1);
+      if (slipAngle(state.cars[0]) >= noticeableSlip) return tick;
+    }
+    throw new Error(`${id} did not reach noticeable slip`);
+  }
+  const sports = onsetTick('sports');
+  const family = onsetTick('family');
+  const jeep = onsetTick('jeep');
+  expect(sports).toBeLessThan(family);
+  expect(family).toBeLessThan(jeep);
+});
+
+test('the handbrake starts a slide within a short bend that otherwise tracks', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = fastEntry(course, 'jeep');
+  const bendTicks = 20;
+  const normal = run(course, start, [forwardRight], bendTicks).cars[0];
+  const handbraked = run(course, start, [{ ...forwardRight, handbrake: true }], bendTicks).cars[0];
+  expect(slipAngle(normal)).toBeLessThan(noticeableSlip * 0.7);
+  expect(slipAngle(handbraked)).toBeGreaterThan(noticeableSlip);
+});
+
+test('lateral damping progressively falls at matched full lock and forward speed, then recovers', () => {
+  const course = prepareRaceCourse(openCity);
+  const start = fastEntry(course, 'family');
+  const dt = 1 / 120;
+  function measure(car: RaceCar) {
+    // Reset heading, speed and lateral velocity before every tick. Only the load history
+    // persists: neither steering buildup nor a larger incoming slip can explain lower damping.
+    const before = { ...moving(car, 7, 0, 0, fastEntrySpeed), steeringLevel: 1, velocityX: -0.25 };
+    const state = run(course, { ...start, cars: [before] }, [forwardRight], 1);
+    const after = state.cars[0];
+    // The planar cap must be inactive or it would also scale the lateral component.
+    expect(Math.hypot(after.velocityX, after.velocityZ)).toBeLessThan(CAR_ARCHETYPES.family.topSpeed);
+    const lateralRetention = lateralSpeed(after) / lateralSpeed(before, after.heading);
+    return { state, damping: -Math.log(lateralRetention) / dt };
+  }
+  let loaded = start;
+  const damping = Array.from({ length: 36 }, () => {
+    const sample = measure(loaded.cars[0]);
+    loaded = sample.state;
+    return sample.damping;
+  });
+  for (let i = 1; i < damping.length; i += 1) expect(damping[i]).toBeLessThan(damping[i - 1]!);
+  expect(damping[12]).toBeLessThan(damping[0]! * 0.9);
+  expect(damping[35]).toBeLessThan(damping[12]! * 0.9);
+  const released = run(course, loaded, [forward], 36).cars[0];
+  expect(measure(released).damping).toBeGreaterThan(damping[12]!);
+});
+
+test.each(CAR_IDS)('%s preserves the planar cap and the separate reverse limit in a slide', (id) => {
+  const course = prepareRaceCourse(openCity);
+  const start = fastEntry(course, id);
+  const top = CAR_ARCHETYPES[id].topSpeed;
+  const loaded = run(course, start, [forwardRight], 72).cars[0];
+  // Give the proposal enough lateral velocity to reach the planar limit even after damping.
+  const ahead = { ...moving(loaded, 7, 0, 0, top), velocityX: 0.7 };
+  const capped = run(course, { ...start, cars: [ahead] }, [forwardRight], 1).cars[0];
+  expect(Math.hypot(capped.velocityX, capped.velocityZ)).toBeCloseTo(top, 10);
+  expect(capped.speed).toBeLessThan(top);
+  expect(Math.abs(lateralSpeed(capped))).toBeGreaterThan(0.5);
+
+  const behind = { ...moving(loaded, 7, 0, 0, -1.2), velocityX: 0.4 };
+  const backed = run(course, { ...start, cars: [behind] }, [{ ...reverse, right: true }], 1).cars[0];
+  expect(backed.heading).toBeLessThan(behind.heading);
+  expect(backed.speed).toBeCloseTo(-1.2, 10);
+  expect(lateralSpeed(backed) / lateralSpeed(behind, backed.heading))
+    .toBeCloseTo(Math.exp(-CAR_ARCHETYPES[id].grip / 120), 10);
+});
+
 test.each(CAR_IDS)('%s carries more momentum off throttle without weakening braking', (id) => {
   const course = prepareRaceCourse(openCity);
   const start = createRaceState(course, [id]);
@@ -298,10 +417,10 @@ test('reverse release, opposing pedals and handbrake-only retain their previous 
   expect(speedAfter(2, { ...idle, handbrake: true })).toBeCloseTo(2 * oldDecay * Math.exp(-0.75 * 0.2), 10);
 });
 
-test('fixed ticks produce the same driving and progress at 30 Hz and 144 Hz', () => {
+test.each([false, true])('fixed ticks produce the same driving and progress at 30 Hz and 144 Hz (handbrake: %s)', (handbrake) => {
   const course = prepareRaceCourse(openCity);
   const start = createRaceState(course, ['sports']);
-  const inputs = [{ ...forward, right: true, handbrake: true }];
+  const inputs = [{ ...forwardRight, handbrake }];
   const low = run(course, start, inputs, 60, 1 / 30);
   const high = run(course, start, inputs, 288, 1 / 144);
   expect(high.cars).toEqual(low.cars);
@@ -555,7 +674,7 @@ test('a Jeep pinched between two trees can retry driving without stopping an uni
   });
   const start = createRaceState(course, ['jeep', 'sports']);
   // At this heading the Jeep fits between the trees, but turning farther right doesn't.
-  const jeep = { ...moving(start.cars[0], 0.5, 1, 0.12, 2.23), steeringLevel: 0.5 };
+  const jeep = { ...moving(start.cars[0], 0.5, 1, 0.12, 2.23), steeringLevel: 0.5, corneringLoad: 0.6 };
   const sports = moving(start.cars[1], 2, 0, 0, 1);
   let race: RaceState = { ...start, cars: [jeep, sports] };
   let solo: RaceState = { ...start, cars: [sports] };
@@ -568,7 +687,9 @@ test('a Jeep pinched between two trees can retry driving without stopping an uni
     race = stepRace(course, race, [forwardRight, forward], 1 / 120);
     solo = stepRace(course, solo, [forward], 1 / 120);
     if (tick === 0) {
-      // The unturned translation succeeded (not rollback), and only the pose was retried.
+      // The unturned translation succeeded (not rollback). Its load updates from the
+      // original state just once, without the rejected turn, while steering still advances.
+      expect(straight.corneringLoad).toBeLessThan(free.corneringLoad);
       expect(race.cars[0]).toEqual({ ...straight, steeringLevel: free.steeringLevel });
       expect(free.steeringLevel).toBeCloseTo(0.5 + 1 / 12, 10);
     }

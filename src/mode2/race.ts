@@ -38,6 +38,8 @@ export interface RaceCar {
   readonly heading: number;
   /** Steering from full left (-1) through centre (0) to full right (1). */
   readonly steeringLevel: number;
+  /** Recent high-speed cornering load, from 0 (unloaded) to 1 (sustained hard turn). */
+  readonly corneringLoad: number;
   /** Signed longitudinal speed (world units per second). */
   readonly speed: number;
   readonly velocityX: number;
@@ -68,6 +70,8 @@ export const MAX_FRAME_SECONDS = 0.1;
 const STEP_SECONDS = 1 / 120;
 const STEERING_STEP = STEP_SECONDS / 0.1; // 100 ms from centre to lock.
 const HIGH_SPEED_STEERING_LOSS = 0.25;
+const CORNER_LOAD_BUILD = 4;
+const CORNER_LOAD_RELEASE = 12;
 const FORWARD_COAST_DRAG = 2;
 const DEFAULT_UNPOWERED_DRAG = 3.5;
 const IDLE: DriveInput = { accelerate: false, brake: false, left: false, right: false };
@@ -108,7 +112,7 @@ export function createRaceState(course: RaceCourse, choices: CarChoices = ['fami
     return {
       x: start.x + Math.cos(heading) * lane,
       z: start.z + Math.sin(heading) * lane,
-      heading, archetype, steeringLevel: 0,
+      heading, archetype, steeringLevel: 0, corneringLoad: 0,
       speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0,
     };
   }
@@ -163,13 +167,22 @@ function drive(car: RaceCar, input: DriveInput, steeringLevel: number) {
     longitudinal = clamp(longitudinal + throttle * acceleration * dt, -1.2, tune.topSpeed);
   }
   if (drift) longitudinal *= Math.exp(-0.75 * dt);
-  // Retain lateral world momentum in a drift instead of rotating the velocity with the nose.
-  const lateral = (car.velocityX * cos + car.velocityZ * sin)
-    * Math.exp(-(drift ? tune.driftGrip : tune.grip) * dt);
+  // Load builds only from fast forward travel and hard steering. Use the actual turn
+  // proposal, so a contact retry at the old heading unloads from the same prior state.
+  const fastForward = clamp((car.speed - 1.3) / (2.0 - 1.3), 0, 1);
+  const hardSteering = clamp((Math.abs(steeringLevel) - 0.45) / (0.9 - 0.45), 0, 1);
+  const demand = fastForward * hardSteering;
+  const rate = demand > car.corneringLoad ? CORNER_LOAD_BUILD : CORNER_LOAD_RELEASE;
+  const corneringLoad = demand + (car.corneringLoad - demand) * Math.exp(-rate * dt);
+  // Recover through neutral on a reversal. Low speed (including reverse) limits the
+  // effect of any residual load; the handbrake retains its separate damping response.
+  const grip = drift ? tune.driftGrip
+    : tune.grip + (tune.corneringGrip - tune.grip) * Math.min(corneringLoad, fastForward);
+  const lateral = (car.velocityX * cos + car.velocityZ * sin) * Math.exp(-grip * dt);
   const limit = Math.max(1, Math.hypot(longitudinal, lateral) / tune.topSpeed);
   const velocityX = (longitudinal * sin + lateral * cos) / limit;
   const velocityZ = (-longitudinal * cos + lateral * sin) / limit;
-  return { archetype: car.archetype, heading, velocityX, velocityZ,
+  return { archetype: car.archetype, heading, velocityX, velocityZ, corneringLoad,
     x: car.x + velocityX * dt, z: car.z + velocityZ * dt };
 }
 
