@@ -1,0 +1,20 @@
+{
+  "schema_version": 2,
+  "run_id": "a6fbfd35-7609-454e-9b79-13c9523a84ee",
+  "recorded_at": "2026-12-16T12:23:51Z",
+  "loop": "Paper Cars 4 issue #20: forward coasting and deliberate braking, first-mate implementation",
+  "worked": [
+    "The spec gate separated the desired driving behaviour from tuning. The user approved the bounded amendment before code changed, and the spec, code, and regressions landed together in 926419f.",
+    "Headless replays made the lift-distance change measurable across all three cars and checked braking, reverse, and equal-tick behaviour. The matched Chromium runs showed the practical difference on the same starter-city bend without contact.",
+    "Separating implementation, independent code review, and browser playtesting yielded distinct checks. I reran typecheck and all 115 headless tests and inspected the browser contact sheet.",
+    "The user separately reported after live testing that the change felt much better than before."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "The spec reviewer could see the iteration notes but reported being unable to open the GitHub issue from its worker session.",
+      "effect": "The reviewer could assess the draft against the living spec but could not independently corroborate the ticket criteria at that stage.",
+      "interpretation": null
+    }
+  ]
+}
