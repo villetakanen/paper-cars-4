@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T08:02:28Z"
+  at: "2026-12-16T15:31:40Z"
 verified: []
 ---
 
@@ -27,6 +27,10 @@ src/:
 ```
 
 ## Workflow & Coordination
+
+Use pnpm for dependency installs and project commands. Use `pnpm exec` for
+local binaries. This takes precedence over npm or npx examples in bundled
+skills.
 
 Work directly by default. Only when explicitly requested to use first-mate or
 conductor mode, follow [first-mate](.agents/skills/first-mate/SKILL.md); mere

@@ -1,7 +1,7 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-carbon
-  at: "2026-12-15T09:38:28Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-16T15:31:40Z"
 verified: []
 ---
 
@@ -15,16 +15,16 @@ Playful 3D arcade city-building and split-screen racing in a warm autumn miniatu
 
 ## Getting Started
 
-Requires **Node.js** `^22.12.0 || ^24.0.0 || >=26.0.0` (Node 22.12+, 24.x, or 26+; odd 23.x and 25.x releases are unsupported by Vitest 5) and **npm**.
+Requires **Node.js** `^22.12.0 || ^24.0.0 || >=26.0.0` (Node 22.12+, 24.x, or 26+; odd 23.x and 25.x releases are unsupported by Vitest 5) and **pnpm** (version pinned in `package.json`).
 
 ```bash
-npm install
+pnpm install --frozen-lockfile
 ```
 
 If Playwright's Chromium browser binary is not already installed on your machine (needed for Vitest Browser Mode):
 
 ```bash
-npx playwright install chromium
+pnpm exec playwright install chromium
 ```
 
 ## Launch & Manual Verification
@@ -34,7 +34,7 @@ npx playwright install chromium
 1. Start the local Vite development server:
 
    ```bash
-   npm run dev
+   pnpm run dev
    ```
 
 2. Open the printed local URL (typically `http://localhost:5173/`) in a **new private/incognito window** (or clear site storage for the origin in DevTools → Application → Storage) so no prior browser storage exists.
@@ -85,25 +85,25 @@ Vitest is configured with separate `headless` and `browser` projects in `vite.co
 - **Run all test projects** (`headless` + `browser`):
 
   ```bash
-  npm test
+  pnpm test
   ```
 
 - **Headless domain & helper tests** (`src/**/*.test.ts`, excluding `src/**/*.browser.test.ts`):
 
   ```bash
-  npm run test:headless
+  pnpm run test:headless
   ```
 
 - **Browser tests** (`src/**/*.browser.test.ts`, executed in headless Playwright Chromium via Vitest Browser Mode):
 
   ```bash
-  npm run test:browser
+  pnpm run test:browser
   ```
 
 - **Typecheck & production build**:
 
   ```bash
-  npm run typecheck
-  npm run build
-  npm run preview
+  pnpm run typecheck
+  pnpm run build
+  pnpm run preview
   ```
