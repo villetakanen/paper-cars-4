@@ -16,6 +16,10 @@ const controls: Control[] = [
   { key: 'structureWidth', label: 'Structure ink (px)', range: [0, 5, 0.1] },
   { key: 'propWidth', label: 'Prop ink (px)', range: [0, 5, 0.1] },
   { key: 'creaseOpacity', label: 'Crease opacity', range: [0, 1, 0.01] },
+  { key: 'rimStrength', label: 'Hero rim pop', range: [0, 1, 0.02] },
+  { key: 'specStrength', label: 'Cel gloss / spec', range: [0, 1, 0.02] },
+  { key: 'sunsetBlend', label: 'Dusk / sunset alpha', range: [0, 1, 0.02] },
+  { key: 'bloomStrength', label: 'Anime glow / bloom', range: [0, 1, 0.02] },
   { key: 'lowBand', label: 'Low cel band', range: [0, 1, 0.01] },
   { key: 'highBand', label: 'High cel band', range: [0, 1, 0.01] },
   { key: 'shadowTint', label: 'Shadow tint', color: true },
@@ -47,18 +51,18 @@ function wireCopy(button: HTMLButtonElement, source: HTMLTextAreaElement, status
   }, { signal });
 }
 
-// Draft copy source; see assets/README.md for the vendored GLBs and license.
-const assetRoster = `DRAFT — pending human review
-Kenney Road Block Kit (tiles 01–02, 04): pending
-Foliage (06), Nature Kit autumn trees and boulder: pending
-Foliage (06), official Kenney Road Block Kit 2.0: pending
+// Gate 0 approved disposition record; see assets/README.md for the vendored GLBs and license.
+const assetRoster = `APPROVED — Gate 0 asset disposition
+Kenney Road Block Kit (tiles 01–02, 04): APPROVED (ground role)
+Foliage (06), Nature Kit autumn trees and boulder: APPROVED (trees foliage, boulder prop)
+Foliage (06), official Kenney Road Block Kit 2.0: APPROVED for evergreen contrast
   Broadleaf (tree.glb), pine (tree-pine.glb), gray rock cluster (rocks-grey.glb)
   CC0 1.0; unchanged GLBs from the official Kenney download, using the existing Road Block Kit colormap
   https://kenney.nl/assets/road-block-kit · provenance and license: src/lookdev/assets/README.md
-Racing Kit barriers: pending
-Racing Kit pylons: pending
-Racing Kit gantry: pending
-Racing Kit grandstand: pending`;
+Racing Kit barriers: APPROVED (prop role)
+Racing Kit pylons: APPROVED (prop role)
+Racing Kit gantry: APPROVED (structure role)
+Racing Kit grandstand: APPROVED (structure role)`;
 
 function makeBench(signal: AbortSignal, onChange: (preset: GraphicPreset) => void) {
   const fieldset = element<HTMLFieldSetElement>('preset-controls');
@@ -162,13 +166,23 @@ function addSpeedLines(frame: HTMLElement, caption: HTMLElement, signal: AbortSi
   svg.setAttribute('viewBox', '0 0 160 90');
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('aria-hidden', 'true');
-  // Fixed high-speed reference, not a race simulation or animation loop.
+  // Tapered anime radial speed streaks around the viewport edges.
+  const streaks = [
+    'M0 4 L40 24 L0 12 Z',
+    'M0 24 L26 33 L0 29 Z',
+    'M0 58 L28 53 L0 64 Z',
+    'M0 78 L42 63 L8 90 L0 90 Z',
+    'M34 90 L52 72 L42 90 Z',
+    'M160 4 L120 24 L160 12 Z',
+    'M160 27 L134 35 L160 32 Z',
+    'M160 56 L132 52 L160 63 Z',
+    'M160 76 L118 63 L152 90 L160 90 Z',
+    'M126 90 L108 72 L118 90 Z',
+  ];
   const strokes = document.createElementNS(ns, 'path');
-  strokes.setAttribute('d', 'M0 10L32 24 M0 28L21 33 M0 70L27 59 M9 90L38 71 M42 90L54 74 M160 8L134 22 M160 33L139 36 M160 68L136 60 M151 90L124 74 M116 90L107 76');
-  strokes.setAttribute('fill', 'none');
-  strokes.setAttribute('stroke', '#fff8e8');
-  strokes.setAttribute('stroke-opacity', '0.55');
-  strokes.setAttribute('stroke-width', '0.55');
+  strokes.setAttribute('d', streaks.join(' '));
+  strokes.setAttribute('fill', '#fffaf0');
+  strokes.setAttribute('fill-opacity', '0.68');
   svg.append(strokes);
   frame.append(svg);
   const label = document.createElement('label');
@@ -248,6 +262,8 @@ function start() {
   let tiles: Tile[] = [];
   let specimens: LookDevSpecimen[] = [];
   let renderer: THREE.WebGLRenderer | undefined;
+  let postBuffer: HTMLCanvasElement | undefined;
+  let postContext: CanvasRenderingContext2D | undefined;
   let frame = 0;
   let revision = 0;
   let preset = { ...defaultGraphicPreset };
@@ -418,7 +434,98 @@ function start() {
     if (canvas.height !== height) canvas.height = height;
     // Copy synchronously before the browser discards the WebGL drawing buffer.
     copy.drawImage(gpu.domElement, 0, gpu.domElement.height - height, width, height, 0, 0, width, height);
+    if (preset.bloomStrength > 0.005 && (specimen.id === 'street-canyon' || specimen.id === 'builder-overview' || specimen.id === 'low-chase')) {
+      applyAnimePost(copy, canvas, specimen.id, width, height, preset.bloomStrength, preset.sunsetBlend);
+    }
     tile.revision = revision;
+  }
+
+  /** Lightweight anime atmospheric bloom + miniature tilt-shift DoF + warm Builder border vignette. */
+  function applyAnimePost(
+    ctx: CanvasRenderingContext2D,
+    source: HTMLCanvasElement,
+    specimenId: string,
+    width: number,
+    height: number,
+    bloomAlpha: number,
+    duskAlpha: number,
+  ) {
+    if (!postBuffer) {
+      postBuffer = document.createElement('canvas');
+      postContext = postBuffer.getContext('2d') ?? undefined;
+    }
+    if (!postBuffer || !postContext) return;
+
+    // 1. Soft golden-hour / northern-dusk anime bloom (screen-blended bright glow).
+    const bw = Math.max(32, Math.round(width / 4));
+    const bh = Math.max(18, Math.round(height / 4));
+    if (postBuffer.width !== bw) postBuffer.width = bw;
+    if (postBuffer.height !== bh) postBuffer.height = bh;
+    postContext.save();
+    postContext.clearRect(0, 0, bw, bh);
+    postContext.filter = 'brightness(1.12) contrast(1.45) saturate(1.25) blur(5px)';
+    postContext.drawImage(source, 0, 0, bw, bh);
+    postContext.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = Math.min(0.85, bloomAlpha * (specimenId === 'builder-overview' ? 0.72 : 0.92));
+    ctx.drawImage(postBuffer, 0, 0, width, height);
+    ctx.restore();
+
+    // 2. Miniature tilt-shift Depth-of-Field + soft warm horizon border fade on Builder Overview.
+    if (specimenId === 'builder-overview') {
+      postContext.save();
+      postContext.clearRect(0, 0, bw, bh);
+      postContext.filter = 'blur(3.5px)';
+      postContext.drawImage(source, 0, 0, bw, bh);
+      postContext.restore();
+
+      const dof = document.createElement('canvas');
+      dof.width = bw;
+      dof.height = bh;
+      const dofCtx = dof.getContext('2d');
+      if (dofCtx) {
+        dofCtx.drawImage(postBuffer, 0, 0);
+        dofCtx.globalCompositeOperation = 'destination-in';
+        const maskGrad = dofCtx.createLinearGradient(0, 0, 0, bh);
+        maskGrad.addColorStop(0, 'rgba(0,0,0,0.9)');
+        maskGrad.addColorStop(0.26, 'rgba(0,0,0,0)');
+        maskGrad.addColorStop(0.76, 'rgba(0,0,0,0)');
+        maskGrad.addColorStop(1, 'rgba(0,0,0,0.8)');
+        dofCtx.fillStyle = maskGrad;
+        dofCtx.fillRect(0, 0, bw, bh);
+        ctx.drawImage(dof, 0, 0, width, height);
+      }
+
+      // Soft radial dusk-mist border fade around the miniature city edges.
+      const cx = width * 0.50;
+      const cy = height * 0.52;
+      const r = Math.round(252 - duskAlpha * 16);
+      const g = Math.round(208 - duskAlpha * 46);
+      const b = Math.round(166 - duskAlpha * 24);
+      const radial = ctx.createRadialGradient(cx, cy, Math.min(width, height) * 0.34, cx, cy, Math.max(width, height) * 0.64);
+      radial.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
+      radial.addColorStop(0.68, `rgba(${r}, ${g}, ${b}, ${(0.14 + duskAlpha * 0.10).toFixed(2)})`);
+      radial.addColorStop(1, `rgba(${r}, ${g}, ${b}, ${(0.56 + duskAlpha * 0.20).toFixed(2)})`);
+      ctx.fillStyle = radial;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // 3. Atmospheric sunset sun-haze wrap on the Low Chase frame (scales with bloom + dusk alpha).
+    if (specimenId === 'low-chase') {
+      const sunGlow = ctx.createRadialGradient(width * 0.46, height * 0.38, width * 0.02, width * 0.46, height * 0.38, width * 0.48);
+      const peak = Math.min(0.42, (0.18 + duskAlpha * 0.16) * (0.4 + bloomAlpha));
+      const mid = peak * 0.42;
+      sunGlow.addColorStop(0, `rgba(255, ${Math.round(230 - duskAlpha * 34)}, ${Math.round(186 - duskAlpha * 32)}, ${peak.toFixed(2)})`);
+      sunGlow.addColorStop(0.45, `rgba(255, ${Math.round(192 - duskAlpha * 38)}, ${Math.round(146 - duskAlpha * 16)}, ${mid.toFixed(2)})`);
+      sunGlow.addColorStop(1, 'rgba(255, 165, 138, 0)');
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.fillStyle = sunGlow;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
   }
 
   function disposeScenes() {

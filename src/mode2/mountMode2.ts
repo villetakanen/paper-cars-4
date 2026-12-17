@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { ROAD_SURFACE_Y, type CityDefinition } from '../city/index.js';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
+import {
+  createCarContactShadow,
+  createCarGlowRig,
+  createGraphicStyle,
+  type GraphicStyle,
+} from '../render/graphicStyle.js';
 import { CAR_COLORS, createCarModel, drawWithNextCheckpointAccent, loadRaceBlocks, populateRaceScenery, type RaceScenery } from './scene.js';
 import {
   createFollowCameraState,
@@ -123,6 +129,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const cameras: THREE.PerspectiveCamera[] = [];
   const pressed = new Set<string>();
   let renderer: THREE.WebGLRenderer | undefined;
+  let graphicStyle: GraphicStyle | undefined;
   let scenery: RaceScenery | undefined;
   let raf = 0;
   let lastTime = 0;
@@ -188,6 +195,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       camera.updateMatrixWorld();
       drawRenderer.setViewport(left, bottom, w, h);
       drawRenderer.setScissor(left, bottom, w, h);
+      graphicStyle?.setViewportSize(w, h);
       drawWithNextCheckpointAccent(scenery, car.checkpointsCleared, () => drawRenderer.render(scene, camera));
       const next = car.checkpointsCleared + 1;
       const nextText = solo && race.finishSeconds !== null ? `Checkpoints: ${course.checkpoints.length} / ${course.checkpoints.length}`
@@ -244,6 +252,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     cancelAnimationFrame(raf);
     resize.disconnect();
     disposeObject3DResources([scene]);
+    graphicStyle?.dispose();
+    graphicStyle = undefined;
     scene.clear();
     scenery = undefined;
     renderer?.dispose();
@@ -281,16 +291,25 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     try {
       race = createRaceState(course, choices);
       cameraStates = initialCameras(race);
+      graphicStyle = createGraphicStyle();
       for (const player of players) {
         const car = createCarModel(CAR_COLORS[player], choices[player]!);
+        const legacyInk = car.getObjectsByProperty('name', 'ink-creases');
+        disposeObject3DResources(legacyInk);
+        for (const line of legacyInk) line.removeFromParent();
+        const bounds = new THREE.Box3().setFromObject(car);
+        graphicStyle.style(car, 'hero');
+        car.add(createCarContactShadow(bounds));
+        car.add(createCarGlowRig(bounds));
         cars.push(car);
         scene.add(car);
         cameras.push(new THREE.PerspectiveCamera(40, 1, 0.1, 80));
       }
       renderer = new THREE.WebGLRenderer({ canvas, antialias: shouldEnableWebGlAntialias() });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      scenery = populateRaceScenery(scene, course);
-      await loadRaceBlocks(scene, course, options.assetBaseUrl ?? import.meta.env.BASE_URL, () => disposed);
+      graphicStyle.configureRenderer(renderer);
+      scenery = populateRaceScenery(scene, course, graphicStyle);
+      await loadRaceBlocks(scene, course, options.assetBaseUrl ?? import.meta.env.BASE_URL, () => disposed, graphicStyle);
       if (disposed) return;
       render();
       resize.observe(field);

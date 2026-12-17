@@ -1165,7 +1165,7 @@ function loadCachedNatureTreePrototype(
 function instantiateTreeTemplateFromPrototype(
   assetId: NatureAutumnTreeAssetId,
   prototypes: readonly CachedTreeMeshPrototype[],
-  edgeMaterial: THREE.LineBasicMaterial,
+  edgeMaterial: THREE.LineBasicMaterial | null | undefined,
   castShadow: boolean,
   sharedMaterials: Map<string, THREE.MeshStandardMaterial>,
 ): THREE.Group {
@@ -1174,8 +1174,10 @@ function instantiateTreeTemplateFromPrototype(
   const canopyHex = AUTUMN_CANOPY_SRGB_BY_ASSET[assetId];
 
   let totalCreaseFloats = 0;
-  for (const proto of prototypes) {
-    totalCreaseFloats += proto.creasePositions.length;
+  if (edgeMaterial) {
+    for (const proto of prototypes) {
+      totalCreaseFloats += proto.creasePositions.length;
+    }
   }
   const mergedCreasePositions =
     totalCreaseFloats > 0 ? new Float32Array(totalCreaseFloats) : null;
@@ -1234,7 +1236,7 @@ function instantiateTreeTemplateFromPrototype(
     root.add(mesh);
   }
 
-  if (mergedCreasePositions && creaseWriteOffset > 0) {
+  if (edgeMaterial && mergedCreasePositions && creaseWriteOffset > 0) {
     const edgesGeometry = new THREE.BufferGeometry();
     edgesGeometry.setAttribute(
       'position',
@@ -1257,7 +1259,7 @@ function instantiateTreeTemplateFromPrototype(
 export interface LoadAutumnFoliageTemplatesOptions {
   readonly assetBaseUrl?: string;
   readonly assetIds?: Iterable<NatureAutumnTreeAssetId>;
-  readonly edgeMaterial: THREE.LineBasicMaterial;
+  readonly edgeMaterial?: THREE.LineBasicMaterial | null;
   readonly castShadow?: boolean;
   readonly isAbandoned?: () => boolean;
 }

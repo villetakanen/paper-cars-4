@@ -31,6 +31,18 @@
   touch-action: manipulation;
 }
 
+.city-stage__atmosphere {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 52%,
+    rgba(236, 162, 142, 0) 56%,
+    rgba(236, 162, 142, 0.14) 80%,
+    rgba(232, 168, 138, 0.38) 100%
+  );
+}
+
 .city-stage__markers {
   position: absolute;
   inset: 0;

@@ -173,12 +173,13 @@ function expectHealthyWebGlTabletopFrame(
   const pixelStats = sampleStageCanvasPixels(gl!);
   const [bgR, bgG, bgB] = pixelStats.cornerBackgroundRgb;
   const bgLuma = 0.2126 * bgR + 0.7152 * bgG + 0.0722 * bgB;
-  // Assert rendered cool, light, non-blank sky/mist backdrop rather than unrendered dark/white clear or legacy warm beige.
-  expect(bgLuma).toBeGreaterThan(180);
-  expect(Math.min(bgR, bgG, bgB)).toBeGreaterThan(165);
-  expect(Math.max(bgR, bgG, bgB)).toBeLessThan(250);
-  expect(bgB).toBeGreaterThan(bgR);
-  expect(bgG).toBeGreaterThanOrEqual(bgR);
+  // Assert rendered emerald-pine dusk ground backdrop rather than unrendered dark/white clear or legacy warm beige.
+  expect(bgLuma).toBeGreaterThan(65);
+  expect(bgLuma).toBeLessThan(175);
+  expect(Math.min(bgR, bgG, bgB)).toBeGreaterThan(45);
+  expect(Math.max(bgR, bgG, bgB)).toBeLessThan(210);
+  expect(bgG).toBeGreaterThanOrEqual(bgR - 12);
+  expect(bgG).toBeGreaterThan(bgB);
   expect(pixelStats.nonBackgroundRatio).toBeGreaterThan(0.22);
   expect(pixelStats.distinctColorBuckets).toBeGreaterThanOrEqual(12);
   expect(pixelStats.luminanceSpan).toBeGreaterThan(60);

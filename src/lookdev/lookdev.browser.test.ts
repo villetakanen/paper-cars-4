@@ -98,10 +98,10 @@ it('loads the dev page, paints each specimen on scroll and tunes a resettable dr
     expect(presetJson.value).toBe(original);
 
     const notes = doc.querySelector<HTMLTextAreaElement>('#asset-notes')!.value;
-    expect(notes).toContain('official Kenney Road Block Kit 2.0: pending');
+    expect(notes).toContain('official Kenney Road Block Kit 2.0: APPROVED');
     expect(notes).toContain('Broadleaf (tree.glb), pine (tree-pine.glb), gray rock cluster (rocks-grey.glb)');
     expect(notes).toContain('CC0 1.0');
-    expect(notes).toContain('pending human review');
+    expect(notes).toContain('APPROVED — Gate 0 asset disposition');
 
     const toggles = doc.querySelectorAll<HTMLInputElement>('.speed-toggle input');
     expect(toggles).toHaveLength(1);

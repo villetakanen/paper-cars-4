@@ -111,9 +111,9 @@ export function createPlacementGridContent(
   const gridLineGeo = new THREE.BufferGeometry();
   gridLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridLinePositions, 3));
   const gridLineMat = new THREE.LineBasicMaterial({
-    color: 0x6b4f31,
+    color: 0x26314c,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.45,
   });
   const gridLines = new THREE.LineSegments(gridLineGeo, gridLineMat);
   gridLines.name = 'placement-grid-lines';
@@ -165,22 +165,21 @@ export function createPlacementGridContent(
     const padGeo = new THREE.BufferGeometry();
     padGeo.setAttribute('position', new THREE.Float32BufferAttribute(padPositions, 3));
     padGeo.setAttribute('normal', new THREE.Float32BufferAttribute(padNormals, 3));
-    const padMat = new THREE.MeshStandardMaterial({
-      color: 0xf7efe1,
-      roughness: 0.9,
-      metalness: 0.01,
+    const padMat = new THREE.MeshBasicMaterial({
+      color: 0xf4f6fb,
+      transparent: true,
+      opacity: 0.82,
     });
     const padMesh = new THREE.Mesh(padGeo, padMat);
     padMesh.name = 'placement-free-cell-pads';
-    padMesh.receiveShadow = true;
     group.add(padMesh);
 
     const slotLineGeo = new THREE.BufferGeometry();
     slotLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(slotLinePositions, 3));
     const slotLineMat = new THREE.LineBasicMaterial({
-      color: 0x7c5c38,
+      color: 0x334466,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.72,
     });
     const slotLines = new THREE.LineSegments(slotLineGeo, slotLineMat);
     slotLines.name = 'placement-free-cell-frames';

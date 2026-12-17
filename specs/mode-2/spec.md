@@ -1,10 +1,8 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T14:54:03Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-16T14:57:13Z"
+  by: google/gemini-4-neon
+  at: "2026-12-17T12:36:00Z"
+verified: []
 ---
 
 # Mode 2 racing
@@ -30,7 +28,7 @@ A follow camera that tracks forward travel rather than locking to the car’s no
 | Family Car | Balanced speed, acceleration, and grip, with predictable handling |
 | Jeep | Sturdy, heavier feel, higher grip and slightly lower top speed than the Family Car, with stronger control through tight corners |
 
-Each archetype has a distinct low-poly silhouette with a hobby-made folded paper, cardboard, and tape look and anime-style outlines. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Meshes allow for future vertex crumpling; impacts do not cause damage in this version. Repair slots remain visible but do not repair cars.
+Each archetype has a distinct low-poly silhouette with clean graphic cel shading, crisp slate-indigo outlines, grounded contact shadows, and near-sunset headlight and crimson tail-light glows. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Meshes allow for future vertex crumpling; impacts do not cause damage in this version. Repair slots remain visible but do not repair cars.
 
 ### Driving and contact
 
@@ -67,7 +65,7 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
   - As the forward component of motion dwindles, the view eases toward the car’s heading without jitter, even if the car is still sliding sideways. While stopped or reversing the view follows the car’s heading without turning around to follow backward travel.
   - The look-ahead distance grows modestly with forward speed along the car’s heading, up to a limit. It leads along the view’s forward axis and settles back toward the car when stopping or reversing.
   - Turning in one player's pane does not reorient the other player's camera.
-- Mode 2 renders the supplied city using the miniature city scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation). It presents the race HUD in a dark translucent shell.
+- Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation), updating outline viewport sizing per pane in split-screen. It presents the race HUD in a dark translucent shell.
 
 ### Architecture
 

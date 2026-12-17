@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { describe, expect, it, vi } from 'vitest';
-import { createGraphicStyle, defaultGraphicPreset } from './graphicStyle.js';
+import {
+  computeGridSceneBounds,
+  createGraphicStyle,
+  defaultGraphicPreset,
+  getPieceGraphicRole,
+} from './graphicStyle.js';
+import { ROAD_BLOCK_CATALOG, type RoadBlockPieceDefinition } from '../city/catalog.js';
 
 describe('prototype graphic style', () => {
   it.each([
@@ -31,8 +37,10 @@ describe('prototype graphic style', () => {
     map.colorSpace = THREE.SRGBColorSpace;
     const source = new THREE.MeshStandardMaterial({ color: '#c67551', map });
     const mesh = new THREE.Mesh(geometry, source);
+    const sameRole = mesh.clone();
     const copy = mesh.clone();
     style.style(mesh, 'hero');
+    style.style(sameRole, 'hero');
     style.style(copy, 'prop');
     style.style(mesh, 'hero');
 
@@ -40,7 +48,7 @@ describe('prototype graphic style', () => {
     const propHull = copy.getObjectByName('graphic-hull') as typeof hull;
     const cel = mesh.material as unknown as THREE.MeshLambertMaterial;
     expect(mesh.children).toHaveLength(2);
-    expect(cel).toBe(copy.material);
+    expect(cel).toBe(sameRole.material);
     expect(cel.color.equals(source.color)).toBe(true);
     expect(cel.map).toBe(map);
     expect(cel.map?.colorSpace).toBe(THREE.SRGBColorSpace);
@@ -171,7 +179,76 @@ describe('prototype graphic style', () => {
     expect(renderer.outputColorSpace).toBe(THREE.SRGBColorSpace);
     expect(renderer.toneMapping).toBe(THREE.NeutralToneMapping);
     expect(renderer.toneMappingExposure).toBe(1);
-    expect(renderer.shadowMap).toEqual({ enabled: true, type: THREE.BasicShadowMap });
+    expect(renderer.shadowMap).toEqual({ enabled: true, type: THREE.PCFShadowMap });
+    style.dispose();
+  });
+
+  it('maps catalog pieces to graphic roles and syncs scene bounds cleanly', () => {
+    expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['pavement-road'])).toBe('ground');
+    expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['terrain-grass'])).toBe('ground');
+    expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['building-type-a'])).toBe('structure');
+    expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['tree-oak-fall'])).toBe('foliage');
+    const propPiece: RoadBlockPieceDefinition = {
+      ...ROAD_BLOCK_CATALOG['terrain-grass'],
+      id: 'rocks-grey' as RoadBlockPieceDefinition['id'],
+      modelUrl: '/assets/kenney/road-block-kit/rocks-grey.glb',
+    };
+    expect(getPieceGraphicRole(propPiece)).toBe('prop');
+
+    const computed = computeGridSceneBounds({ minX: -2, maxX: 4, minZ: -1, maxZ: 3 }, 1);
+    expect(computed.center.toArray()).toEqual([1, 0, 1]);
+    expect(computed.radius).toBeGreaterThan(5);
+
+    const style = createGraphicStyle();
+    const scene = new THREE.Scene();
+    style.setupScene(scene, 4);
+    style.syncSceneBounds(scene, computed.center, computed.radius);
+
+    const ground = scene.getObjectByName('graphic-ground') as THREE.Mesh;
+    const sun = scene.getObjectByName('graphic-sun') as THREE.DirectionalLight;
+    expect(ground.position.x).toBe(1);
+    expect(ground.position.z).toBe(1);
+    expect(sun.target.position.toArray()).toEqual([1, 0, 1]);
+    expect((scene.fog as THREE.Fog).near).toBeGreaterThanOrEqual(6);
+    expect((scene.fog as THREE.Fog).far).toBeGreaterThan((scene.fog as THREE.Fog).near);
+    style.dispose();
+  });
+
+  it('styles foliage with silhouette hulls and zero interior creases, and preserves no-op raycasting on clones', () => {
+    const style = createGraphicStyle();
+    const canopy = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.6, 1),
+      new THREE.MeshStandardMaterial({ color: '#ff9241' }),
+    );
+    const treeRoot = new THREE.Group();
+    treeRoot.add(canopy);
+    style.style(treeRoot, 'foliage');
+
+    expect(canopy.getObjectByName('graphic-hull')).toBeDefined();
+    expect(canopy.getObjectByName('graphic-creases')).toBeUndefined();
+
+    const building = new THREE.Mesh(
+      new THREE.BoxGeometry(0.8, 0.8, 0.8),
+      new THREE.MeshStandardMaterial({ color: '#f3efe6' }),
+    );
+    const houseRoot = new THREE.Group();
+    houseRoot.add(building);
+    style.style(houseRoot, 'structure');
+    expect(building.getObjectByName('graphic-hull')).toBeDefined();
+    expect(building.getObjectByName('graphic-creases')).toBeDefined();
+
+    // Cloning styled templates must NOT restore Three.js default raycast on hull/crease overlays.
+    const clonedHouse = houseRoot.clone(true);
+    const raycaster = new THREE.Raycaster();
+    raycaster.set(new THREE.Vector3(0, 0, 3), new THREE.Vector3(0, 0, -1));
+    const hits = raycaster.intersectObject(clonedHouse, true);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((hit) => hit.object.name !== 'graphic-hull' && hit.object.name !== 'graphic-creases')).toBe(true);
+
+    // Adjacent miss ray within Line.threshold (1.0) must not hit cloned graphic-creases!
+    raycaster.set(new THREE.Vector3(0.75, 0, 3), new THREE.Vector3(0, 0, -1));
+    expect(raycaster.intersectObject(clonedHouse, true)).toEqual([]);
+
     style.dispose();
   });
 });

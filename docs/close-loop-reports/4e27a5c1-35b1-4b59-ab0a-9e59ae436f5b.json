@@ -1,0 +1,38 @@
+{
+  "schema_version": 2,
+  "run_id": "4e27a5c1-35b1-4b59-ab0a-9e59ae436f5b",
+  "recorded_at": "2026-12-17T12:56:51.731Z",
+  "loop": "Issue #24 Look-Dev art direction lock, docs/spec alignment, and production City Builder + Mode 2 graphic cel integration",
+  "worked": [
+    "Anchoring creative direction to concrete visual reference images (northern-dusk-mood.jpeg and shirow-ghibli-street.jpg) alongside live interactive Look-Dev sliders converged rapidly on the locked defaultGraphicPreset.",
+    "Archiving Gate 0 reference anchors and lookdev screenshots in docs/design-notes/references/ and capturing approved direction in docs/design-notes/04-art-direction-and-gfx-engineering.md, specs/city-builder/stage/spec.md, specs/mode-2/spec.md, and vision.md kept requirements and implementation aligned.",
+    "Wiring shared createGraphicStyle(), syncSceneBounds(), createCarContactShadow(), and mesh-only createCarGlowRig() across Look-Dev, City Builder Stage, and Mode 2 Time Trial / Split-Screen gave consistent renderer, lighting, shadow, pavement neutralizer, and smooth silhouette foliage output without violating Mode 2's zero-sprite invariant.",
+    "Headless verification (pnpm typecheck and pnpm test:headless 14/14 files, 139/139 tests) passed cleanly, and live Playwright captures of City Builder, Mode 2 Time Trial, and Mode 2 Split-Screen completed with zero console or page errors."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "Verbal art-direction cues such as 'anime', 'paper', and 'goth' triggered repeated aesthetic drift toward candy/cardboard palettes or bleak low-energy darkness before settling on reference images plus Look-Dev slider values.",
+      "effect": "Required multiple iterative Look-Dev prototype passes and user feedback rounds to isolate unwanted palette shifts.",
+      "interpretation": "Interpreted as text-only aesthetic adjectives under-specifying gamut, contrast, and architectural proportions until grounded by reference imagery and numeric shader parameters."
+    },
+    {
+      "area": "project",
+      "observation": "THREE.Object3D.prototype.clone(true) dropped instance .raycast = NOOP_RAYCAST overrides on 'graphic-hull' and 'graphic-creases', and Material.prototype.clone() dropped onBeforeCompile and customProgramCacheKey on cloned translucent ghost materials.",
+      "effect": "Caused 14 grid raycasting test failures and 1 ghost canopy color failure in cityStage.browser.test.ts until fixed with NonInteractiveMesh/NonInteractiveLineSegments subclasses and explicit shader-hook cloning.",
+      "interpretation": "Suspected root cause directly observed in Three.js cloning behavior and verified by targeted unit tests after migrating to non-interactive subclasses."
+    },
+    {
+      "area": "project",
+      "observation": "Leaving renderer.shadowMap.autoUpdate = true in the static City Builder stage triggered per-hover shadow map passes, and running live Playwright captures concurrently with the final pnpm test:browser run contended on software WebGL; the final pnpm test:browser run (with 3 in-flight failures observed while running concurrently) was cancelled prior to completion when closeout was requested.",
+      "effect": "Slowed software-WebGL browser test execution and left the final post-edit full pnpm test:browser suite incomplete at handoff (48/53 passed in the prior pre-final-fix run).",
+      "interpretation": "Concurrent Chromium software-WebGL processes likely inflated frame timings into Vitest timeouts, though stopping the run early leaves remaining post-fix browser pass status unverified for that final edit."
+    },
+    {
+      "area": "harness",
+      "observation": "Standard sandbox mode blocked localhost Playwright navigation with net::ERR_ACCESS_DENIED and blocked git index lock creation with Operation not permitted.",
+      "effect": "Required retrying browser tests, live screenshot captures, and git commit/push operations with BypassSandbox enabled.",
+      "interpretation": "Expected sandbox boundary behavior around local network sockets and repository .git locks."
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T14:54:03Z"
+  by: google/gemini-4-neon
+  at: "2026-12-17T12:36:00Z"
 verified: []
 ---
 
@@ -62,7 +62,7 @@ Alongside being a fun couch-arcade game, Paper Cars 4 serves as a live experimen
 
 ## Visual Direction & Assets
 
-- **Autumn Miniature City**: Warm autumn/fall miniature city rendered with subtle outlines on Kenney models and no kraft-board base, shared across City Builder and racing views.
+- **Northern Dusk × Shirow-Ghibli Graphic Cel**: Crisp miniature autumn city rendered through one shared cel, two-weight ink, and shadow pipeline across City Builder and racing — clean pale stone pavements, luminous twilight-indigo shadows, sunset horizon sky, smooth silhouette-only autumn foliage, and no kraft-board base.
 - **UI Shell**: Clean, modern dark translucent UI replacing cardboard/parchment styling.
 - **Vendored CC0 Kenney Kits**: [Kenney Road Block Kit](https://kenney.nl/assets/road-block-kit) for modular streets alongside vendored CC0 Kenney Nature, city, and racing kits for decorative autumn foliage and upcoming city/track polish, each retaining its `License.txt`, code provenance, and README credit.
 - **Cars & Effects *(Planned Direction)***: Hobby-made deformable papercraft cars with crisp creases, playful proportions, and readable visual feedback for crumple damage, drifting, checkpoints, and repair progress.

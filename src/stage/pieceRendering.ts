@@ -109,6 +109,7 @@ export interface PrepareLoadedPieceModelOptions {
   readonly roadEdgeMaterial: THREE.LineBasicMaterial;
   readonly foliageEdgeMaterial: THREE.LineBasicMaterial;
   readonly enforceExternalTexture?: boolean;
+  readonly skipLegacyEdges?: boolean;
 }
 
 export interface PreparedPieceModelResult {
@@ -170,6 +171,12 @@ export function prepareLoadedPieceModel(
   }
 
   const edgeKind = getPieceEdgeKind(piece);
+  if (options.skipLegacyEdges) {
+    return {
+      edgeKind,
+      addedEdgeCount: 0,
+    };
+  }
   const edgeMaterial =
     edgeKind === 'foliage' ? options.foliageEdgeMaterial : options.roadEdgeMaterial;
   const addedEdgeCount = applyKenneyCelEdgeStyling(
@@ -229,6 +236,10 @@ export function createTranslucentGhostInstance(
       return existing;
     }
     const ghostMat = src.clone();
+    if (src.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) {
+      ghostMat.onBeforeCompile = src.onBeforeCompile;
+      ghostMat.customProgramCacheKey = src.customProgramCacheKey;
+    }
     ghostMat.transparent = true;
     ghostMat.opacity = GHOST_PREVIEW_OPACITY;
     ghostMat.depthTest = true;
@@ -242,8 +253,13 @@ export function createTranslucentGhostInstance(
     return ghostMat;
   };
 
+  const hullsToRemove: THREE.Object3D[] = [];
   ghostRoot.traverse((child) => {
     if (child instanceof THREE.Mesh) {
+      if (child.name === 'graphic-hull') {
+        hullsToRemove.push(child);
+        return;
+      }
       if (Array.isArray(child.material)) {
         child.material = child.material.map((mat) => cloneMeshMaterial(mat));
       } else if (child.material instanceof THREE.Material) {
@@ -257,6 +273,9 @@ export function createTranslucentGhostInstance(
       child.renderOrder = 7;
     }
   });
+  for (const hull of hullsToRemove) {
+    hull.removeFromParent();
+  }
 
   ghostRoot.userData = {
     kind: 'placement-ghost',

@@ -8,16 +8,18 @@ import {
   type RoadBlockPieceId,
 } from '../city/index.js';
 import {
-  applyAutumnSkyBackdrop,
-  createAutumnGround,
-  createAutumnSceneLighting,
   createKenneyEdgeMaterial,
   loadAutumnFoliageTemplates,
   planAutumnFoliagePlacements,
   populateAutumnFoliageGroup,
-  syncAutumnSunLight,
 } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
+import {
+  computeGridSceneBounds,
+  createGraphicStyle,
+  getPieceGraphicRole,
+  type GraphicStyle,
+} from '../render/graphicStyle.js';
 import { resolveAssetUrl } from '../stage/assets.js';
 import { createRaceMarker3D, type RaceMarker3DEntry } from '../stage/markers3d.js';
 import {
@@ -62,19 +64,16 @@ function createCheckpointCue(surface: NonNullable<RaceMarker3DEntry['checkpointA
   return { paint: surface.material, occludedAccent };
 }
 
-export function populateRaceScenery(scene: THREE.Scene, course: RaceCourse): RaceScenery {
+export function populateRaceScenery(
+  scene: THREE.Scene,
+  course: RaceCourse,
+  style?: GraphicStyle,
+): RaceScenery {
   const { bounds, city } = course;
-  applyAutumnSkyBackdrop(scene, { enableHorizonFog: true });
-
-  const lighting = createAutumnSceneLighting({ castShadows: false, includeFillLight: false });
-  syncAutumnSunLight(lighting.sunLight, bounds, city.cellSize);
-  scene.add(lighting.hemisphereLight, lighting.sunLight, lighting.sunLight.target);
-  if (lighting.fillLight) {
-    scene.add(lighting.fillLight);
-  }
-
-  // Seamless plinth-free warm autumn meadow bridging road gaps and framing the city.
-  scene.add(createAutumnGround(bounds, city.cellSize, { receiveShadow: false }));
+  const activeStyle = style ?? createGraphicStyle();
+  const { center, radius } = computeGridSceneBounds(bounds, city.cellSize);
+  activeStyle.setupScene(scene, radius);
+  activeStyle.syncSceneBounds(scene, center, radius);
 
   const checkpointCues = new Map<number, CheckpointCue>();
   for (const marker of listCityMarkers(city.markers)) {
@@ -114,11 +113,14 @@ export async function loadRaceBlocks(
   course: RaceCourse,
   assetBaseUrl: string,
   isAbandoned: () => boolean,
+  style?: GraphicStyle,
 ): Promise<void> {
   if (isAbandoned()) {
     return;
   }
 
+  const ownedStyle = style ? undefined : createGraphicStyle();
+  const activeStyle = style ?? ownedStyle!;
   const loader = new GLTFLoader();
   const roadEdgeMaterial = createKenneyEdgeMaterial('road');
   const foliageEdgeMaterial = createKenneyEdgeMaterial('foliage');
@@ -135,8 +137,7 @@ export async function loadRaceBlocks(
   let failed = false;
   const shouldAbort = (): boolean => failed || isAbandoned();
   const loadedBlockRoots = new Set<THREE.Object3D>([blocksGroup]);
-  let styledRoadEdgeCount = 0;
-  let styledBlockFoliageEdgeCount = 0;
+  const styledTemplates: Array<{ template: THREE.Object3D; role: ReturnType<typeof getPieceGraphicRole>; instances: THREE.Object3D[] }> = [];
 
   try {
     await Promise.all([...blocksByPiece].map(async ([id, blocks]) => {
@@ -159,18 +160,15 @@ export async function loadRaceBlocks(
         return;
       }
       try {
-        const prepared = prepareLoadedPieceModel(model, piece, {
+        prepareLoadedPieceModel(model, piece, {
           resolvedModelUrl: url,
           assetBaseUrl,
           roadEdgeMaterial,
           foliageEdgeMaterial,
           enforceExternalTexture: false,
+          skipLegacyEdges: true,
         });
-        if (prepared.edgeKind === 'foliage') {
-          styledBlockFoliageEdgeCount += prepared.addedEdgeCount;
-        } else {
-          styledRoadEdgeCount += prepared.addedEdgeCount;
-        }
+        const instances: THREE.Object3D[] = [];
         for (const [index, block] of blocks.entries()) {
           const instance = index === 0 ? model : model.clone(true);
           const { position, yawRadians, scale } = getPiecePlacementTransform(
@@ -182,8 +180,9 @@ export async function loadRaceBlocks(
           instance.position.set(position.x, position.y, position.z);
           instance.rotation.set(0, yawRadians, 0);
           instance.scale.setScalar(scale);
-          blocksGroup.add(instance);
+          instances.push(instance);
         }
+        styledTemplates.push({ template: model, role: getPieceGraphicRole(piece), instances });
         for (const root of pieceRoots) {
           loadedBlockRoots.add(root);
         }
@@ -196,6 +195,7 @@ export async function loadRaceBlocks(
   } catch (error) {
     failed = true;
     disposeObject3DResources(loadedBlockRoots);
+    ownedStyle?.dispose();
     roadEdgeMaterial.dispose();
     foliageEdgeMaterial.dispose();
     throw error;
@@ -203,6 +203,7 @@ export async function loadRaceBlocks(
 
   if (shouldAbort()) {
     disposeObject3DResources(loadedBlockRoots);
+    ownedStyle?.dispose();
     roadEdgeMaterial.dispose();
     foliageEdgeMaterial.dispose();
     return;
@@ -215,13 +216,14 @@ export async function loadRaceBlocks(
     loadedFoliage = await loadAutumnFoliageTemplates({
       assetBaseUrl,
       assetIds: neededFoliageIds,
-      edgeMaterial: foliageEdgeMaterial,
-      castShadow: false,
+      edgeMaterial: null,
+      castShadow: true,
       isAbandoned: shouldAbort,
     });
   } catch (error) {
     failed = true;
     disposeObject3DResources(loadedBlockRoots);
+    ownedStyle?.dispose();
     roadEdgeMaterial.dispose();
     foliageEdgeMaterial.dispose();
     throw error;
@@ -229,19 +231,32 @@ export async function loadRaceBlocks(
 
   if (shouldAbort()) {
     disposeObject3DResources(loadedBlockRoots);
-    roadEdgeMaterial.dispose();
     disposeObject3DResources(loadedFoliage.templateRoots);
+    ownedStyle?.dispose();
+    roadEdgeMaterial.dispose();
     foliageEdgeMaterial.dispose();
     return;
+  }
+
+  // Apply shared graphic style only once all GLBs and foliage have loaded without abort/failure
+  // so rejected siblings always retain and dispose their original materials cleanly.
+  for (const { template, role, instances } of styledTemplates) {
+    activeStyle.style(template, role);
+    for (const instance of instances) {
+      if (instance !== template) activeStyle.style(instance, role);
+      blocksGroup.add(instance);
+    }
+  }
+  for (const root of loadedFoliage.templateRoots) {
+    activeStyle.style(root, 'foliage');
   }
 
   const blocksAdded = blocksGroup.children.length > 0;
   if (blocksAdded) {
     scene.add(blocksGroup);
   }
-  if (!blocksAdded || styledRoadEdgeCount === 0) {
-    roadEdgeMaterial.dispose();
-  }
+  roadEdgeMaterial.dispose();
+  foliageEdgeMaterial.dispose();
 
   const foliageGroup = new THREE.Group();
   const placedFoliageCount = populateAutumnFoliageGroup(
@@ -253,8 +268,5 @@ export async function loadRaceBlocks(
     scene.add(foliageGroup);
   } else {
     disposeObject3DResources(loadedFoliage.templateRoots);
-  }
-  if (placedFoliageCount === 0 && (!blocksAdded || styledBlockFoliageEdgeCount === 0)) {
-    foliageEdgeMaterial.dispose();
   }
 }

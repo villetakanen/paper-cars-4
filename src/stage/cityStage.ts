@@ -27,18 +27,19 @@ import {
 } from './assets.js';
 import {
   PERIMETER_AUTUMN_TREE_IDS,
-  applyAutumnSkyBackdrop,
-  createAutumnGround,
-  createAutumnSceneLighting,
   createKenneyEdgeMaterial,
   loadAutumnFoliageTemplates,
   planAutumnFoliagePlacements,
   populateAutumnFoliageGroup,
   serializeAutumnBoundsSignature,
   shouldEnableWebGlAntialias,
-  syncAutumnSunLight,
 } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
+import {
+  computeGridSceneBounds,
+  createGraphicStyle,
+  getPieceGraphicRole,
+} from '../render/graphicStyle.js';
 import type { NatureAutumnTreeAssetId } from './kenneyKits.js';
 import { createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
 import {
@@ -442,6 +443,10 @@ export function mountCityStage(
   canvas.className = 'city-stage__canvas';
   canvas.dataset.testid = 'city-stage-canvas';
 
+  const atmosphereEl = document.createElement('div');
+  atmosphereEl.className = 'city-stage__atmosphere';
+  atmosphereEl.setAttribute('aria-hidden', 'true');
+
   const markersOverlayEl = document.createElement('div');
   markersOverlayEl.className = 'city-stage__markers';
   markersOverlayEl.dataset.testid = 'stage-markers-overlay';
@@ -476,7 +481,7 @@ export function mountCityStage(
   errorEl.setAttribute('role', 'alert');
   errorEl.hidden = true;
 
-  viewportEl.append(canvas, markersOverlayEl, placementOverlayEl, statusEl, errorEl);
+  viewportEl.append(canvas, atmosphereEl, markersOverlayEl, placementOverlayEl, statusEl, errorEl);
   let legendEl = buildLegendElement(initialMarkers);
   stageEl.append(viewportEl, legendEl);
   container.replaceChildren(stageEl);
@@ -489,16 +494,16 @@ export function mountCityStage(
   let renderer: THREE.WebGLRenderer | null = null;
   let appliedRendererSizeKey = '';
   const scene = new THREE.Scene();
-  applyAutumnSkyBackdrop(scene, { enableHorizonFog: false });
+  const graphicStyle = createGraphicStyle();
+  const initialBounds = computeGridSceneBounds(getFramingBounds(), activeCity.cellSize);
+  graphicStyle.setupScene(scene, initialBounds.radius);
+  graphicStyle.syncSceneBounds(scene, initialBounds.center, initialBounds.radius);
 
   const roadEdgeMaterial = createKenneyEdgeMaterial('road');
   const foliageEdgeMaterial = createKenneyEdgeMaterial('foliage');
   const ghostRoadEdgeMaterial = createGhostEdgeMaterial('road');
   const ghostFoliageEdgeMaterial = createGhostEdgeMaterial('foliage');
 
-  let keyLight: THREE.DirectionalLight | null = null;
-  let autumnGroundMesh: THREE.Group | null = null;
-  let currentGroundSignature = '';
   let currentFoliageSignature = '';
   let currentMarkersSignature = '';
   let currentPlacementGridSignature = '';
@@ -726,6 +731,7 @@ export function mountCityStage(
 
     clearActiveGhostInstance();
     disposeObject3DResources(ownedRoots);
+    graphicStyle.dispose();
     roadEdgeMaterial.dispose();
     foliageEdgeMaterial.dispose();
     ghostRoadEdgeMaterial.dispose();
@@ -735,7 +741,6 @@ export function mountCityStage(
     inFlightPieceLoads.clear();
     foliageTemplates = new Map();
     scene.clear();
-    autumnGroundMesh = null;
     staticGridContentGroup = null;
 
     if (renderer) {
@@ -801,6 +806,7 @@ export function mountCityStage(
     if (disposed || !renderer) {
       return;
     }
+    graphicStyle.setViewportSize(viewportWidth, viewportHeight);
     renderer.render(scene, camera);
     if (finishGl && preserveDrawingBuffer) {
       renderer.getContext().finish();
@@ -839,22 +845,13 @@ export function mountCityStage(
 
   function syncTabletopAndLighting(): void {
     const framingBounds = getFramingBounds();
+    const { center, radius } = computeGridSceneBounds(framingBounds, activeCity.cellSize);
+    graphicStyle.syncSceneBounds(scene, center, radius);
+
     const nextScenerySignature = serializeAutumnBoundsSignature(
       framingBounds,
       activeCity.cellSize,
     );
-
-    if (nextScenerySignature !== currentGroundSignature || !autumnGroundMesh) {
-      if (autumnGroundMesh) {
-        scene.remove(autumnGroundMesh);
-        disposeObject3DResources([autumnGroundMesh]);
-      }
-      autumnGroundMesh = createAutumnGround(framingBounds, activeCity.cellSize, {
-        receiveShadow: false,
-      });
-      scene.add(autumnGroundMesh);
-      currentGroundSignature = nextScenerySignature;
-    }
 
     if (foliageTemplates.size > 0 && nextScenerySignature !== currentFoliageSignature) {
       const placements = planAutumnFoliagePlacements(framingBounds, activeCity.cellSize);
@@ -862,9 +859,8 @@ export function mountCityStage(
       stageEl.dataset.renderedFoliage = String(count);
       currentFoliageSignature = nextScenerySignature;
     }
-
-    if (keyLight) {
-      syncAutumnSunLight(keyLight, framingBounds, activeCity.cellSize);
+    if (renderer) {
+      renderer.shadowMap.needsUpdate = true;
     }
   }
 
@@ -942,15 +938,6 @@ export function mountCityStage(
   }
 
   function setupSceneHierarchyAndLighting(): void {
-    const lighting = createAutumnSceneLighting({ castShadows: false, includeFillLight: true });
-    keyLight = lighting.sunLight;
-    scene.add(lighting.hemisphereLight);
-    scene.add(lighting.sunLight);
-    scene.add(lighting.sunLight.target);
-    if (lighting.fillLight) {
-      scene.add(lighting.fillLight);
-    }
-
     scene.add(foliageGroup);
     scene.add(blocksGroup);
     scene.add(markersGroup);
@@ -1006,7 +993,9 @@ export function mountCityStage(
           roadEdgeMaterial,
           foliageEdgeMaterial,
           enforceExternalTexture: true,
+          skipLegacyEdges: true,
         });
+        graphicStyle.style(gltf.scene, getPieceGraphicRole(piece));
       } catch (processingError) {
         disposeObject3DResources(templateRoots);
         throw processingError;
@@ -1101,6 +1090,9 @@ export function mountCityStage(
     stageEl.setAttribute('aria-label', `${nextCity.name} tabletop stage`);
     stageEl.dataset.renderedBlocks = String(renderedBlocks.length);
     stageEl.dataset.renderedMarkers = String(markerBadges.length);
+    if (renderer) {
+      renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   function clearHoverState(shouldRender: boolean): void {
@@ -1531,9 +1523,9 @@ export function mountCityStage(
       throw new Error(`Unable to initialize WebGL tabletop renderer: ${reason}`);
     }
 
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = 1.04;
+    graphicStyle.configureRenderer(renderer);
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
 
     setupSceneHierarchyAndLighting();
     applyCameraAndProjection();
@@ -1541,8 +1533,8 @@ export function mountCityStage(
     const foliagePromise = loadAutumnFoliageTemplates({
       assetBaseUrl,
       assetIds: PERIMETER_AUTUMN_TREE_IDS,
-      edgeMaterial: foliageEdgeMaterial,
-      castShadow: false,
+      edgeMaterial: null,
+      castShadow: true,
       isAbandoned: () => disposed || resourcesReleased,
     });
 
@@ -1569,6 +1561,7 @@ export function mountCityStage(
     }
 
     for (const root of loadedFoliage.templateRoots) {
+      graphicStyle.style(root, 'foliage');
       ownedRoots.add(root);
     }
     foliageTemplates = loadedFoliage.templates;

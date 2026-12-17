@@ -15,8 +15,6 @@ import {
 import { prepareRaceCourse } from '../mode2/race.js';
 import { loadRaceBlocks, populateRaceScenery } from '../mode2/scene.js';
 import {
-  AUTUMN_SCENE_PALETTE,
-  countKenneyCelEdges,
   planAutumnFoliagePlacements,
 } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
@@ -68,8 +66,8 @@ function readCentralPixelHash(gl: WebGLRenderingContext | WebGL2RenderingContext
       const b = buf[idx + 2] ?? 0;
       const bucket = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
       buckets.add(bucket);
-      // Free-cell snap pads (#f7efe1) render noticeably brighter than the kraft mat (#dcc39c).
-      if (r > 234 && g > 224 && b > 206) {
+      // Free-cell snap pads (#f4f6fb drafting white) render clearly brighter than the emerald ground.
+      if (r > 195 && g > 200 && b > 200) {
         lightPaperPixels += 1;
       }
       checksum = (checksum * 31 + r + (g << 2) + (b << 4)) >>> 0;
@@ -907,32 +905,49 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
     expect(targeted).toEqual([{ x: -2, z: 3 }]);
 
-    // Mode 2 shared scene parity: warm autumn mist backdrop, plinth-free autumn-ground, cel-outlined roads & fall foliage.
+    // Mode 2 shared scene parity: northern-dusk sky, plinth-free graphic-ground, shadow-casting sun, silhouette foliage & inked blocks.
     const raceScene = new THREE.Scene();
     const course = prepareRaceCourse(STARTER_CITY);
     populateRaceScenery(raceScene, course);
     await loadRaceBlocks(raceScene, course, import.meta.env.BASE_URL, () => false);
     try {
-      expect((raceScene.background as THREE.Color).getHex()).toBe(
-        AUTUMN_SCENE_PALETTE.skyMistColor,
-      );
+      const raceSky = raceScene.getObjectByName('graphic-sky');
+      const raceGround = raceScene.getObjectByName('graphic-ground');
+      const raceSun = raceScene.getObjectByName('graphic-sun');
+      expect(raceSky).toBeDefined();
+      expect(raceGround).toBeDefined();
+      expect(raceSun).toBeInstanceOf(THREE.DirectionalLight);
+      expect((raceSun as THREE.DirectionalLight).castShadow).toBe(true);
+
       const kraftColors = new Set([0xcaa776, 0xdcc39c, 0xb08d5b]);
       raceScene.traverse((obj) => {
         expect(obj.name).not.toBe('tabletop-plinth');
-        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+        if (
+          obj instanceof THREE.Mesh &&
+          (obj.material instanceof THREE.MeshStandardMaterial ||
+            obj.material instanceof THREE.MeshLambertMaterial)
+        ) {
           expect(kraftColors.has(obj.material.color.getHex())).toBe(false);
         }
       });
-      const raceGround = raceScene.getObjectByName('autumn-ground');
       const raceBlocks = raceScene.getObjectByName('city-blocks');
       const raceFoliage = raceScene.getObjectByName('autumn-foliage');
-      expect(raceGround).toBeDefined();
       expect(raceBlocks?.children.length).toBe(49);
       expect(raceFoliage?.children.length).toBeGreaterThanOrEqual(16);
-      expect(countKenneyCelEdges(raceBlocks!)).toBeGreaterThanOrEqual(49);
-      expect(countKenneyCelEdges(raceFoliage!)).toBeGreaterThanOrEqual(
+
+      const countNamedObjects = (root: THREE.Object3D, name: string): number => {
+        let count = 0;
+        root.traverse((obj) => {
+          if (obj.name === name) count += 1;
+        });
+        return count;
+      };
+      // 33 curbed road/structure tiles carry interior creases; 16 flat terrain tiles cleanly omit perimeter seams.
+      expect(countNamedObjects(raceBlocks!, 'graphic-creases')).toBeGreaterThanOrEqual(33);
+      expect(countNamedObjects(raceFoliage!, 'graphic-hull')).toBeGreaterThanOrEqual(
         raceFoliage!.children.length,
       );
+      expect(countNamedObjects(raceFoliage!, 'graphic-creases')).toBe(0);
     } finally {
       disposeObject3DResources([raceScene]);
     }
@@ -1316,16 +1331,24 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
       const raceBlocks = raceScene.getObjectByName('city-blocks')!;
       expect(raceBlocks.children).toHaveLength(5);
 
+      const countNamed = (root: THREE.Object3D, name: string): number => {
+        let count = 0;
+        root.traverse((obj) => {
+          if (obj.name === name) count += 1;
+        });
+        return count;
+      };
+
       const placedTree = raceBlocks.children.find(
         (child) => Math.round(child.position.x) === 1 && Math.round(child.position.z) === 0,
       )!;
       expect(placedTree.position.y).toBeCloseTo(0.05, 5);
-      expect(countKenneyCelEdges(placedTree)).toBeGreaterThanOrEqual(1);
+      expect(countNamed(placedTree, 'graphic-hull')).toBeGreaterThanOrEqual(1);
+      expect(countNamed(placedTree, 'graphic-creases')).toBe(0);
 
       let checkedLeafMaterial = false;
       placedTree.traverse((obj) => {
-        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-          expect(obj.material.metalness).toBe(0);
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshLambertMaterial) {
           if (obj.material.name === 'leafsFall') {
             expect(`#${obj.material.color.getHexString()}`).toBe('#ff9241');
             checkedLeafMaterial = true;
@@ -1338,7 +1361,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
         (child) => Math.round(child.position.x) === -1 && Math.round(child.position.z) === 0,
       )!;
       expect(placedHouse.position.y).toBe(0);
-      expect(countKenneyCelEdges(placedHouse)).toBeGreaterThanOrEqual(1);
+      expect(countNamed(placedHouse, 'graphic-hull')).toBeGreaterThanOrEqual(1);
+      expect(countNamed(placedHouse, 'graphic-creases')).toBeGreaterThanOrEqual(1);
     } finally {
       disposeObject3DResources([raceScene]);
     }

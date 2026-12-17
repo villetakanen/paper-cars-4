@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-15T15:05:00Z"
+  by: google/gemini-4-neon
+  at: "2026-12-17T12:36:00Z"
 verified: []
 ---
 
@@ -9,13 +9,16 @@ verified: []
 
 ## Context
 
-In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. Presenting the city in a warm autumn miniature scene with subtle outlines and decorative foliage gives the miniature city a cohesive arcade look without a kraft-board base, while keeping the stage strictly as a presentation and targeting surface prevents Three.js rendering and browser input from absorbing headless city state.
+In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. Presenting the city in a **Northern Dusk × Shirow-Ghibli graphic cel** miniature scene — crisp pale stone pavements, luminous twilight shadows, directional cast shadows, smooth silhouette-outlined autumn foliage, and a sunset sky fading into deep emerald parkland without a kraft-board base — gives the miniature city a modern, cohesive arcade look, while keeping the stage strictly as a presentation and targeting surface prevents Three.js rendering and browser input from absorbing headless city state.
 
 ## Blueprint
 
 The stage renders the current city layout from [Grid](../grid/spec.md) and marker locations from [Race markers](../race-markers/spec.md), and targets grid placement using the active selection from [Toolbar](../toolbar/spec.md).
 
-- The stage presents the city in a warm autumn miniature city scene with subtle outlines on Kenney models and without a kraft-board base.
+- The stage presents the city using the shared **Northern Dusk × Shirow-Ghibli graphic cel** pipeline (`createGraphicStyle`):
+  - Two-weight dark slate-indigo ink on 3D structures and props (outer silhouette hulls + crisp inner technical creases), with `0 px` outer hulls on flat ground/road tiles and smooth cel shading with silhouette-only outlines (`0` interior wireframe creases) on autumn foliage.
+  - Crisp pale architectural stone pavements (never brown/sepia) against deep slate asphalt and emerald parkland ground with a subtle warm dusk border fade and no kraft-board base.
+  - Low-angle near-sunset directional sunlight casting anti-aliased cel shadows across streets, buildings, and foliage paired with twilight hemisphere fill and a sunset sky gradient.
 - Off-grid Kenney foliage is non-interactive scene dressing and does not alter grid state or placement targeting. Trees placed from the palette, by contrast, are editable catalog blocks.
 - Hovering a targetable cell with a block selected shows a translucent 3D preview snapped to the cell with the active placement rotation. Clicking uses the same cell and orientation, including when replacing an occupied cell.
 - Clicking a block with **Erase** selected, or right-clicking a block on an editable stage, requests its removal.
@@ -23,6 +26,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 ### Architecture
 
 - The stage does not own city layout, marker, or persistence state; it reads from and targets the headless domain models.
+- The stage shares its renderer setup, cel/ink/shadow/sky pipeline, and tone mapping (`NoToneMapping`, `SRGBColorSpace`, `PCFShadowMap`) with [Mode 2 racing](../../mode-2/spec.md).
 - The stage supports editing existing cities (such as the starter city or a reloaded city) as well as newly built layouts.
 
 ### Constraints
@@ -44,9 +48,9 @@ Feature: Stage
     Then the stage requests placement at the previewed cell and rotation
     And the rendered city reflects the updated grid state
 
-  Scenario: Render warm autumn scenery without changing editable grid placement
-    Given the stage is presenting a city layout in the warm autumn miniature scene
+  Scenario: Render Northern Dusk graphic cel scenery without changing editable grid placement
+    Given the stage is presenting a city layout in the shared Northern Dusk graphic cel scene
     When the player inspects the city and targets an allowed grid location for placement
-    Then Kenney models render with subtle outlines, Kenney foliage appears as non-interactive decorative scene dressing, and no kraft-board base is shown
+    Then Kenney structures and foliage render with graphic cel shading, active directional cast shadows, smooth silhouette-only foliage outlines, pale stone pavements, and no kraft-board base
     And decorative foliage does not alter the editable grid or block valid placement targeting
 ```
