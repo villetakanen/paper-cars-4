@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "run_id": "c42174db-4df6-46fd-b499-120775f81a0b",
+  "recorded_at": "2026-12-17T08:48:54Z",
+  "loop": "0.4.0 art direction and graphics engineering brief and GitHub #24-#28 amendments",
+  "worked": [
+    "Cross-checking git history alongside open GitHub issues immediately identified #24 as the real next unstarted task even though #19-#23 were still open on GitHub.",
+    "Inspecting the actual Three.js rendering files (autumnScenery.ts, pieceRendering.ts, carModel.ts, cityStage.ts, mountMode2.ts), Kenney's road-block-kit colormap.png, and existing browser screenshots surfaced concrete rendering gaps (shadows disabled, Builder/Mode 2 tone-mapping divergence, faint 1px crease lines with no outer silhouette) before proposing art direction or architecture.",
+    "Running two focused art-direction and graphics-engineering Q&A turns with the user resolved key ambiguities early (shifting from 'manga' to stylized graphic cel / technical Ligne Claire, defining a 9-tile live WebGL Look-Dev specimen page as Gate 0, choosing smooth-normal inverted hulls + welded creases for 60 FPS split-screen, and keeping race marker redesign out of #24).",
+    "Writing the consolidated brief to docs/design-notes/04-art-direction-and-gfx-engineering.md, syncing docs/iterations/04.md, and amending #24-#28 via --body-file kept all five epics aligned on one visual and technical contract."
+  ],
+  "issues": [
+    {
+      "area": "project",
+      "observation": "GitHub issues #19 through #23 for 0.3.0 were still listed as open in `gh issue list --state open`, even though their implementation commits and close-loop reports had already landed on `dev`.",
+      "effect": "Looking at open GitHub issues alone would have misidentified #19 as the next task; checking `git log` was required to determine that #24 was the next unstarted item.",
+      "interpretation": "Suspected explanation: commits landed on the `dev` branch rather than the default branch, or the issues were not manually closed after landing on `dev`. Uncertain which workflow intentionally leaves them open until release."
+    },
+    {
+      "area": "context",
+      "observation": "Issue #24 and docs/iterations/04.md initially framed the target look as 'manga rendering style' with optional screentone and impact graphics and included markers in the shared restyle scope.",
+      "effect": "Required dedicated art-direction alignment turns before drafting the brief because the user actually wanted stylized graphic cel / technical Ligne Claire with luminous shadows, no screentone or impact graphics, a live multi-case Look-Dev page, and race marker redesign deferred.",
+      "interpretation": "Suspected explanation: earlier iteration notes used 'manga' as loose shorthand for outlined cel shading without concrete visual specimens, which risked misleading downstream implementing agents."
+    },
+    {
+      "area": "harness",
+      "observation": "Running `gh issue list` in Standard Sandbox Mode failed with `operation not permitted` when reading `/Users/ville.takanen/.config/gh/config.yml`.",
+      "effect": "Required retrying the initial GitHub query and running subsequent `gh` reads and issue edits with `BypassSandbox: true`.",
+      "interpretation": "Expected consequence of the standard sandbox restricting access to user home directory config and network."
+    }
+  ]
+}
