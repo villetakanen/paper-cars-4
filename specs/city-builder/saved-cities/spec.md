@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-15T15:05:00Z"
-verified: []
+  at: "2026-12-17T15:39:50Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-17T16:30:14Z"
 ---
 
 # Saved cities
@@ -29,6 +31,7 @@ Feature: Saved cities
     Given the game is launched for the first time with no prior local save data
     When the saved cities library is initialized
     Then the library contains a race-ready preloaded starter city with placed road blocks, a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot
+    And the starter layout contains generated buildings rather than suburban houses
 
   Scenario: Auto-save edits in place to an existing city across sessions
     Given a player opens an existing saved city from the library
@@ -40,4 +43,36 @@ Feature: Saved cities
     Given a player creates a new city in the library and places road blocks, a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot
     When the library is reloaded in a later session
     Then the newly created city is present with the same road blocks and race markers and its route-checkpoint order preserved
+
+  Rule: Saved cities with legacy suburban houses still open for editing and racing
+
+    Scenario Outline: Edit a saved city containing a legacy house
+      Given a valid saved layout with a house of ID <house_id>, whether a custom city or an edited starter
+      And the saved blocks have no elevation value
+      When the player opens the city in City Builder
+      Then the house appears as an editable generated building at its original cell and rotation without requiring the old house asset or an elevation value
+      And the city keeps its identity, all other blocks with their rotations, and all race markers with checkpoint order
+      And reopening the same saved layout yields the same replacement
+
+      Examples:
+        | house_id        |
+        | building-type-a |
+        | building-type-c |
+        | building-type-h |
+        | building-type-i |
+
+    Scenario Outline: Drive a saved course containing legacy houses
+      Given <course> is a race-ready saved city with legacy suburban houses and no block elevation values
+      When the player starts a race on that city <entry> and drives the course
+      Then the race uses the same generated replacements at the same cells and rotations as opening that save for editing
+      And no old house assets or elevation values are required
+      And the race uses that city's identity, other blocks with their rotations, and all race markers with checkpoint order intact
+      And clearing those checkpoints in order and returning to Start / Finish completes the run
+
+      Examples:
+        | course            | entry                                                          |
+        | an edited starter | via 1 Player on fresh launch without opening City Builder      |
+        | an edited starter | via 2 Player on fresh launch without opening City Builder      |
+        | a custom course   | via 1 Player after opening that city and returning to the menu |
+        | a custom course   | via Race this city in City Builder                             |
 ```

@@ -1,24 +1,24 @@
 /**
  * Curated modular city pieces across Kenney's CC0-1.0 3D asset kits:
  * - Road Block Kit (v2.0): drivable street tiles (`category: 'road'`) and terrain blocks (`category: 'scenery'`)
- * - City Kit Suburban (v2.0): suburban houses (`category: 'building'`)
  * - Nature Kit (v2.1): autumn broadleaf & conical trees (`category: 'scenery'`)
+ * Generated building styles are cataloged alongside those pieces, without asset URLs.
  *
  * Coordinate, bounds, and ground-seating conventions verified directly against the vendored GLB v2 binaries:
  * - Right-handed glTF / Three.js axes: +X = East, -X = West, +Y = Up, -Z = North, +Z = South.
  * - `GRID_CELL_SIZE = 1` world unit at `scale = 1`.
  * - Recessed drivable asphalt surface on road tiles sits at `Y = 0.20` (width 0.50, spanning [-0.25, +0.25]);
  *   sidewalk curbs sit at `Y = 0.21`.
- * - `bounds` always reports the raw glTF scene-space bounding box in native model units (`scale = 1`,
+ * - Vendored `bounds` reports the raw glTF scene-space bounding box in native model units (`scale = 1`,
  *   including glTF node transforms, *before* applying `groundOffsetY`):
- *   - Road Block Kit and City Kit Suburban meshes already rest flush on `Y = 0` (`bounds.min[1] === 0`),
+ *   - Road Block Kit meshes already rest flush on `Y = 0` (`bounds.min[1] === 0`),
  *     so `groundOffsetY` is omitted (`undefined`, equivalent to `0`).
  *   - Nature Kit tree GLBs carry a `Y = -0.05` local child-node translation (`bounds.min[1] === -0.05`)
  *     and specify `groundOffsetY: 0.05`; renderers add `(piece.groundOffsetY ?? 0) * scale` to world Y
  *     so the seated world-space Y span becomes
  *     `[bounds.min[1] + (groundOffsetY ?? 0), bounds.max[1] + (groundOffsetY ?? 0)]` with base at `Y = 0`.
- * - `textureUrl` is the root-relative shared `Textures/colormap.png` URL for textured kits
- *   (Road Block Kit and City Kit Suburban), or `null` for untextured PBR sRGB-baseColor assets (Nature Kit).
+ * - `textureUrl` is the root-relative shared `Textures/colormap.png` URL for Road Block Kit,
+ *   or `null` for Nature Kit and generated buildings.
  */
 
 export const GRID_CELL_SIZE = 1;
@@ -45,8 +45,6 @@ export const KENNEY_ROAD_BLOCK_KIT_PROVENANCE = Object.freeze({
   northAxis: '-Z',
   eastAxis: '+X',
 });
-
-const SUBURBAN_SHARED_TEXTURE_URL = `${CITY_KIT_SUBURBAN_ASSET_BASE_URL}/Textures/colormap.png`;
 
 export type CardinalDirection = 'north' | 'east' | 'south' | 'west';
 
@@ -84,10 +82,10 @@ export type DrivableRoadBlockPieceId =
   | 'tunnel-open';
 
 export type BuildingBlockPieceId =
-  | 'building-type-a'
-  | 'building-type-c'
-  | 'building-type-h'
-  | 'building-type-i';
+  | 'building-rowhouse'
+  | 'building-shopfront'
+  | 'building-cottage'
+  | 'building-corner-house';
 
 export type TerrainBlockPieceId =
   | 'terrain-grass'
@@ -121,6 +119,8 @@ export interface RoadBlockPieceDefinition {
   readonly label: string;
   readonly category: RoadBlockCategory;
   readonly drivable: boolean;
+  /** Generated entries have a style instead of a GLB; branch on it before using modelUrl. */
+  readonly generatedBuildingStyle?: BuildingBlockPieceId;
   readonly modelUrl: string;
   /**
    * Shared external colormap URL when the GLB references `Textures/colormap.png`,
@@ -130,7 +130,8 @@ export interface RoadBlockPieceDefinition {
   /** Cardinal edges with open drivable road channels at unrotated `rotation = 0`. */
   readonly connections: readonly CardinalDirection[];
   /**
-   * Raw glTF scene-space bounding box in native model units (`scale = 1`, including glTF node
+   * For generated styles, a conservative model envelope at cell size 1, not a contact footprint.
+   * For GLBs, raw scene-space bounds in native model units (`scale = 1`, including glTF node
    * transforms, prior to adding `groundOffsetY`). Seated world-space Y bounds are
    * `[bounds.min[1] + (groundOffsetY ?? 0), bounds.max[1] + (groundOffsetY ?? 0)]`.
    */
@@ -183,18 +184,17 @@ function defineRoadKitPiece(
 function defineBuildingPiece(
   id: BuildingBlockPieceId,
   label: string,
-  min: readonly [number, number, number],
-  max: readonly [number, number, number],
 ): RoadBlockPieceDefinition {
   return Object.freeze({
     id,
     label,
     category: 'building',
     drivable: false,
-    modelUrl: `${CITY_KIT_SUBURBAN_ASSET_BASE_URL}/${id}.glb`,
-    textureUrl: SUBURBAN_SHARED_TEXTURE_URL,
+    generatedBuildingStyle: id,
+    modelUrl: '',
+    textureUrl: null,
     connections: Object.freeze([]),
-    bounds: freezeBounds(min, max),
+    bounds: freezeBounds([-0.55, 0, -0.55], [0.55, 1.75, 0.55]),
   });
 }
 
@@ -304,30 +304,10 @@ export const ROAD_BLOCK_CATALOG: Readonly<Record<RoadBlockPieceId, RoadBlockPiec
       ['east', 'west'],
       0.55,
     ),
-    'building-type-a': defineBuildingPiece(
-      'building-type-a',
-      'Suburban Gabled House A',
-      [-0.65, 0, -0.5141],
-      [0.65, 0.8335, 0.5141],
-    ),
-    'building-type-c': defineBuildingPiece(
-      'building-type-c',
-      'Suburban Two-Story House C',
-      [-0.6432, 0, -0.5141],
-      [0.6432, 1.0335, 0.5141],
-    ),
-    'building-type-h': defineBuildingPiece(
-      'building-type-h',
-      'Compact Suburban Cottage H',
-      [-0.65, 0, -0.458],
-      [0.65, 0.7375, 0.458],
-    ),
-    'building-type-i': defineBuildingPiece(
-      'building-type-i',
-      'Suburban Corner House I',
-      [-0.6432, 0, -0.514],
-      [0.6432, 0.7375, 0.514],
-    ),
+    'building-rowhouse': defineBuildingPiece('building-rowhouse', 'Stone Rowhouse'),
+    'building-shopfront': defineBuildingPiece('building-shopfront', 'Market Shopfront'),
+    'building-cottage': defineBuildingPiece('building-cottage', 'Courtyard Cottage'),
+    'building-corner-house': defineBuildingPiece('building-corner-house', 'Corner Townhouse'),
     'terrain-grass': defineRoadKitPiece('terrain-grass', 'Park Lawn Tile', 'scenery', [], 0.1833),
     'terrain-grass-block': defineRoadKitPiece(
       'terrain-grass-block',

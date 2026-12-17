@@ -105,15 +105,14 @@ export function rotateLocalPointXZ(
   point: { readonly x: number; readonly z: number },
   rotation: BlockRotation,
 ): { readonly x: number; readonly z: number } {
-  const yaw = rotationToYawRadians(rotation);
-  const cos = Math.cos(yaw);
-  const sin = Math.sin(yaw);
-  const x = point.x * cos + point.z * sin;
-  const z = -point.x * sin + point.z * cos;
-  return {
-    x: Object.is(x, -0) ? 0 : x,
-    z: Object.is(z, -0) ? 0 : z,
-  };
+  const { x, z } = point;
+  // Use exact axis swaps/sign flips to keep quarter-turned bounds exact.
+  switch (rotation) {
+    case 0: return normalizeGridCoord({ x, z });
+    case 90: return normalizeGridCoord({ x: -z, z: x });
+    case 180: return normalizeGridCoord({ x: -x, z: -z });
+    case 270: return normalizeGridCoord({ x: z, z: -x });
+  }
 }
 
 export function rotateCardinalDirection(

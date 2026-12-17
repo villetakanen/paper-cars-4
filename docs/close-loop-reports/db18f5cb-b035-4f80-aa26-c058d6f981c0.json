@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "run_id": "db18f5cb-b035-4f80-aa26-c058d6f981c0",
+  "recorded_at": "2026-12-17T20:31:21Z",
+  "loop": "Paper Cars 4 GitHub #26 — first-mate spec approval, implementation, and verification of procedural buildings and legacy-save compatibility",
+  "worked": [
+    "I separated the Tile 05 and one-cell decisions from approval of the exact four-spec patch. After approval I checked that the applied text matched the reviewed patch apart from the recorded verification.",
+    "Doing domain generation and save compatibility first gave parallel rendering workers a common descriptor. I kept the old assets until the legacy direct-race tests passed, then removed only the four replaced models.",
+    "Independent review uncovered a replacement preview hidden inside the old building and an ink silhouette that blocked a chase camera from inside a building. Both received failing-before-fix regressions and an independent recheck.",
+    "I observed the build and headless suite pass, confirmed all browser tests across the main run and targeted rerun, and drove a legacy course in solo and split-screen and checked a rotated placement across a real reload."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "The design note labeled Tile 05 approved, but the records I checked did not attribute that decision to a human. The issue also allowed either a cell or a block of cells.",
+      "effect": "I paused drafting to ask for both decisions rather than carrying an assumption into the spec.",
+      "interpretation": "The available artifacts identified the reference and goal, but did not settle attribution or the footprint choice."
+    },
+    {
+      "area": "project",
+      "observation": "Two unchanged gantry pixel assertions failed on both HEAD and the implementation. A worker reproduced the failures and showed that the gantry remained visible but its shaded red fell below the old threshold.",
+      "effect": "I commissioned a baseline comparison before changing the test. The revised predicate still rejected an intentionally hidden gantry.",
+      "interpretation": "For these two assertions, the evidence pointed to the pixel predicate rather than new building occlusion."
+    },
+    {
+      "area": "harness",
+      "observation": "One draft-revision worker call returned EHOSTUNREACH and succeeded on retry. Separately, the full Chromium run logged Vite reoptimization and then an iframe startup timeout after 59 passing tests; the remaining three files passed on targeted rerun.",
+      "effect": "I retried the worker and had to run the remaining browser files separately; I could not report a single uninterrupted green browser run.",
+      "interpretation": "The reoptimization preceded the timeout, but I did not establish the timeout cause or any connection to the earlier worker fetch error."
+    }
+  ]
+}

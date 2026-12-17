@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   DEFAULT_BLOCK_ROTATION,
   canPlaceMarkerAt,
+  generateBuildingDescriptor,
   getBlockAt,
   getGridBounds,
   getRoadBlockPiece,
@@ -12,6 +13,7 @@ import {
   listCityMarkers,
   sameGridCoord,
   type BlockRotation,
+  type BuildingBlockPieceId,
   type CityDefinition,
   type GridBounds,
   type GridCoord,
@@ -40,6 +42,7 @@ import {
   createGraphicStyle,
   getPieceGraphicRole,
 } from '../render/graphicStyle.js';
+import { createProceduralBuilding } from '../render/proceduralBuilding.js';
 import type { NatureAutumnTreeAssetId } from './kenneyKits.js';
 import { createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
 import {
@@ -141,7 +144,7 @@ export interface CityStageHandle {
   setPlacementMode(mode: CityStagePlacementMode): void;
   /**
    * Configures the active catalog piece and quarter-turn clockwise rotation for translucent
-   * 3D GLB ghost previews at the hovered grid cell's exact placement transform.
+   * 3D ghost previews at the hovered grid cell's exact placement transform.
    */
   setPlacementPreview(pieceId: RoadBlockPieceId | null, rotation: BlockRotation): void;
   /**
@@ -162,6 +165,12 @@ interface MarkerBadgeEntry {
   readonly element: HTMLElement;
   screenX: number;
   screenY: number;
+}
+
+interface GeneratedBuildingInstance {
+  readonly object: THREE.Group;
+  readonly topY: number;
+  dispose(): void;
 }
 
 type PointerTargetStatus = 'idle' | 'free' | 'occupied';
@@ -213,7 +222,7 @@ function cloneCityDefinition(source: CityDefinition): CityDefinition {
   };
 }
 
-function collectUniquePieceIds(city: CityDefinition): Set<RoadBlockPieceId> {
+function collectGlbPieceIds(city: CityDefinition): Set<RoadBlockPieceId> {
   const uniquePieceIds = new Set<RoadBlockPieceId>();
   for (const block of city.blocks) {
     const definition = getRoadBlockPiece(block.pieceId);
@@ -222,7 +231,9 @@ function collectUniquePieceIds(city: CityDefinition): Set<RoadBlockPieceId> {
         `Unknown Road Block Kit piece "${String(block.pieceId)}" at (${block.x}, ${block.z}).`,
       );
     }
-    uniquePieceIds.add(definition.id);
+    if (!definition.generatedBuildingStyle) {
+      uniquePieceIds.add(definition.id);
+    }
   }
   return uniquePieceIds;
 }
@@ -525,7 +536,11 @@ export function mountCityStage(
   let hoverReticleGroup: THREE.Group = createPlacementHoverReticle(activeCity.cellSize);
   let hoverReticleCellSize = activeCity.cellSize;
   placementGridGroup.add(hoverReticleGroup);
-  let activeGhost: TranslucentGhostInstance | null = null;
+  let activeGhost: (TranslucentGhostInstance & {
+    readonly generated?: { key: string; template: GeneratedBuildingInstance };
+  }) | null = null;
+  const generatedBlocks = new Map<string, GeneratedBuildingInstance>();
+  let lastSuppressedBuilding: THREE.Object3D | undefined;
 
   const ownedRoots = new Set<THREE.Object3D>([scene]);
   const templateByPieceId = new Map<RoadBlockPieceId, THREE.Object3D>();
@@ -563,6 +578,57 @@ export function mountCityStage(
       : getGridBounds(activeCity.blocks);
   }
 
+  function buildingKey(cityId: string, coord: GridCoord, style: BuildingBlockPieceId): string {
+    return JSON.stringify([cityId, coord.x, coord.z, style]);
+  }
+
+  function createGeneratedBuildingInstance(
+    cityId: string,
+    coord: GridCoord,
+    style: BuildingBlockPieceId,
+  ): GeneratedBuildingInstance {
+    const descriptor = generateBuildingDescriptor(cityId, coord, style);
+    const object = createProceduralBuilding(descriptor);
+    const surfaces: THREE.Mesh[] = [];
+    const materials = new Set<THREE.Material>();
+    const collectMaterials = (mesh: THREE.Mesh): void => {
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        materials.add(material);
+      }
+    };
+    object.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        surfaces.push(child);
+        collectMaterials(child);
+      }
+    });
+    const topY = new THREE.Box3().setFromObject(object).max.y;
+    graphicStyle.style(object, 'structure');
+    // Discard replaced source materials and track live surface materials only. The
+    // graphic style owns the shared hull/crease inks, not these individual buildings.
+    const sourceMaterials = [...materials];
+    materials.clear();
+    surfaces.forEach(collectMaterials);
+    for (const material of sourceMaterials) {
+      if (!materials.has(material)) material.dispose();
+    }
+
+    return {
+      object,
+      topY,
+      dispose() {
+        const geometries = new Set<THREE.BufferGeometry>();
+        object.traverse((child) => {
+          if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+            geometries.add(child.geometry);
+          }
+        });
+        for (const geometry of geometries) geometry.dispose();
+        for (const material of materials) material.dispose();
+      },
+    };
+  }
+
   function clearActiveGhostInstance(): void {
     placementPreviewGroup.clear();
     placementPreviewGroup.visible = false;
@@ -570,6 +636,7 @@ export function mountCityStage(
       for (const mat of activeGhost.clonedMaterials) {
         mat.dispose();
       }
+      activeGhost.generated?.template.dispose();
       activeGhost = null;
     }
     stageEl.dataset.previewGhostVisible = 'false';
@@ -587,22 +654,41 @@ export function mountCityStage(
       (placementMode === 'piece' || placementMode === 'road') &&
       previewPieceId !== null &&
       targetStatus === 'free' &&
-      hoveredFreeCoord !== null &&
-      activeGhost !== null &&
-      activeGhost.pieceId === previewPieceId
+      hoveredFreeCoord !== null
     );
   }
 
   function syncPlacementPreviewTransform(): boolean {
-    const shouldShow = canShowPlacementPreview();
     const wasVisible = placementPreviewGroup.visible;
-    if (!shouldShow || !activeGhost || !hoveredFreeCoord || !previewPieceId) {
+    if (!canShowPlacementPreview() || !hoveredFreeCoord || !previewPieceId) {
+      if (activeGhost?.generated) clearActiveGhostInstance();
       placementPreviewGroup.visible = false;
       stageEl.dataset.previewGhostVisible = 'false';
       delete stageEl.dataset.previewGhostPos;
       delete stageEl.dataset.previewGhostYaw;
       return wasVisible;
     }
+
+    const style = getRoadBlockPiece(previewPieceId)?.generatedBuildingStyle;
+    if (style) {
+      const key = buildingKey(activeCity.id, hoveredFreeCoord, style);
+      if (activeGhost?.generated?.key !== key) {
+        clearActiveGhostInstance();
+        const template = createGeneratedBuildingInstance(activeCity.id, hoveredFreeCoord, style);
+        activeGhost = {
+          ...createTranslucentGhostInstance(
+            previewPieceId,
+            template.object,
+            'road',
+            ghostRoadEdgeMaterial,
+            ghostFoliageEdgeMaterial,
+          ),
+          generated: { key, template },
+        };
+        placementPreviewGroup.add(activeGhost.object);
+      }
+    }
+    if (activeGhost?.pieceId !== previewPieceId) return wasVisible;
 
     const transform = getPiecePlacementTransform(
       previewPieceId,
@@ -634,6 +720,9 @@ export function mountCityStage(
     const piece = block ? getRoadBlockPiece(block.pieceId) : undefined;
     if (!piece) {
       return 0;
+    }
+    if (piece.generatedBuildingStyle) {
+      return generatedBlocks.get(buildingKey(activeCity.id, coord, piece.generatedBuildingStyle))?.topY ?? 0;
     }
     if (placementMode !== 'marker' && isNatureKitPiece(piece)) {
       return 0;
@@ -730,6 +819,12 @@ export function mountCityStage(
     resourcesReleased = true;
 
     clearActiveGhostInstance();
+    for (const building of generatedBlocks.values()) {
+      building.object.removeFromParent();
+      building.dispose();
+    }
+    generatedBlocks.clear();
+    lastSuppressedBuilding = undefined;
     disposeObject3DResources(ownedRoots);
     graphicStyle.dispose();
     roadEdgeMaterial.dispose();
@@ -806,8 +901,28 @@ export function mountCityStage(
     if (disposed || !renderer) {
       return;
     }
+    const replacementCell = placementPreviewGroup.visible && placementMode === 'piece'
+      ? hoveredFreeCoord
+      : null;
+    const replacedBlock = replacementCell ? getBlockAt(activeCity.blocks, replacementCell) : undefined;
+    const replacedStyle = replacedBlock && getRoadBlockPiece(replacedBlock.pieceId)?.generatedBuildingStyle;
+    const suppressedBuilding = replacedBlock && replacedStyle
+      ? generatedBlocks.get(buildingKey(activeCity.id, replacedBlock, replacedStyle))?.object
+      : undefined;
+    if (suppressedBuilding !== lastSuppressedBuilding) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+
     graphicStyle.setViewportSize(viewportWidth, viewportHeight);
-    renderer.render(scene, camera);
+    // Hide the replaced building's surfaces, inks and shadows only for the draw.
+    // Keep its complete geometry in the picking scene so roof hits still target its own cell.
+    if (suppressedBuilding) suppressedBuilding.visible = false;
+    try {
+      renderer.render(scene, camera);
+      lastSuppressedBuilding = suppressedBuilding;
+    } finally {
+      if (suppressedBuilding) suppressedBuilding.visible = true;
+    }
     if (finishGl && preserveDrawingBuffer) {
       renderer.getContext().finish();
     }
@@ -958,6 +1073,9 @@ export function mountCityStage(
     }
 
     const piece = getRoadBlockPiece(pieceId)!;
+    if (piece.generatedBuildingStyle) {
+      return Promise.reject(new Error(`Generated building "${pieceId}" has no GLB template.`));
+    }
     const resolvedModelUrl = resolveAssetUrl(piece.modelUrl, assetBaseUrl);
     const failedAssetUrls: string[] = [];
     const loadingManager = new THREE.LoadingManager();
@@ -1017,13 +1135,27 @@ export function mountCityStage(
   }
 
   function populateBlocksAndMarkers(nextCity: CityDefinition, forceMarkersRebuild: boolean): void {
-    // Cloned block instances share BufferGeometry/Material/Texture owned by templateByPieceId.
+    // GLB clones borrow template resources; generated blocks own theirs and can
+    // retain the same shape when only the placement rotation or other cells change.
     blocksGroup.clear();
     renderedBlocks.length = 0;
+    const retainedBuildingKeys = new Set<string>();
 
     for (const block of nextCity.blocks) {
-      const template = templateByPieceId.get(block.pieceId)!;
-      const instance = template.clone(true);
+      const style = getRoadBlockPiece(block.pieceId)?.generatedBuildingStyle;
+      let instance: THREE.Object3D;
+      if (style) {
+        const key = buildingKey(nextCity.id, block, style);
+        let building = generatedBlocks.get(key);
+        if (!building) {
+          building = createGeneratedBuildingInstance(nextCity.id, block, style);
+          generatedBlocks.set(key, building);
+        }
+        retainedBuildingKeys.add(key);
+        instance = building.object;
+      } else {
+        instance = templateByPieceId.get(block.pieceId)!.clone(true);
+      }
       const transform = getPiecePlacementTransform(
         block.pieceId,
         block,
@@ -1053,6 +1185,13 @@ export function mountCityStage(
         yawRadians: transform.yawRadians,
         scale: transform.scale,
       });
+    }
+
+    for (const [key, building] of generatedBlocks) {
+      if (!retainedBuildingKeys.has(key)) {
+        building.dispose();
+        generatedBlocks.delete(key);
+      }
     }
 
     const nextMarkersSignature = serializeMarkersSignature(nextCity);
@@ -1509,7 +1648,7 @@ export function mountCityStage(
       return getSnapshot();
     }
 
-    const uniquePieceIds = collectUniquePieceIds(activeCity);
+    const uniquePieceIds = collectGlbPieceIds(activeCity);
 
     try {
       renderer = new THREE.WebGLRenderer({
@@ -1679,6 +1818,12 @@ export function mountCityStage(
     clearActiveGhostInstance();
     syncPlacementOverlayUI();
 
+    if (validPiece?.generatedBuildingStyle) {
+      const nowVisible = syncPlacementPreviewTransform();
+      if (wasVisible || nowVisible) renderFrame(true);
+      return;
+    }
+
     const cachedTemplate = templateByPieceId.get(previewPieceId);
     if (cachedTemplate && state === 'ready') {
       const pieceDef = getRoadBlockPiece(previewPieceId)!;
@@ -1768,7 +1913,7 @@ export function mountCityStage(
     const myRevision = ++latestRevision;
 
     try {
-      const requiredPieceIds = collectUniquePieceIds(nextCity);
+      const requiredPieceIds = collectGlbPieceIds(nextCity);
       const clonedNextCity = cloneCityDefinition(nextCity);
 
       const allTemplatesCached = [...requiredPieceIds].every((id) => templateByPieceId.has(id));

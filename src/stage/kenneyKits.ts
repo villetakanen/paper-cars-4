@@ -456,13 +456,9 @@ export const NATURE_FOLIAGE_ACCENT_MODEL_URLS: readonly string[] = Object.freeze
   NATURE_FOLIAGE_ACCENT_ASSETS.map((asset) => asset.modelUrl),
 );
 
-export type CitySuburbanAssetKind = 'house' | 'fence' | 'prop' | 'street-tree';
+export type CitySuburbanAssetKind = 'fence' | 'prop' | 'street-tree';
 
 export type CitySuburbanAssetId =
-  | 'building-type-a'
-  | 'building-type-c'
-  | 'building-type-h'
-  | 'building-type-i'
   | 'fence'
   | 'fence-low'
   | 'planter'
@@ -476,50 +472,6 @@ export type CitySuburbanAssetDefinition = KenneyKitAssetDefinition<
 export const CITY_KIT_SUBURBAN_CATALOG: Readonly<
   Record<CitySuburbanAssetId, CitySuburbanAssetDefinition>
 > = Object.freeze({
-  'building-type-a': defineKitAsset(
-    'city-kit-suburban',
-    CITY_KIT_SUBURBAN_ASSET_BASE_URL,
-    KENNEY_CITY_KIT_SUBURBAN_PROVENANCE.sharedTextureUrl,
-    'building-type-a',
-    'building-type-a.glb',
-    'house',
-    'Suburban Gabled House A',
-    [-0.65, 0, -0.5141],
-    [0.65, 0.8335, 0.5141],
-  ),
-  'building-type-c': defineKitAsset(
-    'city-kit-suburban',
-    CITY_KIT_SUBURBAN_ASSET_BASE_URL,
-    KENNEY_CITY_KIT_SUBURBAN_PROVENANCE.sharedTextureUrl,
-    'building-type-c',
-    'building-type-c.glb',
-    'house',
-    'Suburban Two-Story House C',
-    [-0.6432, 0, -0.5141],
-    [0.6432, 1.0335, 0.5141],
-  ),
-  'building-type-h': defineKitAsset(
-    'city-kit-suburban',
-    CITY_KIT_SUBURBAN_ASSET_BASE_URL,
-    KENNEY_CITY_KIT_SUBURBAN_PROVENANCE.sharedTextureUrl,
-    'building-type-h',
-    'building-type-h.glb',
-    'house',
-    'Compact Suburban Cottage H',
-    [-0.65, 0, -0.458],
-    [0.65, 0.7375, 0.458],
-  ),
-  'building-type-i': defineKitAsset(
-    'city-kit-suburban',
-    CITY_KIT_SUBURBAN_ASSET_BASE_URL,
-    KENNEY_CITY_KIT_SUBURBAN_PROVENANCE.sharedTextureUrl,
-    'building-type-i',
-    'building-type-i.glb',
-    'house',
-    'Suburban Corner House I',
-    [-0.6432, 0, -0.514],
-    [0.6432, 0.7375, 0.514],
-  ),
   fence: defineKitAsset(
     'city-kit-suburban',
     CITY_KIT_SUBURBAN_ASSET_BASE_URL,

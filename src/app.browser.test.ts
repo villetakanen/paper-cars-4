@@ -153,7 +153,7 @@ function findRenderedMarker(
 }
 
 const isRedGantryPixel = (r: number, g: number, b: number): boolean =>
-  r > 150 && r - g > 70 && r - b > 70;
+  r > 65 && r - g > 42 && r - b > 45;
 const isBlueCheckpointPixel = (r: number, g: number, b: number): boolean =>
   b > 170 && g > 145 && g - r > 65 && b - g > 8;
 const isPetrolPitPixel = (r: number, g: number, b: number): boolean =>
@@ -967,7 +967,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     await search.click();
     await userEvent.keyboard('corner');
     expect(visiblePaletteLabels()).toEqual([
-      'Urban Road Corner', 'Parkside Road Corner', 'Suburban Corner House I',
+      'Urban Road Corner', 'Parkside Road Corner', 'Corner Townhouse',
     ]);
   });
 

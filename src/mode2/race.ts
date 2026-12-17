@@ -90,8 +90,8 @@ export function prepareRaceCourse(source: CityDefinition): RaceCourse {
   for (const block of city.blocks) {
     const piece = getRoadBlockPiece(block.pieceId);
     // Keep lawn, gaps, and drivable pieces (including the covered underpass) open.
-    if (piece && !piece.drivable && piece.bounds.max[1] > 0.3) {
-      obstacles.set(gridCoordKey(block), placedFootprint(block, piece, city.cellSize));
+    if (piece && !piece.drivable && (piece.generatedBuildingStyle || piece.bounds.max[1] > 0.3)) {
+      obstacles.set(gridCoordKey(block), placedFootprint(block, piece, city.cellSize, city.id));
     }
   }
   return { city, start, checkpoints: city.markers.routeCheckpoints, bounds, obstacles,

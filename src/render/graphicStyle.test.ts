@@ -237,7 +237,7 @@ describe('prototype graphic style', () => {
   it('maps catalog pieces to graphic roles and syncs scene bounds cleanly', () => {
     expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['pavement-road'])).toBe('ground');
     expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['terrain-grass'])).toBe('ground');
-    expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['building-type-a'])).toBe('structure');
+    expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['building-rowhouse'])).toBe('structure');
     expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['tree-oak-fall'])).toBe('foliage');
     const propPiece: RoadBlockPieceDefinition = {
       ...ROAD_BLOCK_CATALOG['terrain-grass'],

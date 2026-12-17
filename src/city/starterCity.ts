@@ -51,9 +51,9 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
   // Row z = -1: Upper Midtown streets, pit bay, & corner building blocks
   block(-3, -1, 'pavement-road', 0),
   block(-2, -1, 'terrain-grass', 0),
-  block(-1, -1, 'terrain-sand-block', 0),
+  block(-1, -1, 'building-corner-house', 180),
   block(0, -1, 'pavement-road-parking', 0),
-  block(1, -1, 'terrain-sand-block', 0),
+  block(1, -1, 'building-shopfront', 180),
   block(2, -1, 'terrain-grass', 0),
   block(3, -1, 'pavement-road', 0),
 
@@ -68,20 +68,20 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
 
   // Row z = +1: Lower Midtown avenues & urban building blocks
   block(-3, 1, 'pavement-road', 0),
-  block(-2, 1, 'terrain-sand-block', 0),
+  block(-2, 1, 'building-shopfront', 270),
   block(-1, 1, 'terrain-grass', 0),
   block(0, 1, 'pavement-road', 0),
-  block(1, 1, 'terrain-sand-block', 0),
-  block(2, 1, 'terrain-sand-block', 0),
+  block(1, 1, 'building-rowhouse', 0),
+  block(2, 1, 'building-corner-house', 90),
   block(3, 1, 'pavement-road', 0),
 
   // Row z = +2: Downtown South avenues & urban building blocks
   block(-3, 2, 'pavement-road', 0),
-  block(-2, 2, 'terrain-sand-block', 0),
-  block(-1, 2, 'terrain-sand-block', 0),
+  block(-2, 2, 'building-cottage', 270),
+  block(-1, 2, 'building-rowhouse', 180),
   block(0, 2, 'pavement-road', 0),
   block(1, 2, 'terrain-grass', 0),
-  block(2, 2, 'terrain-sand-block', 0),
+  block(2, 2, 'building-shopfront', 180),
   block(3, 2, 'pavement-road', 0),
 
   // Row z = +3: South Grand Straight, Crosswalk Start/Finish, & Double Pit Bay

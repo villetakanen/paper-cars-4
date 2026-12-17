@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-17T13:34:09Z"
+  at: "2026-12-17T15:39:50Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-17T14:12:15Z"
+    at: "2026-12-17T16:30:14Z"
 ---
 
 # Stage
@@ -12,6 +12,8 @@ verified:
 ## Context
 
 In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. Presenting the city in a **Northern Dusk × Shirow-Ghibli graphic cel** miniature scene — crisp pale stone pavements, luminous twilight shadows, directional cast shadows, smooth silhouette-outlined autumn foliage, and a sunset sky fading into deep emerald parkland without a kraft-board base — gives the miniature city a modern, cohesive arcade look, while keeping the stage strictly as a presentation and targeting surface prevents Three.js rendering and browser input from absorbing headless city state.
+
+The approved [Look-Dev Tile 05 façade and street canyon](../../../docs/design-notes/references/lookdev-05-street-canyon.png) anchors generated architecture so the city reads as well at chase distance as it does from above.
 
 ## Blueprint
 
@@ -35,7 +37,8 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 ### Constraints
 
 - Vendored CC0 Kenney asset kits (Road Block Kit plus Nature, city, and racing kits) retain each kit's `License.txt`, code provenance metadata (such as [src/city/catalog.ts](../../../src/city/catalog.ts)), and credit in [README.md](../../../README.md).
-- Placed blocks render with the vendored model defined by the grid catalog.
+- Placed vendored blocks render with the model defined by the grid catalog. Generated building blocks render using their [Grid](../grid/spec.md) placement and style.
+- All generated building meshes go through the shared `createGraphicStyle` cel/ink/shadow pipeline, using the structure outline weight with smooth-normal hulls and crisp architectural technical creases.
 
 ## Scenarios
 
@@ -57,8 +60,23 @@ Feature: Stage
     Then Kenney structures and foliage render with graphic cel shading, active directional cast shadows, smooth silhouette-only foliage outlines, pale stone pavements, and no kraft-board base
     And decorative foliage does not alter the editable grid or block valid placement targeting
 
+  Scenario: Read generated architecture from the street and from above
+    Given a street made with the Kenney Road Block Kit is lined with varied generated buildings
+    When the player views the street from chase distance
+    Then the streetscape shows Tile 05's pale walls, restrained red and teal accents, and framed windows with street-level details such as awnings or lit storefronts
+    And luminous cool shadows and the architectural palette complement the Kenney road colours
+    When the player inspects the same buildings from above in City Builder
+    Then the roof forms are distinguishable
+    And across the two views the buildings vary in footprint, storey count, roof form, window rhythm, and street detail rather than repeating one form
+
+  Scenario: Reproduce a placed building across views and reloads
+    Given a city contains a generated building of a selected style at a grid cell with a recorded rotation
+    When the same saved placement is viewed in City Builder before and after reopening, in Time Trial, and in each split-screen pane
+    Then the same city identity, cell, and placed style yield matching building geometry and base materials before view-specific lighting and occlusion effects
+    And the building uses its recorded orientation in each view
+
   Scenario: Treat the building's render layers as one in a chase view
-    Given Mode 2 applies a building cutaway or fade for a chase view
+    Given Mode 2 applies a building cutaway or fade for a chase view to a placed building, whether generated or vendored
     When the shared graphic cel pipeline draws that view
     Then the building's cel-shaded mesh, inverted-hull outline, and technical creases are cut away or faded together
     And no ink layer remains visible on its own or at full strength against a faded mesh

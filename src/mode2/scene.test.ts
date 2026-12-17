@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type CityDefinition } from '../city/index.js';
+import { generateBuildingDescriptor, type CityDefinition } from '../city/index.js';
 import {
   clearAutumnFoliageBinaryCache,
   clearCreaseEdgesCache,
   countKenneyCelEdges,
 } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
+import { createGraphicStyle } from '../render/graphicStyle.js';
+import { createProceduralBuilding } from '../render/proceduralBuilding.js';
 import { prepareRaceCourse } from './race.js';
 import {
   drawWithNextCheckpointAccent,
@@ -16,6 +18,32 @@ import {
   populateRaceScenery,
   type RaceBuildingOccluder,
 } from './scene.js';
+
+vi.mock('../render/proceduralBuilding.js', { spy: true });
+
+const generatedBlock = { x: 0, z: 2, pieceId: 'building-corner-house', rotation: 90 } as const;
+
+function trackNextProceduralBuilding(cityId: string) {
+  const factory = vi.mocked(createProceduralBuilding);
+  const descriptor = generateBuildingDescriptor(cityId, generatedBlock, generatedBlock.pieceId);
+  const root = factory(descriptor);
+  factory.mockClear().mockReturnValueOnce(root);
+  const resources = new Set<THREE.BufferGeometry | THREE.Material>();
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    resources.add(object.geometry);
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) resources.add(material);
+  });
+  expect(resources.size).toBeGreaterThan(0);
+  const disposers = [...resources].map((resource) => vi.spyOn(resource, 'dispose'));
+  return {
+    root,
+    expectDisposed() {
+      expect(factory).toHaveBeenCalledExactlyOnceWith(descriptor);
+      for (const dispose of disposers) expect(dispose).toHaveBeenCalledOnce();
+    },
+  };
+}
 
 interface TrackedMockGltf {
   readonly gltf: GLTF;
@@ -168,6 +196,47 @@ it('tests the visible car silhouette against real building surfaces, not just ce
   }
 });
 
+it('cuts away back-facing ink at the eye or near plane without treating air inside bounds as solid', () => {
+  const car = box(0.6, 0.4, 0.8, 0, 0.2, 0);
+  const wall = box(1, 1, 1, 0, 0.5, 3);
+  const archPieces = [box(0.2, 1, 0.6, -0.5, 0.5, 3), box(0.2, 1, 0.6, 0.5, 0.5, 3),
+    box(1.2, 0.2, 0.6, 0, 1, 3)];
+  const sourceMaterials = [wall, ...archPieces].map(({ material }) => material);
+  const solid = blocker(wall);
+  const arch = blocker(...archPieces);
+  const style = createGraphicStyle();
+  try {
+    for (const { root, bounds } of [solid, arch]) {
+      style.style(root, 'structure');
+      bounds.setFromObject(root);
+    }
+    const camera = lowCamera();
+    const draw = (solidVisible: boolean) => drawWithRaceBuildingCutaways([solid, arch], camera, car, () => {
+      expect(solid.root.visible).toBe(solidVisible);
+      expect(arch.root.visible).toBe(true);
+    });
+    expect(solid.bounds.containsPoint(camera.position)).toBe(true);
+    expect(arch.bounds.containsPoint(camera.position)).toBe(true);
+    draw(false);
+    expect(solid.root.visible).toBe(true);
+
+    const hull = wall.getObjectByName('graphic-hull')!;
+    hull.visible = false;
+    draw(true); // The front-facing paint doesn't hide the car from inside.
+    hull.visible = true;
+
+    camera.position.z = 3.55;
+    camera.lookAt(0, 0.2, 0);
+    expect(solid.bounds.containsPoint(camera.position)).toBe(false);
+    draw(false); // The entry face is before the near plane, but the ink exit still renders.
+    expect(solid.root.visible).toBe(true);
+  } finally {
+    disposeObject3DResources([car, solid.root, arch.root]);
+    for (const material of sourceMaterials) material.dispose();
+    style.dispose();
+  }
+});
+
 describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -175,28 +244,40 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
     clearCreaseEdgesCache();
   });
 
-  it('cuts away whole catalog building instances only for the obstructed draw, independently of target accent', async () => {
+  it('cuts away whole generated building instances only for the obstructed draw, independently of target accent', async () => {
     const course = prepareRaceCourse({
       ...multiPieceCity,
       blocks: [...multiPieceCity.blocks,
-        { x: 0, z: 2, pieceId: 'building-type-c', rotation: 90 },
-        { x: 0, z: 3, pieceId: 'building-type-c', rotation: 0 },
-        { x: 0, z: -2, pieceId: 'building-type-c', rotation: 0 },
+        generatedBlock,
+        { x: 0, z: 3, pieceId: 'building-corner-house', rotation: 0 },
+        { x: 0, z: -2, pieceId: 'building-corner-house', rotation: 0 },
         { x: 0, z: -3, pieceId: 'pavement-road', rotation: 0 },
         { x: 0, z: 4, pieceId: 'terrain-grass-block', rotation: 0 },
       ],
       markers: { ...multiPieceCity.markers, routeCheckpoints: [{ x: 0, z: -3 }] },
     });
-    vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(async () => createTrackedMockGltf(0.9).gltf);
+    const loadGLB = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(async () => createTrackedMockGltf(0.9).gltf);
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Unavailable', { status: 503 }));
     const scene = new THREE.Scene();
     const car = box(0.6, 0.4, 0.8, 0, 0.2, 0);
-    const scenery = populateRaceScenery(scene, course);
+    const style = createGraphicStyle();
+    const scenery = populateRaceScenery(scene, course, style);
     const accent = scenery.checkpointCues.get(1)!.occludedAccent;
     try {
       const buildings = await loadRaceBlocks(scene, course, '/', () => false);
       expect(buildings.map(({ root }) => root.position.z)).toEqual([2, 3, -2]);
+      expect(loadGLB.mock.calls.map(([url]) => url.split('/').pop())).toEqual([
+        'terrain-grass.glb', 'pavement-road.glb', 'terrain-grass-block.glb',
+      ]);
       const [near, far, checkpointBlocker] = buildings.map(({ root }) => root);
+      expect(near!.position.toArray()).toEqual([0, 0, 2]);
+      expect(near!.rotation.y).toBe(-Math.PI / 2);
+      expect(near!.scale.toArray()).toEqual([1, 1, 1]);
+      const [nearSurfaces, farSurfaces] = buildings.map(({ surfaces }) => surfaces);
+      expect(nearSurfaces!.length).toBeGreaterThan(0);
+      expect(nearSurfaces!.every((mesh) => mesh.castShadow && mesh.receiveShadow && mesh.name !== 'graphic-hull')).toBe(true);
+      const farGeometries = new Set(farSurfaces!.map(({ geometry }) => geometry));
+      expect(nearSurfaces!.every(({ geometry }) => !farGeometries.has(geometry))).toBe(true);
       const terrain = near!.parent!.children.find((root) => root.position.z === 4)!;
       const layers = ['graphic-hull', 'graphic-creases'].map((name) => near!.getObjectByName(name));
       expect(layers.every(Boolean)).toBe(true);
@@ -213,7 +294,7 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
       expect(buildings.every(({ root }) => root.visible)).toBe(true);
       expect(accent.visible).toBe(false);
 
-      // A second view approaches the same car from the other side. The house
+      // A second view approaches the same car from the other side. The building
       // behind the car in the first pane now hides it, not the other two.
       low.position.z = -3.2;
       low.lookAt(0, 0.2, 0);
@@ -221,12 +302,14 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
       expect(buildings.every(({ root }) => root.visible)).toBe(true);
     } finally {
       disposeObject3DResources([scene, car]);
+      style.dispose();
     }
   });
 
   it('disposes both early-loaded and late-finishing sibling GLBs after rejection even when isAbandoned remains false', async () => {
-    const course = prepareRaceCourse(multiPieceCity);
+    const course = prepareRaceCourse({ ...multiPieceCity, blocks: [...multiPieceCity.blocks, generatedBlock] });
     const scene = new THREE.Scene();
+    const { expectDisposed: expectGeneratedDisposed } = trackNextProceduralBuilding(course.city.id);
 
     const earlySibling = createTrackedMockGltf(0.1833);
     const lateSibling = createTrackedMockGltf(0.55);
@@ -256,6 +339,7 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
     ).rejects.toThrow(/Could not load road piece/);
 
     // Early sibling that finished before pavement-road failed must already be disposed, and scene untouched.
+    expectGeneratedDisposed();
     expect(scene.children).toHaveLength(0);
     expect(earlySibling.geometryDispose).toHaveBeenCalledTimes(1);
     expect(earlySibling.materialDispose).toHaveBeenCalledTimes(1);
@@ -281,9 +365,35 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('disposes loaded road blocks and leaves scene clean if abandoned while foliage templates are loading', async () => {
-    const course = prepareRaceCourse(multiPieceCity);
+  it('disposes original surfaces and styled ink if scene preparation fails after styling', async () => {
+    const course = prepareRaceCourse({ ...multiPieceCity, blocks: [...multiPieceCity.blocks, generatedBlock] });
     const scene = new THREE.Scene();
+    const style = createGraphicStyle();
+    const { root, expectDisposed } = trackNextProceduralBuilding(course.city.id);
+    vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(async () => createTrackedMockGltf(0.9).gltf);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Unavailable', { status: 503 }));
+    const inkDisposers: ReturnType<typeof vi.spyOn>[] = [];
+    vi.spyOn(style, 'fitStreetShadows').mockImplementation(() => {
+      for (const name of ['graphic-hull', 'graphic-creases']) {
+        const layer = root.getObjectByName(name) as THREE.Mesh | THREE.LineSegments;
+        inkDisposers.push(vi.spyOn(layer.geometry, 'dispose'));
+      }
+      throw new Error('shadow fitting failed');
+    });
+    try {
+      await expect(loadRaceBlocks(scene, course, '/', () => false, style)).rejects.toThrow('shadow fitting failed');
+      expect(scene.children).toHaveLength(0);
+      expectDisposed();
+      for (const dispose of inkDisposers) expect(dispose).toHaveBeenCalledOnce();
+    } finally {
+      style.dispose();
+    }
+  });
+
+  it('disposes loaded road blocks and leaves scene clean if abandoned while foliage templates are loading', async () => {
+    const course = prepareRaceCourse({ ...multiPieceCity, blocks: [...multiPieceCity.blocks, generatedBlock] });
+    const scene = new THREE.Scene();
+    const { expectDisposed: expectGeneratedDisposed } = trackNextProceduralBuilding(course.city.id);
 
     const loadedPieces = new Map<string, TrackedMockGltf>([
       ['terrain-grass.glb', createTrackedMockGltf(0.1833)],
@@ -308,6 +418,7 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
 
     await expect(loadRaceBlocks(scene, course, '/', () => abandoned)).resolves.toEqual([]);
 
+    expectGeneratedDisposed();
     expect(scene.children).toHaveLength(0);
     for (const entry of loadedPieces.values()) {
       expect(entry.geometryDispose).toHaveBeenCalledTimes(1);

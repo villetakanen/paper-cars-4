@@ -75,7 +75,7 @@ Choose **2 Player** from launch, or open a race-ready saved city in City Builder
 | --- | --- | --- | --- | --- |
 | **Road Block Kit** | `2.0` | [kenney.nl/assets/road-block-kit](https://kenney.nl/assets/road-block-kit) | `public/assets/kenney/road-block-kit/` (`License.txt`, `Textures/colormap.png`, 15 GLBs) | Placed modular street, intersection, underpass, and city tiles |
 | **Nature Kit** | `2.1` | [kenney.nl/assets/nature-kit](https://kenney.nl/assets/nature-kit) | `public/assets/kenney/nature-kit/` (`License.txt`, 15 GLBs) | Autumn (`*_fall.glb`) & evergreen 3D trees, bushes, boulder, and logs for non-interactive off-grid decorative scene dressing |
-| **City Kit (Suburban)** | `2.0` | [kenney.nl/assets/city-kit-suburban](https://kenney.nl/assets/city-kit-suburban) | `public/assets/kenney/city-kit-suburban/` (`License.txt`, `Textures/colormap.png`, 8 GLBs) | Staged miniature suburban houses, fences, planter, and sidewalk tree |
+| **City Kit (Suburban)** | `2.0` | [kenney.nl/assets/city-kit-suburban](https://kenney.nl/assets/city-kit-suburban) | `public/assets/kenney/city-kit-suburban/` (`License.txt`, `Textures/colormap.png`, 4 GLBs) | Staged suburban props: two fences, a planter, and a sidewalk tree |
 | **Racing Kit** | `2.0` | [kenney.nl/assets/racing-kit](https://kenney.nl/assets/racing-kit) | `public/assets/kenney/racing-kit/` (`License.txt`, 10 GLBs) | Staged trackside props (checkered flag, start/finish light gantry, pit garage, barriers, pylon, grandstand, tent) and reference arcade race cars |
 
 ## Verification & Build Commands

@@ -8,6 +8,7 @@ import {
   ROAD_SURFACE_Y,
   STARTER_CITY,
   createStarterCity,
+  generateBuildingDescriptor,
   getGridBounds,
   type CityDefinition,
   type GridCoord,
@@ -24,6 +25,42 @@ import {
   projectWorldPointToViewport,
   type CityStageHandle,
 } from './index.js';
+import { GHOST_PREVIEW_OPACITY } from './pieceRendering.js';
+
+function observeStageScene(): () => THREE.Scene {
+  const update = THREE.Scene.prototype.updateMatrixWorld;
+  let scene: THREE.Scene;
+  vi.spyOn(THREE.Scene.prototype, 'updateMatrixWorld').mockImplementation(function (
+    this: THREE.Scene,
+    force?: boolean,
+  ) {
+    if (this.getObjectByName('placement-preview')) scene = this;
+    update.call(this, force);
+  });
+  return () => scene;
+}
+
+function celSurfaces(root: THREE.Object3D): THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>[] {
+  const meshes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>[] = [];
+  root.traverse((child) => {
+    if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshLambertMaterial) {
+      meshes.push(child);
+    }
+  });
+  return meshes;
+}
+
+function buildingAppearance(root: THREE.Object3D) {
+  root.updateWorldMatrix(true, true);
+  return celSurfaces(root).map((mesh) => ({
+    worldMatrix: mesh.matrixWorld.toArray(),
+    positions: mesh.geometry.getAttribute('position').array,
+    normals: mesh.geometry.getAttribute('normal').array,
+    indices: mesh.geometry.index?.array,
+    color: mesh.material.color.getHex(),
+    celShader: mesh.material.customProgramCacheKey(),
+  }));
+}
 
 function createEmptyCity(id: string = 'new-city-1', name: string = 'Blank Harbor'): CityDefinition {
   return {
@@ -993,7 +1030,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), neighbor) });
     expect(target).toHaveBeenLastCalledWith(neighbor);
 
-    const house = { x: 0, z: 1, pieceId: 'building-type-c', rotation: 270 } as const;
+    const house = { x: 0, z: 1, pieceId: 'building-corner-house', rotation: 270 } as const;
     await stage.updateCity({ ...city, blocks: [{ ...city.blocks[0]!, rotation: 0 }, city.blocks[1]!, house] });
     await canvas.click({ position: header(0.42), button: 'right' });
     expect(erase.mock.calls).toEqual([[owner], [{ x: house.x, z: house.z }]]);
@@ -1006,11 +1043,16 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const cityWithBuilding: CityDefinition = {
       ...createEmptyCity('suburban-city', 'Suburban Heights'),
       blocks: [
-        { x: 0, z: 0, pieceId: 'building-type-c', rotation: 0 },
+        { x: 0, z: 0, pieceId: 'building-corner-house', rotation: 0 },
         { x: 2, z: 1, pieceId: 'tree-oak-fall', rotation: 90 },
         { x: -2, z: 0, pieceId: 'pavement-road', rotation: 0 },
       ],
     };
+
+    const { wallHeight, roof } = generateBuildingDescriptor(
+      cityWithBuilding.id, { x: 0, z: 0 }, 'building-corner-house',
+    );
+    const upperRoof = { x: 0, y: wallHeight + roof.height * 0.25, z: 0 };
 
     // 1. Read-only mount (no onEraseCell callback): right-clicking an existing building must NOT intercept contextmenu.
     const readOnlyStage = mountCityStage(hostEl, cityWithBuilding, {
@@ -1018,7 +1060,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
     const roSnap = await readOnlyStage.waitForReady();
     const roRect = readOnlyStage.canvas.getBoundingClientRect();
-    const roRoofPt = projectWorldPointToViewport(roSnap, { x: 0, y: 0.92, z: 0 });
+    const roRoofPt = projectWorldPointToViewport(roSnap, upperRoof);
     const roContextEvent = new MouseEvent('contextmenu', {
       bubbles: true,
       cancelable: true,
@@ -1041,19 +1083,15 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     // Verify placed block transforms include Nature Kit groundOffsetY = 0.05 on tree-oak-fall.
     const initialSnap = stage.getSnapshot();
     const treeBlockSnap = initialSnap.blocks.find((b) => b.pieceId === 'tree-oak-fall');
-    const buildingBlockSnap = initialSnap.blocks.find((b) => b.pieceId === 'building-type-c');
+    const buildingBlockSnap = initialSnap.blocks.find((b) => b.pieceId === 'building-corner-house');
     expect(treeBlockSnap?.position).toEqual({ x: 2, y: 0.05, z: 1 });
     expect(buildingBlockSnap?.position).toEqual({ x: 0, y: 0, z: 0 });
 
     const canvasLocator = page.getByTestId('city-stage-canvas');
 
     // Right-click erase works even in inspect mode (placementMode === null) when editing is enabled,
-    // including clicking the 3D upper roof of building-type-c at (0, 0) (whose ground-plane ray hits z < -0.5!).
-    const inspectBuildingRoofPt = projectWorldPointToViewport(initialSnap, {
-      x: 0,
-      y: 0.92,
-      z: 0,
-    });
+    // including the upper roof of a generated building, not the cell behind it.
+    const inspectBuildingRoofPt = projectWorldPointToViewport(initialSnap, upperRoof);
     const inspectRect = stage.canvas.getBoundingClientRect();
     const activeContextEvent = new MouseEvent('contextmenu', {
       bubbles: true,
@@ -1093,9 +1131,9 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await canvasLocator.click({
       position: projectGridCellToViewport(pieceSnap, { x: 1, z: -1 }),
     });
-    // Top of tall 2-story building at (0, 0) (y = 0.92 projects over northern cell on Y = 0, must hit (0, 0)!)
+    // Top of the generated building at (0, 0).
     await canvasLocator.click({
-      position: projectWorldPointToViewport(pieceSnap, { x: 0, y: 0.92, z: 0 }),
+      position: projectWorldPointToViewport(pieceSnap, upperRoof),
     });
     // Placed autumn tree canopy at (2, 1)
     await canvasLocator.click({
@@ -1120,7 +1158,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
     // Top of tall building at (0, 0) and road at (-2, 0) -> targeted!
     await canvasLocator.click({
-      position: projectWorldPointToViewport(eraseSnap, { x: 0, y: 0.92, z: 0 }),
+      position: projectWorldPointToViewport(eraseSnap, upperRoof),
     });
     await canvasLocator.click({
       position: projectWorldPointToViewport(eraseSnap, { x: -2, y: ROAD_SURFACE_Y, z: 0 }),
@@ -1230,17 +1268,18 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
     // Rapid out-of-order preview switching + simulated preview load failure + ImageBitmap disposal check.
     const trackedBitmaps: ImageBitmap[] = [];
-    let releaseSlowHouseA!: () => void;
-    const slowHouseAGate = new Promise<void>((resolve) => {
-      releaseSlowHouseA = resolve;
+    let releaseSlowRoad!: () => void;
+    const slowRoadGate = new Promise<void>((resolve) => {
+      releaseSlowRoad = resolve;
     });
+    let slowRoad: THREE.Object3D | undefined;
 
     vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(function (
       this: GLTFLoader,
       url: string,
     ): Promise<GLTF> {
-      if (url.endsWith('/building-type-h.glb')) {
-        return Promise.reject(new Error('Simulated 503 loading preview building-type-h.glb'));
+      if (url.endsWith('/pavement-road-junction.glb')) {
+        return Promise.reject(new Error('Simulated 503 loading preview junction'));
       }
       return originalLoadAsync.call(this, url).then(async (gltf) => {
         gltf.scene.traverse((obj) => {
@@ -1256,30 +1295,32 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
             }
           }
         });
-        if (url.endsWith('/building-type-a.glb')) {
-          await slowHouseAGate;
+        if (url.endsWith('/pavement-road-crossing.glb')) {
+          slowRoad = gltf.scene;
+          await slowRoadGate;
         }
         return gltf;
       });
     });
 
-    // Request slow building-type-a, then immediately supersede with building-type-c!
-    stage.setPlacementPreview('building-type-a', 0);
-    stage.setPlacementPreview('building-type-c', 90);
-    await expect
-      .poll(() => stage?.element.dataset.previewGhostPiece, { timeout: 4000 })
-      .toBe('building-type-c');
-    expect(stage.element.dataset.previewGhostVisible).toBe('true');
+    // Hold the crossing after decode, then supersede its preview with a different GLB.
+    stage.setPlacementPreview('pavement-road-crossing', 0);
+    try {
+      await expect.poll(() => slowRoad, { timeout: 4000 }).toBeDefined();
+      stage.setPlacementPreview('pavement-road', 90);
+      await expect
+        .poll(() => stage?.element.dataset.previewGhostPiece, { timeout: 4000 })
+        .toBe('pavement-road');
+      expect(stage.element.dataset.previewGhostVisible).toBe('true');
+    } finally {
+      releaseSlowRoad();
+    }
+    await expect.poll(() => celSurfaces(slowRoad!).length).toBeGreaterThan(0);
+    expect(stage.element.dataset.previewGhostPiece).toBe('pavement-road');
 
-    // Now release the stale slow building-type-a load: it must NOT overwrite building-type-c!
-    releaseSlowHouseA();
-    await slowHouseAGate;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(stage.element.dataset.previewGhostPiece).toBe('building-type-c');
-
-    // Preview load failure on building-type-h degrades gracefully: Stage stays 'ready', error hidden, click still targets!
-    stage.setPlacementPreview('building-type-h', 0);
-    await new Promise((resolve) => setTimeout(resolve, 35));
+    // A failed preview request must leave Stage ready and the hovered cell targetable.
+    stage.setPlacementPreview('pavement-road-junction', 0);
+    await Promise.resolve();
     expect(stage.getState()).toBe('ready');
     expect((page.getByTestId('stage-error').element() as HTMLElement).hidden).toBe(true);
     expect(stage.element.dataset.previewGhostVisible).toBe('false');
@@ -1298,7 +1339,195 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     }
   });
 
-  it('normalizes and cel-outlines placed Nature Kit trees and Suburban houses consistently across Stage and Mode 2 scene', async () => {
+  it('matches a generated ghost to placement and releases cell-specific resources on transitions', async () => {
+    const city = createEmptyCity('generated-preview-city');
+    const getStageScene = observeStageScene();
+    const target = vi.fn<(coord: GridCoord) => void>();
+    stage = mountCityStage(hostEl, city, { preserveDrawingBuffer: true, onTargetCell: target });
+    await stage.waitForReady();
+    stage.setPlacementMode('piece');
+    const loadGlb = vi.spyOn(GLTFLoader.prototype, 'loadAsync');
+    const style = 'building-shopfront';
+    const getGhost = () => getStageScene().getObjectByName(`placement-ghost-${style}`);
+    const canvas = page.getByTestId('city-stage-canvas');
+    const origin = { x: 0, z: 0 };
+    const neighbor = { x: 1, z: 0 };
+    const hover = (coord: GridCoord) => canvas.hover({
+      position: projectGridCellToViewport(stage!.getSnapshot(), coord),
+    });
+    const watchDisposal = (root: THREE.Object3D) => {
+      const surface = celSurfaces(root)[0]!;
+      const geometry = vi.fn();
+      const material = vi.fn();
+      surface.geometry.addEventListener('dispose', geometry);
+      surface.material.addEventListener('dispose', material);
+      return { geometry, material };
+    };
+
+    stage.setPlacementPreview(style, 0);
+    expect(getGhost()).toBeUndefined();
+    await hover(origin);
+    const firstGhost = getGhost()!;
+    const firstDisposal = watchDisposal(firstGhost);
+    expect(stage.element.dataset.previewGhostPos).toBe('0,0,0');
+    expect(celSurfaces(firstGhost).every((mesh) =>
+      mesh.material.transparent && mesh.material.opacity === GHOST_PREVIEW_OPACITY && !mesh.castShadow,
+    )).toBe(true);
+    const withinOrigin = projectGridCellToViewport(stage.getSnapshot(), origin);
+    await canvas.hover({ position: { x: withinOrigin.x + 3, y: withinOrigin.y } });
+    expect(getGhost()).toBe(firstGhost);
+    stage.setPlacementPreview(style, 90);
+    expect(getGhost()).toBe(firstGhost);
+    expect(firstGhost.rotation.y).toBe(-Math.PI / 2);
+    expect(firstDisposal.geometry).not.toHaveBeenCalled();
+
+    await hover(neighbor);
+    const neighborGhost = getGhost()!;
+    const neighborAppearance = buildingAppearance(neighborGhost);
+    expect(neighborAppearance.map(({ positions }) => positions)).not.toEqual(
+      buildingAppearance(firstGhost).map(({ positions }) => positions),
+    );
+    expect(stage.element.dataset.previewGhostPos).toBe('1,0,0');
+    expect(firstDisposal.geometry).toHaveBeenCalledTimes(1);
+    expect(firstDisposal.material).toHaveBeenCalledTimes(1);
+    const neighborDisposal = watchDisposal(neighborGhost);
+
+    await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), neighbor) });
+    expect(target).toHaveBeenCalledExactlyOnceWith(neighbor);
+    const placed = { ...neighbor, pieceId: style, rotation: 90 } as const;
+    const placedCity = { ...city, blocks: [placed] };
+    await stage.updateCity(placedCity);
+    const getPlaced = () => getStageScene().getObjectByName(`block-${style}-1-0`)!;
+    const firstPlaced = getPlaced();
+    expect(buildingAppearance(firstPlaced)).toEqual(neighborAppearance);
+    expect(neighborDisposal.geometry).toHaveBeenCalledTimes(1);
+    expect(neighborDisposal.material).toHaveBeenCalledTimes(1);
+    expect(getGhost()).toBeUndefined();
+
+    await stage.updateCity({ ...placedCity, blocks: [{ ...placed, rotation: 180 }] });
+    expect(getPlaced()).toBe(firstPlaced);
+    expect(firstPlaced.rotation.y).toBe(-Math.PI);
+    const placedDisposal = watchDisposal(firstPlaced);
+    await stage.updateCity({ ...city, id: 'another-generated-preview-city' });
+    expect(placedDisposal.geometry).toHaveBeenCalledTimes(1);
+    expect(placedDisposal.material).toHaveBeenCalledTimes(1);
+
+    await hover(neighbor);
+    const anotherCityAppearance = buildingAppearance(getGhost()!);
+    expect(anotherCityAppearance).not.toEqual(neighborAppearance); // Same cell and rotation, different city.
+    const modeDisposal = watchDisposal(getGhost()!);
+    stage.setPlacementMode('erase');
+    expect(getGhost()).toBeUndefined();
+    expect(modeDisposal.geometry).toHaveBeenCalledTimes(1);
+    expect(modeDisposal.material).toHaveBeenCalledTimes(1);
+
+    stage.setPlacementMode('piece');
+    await hover(origin);
+    const teardownDisposal = watchDisposal(getGhost()!);
+    expect(loadGlb).not.toHaveBeenCalled();
+    const gl = stage.canvas.getContext('webgl2')!;
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    stage.dispose();
+    expect(teardownDisposal.geometry).toHaveBeenCalledTimes(1);
+    expect(teardownDisposal.material).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the rotated replacement ghost over an occupied generated building without changing roof picking', async () => {
+    const cell = { x: 50, z: 0 };
+    const city: CityDefinition = {
+      ...createEmptyCity('review'),
+      blocks: [{ ...cell, pieceId: 'building-corner-house', rotation: 0 }],
+    };
+    const target = vi.fn<(coord: GridCoord) => void>();
+    const erase = vi.fn<(coord: GridCoord) => void>();
+    stage = mountCityStage(hostEl, city, {
+      preserveDrawingBuffer: true,
+      onTargetCell: target,
+      onEraseCell: erase,
+    });
+    await stage.waitForReady();
+    stage.setPlacementMode('piece');
+
+    const canvas = page.getByTestId('city-stage-canvas');
+    const snapshot = stage.getSnapshot();
+    const { footprint, wallHeight, roof } = generateBuildingDescriptor(city.id, cell, 'building-corner-house');
+    // Pick the parapet beyond its ground footprint: this ray would otherwise snap behind the house.
+    const overhang = projectWorldPointToViewport(snapshot, {
+      x: cell.x, y: wallHeight + roof.height, z: footprint.minZ - roof.overhang / 2,
+    });
+    const empty = projectGridCellToViewport(snapshot, { x: cell.x + 2, z: 0 });
+    const gl = stage.canvas.getContext('webgl2')!;
+    const checksum = () => readCentralPixelHash(gl).checksum;
+    const roofCenter = projectWorldPointToViewport(snapshot, {
+      x: cell.x, y: wallHeight + roof.height * 0.26, z: -0.22,
+    });
+    const roofPixels = () => {
+      const x = Math.round(roofCenter.x * gl.drawingBufferWidth / snapshot.viewport.width);
+      const y = Math.round((1 - roofCenter.y / snapshot.viewport.height) * gl.drawingBufferHeight);
+      const pixels = new Uint8Array(12 * 12 * 4);
+      gl.readPixels(x - 6, y - 6, 12, 12, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels;
+    };
+    const idlePixels = checksum();
+    const opaqueRoof = roofPixels();
+
+    await canvas.hover({ position: overhang });
+    expect(stage.element.dataset.hoveredCell).toBe('50,0');
+    const occupiedPixels = checksum();
+    const occupiedRoof = roofPixels();
+    stage.setPlacementPreview('building-cottage', 90);
+    expect(stage.element.dataset.previewGhostPos).toBe('50,0,0');
+    // The tall, opaque roof must give way to the smaller replacement at its actual height.
+    expect(roofPixels()).not.toEqual(occupiedRoof);
+    const rotatedPixels = checksum();
+    stage.setPlacementPreview('building-cottage', 0);
+    expect(checksum()).not.toBe(rotatedPixels); // The ghost itself draws, not just the missing house.
+    stage.setPlacementPreview('building-cottage', 90);
+    expect(checksum()).toBe(rotatedPixels);
+
+    const rect = stage.canvas.getBoundingClientRect();
+    stage.canvas.dispatchEvent(new PointerEvent('pointerdown', {
+      button: 0, clientX: rect.left + empty.x, clientY: rect.top + empty.y,
+    }));
+    stage.canvas.dispatchEvent(new MouseEvent('click', {
+      button: 0, clientX: rect.left + overhang.x, clientY: rect.top + overhang.y,
+    }));
+    expect(target).not.toHaveBeenCalled();
+
+    await canvas.click({ position: overhang });
+    expect(target).toHaveBeenCalledExactlyOnceWith(cell);
+    await canvas.click({ position: overhang, button: 'right' });
+    expect(erase).toHaveBeenCalledExactlyOnceWith(cell);
+    expect(checksum()).toBe(rotatedPixels);
+
+    stage.setPlacementPreview(null, 0);
+    expect(checksum()).toBe(occupiedPixels);
+    stage.setPlacementPreview('building-cottage', 90);
+    await canvas.hover({ position: empty });
+    expect(stage.element.dataset.previewGhostPos).toBe('52,0,0');
+    expect(roofPixels()).toEqual(opaqueRoof);
+
+    await canvas.hover({ position: overhang });
+    expect(checksum()).toBe(rotatedPixels);
+    await canvas.hover({ position: { x: 10, y: snapshot.viewport.height - 10 } });
+    expect(stage.element.dataset.previewGhostVisible).toBe('false');
+    expect(checksum()).toBe(idlePixels);
+
+    await canvas.hover({ position: overhang });
+    await page.getByTestId('stage-legend').hover();
+    expect(stage.element.dataset.previewGhostVisible).toBe('false');
+    expect(checksum()).toBe(idlePixels);
+
+    await canvas.hover({ position: overhang });
+    expect(checksum()).toBe(rotatedPixels);
+    await stage.updateCity(city);
+    expect(stage.element.dataset.previewGhostVisible).toBe('false');
+    expect(checksum()).toBe(idlePixels);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
+
+  it('renders the same generated building geometry and materials in Stage and Mode 2', async () => {
+    const getStageScene = observeStageScene();
     const mixedCity: CityDefinition = {
       id: 'mixed-kits-course',
       name: 'Autumn Suburban Circuit',
@@ -1307,7 +1536,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
         { x: 0, z: -1, pieceId: 'pavement-road', rotation: 0 },
         { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 },
         { x: 0, z: 1, pieceId: 'pavement-road', rotation: 0 },
-        { x: -1, z: 0, pieceId: 'building-type-a', rotation: 90 },
+        { x: -1, z: 0, pieceId: 'building-rowhouse', rotation: 90 },
         { x: 1, z: 0, pieceId: 'tree-oak-fall', rotation: 180 },
       ],
       markers: {
@@ -1321,13 +1550,14 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const stageSnap = await stage.waitForReady();
     expect(stageSnap.renderedBlockCount).toBe(5);
     expect(stageSnap.blocks.find((b) => b.pieceId === 'tree-oak-fall')?.position.y).toBe(0.05);
-    expect(stageSnap.blocks.find((b) => b.pieceId === 'building-type-a')?.position.y).toBe(0);
+    const stageBuilding = getStageScene().getObjectByName('block-building-rowhouse--1-0')!;
+    expect(stageBuilding.position.y).toBe(0);
 
     const raceScene = new THREE.Scene();
     const course = prepareRaceCourse(mixedCity);
     populateRaceScenery(raceScene, course);
-    await loadRaceBlocks(raceScene, course, import.meta.env.BASE_URL, () => false);
     try {
+      await loadRaceBlocks(raceScene, course, import.meta.env.BASE_URL, () => false);
       const raceBlocks = raceScene.getObjectByName('city-blocks')!;
       expect(raceBlocks.children).toHaveLength(5);
 
@@ -1361,8 +1591,13 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
         (child) => Math.round(child.position.x) === -1 && Math.round(child.position.z) === 0,
       )!;
       expect(placedHouse.position.y).toBe(0);
-      expect(countNamed(placedHouse, 'graphic-hull')).toBeGreaterThanOrEqual(1);
-      expect(countNamed(placedHouse, 'graphic-creases')).toBeGreaterThanOrEqual(1);
+      for (const building of [stageBuilding, placedHouse]) {
+        expect(countNamed(building, 'graphic-hull')).toBeGreaterThanOrEqual(1);
+        expect(countNamed(building, 'graphic-creases')).toBeGreaterThanOrEqual(1);
+      }
+      const appearance = buildingAppearance(stageBuilding);
+      expect(appearance.length).toBeGreaterThan(0);
+      expect(buildingAppearance(placedHouse)).toEqual(appearance);
     } finally {
       disposeObject3DResources([raceScene]);
     }

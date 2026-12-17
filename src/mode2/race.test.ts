@@ -6,6 +6,7 @@ import {
   SCENERY_BLOCK_PIECES,
   STARTER_CITY,
   eraseCityBlock,
+  generateBuildingDescriptor,
   gridCoordKey,
   placeCityBlock,
   type CityDefinition,
@@ -130,7 +131,7 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
     },
   };
 
-  for (const blockerId of ['building-type-c', 'tree-oak-fall'] as const) {
+  for (const blockerId of ['building-shopfront', 'tree-oak-fall'] as const) {
     const blockedCity = placeCityBlock(baseCourseCity, blockerId, { x: 8, z: -1 }, 180)!;
     const blockedCourse = prepareRaceCourse(blockedCity);
     expect(blockedCourse.obstacles.has('8,-1')).toBe(true);
@@ -139,7 +140,9 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
     for (let i = 0; i < 120; i += 1) {
       blockedRace = stepRace(blockedCourse, blockedRace, [forward, forward], 1 / 60);
     }
-    expect(blockedRace.cars[0].z).toBeGreaterThanOrEqual(-0.5);
+    const car = blockedRace.cars[0];
+    const obstacle = blockedCourse.obstacles.get('8,-1')!;
+    expect(car.z - extent(car, 'z')).toBeGreaterThanOrEqual(obstacle.maxZ - 1e-8);
     expect(blockedRace.cars[0].checkpointsCleared).toBe(0);
   }
 
@@ -153,7 +156,7 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
   expect(lawnRace.cars.map((car) => car?.checkpointsCleared)).toEqual([1, 1]);
 
   const erasedCity = eraseCityBlock(
-    placeCityBlock(baseCourseCity, 'building-type-a', { x: 8, z: -1 }, 270)!,
+    placeCityBlock(baseCourseCity, 'building-rowhouse', { x: 8, z: -1 }, 270)!,
     { x: 8, z: -1 },
   )!;
   const erasedCourse = prepareRaceCourse(erasedCity);
@@ -577,6 +580,36 @@ test('drives inside an obstacle cell outside its footprint, but hits when rotati
   expect(blocked.checkpointsCleared).toBe(0);
 });
 
+test('generated wall footprint rotates exactly and blocks only the turned driving line', () => {
+  const block = { x: 8, z: -1, pieceId: 'building-cottage' } as const;
+  const { minX, maxX, minZ, maxZ } = generateBuildingDescriptor(openCity.id, block, block.pieceId).footprint;
+  function courseAt(rotation: 0 | 90 | 180 | 270) {
+    return prepareRaceCourse({ ...openCity,
+      blocks: [...openCity.blocks.filter(({ x, z }) => x !== block.x || z !== block.z), { ...block, rotation }],
+      markers: { ...openCity.markers, routeCheckpoints: [{ x: 8, z: -2 }] },
+    });
+  }
+  const unturned = courseAt(0);
+  const turned = courseAt(90);
+  expect(unturned.obstacles.get('8,-1')).toEqual({ minX: 8 + minX, maxX: 8 + maxX, minZ: -1 + minZ, maxZ: -1 + maxZ });
+  expect(turned.obstacles.get('8,-1')).toEqual({ minX: 8 - maxZ, maxX: 8 - minZ, minZ: -1 + minX, maxZ: -1 + maxX });
+  expect(courseAt(180).obstacles.get('8,-1')).toEqual({ minX: 8 - maxX, maxX: 8 - minX, minZ: -1 - maxZ, maxZ: -1 - minZ });
+  expect(courseAt(270).obstacles.get('8,-1')).toEqual({ minX: 8 + minZ, maxX: 8 + maxZ, minZ: -1 - maxX, maxZ: -1 - minX });
+  const halfWidth = CAR_ARCHETYPES.sports.width / 2;
+  const x = 8.40;
+  expect(x - halfWidth).toBeGreaterThan(8 + maxX);
+  expect(x - halfWidth).toBeLessThan(8 - minZ);
+  function drive(course: RaceCourse) {
+    const start = createRaceState(course, ['sports']);
+    const car = moving(start.cars[0], x, 0, 0, CAR_ARCHETYPES.sports.topSpeed);
+    return run(course, { ...start, cars: [car] }, [forward], 100).cars[0];
+  }
+  expect(drive(unturned).checkpointsCleared).toBe(1);
+  const stopped = drive(turned);
+  expect(stopped.z - CAR_ARCHETYPES.sports.length / 2).toBeGreaterThanOrEqual(-1 + maxX - 1e-8);
+  expect(stopped.checkpointsCleared).toBe(0);
+});
+
 test('the covered underpass does not block travel through its cell', () => {
   const course = prepareRaceCourse({ ...city, blocks: city.blocks.map((block) =>
     block.z === -1 ? { ...block, pieceId: 'tunnel-open', rotation: 90 } : block) });
@@ -586,15 +619,19 @@ test('the covered underpass does not block travel through its cell', () => {
 
 test('glancing contact slides along a building and does not pin the car to its face', () => {
   const course = prepareRaceCourse({ ...openCity, blocks: [...openCity.blocks,
-    { x: 9, z: 0, pieceId: 'building-type-h', rotation: 0 }] });
+    { x: 9, z: 0, pieceId: 'building-shopfront', rotation: 0 }] });
+  const wall = course.obstacles.get('9,0')!;
   let race = createRaceState(course, ['sports']);
-  race = { ...race, cars: [moving(race.cars[0], 8.15, 0.08, 3 * Math.PI / 4, CAR_ARCHETYPES.sports.topSpeed)] };
+  const approach = moving(race.cars[0], wall.minX - 0.28, wall.minZ + 0.08, 3 * Math.PI / 4, CAR_ARCHETYPES.sports.topSpeed);
+  race = { ...race, cars: [approach] };
   let slid = false;
   for (let step = 0; step < 100; step += 1) {
     race = stepRace(course, race, [forward], 1 / 120);
     const car = race.cars[0];
-    if (car.z < 0.4) expect(car.x + extent(car, 'x')).toBeLessThanOrEqual(8.35 + 1e-8);
-    if (car.velocityX <= 0 && car.z < 0.4) {
+    if (car.z + extent(car, 'z') < wall.maxZ) {
+      expect(car.x + extent(car, 'x')).toBeLessThanOrEqual(wall.minX + 1e-8);
+    }
+    if (car.velocityX <= 0 && car.z < wall.maxZ) {
       expect(car.velocityZ).toBeGreaterThan(0.7);
       slid = true;
     }

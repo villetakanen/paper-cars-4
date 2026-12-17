@@ -23,7 +23,7 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
       scale: 1,
     });
 
-    const buildingTransform = getPiecePlacementTransform('building-type-c', { x: -3, z: 4 }, 180);
+    const buildingTransform = getPiecePlacementTransform('building-corner-house', { x: -3, z: 4 }, 180);
     expect(buildingTransform).toEqual({
       position: { x: -3, y: 0, z: 4 },
       yawRadians: -Math.PI,
@@ -77,22 +77,22 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
       expect(leafMat.roughness).toBe(0.88);
       expect(`#${leafMat.color.getHexString()}`).toBe('#ff9241');
 
-      // 2. Textured Suburban building without loaded colormap throws when enforceExternalTexture = true
-      const buildingPiece = getRoadBlockPiece('building-type-a')!;
-      const untexturedBuildingRoot = new THREE.Group();
-      untexturedBuildingRoot.add(
+      // 2. A vendored road without its colormap fails when enforceExternalTexture is true.
+      const roadPiece = getRoadBlockPiece('pavement-road')!;
+      const untexturedRoadRoot = new THREE.Group();
+      untexturedRoadRoot.add(
         new THREE.Mesh(new THREE.BoxGeometry(1, 0.8, 1), new THREE.MeshStandardMaterial()),
       );
       expect(() =>
-        prepareLoadedPieceModel(untexturedBuildingRoot, buildingPiece, {
-          resolvedModelUrl: buildingPiece.modelUrl,
+        prepareLoadedPieceModel(untexturedRoadRoot, roadPiece, {
+          resolvedModelUrl: roadPiece.modelUrl,
           assetBaseUrl: '/',
           roadEdgeMaterial: roadEdgeMat,
           foliageEdgeMaterial: foliageEdgeMat,
           enforceExternalTexture: true,
         }),
       ).toThrow(/Failed to load shared road colormap texture/);
-      disposeObject3DResources([untexturedBuildingRoot, treeRoot]);
+      disposeObject3DResources([untexturedRoadRoot, treeRoot]);
     } finally {
       roadEdgeMat.dispose();
       foliageEdgeMat.dispose();
@@ -105,7 +105,7 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
     const ghostRoadEdgeMat = createGhostEdgeMaterial('road');
     const ghostFoliageEdgeMat = createGhostEdgeMaterial('foliage');
 
-    const piece = getRoadBlockPiece('building-type-a')!;
+    const piece = getRoadBlockPiece('pavement-road-corner')!;
     const sharedGeo = new THREE.BoxGeometry(1, 0.8, 1);
     const sharedTex = new THREE.Texture();
     const sharedMat = new THREE.MeshStandardMaterial({ map: sharedTex });

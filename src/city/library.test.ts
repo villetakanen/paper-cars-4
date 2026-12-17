@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createRaceState, prepareRaceCourse, stepRace, type DriveInput } from '../mode2/race.js';
 import {
   BLOCK_ROTATIONS,
   BUILDING_BLOCK_PIECES,
@@ -15,6 +16,7 @@ import {
   STARTER_CITY_NAME,
   canPlaceRoadBlockAt,
   getBlockAt,
+  getRoadBlockPiece,
   hasMarkerPrerequisites,
   isDrivableRoadBlockPieceId,
   listCityMarkers,
@@ -77,13 +79,90 @@ describe('Headless editable grid & saved-city library', () => {
     expect(listCityMarkers(starter!.markers)).toEqual(listCityMarkers(STARTER_CITY.markers));
   });
 
+  it('migrates only legacy houses when reading an edited starter or custom city, including direct race entry', () => {
+    const aliases = [
+      ['building-type-a', 'building-rowhouse'], ['building-type-c', 'building-shopfront'],
+      ['building-type-h', 'building-cottage'], ['building-type-i', 'building-corner-house'],
+    ] as const;
+    function props(legacy: boolean, x: number, z: number) {
+      return aliases.map(([oldId, style], i) => ({
+        x: x + i, z, pieceId: legacy ? oldId : style, rotation: BLOCK_ROTATIONS[i]!,
+      }));
+    }
+    function starter(legacy: boolean) {
+      return { ...STARTER_CITY, blocks: [
+        ...STARTER_CITY.blocks.map((block) => getRoadBlockPiece(block.pieceId)?.generatedBuildingStyle
+          ? { ...block, pieceId: 'terrain-sand-block', rotation: 0 } : block),
+        ...props(legacy, 4, 0),
+      ] };
+    }
+    const customRoads: CityDefinition = {
+      id: 'legacy-custom', name: 'Legacy Custom', cellSize: GRID_CELL_SIZE,
+      blocks: [-2, -1, 0, 1].map((z) => ({ x: 0, z, pieceId: 'pavement-road', rotation: 0 })),
+      markers: {
+        startFinish: { x: 0, z: 0 }, routeCheckpoints: [{ x: 0, z: -2 }, { x: 0, z: -1 }],
+        repairSlots: [{ x: 0, z: 1 }],
+      },
+    };
+    function custom(legacy: boolean) {
+      return { ...customRoads, blocks: [
+        ...customRoads.blocks, ...props(legacy, 2, 0),
+        { x: 2, z: 1, pieceId: 'terrain-sand-block', rotation: 270 },
+        { x: 3, z: 1, pieceId: 'tree-oak-fall', rotation: 180 },
+      ] };
+    }
+    const sibling = { ...customRoads, id: 'untouched' };
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [starter(true), custom(true), sibling] });
+    const storage = createMemoryStorage(raw);
+    const library = openCityLibrary(storage);
+    const expected = [starter(false), custom(false), sibling];
+    expect(library.list()).toEqual(expected);
+    expect(openCityLibrary(storage).list()).toEqual(expected);
+    for (const [id] of aliases) expect(getRoadBlockPiece(id)).toBeUndefined();
+
+    const starterCourse = prepareRaceCourse(library.get(STARTER_CITY_ID)!);
+    expect(starterCourse.city).toEqual(expected[0]);
+    expect(createRaceState(starterCourse, ['sports']).cars[0].z).toBe(3);
+    expect(createRaceState(starterCourse, ['sports', 'jeep']).cars.map(({ x, z }) => ({
+      x: Math.round(x), z: Math.round(z),
+    }))).toEqual([STARTER_CITY.markers.startFinish, STARTER_CITY.markers.startFinish]);
+
+    const course = prepareRaceCourse(library.get(customRoads.id)!);
+    expect(course.city).toEqual(expected[1]);
+    let run = createRaceState(course, ['sports']);
+    const forward: DriveInput = { accelerate: true, brake: false, left: false, right: false };
+    const reverse = { ...forward, accelerate: false, brake: true };
+    for (let tick = 0; tick < 600 && run.finishSeconds === null; tick += 1) {
+      run = stepRace(course, run, [run.cars[0].checkpointsCleared === 0 ? forward : reverse], 1 / 120);
+    }
+    expect(run.cars[0].checkpointsCleared).toBe(2);
+    expect(run.finishSeconds).toBeGreaterThan(0);
+    expect(storage.setCalls).toBe(0);
+    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+
+    const cell = { x: 2, z: 0 };
+    const adjacent = { x: 3, z: 0, pieceId: 'building-shopfront', rotation: 90 };
+    const replaced = library.placeBlock(customRoads.id, 'building-cottage', cell, 270)!;
+    expect(getBlockAt(replaced.blocks, cell)).toEqual({ ...cell, pieceId: 'building-cottage', rotation: 270 });
+    expect(getBlockAt(replaced.blocks, adjacent)).toEqual(adjacent);
+    library.eraseBlock(customRoads.id, cell);
+    const reopened = openCityLibrary(storage);
+    const canonicalCustom = custom(false);
+    expect(reopened.get(customRoads.id)).toEqual({
+      ...canonicalCustom, blocks: canonicalCustom.blocks.filter(({ x, z }) => x !== cell.x || z !== cell.z),
+    });
+    expect(reopened.get(STARTER_CITY_ID)).toEqual(starter(false));
+    expect(reopened.get(sibling.id)).toEqual(sibling);
+    for (const [id] of aliases) expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).not.toContain(id);
+  });
+
   it('places all curated drivable road pieces at unbounded integer coordinates with default kit orientation (rotation 0)', () => {
     expect(DRIVABLE_ROAD_BLOCK_PIECES).toHaveLength(12);
     expect(BUILDING_BLOCK_PIECES.map((piece) => piece.id)).toEqual([
-      'building-type-a',
-      'building-type-c',
-      'building-type-h',
-      'building-type-i',
+      'building-rowhouse',
+      'building-shopfront',
+      'building-cottage',
+      'building-corner-house',
     ]);
     expect(SCENERY_BLOCK_PIECES.map((piece) => piece.id)).toEqual([
       'terrain-grass',
@@ -689,7 +768,7 @@ describe('Headless editable grid & saved-city library', () => {
     });
 
     // Default rotation (0) and -0 normalization when rotation argument is omitted.
-    const defaultRotSnap = writer.placeBlock('full-catalog', 'building-type-a', {
+    const defaultRotSnap = writer.placeBlock('full-catalog', 'building-rowhouse', {
       x: -0,
       z: 20,
     });
@@ -702,7 +781,7 @@ describe('Headless editable grid & saved-city library', () => {
     const writesBeforeRejects = storage.setCalls;
     for (const badRot of [45, -90, 360, Number.NaN, null] as unknown as BlockRotation[]) {
       expect(
-        writer.placeBlock('full-catalog', 'building-type-a', { x: 50, z: 50 }, badRot),
+        writer.placeBlock('full-catalog', 'building-rowhouse', { x: 50, z: 50 }, badRot),
       ).toBeUndefined();
     }
     expect(
@@ -723,7 +802,7 @@ describe('Headless editable grid & saved-city library', () => {
 
     // Legacy placeRoadBlock continues rejecting buildings, trees, and occupied cells.
     expect(
-      writer.placeRoadBlock('full-catalog', 'building-type-c', { x: 60, z: 60 }),
+      writer.placeRoadBlock('full-catalog', 'building-shopfront', { x: 60, z: 60 }),
     ).toBeUndefined();
     expect(
       writer.placeRoadBlock('full-catalog', 'tree-oak-fall', { x: 61, z: 61 }),
@@ -771,7 +850,7 @@ describe('Headless editable grid & saved-city library', () => {
     for (const cell of [sfCell, cp1Cell, cp2Cell, cp3Cell, pit1Cell, pit2Cell]) {
       library.placeBlock('edit-course', 'pavement-road', cell, 90);
     }
-    library.placeBlock('edit-course', 'building-type-a', propCell, 180);
+    library.placeBlock('edit-course', 'building-rowhouse', propCell, 180);
 
     library.placeMarker('edit-course', 'start-finish', sfCell);
     library.placeMarker('edit-course', 'route-checkpoint', cp1Cell);
@@ -858,7 +937,7 @@ describe('Headless editable grid & saved-city library', () => {
     // 6. Replacing pit1 with a building clears pit1 while pit2 keeps the city race-ready; erasing pit2 drops race-readiness.
     const afterBuildingOnPit1 = library.placeBlock(
       'edit-course',
-      'building-type-h',
+      'building-cottage',
       pit1Cell,
       180,
     )!;
@@ -891,7 +970,7 @@ describe('Headless editable grid & saved-city library', () => {
     expect(hasMarkerPrerequisites(restoredReady)).toBe(true);
 
     reopened.create('props-only', 'Props Only Diorama');
-    reopened.placeBlock('props-only', 'building-type-i', { x: 0, z: 0 }, 90);
+    reopened.placeBlock('props-only', 'building-corner-house', { x: 0, z: 0 }, 90);
     const propsOnly = reopened.placeBlock('props-only', 'tree-tall-fall', { x: 1, z: 0 }, 180)!;
     expect(hasMarkerPrerequisites(propsOnly)).toBe(false);
     expect(validateCityMarkerPrerequisites(propsOnly).errors.map((e) => e.code)).toContain(

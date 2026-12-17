@@ -1,4 +1,5 @@
 import {
+  generateBuildingDescriptor,
   getBlockWorldTransform,
   rotateLocalPointXZ,
   type GridBounds,
@@ -51,13 +52,21 @@ export function boardFootprint(bounds: GridBounds, cellSize: number): Footprint 
   };
 }
 
-export function placedFootprint(block: PlacedRoadBlock, piece: RoadBlockPieceDefinition, cellSize: number): Footprint {
-  // Match rendering's XZ placement and yaw, including local bounds not centered at the origin.
-  // Catalog rotations are quarter turns, so an AABB of the transformed corners is exact.
+export function placedFootprint(
+  block: PlacedRoadBlock, piece: RoadBlockPieceDefinition, cellSize: number, cityId: string,
+): Footprint {
+  // Generated walls use normalized cell units; the model envelope and roof never drive contact.
   const { position, scale } = getBlockWorldTransform(block, cellSize);
-  const corners = [piece.bounds.min[0], piece.bounds.max[0]].flatMap((x) =>
-    [piece.bounds.min[2], piece.bounds.max[2]].map((z) =>
-      rotateLocalPointXZ({ x: x * scale, z: z * scale }, block.rotation)));
+  const style = piece.generatedBuildingStyle;
+  const local = style ? generateBuildingDescriptor(cityId, block, style).footprint : {
+    minX: piece.bounds.min[0], maxX: piece.bounds.max[0],
+    minZ: piece.bounds.min[2], maxZ: piece.bounds.max[2],
+  };
+  const footprintScale = style ? cellSize : scale;
+  // A quarter-turn preserves axis alignment, including with an off-center pivot.
+  const corners = [local.minX, local.maxX].flatMap((x) =>
+    [local.minZ, local.maxZ].map((z) =>
+      rotateLocalPointXZ({ x: x * footprintScale, z: z * footprintScale }, block.rotation)));
   return {
     minX: position.x + Math.min(...corners.map((p) => p.x)),
     maxX: position.x + Math.max(...corners.map((p) => p.x)),

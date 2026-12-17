@@ -132,6 +132,16 @@ function parseCoordArray(value: unknown, context: string): GridCoord[] {
   return value.map((item, index) => parseGridCoord(item, `${context}[${index}]`));
 }
 
+function migrateStoredPieceId(value: unknown): unknown {
+  switch (value) {
+    case 'building-type-a': return 'building-rowhouse';
+    case 'building-type-c': return 'building-shopfront';
+    case 'building-type-h': return 'building-cottage';
+    case 'building-type-i': return 'building-corner-house';
+    default: return value;
+  }
+}
+
 function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>): CityDefinition {
   if (!isRecord(rawCity)) {
     throw new CityLibraryError(
@@ -192,7 +202,8 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
     }
 
     const coord = parseGridCoord(rawBlock, `city "${id}" block[${blockIndex}]`);
-    const pieceId = rawBlock['pieceId'];
+    // Canonicalize in memory so reads (including direct race entry) never need a write.
+    const pieceId = migrateStoredPieceId(rawBlock['pieceId']);
     if (typeof pieceId !== 'string' || !isRoadBlockPieceId(pieceId)) {
       throw new CityLibraryError(
         'malformed-storage-data',

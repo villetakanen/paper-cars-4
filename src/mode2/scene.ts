@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
+  generateBuildingDescriptor,
   getBlockAt,
   getRoadBlockPiece,
   listCityMarkers,
@@ -20,6 +21,7 @@ import {
   getPieceGraphicRole,
   type GraphicStyle,
 } from '../render/graphicStyle.js';
+import { createProceduralBuilding } from '../render/proceduralBuilding.js';
 import { resolveAssetUrl } from '../stage/assets.js';
 import { createRaceMarker3D, type RaceMarker3DEntry } from '../stage/markers3d.js';
 import {
@@ -171,6 +173,26 @@ function isSurfaceHit(hit: THREE.Intersection): boolean {
   return !!material?.visible && material.depthWrite && material.depthTest && material.colorWrite;
 }
 
+function inkHidesCar(surface: THREE.Mesh, raycaster: THREE.Raycaster, hits: THREE.Intersection[]): boolean {
+  for (const hull of surface.children) {
+    if (!(hull instanceof THREE.Mesh) || hull.name !== 'graphic-hull' ||
+      !hull.visible || !hull.layers.test(raycaster.layers)) continue;
+    const material = hull.material;
+    if (!(material instanceof THREE.ShaderMaterial) || !material.visible || !material.colorWrite ||
+      !(material.uniforms.uOutlineWidthPx?.value > 0)) continue;
+
+    // The ink is opaque BackSide geometry even though it doesn't write depth.
+    // From inside (or with the entry face clipped), the paint ray can miss the
+    // exit face that ink still covers. Test the hull's real triangles, ignoring
+    // only the shader's screen-space outline expansion, not treating bounds as solid.
+    // Bypass the hull's no-op raycast only here; Builder picking stays unchanged.
+    hits.length = 0;
+    THREE.Mesh.prototype.raycast.call(hull, raycaster, hits);
+    if (hits.some((hit) => hit.distance < raycaster.far)) return true;
+  }
+  return false;
+}
+
 const SILHOUETTE_SAMPLES = [0.1, 0.3, 0.5, 0.7, 0.9];
 
 /** Draw one perspective pane synchronously after posing its camera and followed car model.
@@ -258,9 +280,11 @@ function cutAwayInterveningBuildings(
       for (const { root, bounds, surfaces } of candidates) {
         if (!root.visible || !reachesBounds(bounds)) continue;
         for (const surface of surfaces) {
+          if (!isVisible(surface)) continue;
           hits.length = 0;
           raycaster.intersectObject(surface, false, hits);
-          if (!hits.some((hit) => hit.distance < carHit.distance && isSurfaceHit(hit))) continue;
+          if (!hits.some((hit) => hit.distance < carHit.distance && isSurfaceHit(hit)) &&
+            !inkHidesCar(surface, raycaster, hits)) continue;
           hidden.push(root);
           root.visible = false;
           if (hidden.length === candidates.length) return;
@@ -268,6 +292,26 @@ function cutAwayInterveningBuildings(
         }
       }
     }
+  }
+}
+
+function placeRaceBlock(instance: THREE.Object3D, block: PlacedRoadBlock, cellSize: number): void {
+  const { position, yawRadians, scale } = getPiecePlacementTransform(block.pieceId, block, block.rotation, cellSize);
+  instance.position.set(position.x, position.y, position.z);
+  instance.rotation.set(0, yawRadians, 0);
+  instance.scale.setScalar(scale);
+}
+
+function styleGeneratedBuilding(root: THREE.Object3D, surfaces: THREE.Mesh[], style: GraphicStyle): void {
+  const getMaterials = (): THREE.Material[] => surfaces.flatMap(({ material }) => material);
+  const sourceMaterials = new Set(getMaterials());
+  try {
+    style.style(root, 'structure');
+  } finally {
+    // The style replaces source materials with cel materials. Dispose the detached
+    // sources, but not any textures the replacements now use.
+    for (const material of getMaterials()) sourceMaterials.delete(material);
+    for (const material of sourceMaterials) material.dispose();
   }
 }
 
@@ -305,15 +349,29 @@ export async function loadRaceBlocks(
   const styledTemplates: Array<{
     role: ReturnType<typeof getPieceGraphicRole>;
     isBuilding: boolean;
+    generated?: boolean;
     instances: THREE.Object3D[];
   }> = [];
 
+  let attached = false;
   try {
     await Promise.all([...blocksByPiece].map(async ([id, blocks]) => {
       if (shouldAbort()) {
         return;
       }
       const piece = getRoadBlockPiece(id)!;
+      const { generatedBuildingStyle } = piece;
+      if (generatedBuildingStyle) {
+        const instances = blocks.map((block) => {
+          const descriptor = generateBuildingDescriptor(course.city.id, block, generatedBuildingStyle);
+          const root = createProceduralBuilding(descriptor);
+          loadedBlockRoots.add(root);
+          placeRaceBlock(root, block, course.city.cellSize);
+          return root;
+        });
+        styledTemplates.push({ role: 'structure', isBuilding: true, generated: true, instances });
+        return;
+      }
       const url = resolveAssetUrl(piece.modelUrl, assetBaseUrl);
       let gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>>;
       try {
@@ -340,15 +398,7 @@ export async function loadRaceBlocks(
         const instances: THREE.Object3D[] = [];
         for (const [index, block] of blocks.entries()) {
           const instance = index === 0 ? model : model.clone(true);
-          const { position, yawRadians, scale } = getPiecePlacementTransform(
-            block.pieceId,
-            block,
-            block.rotation,
-            course.city.cellSize,
-          );
-          instance.position.set(position.x, position.y, position.z);
-          instance.rotation.set(0, yawRadians, 0);
-          instance.scale.setScalar(scale);
+          placeRaceBlock(instance, block, course.city.cellSize);
           instances.push(instance);
         }
         styledTemplates.push({ role: getPieceGraphicRole(piece), isBuilding: piece.category === 'building', instances });
@@ -361,97 +411,65 @@ export async function loadRaceBlocks(
         throw processingError;
       }
     }));
-  } catch (error) {
-    failed = true;
-    disposeObject3DResources(loadedBlockRoots);
-    ownedStyle?.dispose();
-    roadEdgeMaterial.dispose();
-    foliageEdgeMaterial.dispose();
-    throw error;
-  }
+    if (shouldAbort()) return [];
 
-  if (shouldAbort()) {
-    disposeObject3DResources(loadedBlockRoots);
-    ownedStyle?.dispose();
-    roadEdgeMaterial.dispose();
-    foliageEdgeMaterial.dispose();
-    return [];
-  }
-
-  const foliagePlacements = planAutumnFoliagePlacements(course.bounds, course.city.cellSize);
-  const neededFoliageIds = new Set(foliagePlacements.map((p) => p.assetId));
-  let loadedFoliage: Awaited<ReturnType<typeof loadAutumnFoliageTemplates>>;
-  try {
-    loadedFoliage = await loadAutumnFoliageTemplates({
+    const foliagePlacements = planAutumnFoliagePlacements(course.bounds, course.city.cellSize);
+    const neededFoliageIds = new Set(foliagePlacements.map((p) => p.assetId));
+    const loadedFoliage = await loadAutumnFoliageTemplates({
       assetBaseUrl,
       assetIds: neededFoliageIds,
       edgeMaterial: null,
       castShadow: true,
       isAbandoned: shouldAbort,
     });
-  } catch (error) {
-    failed = true;
-    disposeObject3DResources(loadedBlockRoots);
-    ownedStyle?.dispose();
-    roadEdgeMaterial.dispose();
-    foliageEdgeMaterial.dispose();
-    throw error;
-  }
+    for (const root of loadedFoliage.templateRoots) loadedBlockRoots.add(root);
+    if (shouldAbort()) return [];
 
-  if (shouldAbort()) {
-    disposeObject3DResources(loadedBlockRoots);
-    disposeObject3DResources(loadedFoliage.templateRoots);
-    ownedStyle?.dispose();
-    roadEdgeMaterial.dispose();
-    foliageEdgeMaterial.dispose();
-    return [];
-  }
-
-  // Apply shared graphic style only once all GLBs and foliage have loaded without abort/failure
-  // so rejected siblings always retain and dispose their original materials cleanly.
-  const buildings: RaceBuildingOccluder[] = [];
-  for (const { role, isBuilding, instances } of styledTemplates) {
-    for (const root of instances) {
-      blocksGroup.add(root);
-      if (isBuilding) {
+    // Wait for GLBs and foliage before styling so rejected siblings retain their
+    // original materials. Cache building paint surfaces before adding noninteractive ink.
+    const buildings: RaceBuildingOccluder[] = [];
+    for (const { role, isBuilding, generated, instances } of styledTemplates) {
+      for (const root of instances) {
+        blocksGroup.add(root);
+        if (!isBuilding) {
+          activeStyle.style(root, role);
+          continue;
+        }
         const surfaces: THREE.Mesh[] = [];
         root.traverse((object) => { if (object instanceof THREE.Mesh) surfaces.push(object); });
+        if (generated) styleGeneratedBuilding(root, surfaces, activeStyle);
+        else activeStyle.style(root, role);
+        // Include ink in the static broadphase and initialize its world matrices
+        // for the first pane, before any renderer draw can update them.
         buildings.push({ root, surfaces, bounds: new THREE.Box3().setFromObject(root) });
       }
-      activeStyle.style(root, role);
     }
-  }
-  for (const root of loadedFoliage.templateRoots) {
-    activeStyle.style(root, 'foliage');
-  }
+    for (const root of loadedFoliage.templateRoots) activeStyle.style(root, 'foliage');
 
-  const blocksAdded = blocksGroup.children.length > 0;
-  if (blocksAdded) {
-    scene.add(blocksGroup);
-  }
-  roadEdgeMaterial.dispose();
-  foliageEdgeMaterial.dispose();
+    const foliageGroup = new THREE.Group();
+    const placedFoliageCount = populateAutumnFoliageGroup(foliageGroup, foliagePlacements, loadedFoliage.templates);
+    // Fit coverage for cars anywhere on the board and all static casters, excluding the sky and meadow.
+    const { bounds: { minX, minZ, maxX, maxZ }, city: { cellSize } } = course;
+    const track = new THREE.Box3(
+      new THREE.Vector3((minX - 0.5) * cellSize, 0, (minZ - 0.5) * cellSize),
+      new THREE.Vector3((maxX + 0.5) * cellSize, 0.5 * cellSize, (maxZ + 0.5) * cellSize),
+    );
+    const casterBounds = [...blocksGroup.children, ...foliageGroup.children]
+      .map((root) => new THREE.Box3().setFromObject(root));
+    activeStyle.fitStreetShadows(scene, [track, ...casterBounds]);
 
-  const foliageGroup = new THREE.Group();
-  const placedFoliageCount = populateAutumnFoliageGroup(
-    foliageGroup,
-    foliagePlacements,
-    loadedFoliage.templates,
-  );
-  if (placedFoliageCount > 0) {
-    scene.add(foliageGroup);
-  } else {
-    disposeObject3DResources(loadedFoliage.templateRoots);
+    if (placedFoliageCount === 0) disposeObject3DResources(loadedFoliage.templateRoots);
+    if (blocksGroup.children.length > 0) scene.add(blocksGroup);
+    if (placedFoliageCount > 0) scene.add(foliageGroup);
+    attached = true;
+    return buildings;
+  } finally {
+    if (!attached) {
+      failed = true;
+      disposeObject3DResources(loadedBlockRoots);
+      ownedStyle?.dispose();
+    }
+    roadEdgeMaterial.dispose();
+    foliageEdgeMaterial.dispose();
   }
-  // Reserve coverage for cars anywhere on the board, plus all static casters
-  // (including off-grid foliage). Exclude the sky and endless meadow plane.
-  const { bounds: { minX, minZ, maxX, maxZ }, city: { cellSize } } = course;
-  const track = new THREE.Box3(
-    new THREE.Vector3((minX - 0.5) * cellSize, 0, (minZ - 0.5) * cellSize),
-    new THREE.Vector3((maxX + 0.5) * cellSize, 0.5 * cellSize, (maxZ + 0.5) * cellSize),
-  );
-  const casterBounds = [...blocksGroup.children, ...foliageGroup.children]
-    .map((root) => new THREE.Box3().setFromObject(root));
-  activeStyle.fitStreetShadows(scene, [track, ...casterBounds]);
-  return buildings;
 }

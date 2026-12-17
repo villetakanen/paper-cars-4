@@ -34,6 +34,14 @@ export {
 } from './catalog.js';
 
 export {
+  generateBuildingDescriptor,
+  type BuildingDescriptor,
+  type BuildingFootprint,
+  type BuildingRoofForm,
+  type BuildingStreetDetail,
+} from './buildings.js';
+
+export {
   canPlaceBlockAt,
   canPlaceRoadBlockAt,
   eraseBlockAt,

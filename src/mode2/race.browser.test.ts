@@ -141,7 +141,7 @@ const blockedCity: CityDefinition = {
   ...city,
   blocks: [
     { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 },
-    { x: 0, z: -1, pieceId: 'building-type-c', rotation: 270 },
+    { x: 0, z: -1, pieceId: 'building-corner-house', rotation: 270 },
     { x: 0, z: -2, pieceId: 'pavement-road', rotation: 0 },
     { x: 0, z: 1, pieceId: 'pavement-road', rotation: 0 },
     { x: 1, z: 0, pieceId: 'pavement-road', rotation: 0 },
@@ -153,7 +153,7 @@ const blockedCity: CityDefinition = {
   },
 };
 
-test('shows the next checkpoint through the house directly ahead of the north-facing Time Trial start', async () => {
+test('shows the next checkpoint through the building directly ahead of the north-facing Time Trial start', async () => {
   await page.viewport(1024, 600);
   const root = document.createElement('div');
   document.body.append(root);
@@ -187,12 +187,12 @@ test('shows an occluded next checkpoint only in the stacked pane that needs it',
     expect(Math.abs(readArrowRadians(root, 1))).toBeGreaterThan(2.9);
     expect(Math.abs(readArrowRadians(root, 2))).toBeGreaterThan(2.9);
 
-    // Player 1 reverses south across checkpoint 1 without turning the camera away from the house.
+    // Player 1 reverses south across checkpoint 1 without turning the camera away from the building.
     await keyboard('keydown', 'KeyS');
     await expect.poll(() => mode.getRaceState().cars.map((car) => car?.checkpointsCleared))
       .toEqual([1, 0]);
     await keyboard('keyup', 'KeyS');
-    // Move back toward the house so checkpoint 2 is inside the follow camera's frustum.
+    // Move back toward the building so checkpoint 2 is inside the follow camera's frustum.
     await keyboard('keydown', 'KeyW');
     await expect.poll(() => paint.limeCenters.map((pane) => pane[1]), { timeout: 5000 }).toEqual([true, false]);
     expect(paint.panes[1]?.[1]).toBe('hidden');
@@ -250,7 +250,7 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
   const mode = mountMode2(root, {
     ...city,
     blocks: [...city.blocks.map((block) => block.z === 1
-      ? { ...block, pieceId: 'building-type-c' as const, rotation: 270 as const } : block),
+      ? { ...block, pieceId: 'building-corner-house' as const, rotation: 0 as const } : block),
     { x: 9, z: 0, pieceId: 'pavement-road', rotation: 0 }],
     markers: { ...city.markers, repairSlots: [{ x: 9, z: 0 }] },
   }, { onLeave: () => {} });
@@ -298,6 +298,10 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
       expect(pane.aspect).toBe(pane.viewport[2]! / pane.viewport[3]!);
       expect(pane.outline).toEqual(pane.viewport.slice(2).map((dimension) => dimension / 1.5));
     }
+    // Both chase cameras spawn inside the townhouse. Its back-facing ink
+    // can hide either car before the player makes any input.
+    const walls = new THREE.Box3().setFromObject(building!.getObjectByName('building-walls')!);
+    expect(panes.every(({ eye }) => walls.containsPoint(eye))).toBe(true);
     expect(panes.map((pane) => pane.buildingVisible)).toEqual([false, false]);
     expect(building?.visible).toBe(true); // The shared root (including its ink) is restored after the draws.
 
@@ -306,7 +310,20 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
     await expect.poll(() => panes[0]!.fov).toBeGreaterThan(CAMERA_CLOSE_FOV + 1);
     expect(panes[0]!.fov).toBeCloseTo(mode.getCameraPoses()[0].fov);
     expect(panes[1]!.fov).toBe(CAMERA_CLOSE_FOV);
+    expect(panes.map((pane) => pane.buildingVisible)).toEqual([true, false]);
     expect(building?.visible).toBe(true);
+
+    const hull = building!.getObjectByName('graphic-hull') as THREE.Mesh;
+    const creases = building!.getObjectByName('graphic-creases') as THREE.LineSegments;
+    expect(hull.parent).toBeInstanceOf(THREE.Mesh);
+    expect(creases.parent).toBeInstanceOf(THREE.Mesh);
+    const disposeLayers = [(hull.parent as THREE.Mesh).geometry, hull.geometry, creases.geometry]
+      .map((geometry) => vi.spyOn(geometry, 'dispose'));
+    mode.dispose();
+    for (const dispose of disposeLayers) {
+      expect(dispose).toHaveBeenCalledOnce();
+      dispose.mockRestore();
+    }
   } finally {
     await keyboard('keyup', 'KeyW');
     draw.mockRestore();

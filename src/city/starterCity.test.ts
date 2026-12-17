@@ -231,7 +231,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     expect(usedPieces.has('grass-road')).toBe(true);
     expect(usedPieces.has('grass-road-transition')).toBe(true);
     expect(usedPieces.has('tunnel-open')).toBe(true);
-    expect(usedPieces.has('terrain-sand-block')).toBe(true);
+    expect(usedPieces.has('terrain-sand-block')).toBe(false);
     expect(usedPieces.has('terrain-grass')).toBe(true);
 
     const connectivity = validateRoadNetworkConnectivity(STARTER_CITY.blocks);
@@ -252,10 +252,15 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     expect(independentCycles).toBeGreaterThanOrEqual(4);
   });
 
-  it('places Start / Finish, multiple ordered route checkpoints, and repair slots on distinct occupied road cells', () => {
-    expect(STARTER_CITY.markers.startFinish).not.toBeNull();
-    expect(STARTER_CITY.markers.routeCheckpoints.length).toBeGreaterThanOrEqual(2);
-    expect(STARTER_CITY.markers.repairSlots.length).toBeGreaterThanOrEqual(1);
+  it('replaces the eight original starter building stand-ins and preserves ordered markers', () => {
+    const buildings = STARTER_CITY.blocks.filter(({ pieceId }) => getRoadBlockPiece(pieceId)?.generatedBuildingStyle);
+    expect(buildings.map(gridCoordKey)).toEqual(['-1,-1', '1,-1', '-2,1', '1,1', '2,1', '-2,2', '-1,2', '2,2']);
+    expect(new Set(buildings.map(({ pieceId }) => pieceId)).size).toBe(4);
+    expect(STARTER_CITY.markers).toEqual({
+      startFinish: { x: -1, z: 3 },
+      routeCheckpoints: [{ x: -3, z: 1 }, { x: -1, z: -3 }, { x: 3, z: -1 }, { x: 0, z: 1 }],
+      repairSlots: [{ x: 2, z: 3 }, { x: 0, z: -1 }],
+    });
 
     const flatMarkers = listCityMarkers(STARTER_CITY.markers);
     const startFinishMarkers = flatMarkers.filter((marker) => marker.type === 'start-finish');
@@ -345,8 +350,8 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       'marker-on-empty-cell',
     );
 
-    const sceneryCell = { x: -1, z: -1 }; // terrain-sand-block
-    expect(getBlockAt(STARTER_CITY.blocks, sceneryCell)?.pieceId).toBe('terrain-sand-block');
+    const sceneryCell = { x: -1, z: -2 }; // raised park terrace
+    expect(getBlockAt(STARTER_CITY.blocks, sceneryCell)?.pieceId).toBe('terrain-grass-block');
     expect(canPlaceMarkerAt(STARTER_CITY.blocks, STARTER_CITY.markers, sceneryCell)).toBe(false);
 
     const onSceneryCell: CityDefinition = {
@@ -379,7 +384,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
 });
 
 describe('Vendored Kenney catalog GLB assets, bounds conventions & world-space orientation', () => {
-  it('exposes road, building, and scenery categories with verified GLBs, nullable textureUrl, groundOffsetY seating, and aligned road borders', async () => {
+  it('verifies vendored GLBs, textureUrl, groundOffsetY seating, and aligned road borders', async () => {
     const fs = await dynamicImport<NodeFsPromises>('node:fs/promises');
     const path = await dynamicImport<NodePathModule>('node:path');
     const url = await dynamicImport<NodeUrlModule>('node:url');
@@ -395,10 +400,10 @@ describe('Vendored Kenney catalog GLB assets, bounds conventions & world-space o
     expect(getRoadBlockPiecesByCategory('scenery')).toBe(SCENERY_BLOCK_PIECES);
     expect(DRIVABLE_ROAD_BLOCK_PIECES).toHaveLength(12);
     expect(BUILDING_BLOCK_PIECES.map((piece) => piece.id)).toEqual([
-      'building-type-a',
-      'building-type-c',
-      'building-type-h',
-      'building-type-i',
+      'building-rowhouse',
+      'building-shopfront',
+      'building-cottage',
+      'building-corner-house',
     ]);
     expect(SCENERY_BLOCK_PIECES.map((piece) => piece.id)).toEqual([
       'terrain-grass',
@@ -424,23 +429,22 @@ describe('Vendored Kenney catalog GLB assets, bounds conventions & world-space o
     expect(licenseText).toContain('Kenney');
     expect(licenseText).toContain('CC0');
 
-    // 2. Every Road Block Kit piece is used in STARTER_CITY and no extra unused road-block-kit GLBs are vendored.
+    // 2. Starter uses the Road Block Kit except for sand (still valid in saved cities).
     const roadKitPieces = ROAD_BLOCK_PIECES.filter((piece) =>
       piece.modelUrl.startsWith(`${ROAD_BLOCK_ASSET_BASE_URL}/`),
     );
     const usedIds = new Set(STARTER_CITY.blocks.map((block) => block.pieceId));
-    const roadKitIds = new Set(roadKitPieces.map((piece) => piece.id));
-    expect(usedIds).toEqual(roadKitIds);
+    expect(roadKitPieces.filter((piece) => !usedIds.has(piece.id)).map((piece) => piece.id)).toEqual(['terrain-sand-block']);
 
     const dirEntries = await fs.readdir(roadKitDir);
     const vendoredRoadGlbs = dirEntries.filter((entry) => entry.endsWith('.glb')).sort();
     const expectedRoadGlbs = roadKitPieces.map((piece) => `${piece.id}.glb`).sort();
     expect(vendoredRoadGlbs).toEqual(expectedRoadGlbs);
 
-    // 3. Parse every catalog piece's vendored GLB v2 binary, verify textureUrl contract, bounds, and groundOffsetY seating.
+    // 3. Parse only the vendored catalog pieces; generated styles have no GLB.
     const verticesByPiece = new Map<string, Array<[number, number, number]>>();
 
-    for (const piece of ROAD_BLOCK_PIECES) {
+    for (const piece of ROAD_BLOCK_PIECES.filter((entry) => !entry.generatedBuildingStyle)) {
       const glbPath = path.resolve(publicDir, piece.modelUrl.slice(1));
       const rawBytes = (await fs.readFile(glbPath)) as Uint8Array;
       const glb = parseGlb(rawBytes);

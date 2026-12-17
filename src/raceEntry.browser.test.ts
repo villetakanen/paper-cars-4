@@ -3,18 +3,26 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { mountApp, type AppController } from './app.js';
 import {
+  CITY_KIT_SUBURBAN_ASSET_BASE_URL,
+  CITY_LIBRARY_FORMAT_VERSION,
   CITY_LIBRARY_STORAGE_KEY,
+  GRID_CELL_SIZE,
   STARTER_CITY,
   STARTER_CITY_ID,
+  listCityMarkers,
   openCityLibrary,
+  type CityDefinition,
   type CityLibraryStorage,
 } from './city/index.js';
+import { projectGridCellToViewport } from './stage/index.js';
 
 let root: HTMLElement;
 let app: AppController | undefined;
+const starterBestKey = `paper-cars-4.time-trial-best:${STARTER_CITY_ID}`;
 
 beforeEach(() => {
   localStorage.removeItem(CITY_LIBRARY_STORAGE_KEY);
+  localStorage.removeItem(starterBestKey);
   root = document.createElement('div');
   document.body.append(root);
 });
@@ -24,6 +32,7 @@ afterEach(() => {
   app = undefined;
   root.remove();
   localStorage.removeItem(CITY_LIBRARY_STORAGE_KEY);
+  localStorage.removeItem(starterBestKey);
   vi.restoreAllMocks();
 });
 
@@ -68,6 +77,38 @@ function seedCourse(ready: boolean): void {
   library.placeMarker('custom', 'route-checkpoint', { x, z: 4 });
   library.placeMarker('custom', 'route-checkpoint', { x, z: 5 });
   if (ready) library.placeMarker('custom', 'repair-slot', { x, z: 7 });
+}
+
+function seedLegacyStarter(): { city: CityDefinition; raw: string } {
+  const houses = [
+    { x: 13, z: 4, rotation: 90, oldId: 'building-type-a', pieceId: 'building-rowhouse' },
+    { x: 13, z: 5, rotation: 270, oldId: 'building-type-c', pieceId: 'building-shopfront' },
+    { x: 13, z: 6, rotation: 180, oldId: 'building-type-h', pieceId: 'building-cottage' },
+    { x: 13, z: 7, rotation: 0, oldId: 'building-type-i', pieceId: 'building-corner-house' },
+  ] as const;
+  const roads = [4, 5, 6, 7].map((z) => ({ x: 12, z, pieceId: 'grass-road', rotation: 180 } as const));
+  const city: CityDefinition = {
+    id: STARTER_CITY_ID,
+    name: 'Old Harbor Avenue',
+    cellSize: GRID_CELL_SIZE,
+    blocks: [...roads, ...houses.map(({ x, z, rotation, pieceId }) => ({ x, z, rotation, pieceId }))],
+    markers: {
+      startFinish: { x: 12, z: 6 },
+      // The nearer checkpoint must not clear before the farther one.
+      routeCheckpoints: [{ x: 12, z: 4 }, { x: 12, z: 5 }],
+      repairSlots: [{ x: 12, z: 7 }],
+    },
+  };
+  const raw = JSON.stringify({
+    version: CITY_LIBRARY_FORMAT_VERSION,
+    cities: [{
+      ...city,
+      blocks: [...roads, ...houses.map(({ x, z, rotation, oldId }) => ({ x, z, rotation, pieceId: oldId }))],
+    }],
+  });
+  // Write the historical save envelope directly, not through the canonicalizing library.
+  localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, raw);
+  return { city, raw };
 }
 
 async function openBuilder(): Promise<void> {
@@ -280,6 +321,94 @@ test('2 Player and City Builder preserve saved edits to the starter city', async
   expect(app.getActiveCity()).toEqual(savedStarter);
   expect(app.getStage()!.getSnapshot().blocks).toHaveLength(50);
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(savedPayload);
+});
+
+test.each(['1 Player', '2 Player'] as const)('%s drives the legacy edited starter directly from launch', { timeout: 25_000 }, async (name) => {
+  const { city, raw } = seedLegacyStarter();
+  const loads = vi.spyOn(GLTFLoader.prototype, 'loadAsync');
+  app = mountApp(root);
+  await menuButton(name).click();
+  await expect.element(page.getByRole('heading', { name: city.name })).toBeVisible();
+  await startFromGarage();
+  expect(app.getStage()).toBeNull();
+  expect(app.getView()).toBe('race');
+  expect(loads.mock.calls.map(([url]) => url)).not.toContainEqual(
+    expect.stringContaining(CITY_KIT_SUBURBAN_ASSET_BASE_URL),
+  );
+
+  const solo = name === '1 Player';
+  const p1 = page.getByRole('region', { name: 'Player 1 view' });
+  const p2 = page.getByRole('region', { name: 'Player 2 view' });
+  if (solo) await expect.element(p2).not.toBeInTheDocument();
+  else await expect.element(p2).toBeVisible();
+
+  const next = (text: string) => p1.getByText(text, { exact: true });
+  await expect.element(next('Next: checkpoint 1 of 2')).toBeVisible();
+  try {
+    await userEvent.keyboard('{w>}');
+    await expect.element(next('Next: checkpoint 2 of 2'), { timeout: 5000 }).toBeVisible();
+    if (!solo) await expect.element(p2.getByText('Next: checkpoint 1 of 2', { exact: true })).toBeVisible();
+    await userEvent.keyboard('{/w}{s>}');
+    await expect.element(page.getByRole('status'), { timeout: 7500 }).toMatchTextContent(
+      solo ? /^Time Trial complete/ : /^Player 1 wins$/,
+    );
+  } finally {
+    await userEvent.keyboard('{/w}{/s}');
+  }
+  await leaveButton().click();
+  await expect.element(menuButton(name)).toHaveFocus();
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+});
+
+test('reopens the legacy starter and autosaves a searched building at its chosen rotation', { timeout: 25_000 }, async () => {
+  const { city, raw } = seedLegacyStarter();
+  app = mountApp(root);
+  await openBuilder();
+
+  const assertCity = (expected: CityDefinition) => {
+    expect(app!.getActiveCity()).toEqual(expected);
+    const snapshot = app!.getStage()!.getSnapshot();
+    expect(snapshot.blocks.map(({ x, z, pieceId, rotation }) => ({ x, z, pieceId, rotation }))).toEqual(expected.blocks);
+    expect(snapshot.markers.map(({ marker }) => marker)).toEqual(listCityMarkers(expected.markers));
+  };
+  assertCity(city);
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+
+  const buildings = page.getByRole('button', { name: 'Buildings', exact: true });
+  const visibleChoices = () => [...root.querySelectorAll('.road-piece-button__label')]
+    .filter((label) => label.checkVisibility())
+    .map((label) => label.textContent);
+  const styles = ['Corner Townhouse', 'Courtyard Cottage', 'Market Shopfront', 'Stone Rowhouse'];
+  await buildings.click();
+  expect(visibleChoices().sort()).toEqual(styles);
+  const search = page.getByRole('textbox', { name: 'Search palette' });
+  await search.fill('SHOPfront');
+  expect(visibleChoices()).toEqual(['Market Shopfront']);
+  const shop = page.getByRole('button', { name: 'Market Shopfront', exact: true });
+  await shop.click();
+  await page.getByTestId('rotate-piece-button').click();
+  await expect.element(page.getByTestId('rotation-readout')).toHaveTextContent('90°');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  expect(visibleChoices().sort()).toEqual(styles);
+  await expect.element(buildings).toHaveAttribute('aria-pressed', 'true');
+  await expect.element(shop).toHaveAttribute('aria-pressed', 'true');
+
+  const painted = { x: 12, z: 8, pieceId: 'building-shopfront', rotation: 90 } as const;
+  const stage = app.getStage()!;
+  await page.getByTestId('city-stage-canvas').click({
+    position: projectGridCellToViewport(stage.getSnapshot(), painted),
+  });
+  const edited = { ...city, blocks: [...city.blocks, painted] };
+  await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', String(edited.blocks.length));
+  assertCity(edited);
+  expect(JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities).toEqual([
+    expect.objectContaining({ id: STARTER_CITY_ID, blocks: expect.arrayContaining([painted]) }),
+  ]);
+
+  app.dispose();
+  app = mountApp(root);
+  await openBuilder();
+  assertCity(edited);
 });
 
 test('races the reopened custom layout in its authored checkpoint order and returns to it', { timeout: 20_000 }, async () => {

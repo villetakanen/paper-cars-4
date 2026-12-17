@@ -125,6 +125,10 @@ describe('Vendored Kenney CC0 asset kits provenance, GLBs & material handling', 
   it('ships valid documented GLB v2 subsets and preserves every external texture dependency without redundant archive formats', async () => {
     const { fs, path, publicDir } = await resolvePublicDir();
 
+    expect(CITY_KIT_SUBURBAN_ASSETS.map((asset) => asset.id).sort()).toEqual([
+      'fence', 'fence-low', 'planter', 'tree-large',
+    ]);
+
     const kitChecks = [
       { baseDir: 'assets/kenney/nature-kit', assets: NATURE_KIT_ASSETS },
       { baseDir: 'assets/kenney/city-kit-suburban', assets: CITY_KIT_SUBURBAN_ASSETS },
@@ -210,7 +214,7 @@ describe('Vendored Kenney CC0 asset kits provenance, GLBs & material handling', 
     expect(getNatureKitAsset('tree-oak-fall')?.kind).toBe('autumn-tree');
     expect(getNatureKitAsset('unknown')).toBeUndefined();
 
-    expect(getCityKitSuburbanAsset('building-type-a')?.textureUrl).toBe(
+    expect(getCityKitSuburbanAsset('planter')?.textureUrl).toBe(
       '/assets/kenney/city-kit-suburban/Textures/colormap.png',
     );
     expect(getCityKitSuburbanAsset('unknown')).toBeUndefined();

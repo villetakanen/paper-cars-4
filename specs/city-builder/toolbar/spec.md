@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T12:57:01Z"
+  at: "2026-12-17T15:39:50Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-16T13:31:04Z"
+    at: "2026-12-17T16:30:14Z"
 ---
 
 # Toolbar
@@ -57,6 +57,16 @@ Feature: Toolbar
       | category | query  | choice            |
       | Roads    | CORNER | Urban Road Corner |
       | Markers  | PAIR   | Repair slot       |
+
+  Scenario: Search for and paint a generated building style
+    Given a city is open for editing
+    When the player opens Buildings
+    Then the palette offers named generated building styles instead of suburban house models
+    When the player searches for part of a style's display name and selects the matching style
+    And rotates it and clicks an eligible cell
+    Then the selected style is placed at the displayed rotation
+    When the player clears the search
+    Then the full Buildings list returns with Buildings and the selected style still active
 
   Scenario: Keep a selected tool when there are no matches
     Given Roads is active with a road selected and no road display name contains "repair"
