@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T07:55:25Z"
-verified: []
+  at: "2026-12-17T13:34:09Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-17T14:12:15Z"
 ---
 
 # Race markers
@@ -37,7 +39,7 @@ Three marker types can be placed at [Grid](../grid/spec.md) locations:
 - Route checkpoints appear as road-integrated markers, not floating labels, and are scaled to the local road width.
 - Repair slots read as trackside service bays, with painted pit-box markings on the asphalt and trackside props or signage that leave the driving lane clear.
 
-Every marker type remains readable at every valid placement, including the covered underpass. In City Builder, players can identify marker types and inspect checkpoint numbers at their cells without clutter that obscures the layout or interferes with targeting valid placements. In Mode 2, the physical markers remain readable from the angled follow camera without floating text pills; active-next guidance is defined by [Mode 2 racing](../../mode-2/spec.md#race-progress-and-presentation).
+In City Builder, players can identify marker types and inspect checkpoint numbers at every valid placement without clutter that obscures the layout or interferes with targeting cells. In Mode 2, every physical marker type remains readable from the chase camera without floating text pills when it is in view and unobstructed. At a covered underpass, every marker type remains readable on a valid close driving approach, even if the roof hides its road paint. [Mode 2 racing](../../mode-2/spec.md#race-progress-and-presentation) owns active-target guidance, including for hidden or off-screen targets.
 
 ### Constraints
 
@@ -107,7 +109,7 @@ Feature: Race markers
     Given a race-ready city has its Start / Finish on an uncovered road
     When the player replaces that road with a covered underpass
     Then the city stays race-ready and Start / Finish remains identifiable at the same cell in City Builder
-    When the player races the updated city
-    Then the checkered marker remains recognizable from the race camera, with its painted line aligned to the underpass road
+    When the player drives a valid close approach to the underpass in a race
+    Then the checkered marker remains recognizable from the chase camera, with its painted line aligned to the underpass road
     And cars can drive through the underpass without being obstructed by the marker
 ```

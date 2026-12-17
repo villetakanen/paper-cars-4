@@ -183,6 +183,57 @@ describe('prototype graphic style', () => {
     style.dispose();
   });
 
+  it('fits street casters in light space and keeps Builder shadow coverage unchanged', () => {
+    const builder = createGraphicStyle();
+    const race = createGraphicStyle();
+    const overview = new THREE.Scene();
+    const chase = new THREE.Scene();
+    const center = new THREE.Vector3(18, 0, -11);
+    builder.setupScene(overview, 8);
+    race.setupScene(chase, 8);
+    builder.syncSceneBounds(overview, center, 8);
+    race.syncSceneBounds(chase, center, 8);
+    const streetBounds = new THREE.Box3(new THREE.Vector3(16, 0, -13), new THREE.Vector3(20, 0.5, -9));
+    const offGridTree = new THREE.Box3(new THREE.Vector3(14, 0, -12), new THREE.Vector3(15, 1.5, -11));
+    const shadow = (scene: THREE.Scene) => (scene.getObjectByName('graphic-sun') as THREE.DirectionalLight).shadow;
+    const coverage = (scene: THREE.Scene) => {
+      const ground = scene.getObjectByName('graphic-ground') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
+      const shader = {
+        vertexShader: THREE.ShaderLib.lambert.vertexShader,
+        fragmentShader: THREE.ShaderLib.lambert.fragmentShader,
+        uniforms: {},
+      } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      ground.material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      return shader.uniforms.uStreetShadowCoverage!.value;
+    };
+    try {
+      race.fitStreetShadows(chase, [streetBounds, offGridTree]);
+      const street = shadow(chase);
+      const overviewShadow = shadow(overview);
+      expect(street.mapSize).toEqual(overviewShadow.mapSize);
+      expect(street.autoUpdate).toBe(true);
+      expect(overviewShadow.camera.top).toBeCloseTo(8 * 1.16);
+      expect(coverage(overview)).toBe(0);
+      expect(coverage(chase)).toBe(1);
+      for (const elevation of [22, 38]) {
+        race.setPreset({ ...defaultGraphicPreset, sunElevation: elevation });
+        const camera = street.camera;
+        expect(camera.right - camera.left).toBeLessThan(overviewShadow.camera.right - overviewShadow.camera.left);
+        expect(camera.top - camera.bottom).toBeLessThan(overviewShadow.camera.top - overviewShadow.camera.bottom);
+        for (const bounds of [streetBounds, offGridTree]) {
+          const box = bounds.clone().applyMatrix4(camera.matrixWorldInverse);
+          expect(box.min.x).toBeGreaterThan(camera.left);
+          expect(box.max.x).toBeLessThan(camera.right);
+          expect(box.min.y).toBeGreaterThan(camera.bottom);
+          expect(box.max.y).toBeLessThan(camera.top);
+        }
+      }
+    } finally {
+      builder.dispose();
+      race.dispose();
+    }
+  });
+
   it('maps catalog pieces to graphic roles and syncs scene bounds cleanly', () => {
     expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['pavement-road'])).toBe('ground');
     expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['terrain-grass'])).toBe('ground');

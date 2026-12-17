@@ -1,8 +1,10 @@
 ---
 generated:
-  by: google/gemini-4-neon
-  at: "2026-12-17T12:36:00Z"
-verified: []
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-17T13:34:09Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-17T14:12:15Z"
 ---
 
 # Stage
@@ -27,6 +29,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 
 - The stage does not own city layout, marker, or persistence state; it reads from and targets the headless domain models.
 - The stage shares its renderer setup, cel/ink/shadow/sky pipeline, and tone mapping (`NoToneMapping`, `SRGBColorSpace`, `PCFShadowMap`) with [Mode 2 racing](../../mode-2/spec.md).
+- For each view draw, the shared outline shader's `uViewportSize` uses the width and height of the actual viewport being drawn: the Stage or solo viewport, or the individual race pane for either side-by-side or stacked split-screen. A split-pane draw does not use the full canvas size or the other pane's dimensions. This keeps contour weights consistent across layouts.
 - The stage supports editing existing cities (such as the starter city or a reloaded city) as well as newly built layouts.
 
 ### Constraints
@@ -53,4 +56,15 @@ Feature: Stage
     When the player inspects the city and targets an allowed grid location for placement
     Then Kenney structures and foliage render with graphic cel shading, active directional cast shadows, smooth silhouette-only foliage outlines, pale stone pavements, and no kraft-board base
     And decorative foliage does not alter the editable grid or block valid placement targeting
+
+  Scenario: Treat the building's render layers as one in a chase view
+    Given Mode 2 applies a building cutaway or fade for a chase view
+    When the shared graphic cel pipeline draws that view
+    Then the building's cel-shaded mesh, inverted-hull outline, and technical creases are cut away or faded together
+    And no ink layer remains visible on its own or at full strength against a faded mesh
+
+  Scenario: Keep directional shadows crisp at chase height
+    Given Mode 2 renders a street from its low chase camera
+    When directional sunlight casts shadows across the visible street and buildings
+    Then the cast shadows retain crisp, anti-aliased edges at chase distance
 ```

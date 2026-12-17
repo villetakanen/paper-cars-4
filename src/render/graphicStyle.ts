@@ -408,6 +408,15 @@ export function createCarGlowRig(bounds: THREE.Box3): THREE.Group {
   return rig;
 }
 
+interface GraphicRig {
+  sun: THREE.DirectionalLight;
+  fill: THREE.HemisphereLight;
+  ground: THREE.Mesh;
+  center: THREE.Vector3;
+  radius: number;
+  streetShadowBounds?: readonly THREE.Box3[];
+}
+
 /** Shared cel, ink, lighting, sky and shadow pipeline for Look-Dev, City Builder and Mode 2. */
 export function createGraphicStyle() {
   let preset = { ...defaultGraphicPreset };
@@ -428,8 +437,9 @@ export function createGraphicStyle() {
   const creaseCaches = [new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>(),
     new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>()] as const;
   const styled = new WeakSet<THREE.Mesh>();
-  const rigs = new Map<THREE.Scene, { sun: THREE.DirectionalLight; fill: THREE.HemisphereLight; ground: THREE.Mesh; center: THREE.Vector3; radius: number }>();
+  const rigs = new Map<THREE.Scene, GraphicRig>();
   const shadowResolution = shouldEnableWebGlAntialias() ? 2048 : 1024;
+  const streetShadowCoverage = { value: 0 };
   const viewport = { value: new THREE.Vector2(1, 1) };
   const widths = {
     hero: { value: preset.heroWidth },
@@ -565,6 +575,7 @@ export function createGraphicStyle() {
       }
       shader.uniforms.uCelBands = bands;
       shader.uniforms.uShadowTint = shade;
+      shader.uniforms.uStreetShadowCoverage = streetShadowCoverage;
       shader.uniforms.uRimStrength = rimStrength;
       shader.uniforms.uSpecStrength = specStrength;
       shader.uniforms.uSunsetBlend = sunsetBlend;
@@ -597,6 +608,7 @@ export function createGraphicStyle() {
           varying float vCelLocalY;
           uniform vec2 uCelBands;
           uniform vec3 uShadowTint;
+          uniform float uStreetShadowCoverage;
           uniform float uRimStrength;
           uniform float uSpecStrength;
           uniform float uSunsetBlend;
@@ -624,7 +636,11 @@ export function createGraphicStyle() {
           // while cast shadows plunge cleanly into deep twilight indigo.
           float upExposure = clamp(vCelWorldNormal.y, 0.0, 1.0) * 0.24;
           float aa = clamp(0.65 * fwidth(incidence), 0.004, 0.05);
-          float key = clamp((incidence + upExposure) * shadowMask, 0.0, 1.0);
+          // In the chase view, quantize the sunlit surface first, then use
+          // the PCF result as coverage. Quantizing the filtered cast edge
+          // again exaggerates texel steps and makes the PCF noise visible.
+          float key = clamp((incidence + upExposure) * mix(shadowMask, 1.0, uStreetShadowCoverage), 0.0, 1.0);
+          float coverage = mix(1.0, rawShadow, uStreetShadowCoverage);
           float mid = smoothstep(uCelBands.x - aa, uCelBands.x + aa, key);
           float lit = smoothstep(uCelBands.y - aa, uCelBands.y + aa, key);
 
@@ -638,7 +654,9 @@ export function createGraphicStyle() {
           vec3 deepShadow = duskShadowTint * mix(vec3(0.76, 0.82, 1.02), vec3(1.06, 1.10, 1.24), clamp(fill, 0.0, 1.0));
           vec3 coolMid = mix(deepShadow, sunColor * vec3(0.98, 0.96, 1.00), mix(0.58, 0.48, uSunsetBlend));
           vec3 lightBand = mix(deepShadow, coolMid, mid);
-          lightBand = mix(lightBand, sunColor, lit);
+          lightBand = mix(deepShadow, mix(lightBand, sunColor, lit), coverage);
+          mid *= coverage;
+          lit *= coverage;
 
           // Ground neutralizer: convert Kenney's warm tan concrete (linear r > g > b) into crisp pale
           // architectural stone that stays clean stone even under warm golden sunlight, without touching green turf.
@@ -814,7 +832,26 @@ export function createGraphicStyle() {
   const dayGroundFill = new THREE.Color(0x6f6778);
   const duskGroundFill = new THREE.Color(0x313454);
 
-  function syncSun(sun: THREE.DirectionalLight, fill: THREE.HemisphereLight, center: THREE.Vector3, radius: number) {
+  function fitShadowCamera(sun: THREE.DirectionalLight, bounds: readonly THREE.Box3[]): void {
+    const shadow = sun.shadow;
+    sun.updateWorldMatrix(true, false);
+    shadow.updateMatrices(sun);
+    const camera = shadow.camera;
+    const projected = new THREE.Box3();
+    const lightBox = new THREE.Box3();
+    for (const box of bounds) projected.union(lightBox.copy(box).applyMatrix4(camera.matrixWorldInverse));
+    // Leave room for normal bias and PCF taps just outside caster silhouettes.
+    const size = projected.getSize(new THREE.Vector3());
+    const pad = 0.12 + 2 * Math.max(size.x / shadow.mapSize.x, size.y / shadow.mapSize.y);
+    camera.left = projected.min.x - pad;
+    camera.right = projected.max.x + pad;
+    camera.bottom = projected.min.y - pad;
+    camera.top = projected.max.y + pad;
+    camera.updateProjectionMatrix();
+    shadow.needsUpdate = true;
+  }
+
+  function syncSun({ sun, fill, center, radius, streetShadowBounds }: GraphicRig) {
     const elevation = THREE.MathUtils.degToRad(preset.sunElevation);
     const distance = radius * 2.8;
     const horizontal = distance * Math.cos(elevation);
@@ -838,6 +875,7 @@ export function createGraphicStyle() {
     sun.shadow.bias = preset.shadowBias;
     sun.shadow.normalBias = preset.shadowNormalBias;
     sun.shadow.needsUpdate = true;
+    if (streetShadowBounds?.length) fitShadowCamera(sun, streetShadowBounds);
   }
 
   return {
@@ -864,10 +902,10 @@ export function createGraphicStyle() {
       shade.value.set(preset.shadowTint);
       horizon.value.set(preset.skyHorizon);
       zenith.value.set(preset.skyZenith);
-      for (const [scene, { sun, fill, center, radius }] of rigs) {
+      for (const [scene, rig] of rigs) {
         if (scene.background instanceof THREE.Color) scene.background.copy(horizon.value);
         scene.fog?.color.copy(horizon.value);
-        syncSun(sun, fill, center, radius);
+        syncSun(rig);
       }
     },
 
@@ -972,10 +1010,10 @@ export function createGraphicStyle() {
       sun.name = 'graphic-sun';
       sun.castShadow = true;
       sun.shadow.mapSize.setScalar(shadowResolution);
-      const center = new THREE.Vector3();
-      syncSun(sun, fill, center, radius);
+      const rig = { sun, fill, ground, center: new THREE.Vector3(), radius };
+      syncSun(rig);
       scene.add(sky, ground, fill, sun, sun.target);
-      rigs.set(scene, { sun, fill, ground, center, radius });
+      rigs.set(scene, rig);
     },
 
     syncSceneBounds(scene: THREE.Scene, center: THREE.Vector3, radius: number): void {
@@ -990,7 +1028,16 @@ export function createGraphicStyle() {
         scene.fog.near = Math.max(6.0, safeRadius * 1.35);
         scene.fog.far = Math.max(32, safeRadius * 4.2);
       }
-      syncSun(rig.sun, rig.fill, rig.center, safeRadius);
+      syncSun(rig);
+    },
+
+    /** Race-only: fit once to static world bounds, not to the current pane or cutaways. */
+    fitStreetShadows(scene: THREE.Scene, bounds: readonly THREE.Box3[]): void {
+      const rig = rigs.get(scene);
+      if (!rig) return;
+      rig.streetShadowBounds = bounds.filter((box) => !box.isEmpty()).map((box) => box.clone());
+      streetShadowCoverage.value = 1;
+      if (rig.streetShadowBounds.length) fitShadowCamera(rig.sun, rig.streetShadowBounds);
     },
 
     dispose(): void {

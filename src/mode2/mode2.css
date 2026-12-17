@@ -21,9 +21,7 @@
 }
 
 .mode2__eyebrow,
-.mode2__city,
-.mode2__player,
-.mode2__objective {
+.mode2__city {
   margin: 0;
 }
 
@@ -268,7 +266,7 @@
 
 .mode2__panels {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: var(--mode2-first-pane, 50%) minmax(0, 1fr);
   pointer-events: none;
 }
 
@@ -283,7 +281,7 @@
 
 .mode2__field--stacked .mode2__panels {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-template-rows: var(--mode2-first-pane, 50%) minmax(0, 1fr);
 }
 
 .mode2__panel + .mode2__panel {
@@ -296,62 +294,70 @@
 }
 
 .mode2__hud {
+  --mode2-player-color: #ff9a83;
   display: inline-flex;
   flex-direction: column;
+  box-sizing: border-box;
+  max-width: calc(100% - 16px);
   gap: 3px;
-  margin: 12px;
-  padding: 8px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-left: 4px solid #ef4444;
-  border-radius: 10px;
-  background: rgba(15, 19, 26, 0.74);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
-  color: #f3f5f8;
+  margin: 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: rgba(15, 19, 26, 0.84);
+  color: #f8fafc;
   font-variant-numeric: tabular-nums;
 }
 
 .mode2__panel[data-player='2'] .mode2__hud {
-  border-left-color: #3b82f6;
+  --mode2-player-color: #9ebfff;
+}
+
+.mode2__player,
+.mode2__next,
+.mode2__controls,
+.mode2__clock,
+.mode2__best {
+  margin: 0;
 }
 
 .mode2__player {
-  font-size: 0.76rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  color: #cbd5e1;
+  font-size: inherit;
+  color: var(--mode2-player-color);
 }
 
 .mode2__objective {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 0.86rem;
-  font-weight: 600;
-  color: #f8fafc;
+  gap: 7px;
+  font-size: 0.875rem;
+  font-weight: 700;
 }
 
-.mode2__clock,
-.mode2__best {
-  margin: 0;
-  color: #f8fafc;
+.mode2__times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 0.82rem;
 }
 
 .mode2__clock {
   font-weight: 700;
 }
 
-.mode2__best {
-  font-size: 0.82rem;
+.mode2__best,
+.mode2__controls {
   color: #cbd5e1;
 }
 
+.mode2__controls {
+  font-size: 0.75rem;
+}
+
 .mode2__direction {
-  display: inline-block;
-  line-height: 1;
-  font-weight: 800;
-  color: #93c5fd;
+  flex: 0 0 20px;
+  height: 20px;
+  background: #d7ff44;
+  clip-path: polygon(50% 5%, 95% 53%, 66% 53%, 66% 95%, 34% 95%, 34% 53%, 5% 53%);
 }
 
 .mode2__message {

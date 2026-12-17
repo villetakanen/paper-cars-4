@@ -1,8 +1,16 @@
 import { ROAD_SURFACE_Y, type WorldPoint3D } from '../city/index.js';
 import type { RaceCar } from './race.js';
 
-export const CAMERA_HEIGHT_ABOVE_ROAD = 4.0;
-export const CAMERA_BACK_DISTANCE = 2.4;
+/** Fixed eye height and close horizontal distance behind the car, in world units. */
+export const CAMERA_HEIGHT_ABOVE_ROAD = 0.38;
+export const CAMERA_BACK_DISTANCE = 0.82;
+/** Aim near roof height to keep the car below center and leave street ahead in view. */
+export const CAMERA_AIM_HEIGHT_ABOVE_ROAD = 0.16;
+/** Additional horizontal distance behind the car at full forward-speed framing. */
+export const CAMERA_MAX_PULLBACK = 0.24;
+/** Close and full-speed vertical fields of view, in degrees. */
+export const CAMERA_CLOSE_FOV = 48;
+export const CAMERA_FAST_FOV = 56;
 export const CAMERA_YAW_DAMPING = 7.5;
 export const CAMERA_LOOK_AHEAD_DAMPING = 5.5;
 export const CAMERA_LOOK_AHEAD_PER_SPEED = 0.2;
@@ -10,17 +18,23 @@ export const CAMERA_MAX_LOOK_AHEAD = 0.64;
 
 const TAU = Math.PI * 2;
 const CAMERA_FULL_TRAVEL_SPEED = 1.3; // Longitudinal world units per second.
+const CAMERA_FULL_FRAMING_SPEED = 2.8; // Forward world units per second for full pullback and widening.
+const CAMERA_FRAMING_DAMPING = 5; // Exponential response rate per second, shared by distance and FOV.
 
 export interface FollowCameraState {
   /** Smoothed camera heading in radians (`[-Math.PI, Math.PI)`), where `0` faces North (`-Z`) and `+Math.PI / 2` faces East (`+X`). */
   readonly yaw: number;
   /** Smoothed forward look-ahead distance in world units (`>= 0`). */
   readonly lookAhead: number;
+  /** Smoothed blend from close framing (0) to full-speed framing (1). */
+  readonly speedFraming: number;
 }
 
 export interface FollowCameraPose {
   readonly position: WorldPoint3D;
   readonly target: WorldPoint3D;
+  /** Vertical field of view in degrees, matching Three.js PerspectiveCamera.fov. */
+  readonly fov: number;
 }
 
 function cleanZero(value: number): number {
@@ -45,6 +59,7 @@ export function createFollowCameraState(car: Pick<RaceCar, 'heading'>): FollowCa
   return {
     yaw: normalizeAngle(car.heading),
     lookAhead: 0,
+    speedFraming: 0,
   };
 }
 
@@ -75,7 +90,12 @@ export function stepFollowCamera(
   const lookAhead = cleanZero(
     Math.max(0, state.lookAhead + (targetLookAhead - state.lookAhead) * lookAheadAlpha),
   );
-  return { yaw, lookAhead };
+  const framingAlpha = 1 - Math.exp(-CAMERA_FRAMING_DAMPING * elapsedSeconds);
+  const targetFraming = Number.isFinite(car.speed)
+    ? Math.max(0, Math.min(1, car.speed / CAMERA_FULL_FRAMING_SPEED))
+    : 0;
+  const speedFraming = state.speedFraming + (targetFraming - state.speedFraming) * framingAlpha;
+  return { yaw, lookAhead, speedFraming };
 }
 
 export function getFollowCameraPose(
@@ -85,18 +105,19 @@ export function getFollowCameraPose(
 ): FollowCameraPose {
   const forwardX = Math.sin(state.yaw);
   const forwardZ = -Math.cos(state.yaw);
-  const targetX = cleanZero(car.x + forwardX * state.lookAhead);
-  const targetZ = cleanZero(car.z + forwardZ * state.lookAhead);
+  // Measure pullback from the car, not the aim point: look-ahead must not dolly the eye forward.
+  const backDistance = CAMERA_BACK_DISTANCE + CAMERA_MAX_PULLBACK * state.speedFraming;
   return {
     position: {
-      x: cleanZero(targetX - forwardX * CAMERA_BACK_DISTANCE),
+      x: cleanZero(car.x - forwardX * backDistance),
       y: cleanZero(surfaceY + CAMERA_HEIGHT_ABOVE_ROAD),
-      z: cleanZero(targetZ - forwardZ * CAMERA_BACK_DISTANCE),
+      z: cleanZero(car.z - forwardZ * backDistance),
     },
     target: {
-      x: targetX,
-      y: cleanZero(surfaceY),
-      z: targetZ,
+      x: cleanZero(car.x + forwardX * state.lookAhead),
+      y: cleanZero(surfaceY + CAMERA_AIM_HEIGHT_ABOVE_ROAD),
+      z: cleanZero(car.z + forwardZ * state.lookAhead),
     },
+    fov: CAMERA_CLOSE_FOV + (CAMERA_FAST_FOV - CAMERA_CLOSE_FOV) * state.speedFraming,
   };
 }

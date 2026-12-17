@@ -9,7 +9,13 @@ import {
 } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { prepareRaceCourse } from './race.js';
-import { drawWithNextCheckpointAccent, loadRaceBlocks, populateRaceScenery } from './scene.js';
+import {
+  drawWithNextCheckpointAccent,
+  drawWithRaceBuildingCutaways,
+  loadRaceBlocks,
+  populateRaceScenery,
+  type RaceBuildingOccluder,
+} from './scene.js';
 
 interface TrackedMockGltf {
   readonly gltf: GLTF;
@@ -87,6 +93,7 @@ it('populates physical markers headlessly and exposes one accent per checkpoint 
       }
       expect(occludedAccent.parent?.parent?.name).toBe(expectedGlyphs.at(-1));
       expect(occludedAccent.visible).toBe(false);
+      expect(occludedAccent.material).toMatchObject({ transparent: true, depthFunc: THREE.GreaterDepth, depthWrite: false });
     }
     scene.traverse((child) => expect(child).not.toBeInstanceOf(THREE.Sprite));
   } finally {
@@ -118,11 +125,103 @@ it('tints only the next checkpoint for a draw and restores its exact ordinary co
   }
 });
 
-describe('Mode 2 loadRaceBlocks failure and late-sibling cleanup', () => {
+function lowCamera(x = 0): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 80);
+  camera.position.set(x, 0.65, 3);
+  camera.lookAt(x, 0.2, 0);
+  return camera;
+}
+
+function box(width: number, height: number, depth: number, x: number, y: number, z: number) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), new THREE.MeshBasicMaterial());
+  mesh.position.set(x, y, z);
+  return mesh;
+}
+
+function blocker(...surfaces: THREE.Mesh[]): RaceBuildingOccluder {
+  const root = new THREE.Group().add(...surfaces);
+  return { root, bounds: new THREE.Box3().setFromObject(root), surfaces };
+}
+
+it('tests the visible car silhouette against real building surfaces, not just centers or bounding boxes', () => {
+  const car = box(0.6, 0.4, 0.8, 0, 0.2, 0);
+  const edgeOnly = blocker(box(0.16, 0.8, 0.2, 0.23, 0.4, 1));
+  const openArch = blocker(box(0.2, 1, 0.2, -0.5, 0.5, 1.6), box(0.2, 1, 0.2, 0.5, 0.5, 1.6),
+    box(1, 0.2, 0.2, 0, 0.9, 1.6));
+  const underSightline = blocker(box(0.8, 0.1, 0.2, 0, 0.05, 2));
+  const behindCar = blocker(box(1, 1, 0.2, 0, 0.5, -2));
+  const hidden = blocker(box(1, 1, 0.2, 0, 0.5, 2));
+  hidden.root.visible = false;
+  const invisibleSurface = blocker(box(1, 1, 0.2, 0, 0.5, 2));
+  invisibleSurface.surfaces[0]!.visible = false;
+  const candidates = [edgeOnly, openArch, underSightline, behindCar, hidden, invisibleSurface];
+  const behindRaycast = vi.spyOn(behindCar.surfaces[0]!, 'raycast');
+  const visibility = () => candidates.map(({ root }) => root.visible);
+  try {
+    drawWithRaceBuildingCutaways(candidates, lowCamera(), car, () => {
+      expect(visibility()).toEqual([false, true, true, true, false, true]);
+    });
+    expect(visibility()).toEqual([true, true, true, true, false, true]);
+    expect(behindRaycast).not.toHaveBeenCalled();
+  } finally {
+    disposeObject3DResources([car, ...candidates.map(({ root }) => root)]);
+  }
+});
+
+describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     clearAutumnFoliageBinaryCache();
     clearCreaseEdgesCache();
+  });
+
+  it('cuts away whole catalog building instances only for the obstructed draw, independently of target accent', async () => {
+    const course = prepareRaceCourse({
+      ...multiPieceCity,
+      blocks: [...multiPieceCity.blocks,
+        { x: 0, z: 2, pieceId: 'building-type-c', rotation: 90 },
+        { x: 0, z: 3, pieceId: 'building-type-c', rotation: 0 },
+        { x: 0, z: -2, pieceId: 'building-type-c', rotation: 0 },
+        { x: 0, z: -3, pieceId: 'pavement-road', rotation: 0 },
+        { x: 0, z: 4, pieceId: 'terrain-grass-block', rotation: 0 },
+      ],
+      markers: { ...multiPieceCity.markers, routeCheckpoints: [{ x: 0, z: -3 }] },
+    });
+    vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(async () => createTrackedMockGltf(0.9).gltf);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Unavailable', { status: 503 }));
+    const scene = new THREE.Scene();
+    const car = box(0.6, 0.4, 0.8, 0, 0.2, 0);
+    const scenery = populateRaceScenery(scene, course);
+    const accent = scenery.checkpointCues.get(1)!.occludedAccent;
+    try {
+      const buildings = await loadRaceBlocks(scene, course, '/', () => false);
+      expect(buildings.map(({ root }) => root.position.z)).toEqual([2, 3, -2]);
+      const [near, far, checkpointBlocker] = buildings.map(({ root }) => root);
+      const terrain = near!.parent!.children.find((root) => root.position.z === 4)!;
+      const layers = ['graphic-hull', 'graphic-creases'].map((name) => near!.getObjectByName(name));
+      expect(layers.every(Boolean)).toBe(true);
+      const low = lowCamera();
+      low.position.z = 4.7;
+      low.lookAt(0, 0.2, 0);
+      const scope = (draw: () => void) => drawWithRaceBuildingCutaways(buildings, low, car, draw);
+      expect(() => scope(() => drawWithNextCheckpointAccent(scenery, 0, () => {
+        expect([near!.visible, far!.visible, checkpointBlocker!.visible, terrain.visible]).toEqual([false, false, true, true]);
+        expect(layers.every((layer) => layer!.visible)).toBe(true); // Hidden via the shared root only.
+        expect(accent.visible).toBe(true);
+        throw new Error('render failed');
+      }))).toThrow('render failed');
+      expect(buildings.every(({ root }) => root.visible)).toBe(true);
+      expect(accent.visible).toBe(false);
+
+      // A second view approaches the same car from the other side. The house
+      // behind the car in the first pane now hides it, not the other two.
+      low.position.z = -3.2;
+      low.lookAt(0, 0.2, 0);
+      scope(() => expect([near!.visible, far!.visible, checkpointBlocker!.visible]).toEqual([true, true, false]));
+      expect(buildings.every(({ root }) => root.visible)).toBe(true);
+    } finally {
+      disposeObject3DResources([scene, car]);
+    }
   });
 
   it('disposes both early-loaded and late-finishing sibling GLBs after rejection even when isAbandoned remains false', async () => {
@@ -207,7 +306,7 @@ describe('Mode 2 loadRaceBlocks failure and late-sibling cleanup', () => {
       return new Response('Unavailable', { status: 503 });
     });
 
-    await loadRaceBlocks(scene, course, '/', () => abandoned);
+    await expect(loadRaceBlocks(scene, course, '/', () => abandoned)).resolves.toEqual([]);
 
     expect(scene.children).toHaveLength(0);
     for (const entry of loadedPieces.values()) {

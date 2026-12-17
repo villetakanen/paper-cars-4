@@ -42,11 +42,18 @@ export interface RaceScenery {
   readonly checkpointCues: ReadonlyMap<number, CheckpointCue>;
 }
 
+/** A static placed building and its cached world-space bounds and surface meshes. */
+export interface RaceBuildingOccluder {
+  readonly root: THREE.Object3D;
+  readonly bounds: THREE.Box3;
+  readonly surfaces: readonly THREE.Mesh[];
+}
+
 const ACTIVE_CHECKPOINT_COLOR = 0xd7ff44;
 
 function createCheckpointCue(surface: NonNullable<RaceMarker3DEntry['checkpointAccent']>): CheckpointCue {
-  // Draw a smaller, translucent echo at the paint's location, and only where opaque
-  // scene geometry is closer. The lift puts it just above the glyph's own ivory core.
+  // Use this pane's actual depth buffer after cutaways, so remaining scenery
+  // (not just buildings) can occlude the checkpoint.
   const material = new THREE.MeshBasicMaterial({
     color: ACTIVE_CHECKPOINT_COLOR,
     transparent: true,
@@ -54,15 +61,31 @@ function createCheckpointCue(surface: NonNullable<RaceMarker3DEntry['checkpointA
     depthFunc: THREE.GreaterDepth,
     depthWrite: false,
   });
+  // At grazing angles a ground diamond collapses to a thin stripe. Lift only
+  // the far half to retain height on screen without dropping below the paint
+  // plane, where the road or the glyph's own ivory core could mask it.
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vec3 toCamera = cameraPosition - modelMatrix[3].xyz;
+      float horizontalDistance = max(length(toCamera.xz), 0.0001);
+      float lift = 1.0 - smoothstep(0.08, 0.45, abs(toCamera.y) / horizontalDistance);
+      vec3 offset = mat3(modelMatrix) * position;
+      transformed.y += lift * max(0.0, -dot(offset.xz, toCamera.xz) / horizontalDistance);
+    `);
+  };
   const occludedAccent = new THREE.Mesh(surface.geometry, material);
   occludedAccent.name = 'checkpoint-occluded-accent';
   occludedAccent.position.y = 0.004;
   occludedAccent.scale.set(0.8, 1, 0.8);
   occludedAccent.visible = false;
-  occludedAccent.renderOrder = 2;
+  occludedAccent.frustumCulled = false; // The vertex lift is not in the geometry's bounds.
+  occludedAccent.renderOrder = 3; // After the shared technical creases.
   surface.add(occludedAccent);
   return { paint: surface.material, occludedAccent };
 }
+
+const raceSceneStyles = new WeakMap<THREE.Scene, GraphicStyle>();
 
 export function populateRaceScenery(
   scene: THREE.Scene,
@@ -74,6 +97,7 @@ export function populateRaceScenery(
   const { center, radius } = computeGridSceneBounds(bounds, city.cellSize);
   activeStyle.setupScene(scene, radius);
   activeStyle.syncSceneBounds(scene, center, radius);
+  raceSceneStyles.set(scene, activeStyle);
 
   const checkpointCues = new Map<number, CheckpointCue>();
   for (const marker of listCityMarkers(city.markers)) {
@@ -98,29 +122,170 @@ export function drawWithNextCheckpointAccent(
   }
   const { paint, occludedAccent } = cue;
   const ordinaryColor = paint.color.clone();
+  const ordinaryVisibility = occludedAccent.visible;
   paint.color.setHex(ACTIVE_CHECKPOINT_COLOR);
   occludedAccent.visible = true;
   try {
     draw();
   } finally {
-    occludedAccent.visible = false;
+    occludedAccent.visible = ordinaryVisibility;
     paint.color.copy(ordinaryColor);
   }
 }
 
+const carSilhouettes = new WeakMap<THREE.Object3D, { bounds: THREE.Box3; surfaces: THREE.Mesh[] }>();
+
+// Car bodies are rigid. Cache their bounds in model space so the broadphase
+// follows the rendered car transform without scanning geometry each frame.
+function getCarSilhouette(car: THREE.Object3D) {
+  const cached = carSilhouettes.get(car);
+  if (cached) return cached;
+  const bounds = new THREE.Box3();
+  const surfaces: THREE.Mesh[] = [];
+  const inverse = car.matrixWorld.clone().invert();
+  const meshTransform = new THREE.Matrix4();
+  const meshBounds = new THREE.Box3();
+  car.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    surfaces.push(object);
+    if (object.geometry.boundingBox === null) object.geometry.computeBoundingBox();
+    meshTransform.multiplyMatrices(inverse, object.matrixWorld);
+    bounds.union(meshBounds.copy(object.geometry.boundingBox!).applyMatrix4(meshTransform));
+  });
+  const silhouette = { bounds, surfaces };
+  carSilhouettes.set(car, silhouette);
+  return silhouette;
+}
+
+function isVisible(object: THREE.Object3D): boolean {
+  for (let node: THREE.Object3D | null = object; node; node = node.parent) {
+    if (!node.visible) return false;
+  }
+  return true;
+}
+
+function isSurfaceHit(hit: THREE.Intersection): boolean {
+  if (!(hit.object instanceof THREE.Mesh) || !isVisible(hit.object)) return false;
+  const materials: THREE.Material | THREE.Material[] = hit.object.material;
+  const material = Array.isArray(materials) ? materials[hit.face?.materialIndex ?? 0] : materials;
+  return !!material?.visible && material.depthWrite && material.depthTest && material.colorWrite;
+}
+
+const SILHOUETTE_SAMPLES = [0.1, 0.3, 0.5, 0.7, 0.9];
+
+/** Draw one perspective pane synchronously after posing its camera and followed car model.
+ * Compose with drawWithNextCheckpointAccent around the same renderer draw. Checkpoint
+ * state is not an input to cutaway selection. The race sun's auto-updated
+ * shadow pass must run in this scope on every pane, even when no root is
+ * hidden in this pane (the previous pane may have hidden one).
+ */
+export function drawWithRaceBuildingCutaways(
+  occluders: readonly RaceBuildingOccluder[],
+  camera: THREE.PerspectiveCamera,
+  followedCar: THREE.Object3D,
+  draw: () => void,
+): void {
+  const hidden: THREE.Object3D[] = [];
+  try {
+    if (occluders.length && isVisible(followedCar)) {
+      cutAwayInterveningBuildings(occluders, camera, followedCar, hidden);
+    }
+    draw();
+  } finally {
+    // Only roots that were visible were changed; children and shared materials are untouched.
+    for (const root of hidden) root.visible = true;
+  }
+}
+
+function cutAwayInterveningBuildings(
+  occluders: readonly RaceBuildingOccluder[],
+  camera: THREE.PerspectiveCamera,
+  car: THREE.Object3D,
+  hidden: THREE.Object3D[],
+): void {
+  camera.updateWorldMatrix(true, false);
+  car.updateWorldMatrix(true, true);
+  const { bounds: carBox, surfaces: carSurfaces } = getCarSilhouette(car);
+  if (carBox.isEmpty()) return;
+  const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+  const corridor = carBox.clone().applyMatrix4(car.matrixWorld).expandByPoint(eye);
+  const candidates = occluders.filter(({ root, bounds }) => bounds.intersectsBox(corridor) && isVisible(root));
+  if (!candidates.length) return;
+
+  // Project the car's oriented bounds into this pane. The bounds only select rays;
+  // require triangle hits on BOTH the car and building, not just overlapping boxes.
+  const modelView = new THREE.Matrix4().multiplyMatrices(camera.matrixWorldInverse, car.matrixWorld);
+  const projected = new THREE.Box2();
+  const point = new THREE.Vector3();
+  const ndc = new THREE.Vector2();
+  let furthestDepth = 0;
+  for (const x of [carBox.min.x, carBox.max.x]) {
+    for (const y of [carBox.min.y, carBox.max.y]) {
+      for (const z of [carBox.min.z, carBox.max.z]) {
+        point.set(x, y, z).applyMatrix4(modelView);
+        furthestDepth = Math.max(furthestDepth, -point.z);
+        point.z = Math.min(point.z, -camera.near);
+        point.applyMatrix4(camera.projectionMatrix);
+        projected.expandByPoint(ndc.set(point.x, point.y));
+      }
+    }
+  }
+  projected.min.max(ndc.set(-1, -1));
+  projected.max.min(ndc.set(1, 1));
+  if (furthestDepth < camera.near || projected.isEmpty()) return;
+
+  const raycaster = new THREE.Raycaster();
+  const forward = camera.getWorldDirection(new THREE.Vector3());
+  const hits: THREE.Intersection[] = [];
+  raycaster.layers.mask = camera.layers.mask;
+  const reachesBounds = (bounds: THREE.Box3): boolean =>
+    bounds.containsPoint(eye) || (raycaster.ray.intersectBox(bounds, point) !== null && eye.distanceToSquared(point) < raycaster.far ** 2);
+
+  for (const u of SILHOUETTE_SAMPLES) {
+    for (const v of SILHOUETTE_SAMPLES) {
+      ndc.set(THREE.MathUtils.lerp(projected.min.x, projected.max.x, u),
+        THREE.MathUtils.lerp(projected.min.y, projected.max.y, v));
+      raycaster.setFromCamera(ndc, camera);
+      const forwardness = raycaster.ray.direction.dot(forward);
+      raycaster.near = camera.near / forwardness;
+      raycaster.far = Math.min(furthestDepth, camera.far) / forwardness;
+      if (!candidates.some(({ root, bounds }) => root.visible && reachesBounds(bounds))) continue;
+      hits.length = 0;
+      raycaster.intersectObjects(carSurfaces, false, hits);
+      const carHit = hits.find(isSurfaceHit);
+      if (!carHit) continue;
+      raycaster.far = carHit.distance;
+      for (const { root, bounds, surfaces } of candidates) {
+        if (!root.visible || !reachesBounds(bounds)) continue;
+        for (const surface of surfaces) {
+          hits.length = 0;
+          raycaster.intersectObject(surface, false, hits);
+          if (!hits.some((hit) => hit.distance < carHit.distance && isSurfaceHit(hit))) continue;
+          hidden.push(root);
+          root.visible = false;
+          if (hidden.length === candidates.length) return;
+          break;
+        }
+      }
+    }
+  }
+}
+
+/** Attach the loaded blocks and foliage; return only placed-building cutaway candidates. */
 export async function loadRaceBlocks(
   scene: THREE.Scene,
   course: RaceCourse,
   assetBaseUrl: string,
   isAbandoned: () => boolean,
   style?: GraphicStyle,
-): Promise<void> {
+): Promise<readonly RaceBuildingOccluder[]> {
   if (isAbandoned()) {
-    return;
+    return [];
   }
 
-  const ownedStyle = style ? undefined : createGraphicStyle();
-  const activeStyle = style ?? ownedStyle!;
+  const sceneStyle = style ?? raceSceneStyles.get(scene);
+  const ownedStyle = sceneStyle ? undefined : createGraphicStyle();
+  const activeStyle = sceneStyle ?? ownedStyle!;
   const loader = new GLTFLoader();
   const roadEdgeMaterial = createKenneyEdgeMaterial('road');
   const foliageEdgeMaterial = createKenneyEdgeMaterial('foliage');
@@ -137,7 +302,11 @@ export async function loadRaceBlocks(
   let failed = false;
   const shouldAbort = (): boolean => failed || isAbandoned();
   const loadedBlockRoots = new Set<THREE.Object3D>([blocksGroup]);
-  const styledTemplates: Array<{ template: THREE.Object3D; role: ReturnType<typeof getPieceGraphicRole>; instances: THREE.Object3D[] }> = [];
+  const styledTemplates: Array<{
+    role: ReturnType<typeof getPieceGraphicRole>;
+    isBuilding: boolean;
+    instances: THREE.Object3D[];
+  }> = [];
 
   try {
     await Promise.all([...blocksByPiece].map(async ([id, blocks]) => {
@@ -182,7 +351,7 @@ export async function loadRaceBlocks(
           instance.scale.setScalar(scale);
           instances.push(instance);
         }
-        styledTemplates.push({ template: model, role: getPieceGraphicRole(piece), instances });
+        styledTemplates.push({ role: getPieceGraphicRole(piece), isBuilding: piece.category === 'building', instances });
         for (const root of pieceRoots) {
           loadedBlockRoots.add(root);
         }
@@ -206,7 +375,7 @@ export async function loadRaceBlocks(
     ownedStyle?.dispose();
     roadEdgeMaterial.dispose();
     foliageEdgeMaterial.dispose();
-    return;
+    return [];
   }
 
   const foliagePlacements = planAutumnFoliagePlacements(course.bounds, course.city.cellSize);
@@ -235,16 +404,21 @@ export async function loadRaceBlocks(
     ownedStyle?.dispose();
     roadEdgeMaterial.dispose();
     foliageEdgeMaterial.dispose();
-    return;
+    return [];
   }
 
   // Apply shared graphic style only once all GLBs and foliage have loaded without abort/failure
   // so rejected siblings always retain and dispose their original materials cleanly.
-  for (const { template, role, instances } of styledTemplates) {
-    activeStyle.style(template, role);
-    for (const instance of instances) {
-      if (instance !== template) activeStyle.style(instance, role);
-      blocksGroup.add(instance);
+  const buildings: RaceBuildingOccluder[] = [];
+  for (const { role, isBuilding, instances } of styledTemplates) {
+    for (const root of instances) {
+      blocksGroup.add(root);
+      if (isBuilding) {
+        const surfaces: THREE.Mesh[] = [];
+        root.traverse((object) => { if (object instanceof THREE.Mesh) surfaces.push(object); });
+        buildings.push({ root, surfaces, bounds: new THREE.Box3().setFromObject(root) });
+      }
+      activeStyle.style(root, role);
     }
   }
   for (const root of loadedFoliage.templateRoots) {
@@ -269,4 +443,15 @@ export async function loadRaceBlocks(
   } else {
     disposeObject3DResources(loadedFoliage.templateRoots);
   }
+  // Reserve coverage for cars anywhere on the board, plus all static casters
+  // (including off-grid foliage). Exclude the sky and endless meadow plane.
+  const { bounds: { minX, minZ, maxX, maxZ }, city: { cellSize } } = course;
+  const track = new THREE.Box3(
+    new THREE.Vector3((minX - 0.5) * cellSize, 0, (minZ - 0.5) * cellSize),
+    new THREE.Vector3((maxX + 0.5) * cellSize, 0.5 * cellSize, (maxZ + 0.5) * cellSize),
+  );
+  const casterBounds = [...blocksGroup.children, ...foliageGroup.children]
+    .map((root) => new THREE.Box3().setFromObject(root));
+  activeStyle.fitStreetShadows(scene, [track, ...casterBounds]);
+  return buildings;
 }

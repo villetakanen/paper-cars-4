@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { type CityDefinition } from '../city/index.js';
+import { ROAD_SURFACE_Y, type CityDefinition } from '../city/index.js';
 import {
   CAMERA_BACK_DISTANCE,
+  CAMERA_CLOSE_FOV,
   CAMERA_HEIGHT_ABOVE_ROAD,
   shortestAngleDelta,
 } from './camera.js';
@@ -38,6 +39,7 @@ async function startRace(mode: Mode2Handle): Promise<void> {
 function observeCheckpointPaint() {
   const panes: string[][] = [];
   const limeCenters: (boolean | null)[][] = [];
+  const activeCues: boolean[][] = [];
   const viewport = new THREE.Vector4();
   const point = new THREE.Vector3();
   const pixel = new Uint8Array(4);
@@ -45,6 +47,7 @@ function observeCheckpointPaint() {
     renderer.getCurrentViewport(viewport);
     const gl = renderer.getContext();
     const paint: string[] = [];
+    const cues: boolean[] = [];
     const centers: (boolean | null)[] = [];
     const readAt = (glyph: THREE.Object3D, x: number, y: number, z: number) => {
       glyph.localToWorld(point.set(x, y, z)).project(camera);
@@ -57,6 +60,7 @@ function observeCheckpointPaint() {
       if (marker.userData.markerType !== 'route-checkpoint') continue;
       const glyph = marker.getObjectByName('checkpoint-roof-glyph') ?? marker.getObjectByName('checkpoint-road-glyph')!;
       const order = marker.userData.order - 1;
+      cues[order] = marker.getObjectByName('checkpoint-occluded-accent')!.visible;
       // In an unobstructed view the center is ivory, not the lime of the occluded echo.
       centers[order] = readAt(glyph, 0, 0.006, 0)
         ? pixel[0]! > 150 && pixel[1]! > 200 && pixel[1]! > pixel[0]! + 15 && pixel[2]! < 115
@@ -74,8 +78,9 @@ function observeCheckpointPaint() {
     const pane = (stacked ? viewport.y === 0 : viewport.x > 0) ? 1 : 0;
     panes[pane] = paint;
     limeCenters[pane] = centers;
+    activeCues[pane] = cues;
   });
-  return { panes, limeCenters, restore: () => spy.mockRestore() };
+  return { panes, limeCenters, activeCues, restore: () => spy.mockRestore() };
 }
 
 test('drives both split-screen cars with independent checkpoint paint, finishes, and leaves', { timeout: 15_000 }, async () => {
@@ -101,14 +106,17 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     expect(mode.getRaceState().cars.map((car) => [car?.archetype, Math.round(car?.x ?? 0), car?.z]))
       .toEqual([['jeep', 8, 0], ['jeep', 8, 0]]);
 
-    expect(paint.panes).toEqual([['active', 'ordinary'], ['active', 'ordinary']]);
-    expect(paint.limeCenters).toEqual([[false, false], [false, false]]);
+    expect(paint.panes.map((pane) => pane[0])).toEqual(['active', 'active']);
+    expect(paint.limeCenters.map((pane) => pane[0])).toEqual([false, false]);
     await keyboard('keydown', 'KeyW');
-    await expect.poll(() => paint.panes, { interval: 16, timeout: 5000 })
-      .toEqual([['ordinary', 'active'], ['active', 'ordinary']]);
+    await expect.poll(() => paint.activeCues, { interval: 16, timeout: 5000 })
+      .toEqual([[false, true], [true, false]]);
     await expect.poll(() => mode.getRaceState().cars.map((car) => car?.checkpointsCleared), { timeout: 5000 })
       .toEqual([2, 0]);
-    expect(paint.panes).toEqual([['ordinary', 'ordinary'], ['active', 'ordinary']]);
+    expect(paint.activeCues).toEqual([[false, false], [true, false]]);
+    await expect.element(page.getByRole('region', { name: 'Player 1 view' }).getByText('Next: Start / Finish')).toBeVisible();
+    expect(Math.abs(readArrowRadians(root, 1))).toBeGreaterThan(2.9);
+    expect(Math.abs(readArrowRadians(root, 2))).toBeLessThan(0.15);
 
     await keyboard('keydown', 'ArrowUp');
     await expect.poll(() => mode.getRaceState().cars.map((car) => car?.checkpointsCleared), { timeout: 5000 })
@@ -175,7 +183,9 @@ test('shows an occluded next checkpoint only in the stacked pane that needs it',
     await startRace(mode);
     expect(root.querySelector('.mode2__field--stacked')).not.toBeNull();
     expect(paint.panes.map((pane) => pane[1])).toEqual(['hidden', 'hidden']);
-    expect(paint.limeCenters).toEqual([[false, false], [false, false]]);
+    expect(paint.limeCenters).toEqual([[null, false], [null, false]]);
+    expect(Math.abs(readArrowRadians(root, 1))).toBeGreaterThan(2.9);
+    expect(Math.abs(readArrowRadians(root, 2))).toBeGreaterThan(2.9);
 
     // Player 1 reverses south across checkpoint 1 without turning the camera away from the house.
     await keyboard('keydown', 'KeyS');
@@ -186,12 +196,124 @@ test('shows an occluded next checkpoint only in the stacked pane that needs it',
     await keyboard('keydown', 'KeyW');
     await expect.poll(() => paint.limeCenters.map((pane) => pane[1]), { timeout: 5000 }).toEqual([true, false]);
     expect(paint.panes[1]?.[1]).toBe('hidden');
+    expect(Math.abs(readArrowRadians(root, 1))).toBeLessThan(0.15);
+    expect(Math.abs(readArrowRadians(root, 2))).toBeGreaterThan(2.9);
   } finally {
     await keyboard('keyup', 'KeyS', 'KeyW');
     paint.restore();
     mode.dispose();
     root.remove();
     await page.viewport(1280, 800);
+  }
+});
+
+test('covers the framebuffer with both split-screen panes at DPR 1.4 after the shadow pass', async () => {
+  const pixelRatio = vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1.4);
+  const root = document.createElement('div');
+  root.style.width = '720px';
+  document.body.append(root);
+  const mode = mountMode2(root, city, { onLeave: () => {} });
+  const panes: Array<{ viewport: number[]; scissor: number[] }> = [];
+  let bufferWidth = 0;
+  let bufferHeight = 0;
+  const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer) => {
+    if (panes.length === 2) return;
+    // Observe the actual GL state after Three.js has restored the canvas render target.
+    const gl = renderer.getContext();
+    bufferWidth = gl.drawingBufferWidth;
+    bufferHeight = gl.drawingBufferHeight;
+    panes.push({ viewport: Array.from(gl.getParameter(gl.VIEWPORT)), scissor: Array.from(gl.getParameter(gl.SCISSOR_BOX)) });
+  });
+  try {
+    await startRace(mode);
+    expect(bufferWidth).toBe(1007);
+    const left = [0, 0, 504, bufferHeight];
+    const right = [504, 0, 503, bufferHeight];
+    expect(panes).toEqual([{ viewport: left, scissor: left }, { viewport: right, scissor: right }]);
+  } finally {
+    draw.mockRestore();
+    pixelRatio.mockRestore();
+    mode.dispose();
+    root.remove();
+  }
+});
+
+test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and pane-local cutaways with split=%s', { timeout: 15_000 }, async (layout) => {
+  const originalUrl = window.location.href;
+  const url = new URL(originalUrl);
+  url.searchParams.set('split', layout);
+  history.replaceState(history.state, '', url);
+  const pixelRatio = vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1.5);
+  const root = document.createElement('div');
+  root.style.width = '701px';
+  document.body.append(root);
+  const mode = mountMode2(root, {
+    ...city,
+    blocks: [...city.blocks.map((block) => block.z === 1
+      ? { ...block, pieceId: 'building-type-c' as const, rotation: 270 as const } : block),
+    { x: 9, z: 0, pieceId: 'pavement-road', rotation: 0 }],
+    markers: { ...city.markers, repairSlots: [{ x: 9, z: 0 }] },
+  }, { onLeave: () => {} });
+  const stacked = layout === 'stacked';
+  const panes: Array<{
+    viewport: number[]; fov: number; aspect: number; eye: THREE.Vector3;
+    outline: number[]; buildingVisible: boolean;
+  }> = [];
+  let building: THREE.Object3D | undefined;
+  let canvasSize: number[] = [];
+  const viewport = new THREE.Vector4();
+  const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene, camera) => {
+    renderer.getCurrentViewport(viewport);
+    const pane = (stacked ? viewport.y === 0 : viewport.x > 0) ? 1 : 0;
+    building = scene.getObjectByName('city-blocks')?.children.find((block) => block.position.z === 1);
+    const hull = scene.getObjectByName('graphic-hull') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    canvasSize = [renderer.domElement.width, renderer.domElement.height];
+    panes[pane] = {
+      viewport: viewport.toArray(), fov: (camera as THREE.PerspectiveCamera).fov,
+      aspect: (camera as THREE.PerspectiveCamera).aspect, eye: camera.position.clone(),
+      outline: hull.material.uniforms.uViewportSize!.value.toArray(), buildingVisible: building!.visible,
+    };
+  });
+  try {
+    await startRace(mode);
+    expect(root.querySelector('.mode2__field--stacked') !== null).toBe(stacked);
+    const panels = [...root.querySelectorAll('.mode2__panel')].map((panel) => panel.getBoundingClientRect());
+    const first = panes[0]!.viewport;
+    const second = panes[1]!.viewport;
+    const [width, height] = canvasSize as [number, number];
+    if (stacked) {
+      expect(first).toEqual([0, second[3], width, height - second[3]!]);
+      expect(second.slice(0, 3)).toEqual([0, 0, width]);
+      expect(panels[0]!.height).toBe(Math.floor((panels[0]!.height + panels[1]!.height) / 2));
+    } else {
+      expect(first.slice(0, 2)).toEqual([0, 0]);
+      expect(first[3]).toBe(height);
+      expect(second).toEqual([first[2], 0, width - first[2]!, height]);
+      expect(panels.map((panel) => panel.width)).toEqual([350, 351]);
+    }
+    for (const pane of panes) {
+      expect(pane.fov).toBe(CAMERA_CLOSE_FOV);
+      expect(pane.eye.y).toBeCloseTo(ROAD_SURFACE_Y + CAMERA_HEIGHT_ABOVE_ROAD);
+      expect(pane.eye.z).toBeCloseTo(CAMERA_BACK_DISTANCE);
+      expect(pane.aspect).toBe(pane.viewport[2]! / pane.viewport[3]!);
+      expect(pane.outline).toEqual(pane.viewport.slice(2).map((dimension) => dimension / 1.5));
+    }
+    expect(panes.map((pane) => pane.buildingVisible)).toEqual([false, false]);
+    expect(building?.visible).toBe(true); // The shared root (including its ink) is restored after the draws.
+
+    await keyboard('keydown', 'KeyW');
+    await expect.poll(() => panes.map((pane) => pane.buildingVisible)).toEqual([true, false]);
+    await expect.poll(() => panes[0]!.fov).toBeGreaterThan(CAMERA_CLOSE_FOV + 1);
+    expect(panes[0]!.fov).toBeCloseTo(mode.getCameraPoses()[0].fov);
+    expect(panes[1]!.fov).toBe(CAMERA_CLOSE_FOV);
+    expect(building?.visible).toBe(true);
+  } finally {
+    await keyboard('keyup', 'KeyW');
+    draw.mockRestore();
+    pixelRatio.mockRestore();
+    mode.dispose();
+    root.remove();
+    history.replaceState(history.state, '', originalUrl);
   }
 });
 
@@ -219,7 +341,7 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     expect(mode.getCameraStates()).toHaveLength(1);
     expect(mode.getCameraPoses()).toHaveLength(1);
     expect(mode.getRaceState().cars[0]).toMatchObject({ x: 8, z: 0 });
-    expect(paint.panes).toEqual([['active', 'ordinary']]);
+    expect(paint.panes[0]?.[0]).toBe('active');
 
     await keyboard('keydown', 'ArrowUp');
     await expect.poll(() => mode.getRaceState().elapsedSeconds).toBeGreaterThan(0.25);
@@ -228,9 +350,9 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     expect(localStorage.getItem(bestKey)).toBeNull();
 
     await keyboard('keydown', 'KeyW');
-    await expect.poll(() => paint.panes, { interval: 16, timeout: 5000 }).toEqual([['ordinary', 'active']]);
+    await expect.poll(() => paint.activeCues, { interval: 16, timeout: 5000 }).toEqual([[false, true]]);
     await expect.poll(() => mode.getRaceState().cars[0].checkpointsCleared, { timeout: 5000 }).toBe(2);
-    expect(paint.panes).toEqual([['ordinary', 'ordinary']]);
+    expect(paint.activeCues).toEqual([[false, false]]);
     await keyboard('keyup', 'KeyW');
     await expect.element(page.getByText('Next: Start / Finish')).toBeVisible();
     await keyboard('keydown', 'KeyS');
@@ -245,7 +367,7 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     mode = mountMode2(root, { ...soloCity, name: 'Same saved city, edited' }, options);
     await expect.element(page.getByText(`Local best: ${formatRaceTime(final)}`)).toBeVisible();
     await startRace(mode);
-    expect(paint.panes).toEqual([['active', 'ordinary']]);
+    expect(paint.panes[0]?.[0]).toBe('active');
     await expect.element(page.getByText(`Local best: ${formatRaceTime(final)}`)).toBeVisible();
     await page.getByRole('button', { name: 'Leave race' }).click();
     expect(JSON.parse(localStorage.getItem(bestKey)!)).toBe(final);
@@ -331,8 +453,7 @@ function expectedArrowRadians(
 ): number {
   const worldBearing = Math.atan2(target.x - car.x, -(target.z - car.z));
   const relativeBearing = shortestAngleDelta(cameraYaw, worldBearing);
-  const cosPitch = CAMERA_HEIGHT_ABOVE_ROAD / Math.hypot(CAMERA_BACK_DISTANCE, CAMERA_HEIGHT_ABOVE_ROAD);
-  return Math.atan2(Math.sin(relativeBearing), cosPitch * Math.cos(relativeBearing));
+  return relativeBearing;
 }
 
 test('follows Player 1 across heading wraparound independently of Player 2 and updates HUD arrows', { timeout: 15_000 }, async () => {

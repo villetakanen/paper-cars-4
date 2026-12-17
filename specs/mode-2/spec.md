@@ -1,8 +1,10 @@
 ---
 generated:
-  by: google/gemini-4-neon
-  at: "2026-12-17T12:36:00Z"
-verified: []
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-17T13:34:09Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-17T14:12:15Z"
 ---
 
 # Mode 2 racing
@@ -13,7 +15,7 @@ verified: []
 
 Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
 
-A follow camera that tracks forward travel rather than locking to the car’s nose lets players see the body rotate during a slide while keeping the street ahead readable.
+A low chase view brings drivers closer to the street. Following forward travel rather than locking to the car’s nose lets drivers read the street ahead and see the body rotate in a slide. Dense corners can hide the car or the next target, so the view keeps the car readable while giving each player enough direction to find their own way through the city.
 
 ## Blueprint
 
@@ -58,14 +60,9 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 ### Race progress and presentation
 
 - Every car starts on the city's Start / Finish cell. Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
-- Each viewport visually distinguishes its player's next required route checkpoint from upcoming and cleared checkpoints. The cue is readable at racing speed in Time Trial and in each split-screen pane, and moves to the next required route checkpoint when that player clears the current one. When the player clears the final route checkpoint, it loses the active cue in that player's viewport. One player's progress does not change the other player's cue. The cue shows where to head, not a required route or gate crossing; marker entry still uses the car's center entering the cell.
 - The Time Trial clock starts when the player gains control, whether they drive immediately or wait. The HUD shows checkpoint progress and elapsed time, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
-- Each player has an independent high angled top-down follow camera. At spawn it starts behind their car, aligned with its starting heading.
-  - While the car travels forward, the view smoothly follows its direction of travel so a sustained slide leaves the nose visibly angled away from the view’s forward axis. When travel and heading align, the view settles toward their common direction. Yaw follows the shortest angular path across wraparound.
-  - As the forward component of motion dwindles, the view eases toward the car’s heading without jitter, even if the car is still sliding sideways. While stopped or reversing the view follows the car’s heading without turning around to follow backward travel.
-  - The look-ahead distance grows modestly with forward speed along the car’s heading, up to a limit. It leads along the view’s forward axis and settles back toward the car when stopping or reversing.
-  - Turning in one player's pane does not reorient the other player's camera.
-- Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation), updating outline viewport sizing per pane in split-screen. It presents the race HUD in a dark translucent shell.
+- Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation).
+- The race presentation targets 60 FPS on a standard laptop with integrated graphics in Time Trial and split-screen.
 
 ### Architecture
 
@@ -82,13 +79,15 @@ Feature: Mode 2 racing
     Given the active city is race-ready and differs from the starter layout
     When the player chooses 1 Player and selects the Jeep
     Then one full-screen follow view shows the Jeep at the supplied Start / Finish
-    And the HUD shows elapsed run time and progress through the supplied checkpoint sequence
+    And the chase camera starts low and close behind the Jeep, aligned with its starting heading
+    And the minimal dark translucent HUD shows elapsed run time and progress through the supplied checkpoint sequence without obscuring the road ahead
 
   Scenario: Run the supplied city instead of a default course
     Given a race-ready city snapshot whose streets and marker locations differ from the starter
     When two players start split-screen with that snapshot after choosing Sports Car and Family Car respectively
     Then both chosen cars start at the supplied Start / Finish
     And both views present the supplied streets and markers
+    And each chase camera starts low and close behind its own car, aligned with that car's starting heading
     And each player must clear the supplied route checkpoint sequence
 
   Scenario: Tell the players apart when they choose the same archetype
@@ -100,7 +99,7 @@ Feature: Mode 2 racing
   Scenario: Keep a Time Trial best for the city across sessions
     Given the local best for this city is 40 seconds
     When the player clears every checkpoint in order and re-enters Start / Finish in 38 seconds
-    Then the finish time and new local best both show 38 seconds
+    Then the finish result clearly shows 38 seconds as both the final time and the new local best
     When the player returns in a later browser session and finishes the same city in 42 seconds
     Then the finish time shows 42 seconds and the local best remains 38 seconds
     And the result has not changed any other city's best or saved layout
@@ -160,24 +159,106 @@ Feature: Mode 2 racing
   Scenario: Move the active checkpoint cue in Time Trial
     Given checkpoint 1 is active and checkpoint 2 is visible ahead in the Time Trial viewport
     When the player's car center enters checkpoint 1's cell
-    Then checkpoint 2 is visually distinguished as next and checkpoint 1 no longer has the active cue
+    Then checkpoint 2 carries the active accent, distinguishing it from cleared and upcoming checkpoints at racing speed
+    And checkpoint 1 no longer has the active cue
 
   Scenario: Show different active checkpoints in split-screen
     Given both players are approaching checkpoint 1 and can see checkpoints 1 and 2 in their views
     When Player 1 clears checkpoint 1 while Player 2 has not yet entered it
-    Then Player 1's pane distinguishes checkpoint 2 as next
-    And Player 2's pane still distinguishes checkpoint 1 as next
+    Then only checkpoint 2 carries the active accent in Player 1's pane
+    And only checkpoint 1 carries the active accent in Player 2's pane
+    And each accent is readable at racing speed in its own pane
 
-  Scenario: Clear the only active route checkpoint in split-screen
-    Given both players see the course's only route checkpoint as active in their panes
-    When Player 1 clears it before Player 2
-    Then it loses the active cue in Player 1's pane and remains active in Player 2's pane
+  Scenario Outline: Locate a hidden in-frame checkpoint regardless of car visibility
+    Given the next required route checkpoint is in frame and hidden by scene geometry
+    When the chase view is drawn <car_visibility>
+    Then the occluded checkpoint accent indicates its location regardless of what still hides it
+    And the direction arrow points toward the checkpoint
+    And another player's pane shows an occluded accent only if its own active checkpoint is hidden in-frame there
+    And nothing is cut away or faded solely to reveal the checkpoint
+
+    Examples:
+      | car_visibility                                                 |
+      | with the followed car unobstructed                             |
+      | while the followed car is obscured                             |
+      | after a cutaway or fade reveals the car but not the checkpoint |
+
+  Scenario Outline: Guide the player to hidden in-frame Start / Finish regardless of car visibility
+    Given the player has cleared every route checkpoint and has not finished
+    And Start / Finish is in frame and hidden by scene geometry
+    When the chase view is drawn <car_visibility>
+    Then the direction arrow points toward Start / Finish regardless of what still hides it
+    And Start / Finish receives no new 3D accent
+    And nothing is cut away or faded solely to reveal it
+
+    Examples:
+      | car_visibility                                                 |
+      | with the followed car unobstructed                             |
+      | while the followed car is obscured                             |
+      | after a cutaway or fade reveals the car but not Start / Finish |
+
+  Scenario Outline: Follow the direction arrow to an off-screen target
+    Given the player's next required target is <target>
+    When the target is off-screen, <position>
+    Then the direction arrow in that player's HUD indicates which way to head toward it
+    And any other pane's arrow continues to guide its own player relative to that pane's view
+    And the cue does not prescribe a route or change the cell-entry rule
+
+    Examples:
+      | target             | position                |
+      | a route checkpoint | past the left edge      |
+      | a route checkpoint | past the right edge     |
+      | a route checkpoint | past the top edge       |
+      | a route checkpoint | past the bottom edge    |
+      | a route checkpoint | behind the chase camera |
+      | Start / Finish     | past the left edge      |
+      | Start / Finish     | past the right edge     |
+      | Start / Finish     | past the top edge       |
+      | Start / Finish     | past the bottom edge    |
+      | Start / Finish     | behind the chase camera |
+
+  Scenario Outline: Read every active-target cue at racing speed
+    Given a player is racing toward their next required target in <view>
+    When the player drives at racing speed
+    Then the active checkpoint accent is readable when the checkpoint is in frame and unobstructed
+    And the occluded checkpoint accent is readable when the checkpoint remains hidden in frame
+    And the HUD direction arrow is readable whether the required checkpoint or Start / Finish is visible, hidden in frame, or off-screen
+
+    Examples:
+      | view                                    |
+      | Time Trial                              |
+      | their pane in side-by-side split-screen |
+      | their pane in stacked split-screen      |
+
+  Scenario Outline: Retire the active cue after the final route checkpoint
+    Given a player in <mode> has reached the final required route checkpoint of a course with any valid number of route checkpoints
+    When the player's car center enters that checkpoint's cell
+    Then the checkpoint loses its active cue in that player's view, including its occluded accent
+    And the player's direction arrow switches to Start / Finish without adding a 3D accent there
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | Split-screen |
+
+  Scenario: Keep hidden and off-screen guidance independent in split-screen
+    Given both players still need the same final route checkpoint
+    And the checkpoint is unobstructed in Player 2's pane
+    When scene geometry hides the in-frame checkpoint in Player 1's pane
+    Then the occluded checkpoint accent appears only in Player 1's pane
+    And Player 2's pane keeps its unobstructed accent and its own direction arrow
+    When the checkpoint moves off-screen in Player 1's pane
+    Then Player 1's arrow guides them toward the off-screen checkpoint without changing Player 2's guidance
+    When Player 1 clears the checkpoint before Player 2
+    Then only Player 1's arrow switches to Start / Finish, even if it is hidden or off-screen
+    And Player 2's active checkpoint cue and direction arrow still identify the final route checkpoint
 
   Scenario: Complete the run after clearing checkpoints
     Given neither player has finished
     And Player 2 has cleared every route checkpoint in order
     When Player 2 re-enters Start / Finish
     Then Player 2 wins the run
+    And the race result clearly identifies the winner
 
   Scenario Outline: Make a forward slide visible
     Given a player is approaching their next checkpoint in <mode>
@@ -192,27 +273,54 @@ Feature: Mode 2 racing
       | Time Trial   |
       | Split-screen |
 
-  Scenario: Follow forward travel independently across angle wraparound
+  Scenario Outline: Follow forward travel along the shortest yaw arc
     Given both cameras have settled behind their cars' forward directions of travel
-    When Player 1's direction of travel crosses the angle wraparound boundary without the car's nose crossing it
+    When Player 1's direction of travel changes <turn>
     And Player 2 continues straight
-    Then Player 1's camera follows the new direction along the short arc without spinning around
+    Then Player 1's camera smoothly follows the new direction along the shortest yaw arc without spinning around
     And Player 2's camera orientation is unchanged
 
-  Scenario: Look ahead at speed and stay stable through stop and reverse
-    Given a race is underway with Player 1 stopped
+    Examples:
+      | turn                                                                    |
+      | without crossing the angle wraparound boundary                          |
+      | across the angle wraparound boundary without the car's nose crossing it |
+
+  Scenario: Widen the chase view at speed and settle at a stop
+    Given a race is underway with Player 1 stopped in the close chase view
     When Player 1 accelerates forward
-    Then Player 1's camera shifts its aim modestly ahead of the car in proportion to forward speed up to its limit
+    Then the camera widens the view and pulls back slightly
+    And the aim leads modestly along the view's forward axis by a distance proportional to the car's forward speed up to a limit
     When Player 1's forward speed dwindles while their car is still sliding sideways
     Then the view eases toward the car's heading without jitter
-    When Player 1 slows to a stop and then reverses
-    Then the forward look-ahead settles back toward the car
-    And reversing does not flip Player 1's view around
+    When Player 1 comes to a stop
+    Then the camera settles smoothly back to close framing, following the car's heading
+    And the look-ahead settles back toward the car
+    When Player 1 reverses
+    Then the camera follows the car's heading rather than turning around to follow backward travel
+    And the look-ahead stays settled toward the car
 
-  Scenario: Present Stage scenery and race HUD without altering race rules
+  Scenario: Keep Player 2's framing independent of Player 1's speed
+    Given Player 1 is stopped in split-screen and Player 2's chase camera has settled
+    And Player 2's car position, heading, and motion remain unchanged throughout
+    When Player 1 accelerates and their chase view widens and pulls back
+    And Player 1 slows to a stop and their chase view settles back to close framing
+    Then Player 2's camera framing is unchanged at every point from the start of acceleration through the return to close framing
+    And this includes Player 2's field of view, follow distance, and look-ahead
+
+  Scenario: Keep the followed car visible around a dense corner
+    Given a player is approaching a dense corner in Time Trial or split-screen
+    When buildings intervene between the chase camera and the followed car
+    Then only the intervening buildings are cut away or faded enough to keep that car visible
+    And no other pane inherits that view's cutaway or fade
+    And the treatment does not change collision or race progression
+    When the buildings no longer obstruct the car from that camera
+    Then those buildings return to their ordinary appearance in that view
+
+  Scenario: Present a minimal chase HUD without altering race rules
     Given a race-ready city snapshot is loaded into split-screen Mode 2
     When the race starts and players drive toward their required checkpoints
-    Then both views render the miniature city scenery defined in Stage with the race HUD in a dark translucent shell
+    Then both views render the miniature city scenery defined in Stage
+    And each pane shows its player's progress and guidance in a minimal dark translucent HUD that leaves the street readable
     And decorative scene dressing does not alter collisions, gap traversal, or checkpoint progression
 
   Scenario: Tap, release, hold, and reverse steering

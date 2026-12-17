@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { ROAD_SURFACE_Y } from '../city/index.js';
 import {
+  CAMERA_AIM_HEIGHT_ABOVE_ROAD,
   CAMERA_BACK_DISTANCE,
+  CAMERA_CLOSE_FOV,
+  CAMERA_FAST_FOV,
   CAMERA_HEIGHT_ABOVE_ROAD,
   CAMERA_MAX_LOOK_AHEAD,
+  CAMERA_MAX_PULLBACK,
   createFollowCameraState,
   getFollowCameraPose,
   shortestAngleDelta,
@@ -19,7 +23,7 @@ function motion(heading: number, speed: number, lateral = 0) {
 }
 
 describe('Mode 2 follow camera math', () => {
-  test('initializes behind each car heading at a high top-down angle', () => {
+  test('initializes low and close behind each car, aligned with its heading', () => {
     const cases = [
       {
         label: 'north (-Z)',
@@ -47,7 +51,8 @@ describe('Mode 2 follow camera math', () => {
       const state = createFollowCameraState(car);
       const pose = getFollowCameraPose(state, car);
       expect(state.lookAhead).toBe(0);
-      expect(pose.target).toEqual({ x: car.x, y: ROAD_SURFACE_Y, z: car.z });
+      expect(pose.fov).toBe(CAMERA_CLOSE_FOV);
+      expect(pose.target).toEqual({ x: car.x, y: ROAD_SURFACE_Y + CAMERA_AIM_HEIGHT_ABOVE_ROAD, z: car.z });
       expect(pose.position.x).toBeCloseTo(expectedPosition.x, 10);
       expect(pose.position.y).toBeCloseTo(expectedPosition.y, 10);
       expect(pose.position.z).toBeCloseTo(expectedPosition.z, 10);
@@ -57,8 +62,10 @@ describe('Mode 2 follow camera math', () => {
         pose.target.z - pose.position.z,
       );
       const pitchDegrees = (Math.atan2(pose.position.y - pose.target.y, horizontalDistance) * 180) / Math.PI;
-      expect(pitchDegrees).toBeGreaterThan(50);
-      expect(pitchDegrees).toBeLessThan(80);
+      expect(pose.position.y - ROAD_SURFACE_Y).toBeLessThan(0.5);
+      expect(horizontalDistance).toBeLessThan(1);
+      expect(pitchDegrees).toBeGreaterThan(0);
+      expect(pitchDegrees).toBeLessThan(25);
     }
   });
 
@@ -92,7 +99,7 @@ describe('Mode 2 follow camera math', () => {
     const sliding = motion(heading, 2, -1.5);
     const travelYaw = Math.atan2(-1.5, 2);
     const initial = createFollowCameraState(sliding);
-    expect(initial).toEqual({ yaw: heading, lookAhead: 0 });
+    expect(initial).toEqual({ yaw: heading, lookAhead: 0, speedFraming: 0 });
 
     const first = stepFollowCamera(initial, sliding, 1 / 60);
     expect(first.yaw).toBeLessThan(heading);
@@ -155,10 +162,75 @@ describe('Mode 2 follow camera math', () => {
       const result = runFor(1 / 3, steps);
       expect(result.yaw).toBeCloseTo(at144Hz.yaw, 12);
       expect(result.lookAhead).toBeCloseTo(at144Hz.lookAhead, 12);
+      expect(result.speedFraming).toBeCloseTo(at144Hz.speedFraming, 12);
     }
     for (const dt of [0, -1 / 60, Number.NaN]) {
       expect(stepFollowCamera(at144Hz, motion(0, 3.2), dt)).toBe(at144Hz);
     }
+  });
+
+  test('smoothly widens and pulls back from the car as forward speed grows, then returns to close framing', () => {
+    const car = { x: 2, z: 3, heading: 0 };
+    function frame(state: ReturnType<typeof createFollowCameraState>) {
+      const pose = getFollowCameraPose(state, car);
+      return { distance: pose.position.z - car.z, fov: pose.fov };
+    }
+
+    const initial = createFollowCameraState(car);
+    const close = frame(initial);
+    const moderate = frame(stepFollowCamera(initial, motion(car.heading, 1.4), 4));
+    const racing = frame(stepFollowCamera(initial, motion(car.heading, 2.8), 4));
+    expect(moderate.fov).toBeGreaterThan(close.fov);
+    expect(moderate.fov).toBeLessThan(racing.fov);
+    expect(moderate.distance).toBeGreaterThan(close.distance);
+    expect(moderate.distance).toBeLessThan(racing.distance);
+
+    const fast = motion(car.heading, 5);
+    const first = stepFollowCamera(initial, fast, 1 / 60);
+    expect(frame(first).distance).toBeGreaterThan(close.distance);
+    expect(frame(first).distance).toBeLessThan(moderate.distance);
+    expect(frame(first).fov).toBeGreaterThan(close.fov);
+    expect(frame(first).fov).toBeLessThan(moderate.fov);
+    const settled = stepFollowCamera(first, fast, 4);
+    // Pullback is measured from the car even when look-ahead is present.
+    expect(frame(settled).distance).toBeCloseTo(CAMERA_BACK_DISTANCE + CAMERA_MAX_PULLBACK, 7);
+    expect(frame(settled).fov).toBeCloseTo(CAMERA_FAST_FOV, 7);
+    expect(settled.lookAhead).toBeCloseTo(CAMERA_MAX_LOOK_AHEAD, 7);
+
+    const stop = motion(car.heading, 0, 2);
+    const braking = stepFollowCamera(settled, stop, 1 / 60);
+    expect(frame(braking).distance).toBeGreaterThan(close.distance);
+    expect(frame(braking).distance).toBeLessThan(frame(settled).distance);
+    expect(frame(braking).fov).toBeGreaterThan(close.fov);
+    expect(frame(braking).fov).toBeLessThan(frame(settled).fov);
+    const stopped = stepFollowCamera(braking, stop, 4);
+    expect(frame(stopped).distance).toBeCloseTo(close.distance, 7);
+    expect(frame(stopped).fov).toBeCloseTo(close.fov, 7);
+
+    const reverse = motion(car.heading, -1.2, 0.8);
+    const reversing = stepFollowCamera(stopped, reverse, 1 / 60);
+    expect(frame(reversing).distance).toBeCloseTo(close.distance, 7);
+    expect(frame(reversing).fov).toBeCloseTo(close.fov, 7);
+    expect(frame(stepFollowCamera(initial, reverse, 4))).toEqual(close);
+  });
+
+  test('keeps the other player’s settled framing unchanged through acceleration and stopping', () => {
+    const car = { x: 3, z: 4, ...motion(Math.PI / 2, 1.2) };
+    let other = stepFollowCamera(createFollowCameraState(car), car, 10);
+    const otherPose = getFollowCameraPose(other, car);
+    const firstCar = { x: 0, z: 0, heading: 0 };
+    let state = createFollowCameraState(firstCar);
+    const fovs = [getFollowCameraPose(state, firstCar).fov];
+    for (const speed of [0.8, 1.4, 2.8, 1.2, 0]) {
+      for (let frame = 0; frame < 60; frame += 1) {
+        state = stepFollowCamera(state, motion(firstCar.heading, speed), 1 / 60);
+        other = stepFollowCamera(other, car, 1 / 60);
+        expect(getFollowCameraPose(other, car)).toEqual(otherPose);
+      }
+      fovs.push(getFollowCameraPose(state, firstCar).fov);
+    }
+    expect(Math.max(...fovs)).toBeGreaterThan(CAMERA_CLOSE_FOV);
+    expect(fovs.at(-1)).toBeCloseTo(CAMERA_CLOSE_FOV, 1);
   });
 
   test('shifts aim modestly ahead in proportion to forward speed, settles on stop, and does not flip in reverse', () => {
