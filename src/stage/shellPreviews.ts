@@ -13,7 +13,7 @@ import {
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createGraphicStyle, getPieceGraphicRole } from '../render/graphicStyle.js';
-import { createProceduralBuilding } from '../render/proceduralBuilding.js';
+import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import { resolveAssetUrl } from './assets.js';
 import { createMarkerRoadQuery, createRaceMarker3D } from './markers3d.js';
 import { getPiecePlacementTransform, prepareLoadedPieceModel } from './pieceRendering.js';
@@ -115,16 +115,7 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, thumbnail: boo
       if (piece.generatedBuildingStyle) {
         object = createProceduralBuilding(generateBuildingDescriptor(layout.id, block, piece.generatedBuildingStyle));
         content.add(object);
-        // Generated meshes own their source materials and have no source textures.
-        const surfaces: THREE.Mesh[] = [];
-        object.traverse((child) => { if (child instanceof THREE.Mesh) surfaces.push(child); });
-        const original = new Set(surfaces.flatMap(({ material }) => material));
-        try {
-          style.style(object, 'structure');
-        } finally {
-          for (const material of surfaces.flatMap((mesh) => mesh.material)) original.delete(material);
-          for (const material of original) material.dispose();
-        }
+        styleProceduralBuilding(object, style);
       } else {
         object = templates.get(block.pieceId)!.clone(true);
         content.add(object);

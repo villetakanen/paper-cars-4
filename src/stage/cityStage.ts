@@ -47,7 +47,7 @@ import {
   createGraphicStyle,
   getPieceGraphicRole,
 } from '../render/graphicStyle.js';
-import { createProceduralBuilding } from '../render/proceduralBuilding.js';
+import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import type { NatureAutumnTreeAssetId } from './kenneyKits.js';
 import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
 import {
@@ -592,28 +592,14 @@ export function mountCityStage(
   ): GeneratedBuildingInstance {
     const descriptor = generateBuildingDescriptor(cityId, coord, style);
     const object = createProceduralBuilding(descriptor);
-    const surfaces: THREE.Mesh[] = [];
-    const materials = new Set<THREE.Material>();
-    const collectMaterials = (mesh: THREE.Mesh): void => {
-      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-        materials.add(material);
-      }
-    };
-    object.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
-        surfaces.push(child);
-        collectMaterials(child);
-      }
-    });
     const topY = new THREE.Box3().setFromObject(object).max.y;
-    graphicStyle.style(object, 'structure');
-    // Discard replaced source materials and track live surface materials only. The
-    // graphic style owns the shared hull/crease inks, not these individual buildings.
-    const sourceMaterials = [...materials];
-    materials.clear();
-    surfaces.forEach(collectMaterials);
-    for (const material of sourceMaterials) {
-      if (!materials.has(material)) material.dispose();
+    const surfaces = styleProceduralBuilding(object, graphicStyle);
+    // Dispose only paint materials, not the ink shared across buildings. This
+    // instance owns its bake; a placement ghost borrows it from this template.
+    const materials = new Set<THREE.Material>(surfaces.flatMap(({ material }) => material));
+    const maps = new Set<THREE.Texture>();
+    for (const material of materials) {
+      if (material instanceof THREE.MeshLambertMaterial && material.map) maps.add(material.map);
     }
 
     return {
@@ -628,6 +614,7 @@ export function mountCityStage(
         });
         for (const geometry of geometries) geometry.dispose();
         for (const material of materials) material.dispose();
+        for (const map of maps) map.dispose();
       },
     };
   }

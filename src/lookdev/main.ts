@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
-import { createGraphicStyle, defaultGraphicPreset, type GraphicPreset } from '../render/graphicStyle.js';
+import { createGraphicStyle, defaultGraphicPreset, legacyLookDevPreset, type GraphicPreset } from '../render/graphicStyle.js';
 import { buildSpecimens, type LookDevSpecimen, type LookDevView } from './specimens.js';
 
 type PresetKey = keyof GraphicPreset & string;
@@ -19,6 +19,7 @@ const controls: Control[] = [
   { key: 'rimStrength', label: 'Hero rim pop', range: [0, 1, 0.02] },
   { key: 'specStrength', label: 'Cel gloss / spec', range: [0, 1, 0.02] },
   { key: 'sunsetBlend', label: 'Dusk / sunset alpha', range: [0, 1, 0.02] },
+  { key: 'horizonRidgeStrength', label: 'Horizon ridges (08–09)', range: [0, 1, 0.02] },
   { key: 'bloomStrength', label: 'Anime glow / bloom', range: [0, 1, 0.02] },
   { key: 'lowBand', label: 'Low cel band', range: [0, 1, 0.01] },
   { key: 'highBand', label: 'High cel band', range: [0, 1, 0.01] },
@@ -257,10 +258,12 @@ function start() {
   const { signal } = lifecycle;
   const status = element('lookdev-status');
   const board = element('lookdev-tiles');
-  const style = createGraphicStyle();
+  // Keep the approved reference (Tile 05) and other specimens on their existing baseline.
+  const referenceStyle = createGraphicStyle({ legacyLookDev: true });
+  const duskStyle = createGraphicStyle();
   const visible = new Set<Element>();
   let tiles: Tile[] = [];
-  let specimens: LookDevSpecimen[] = [];
+  let resourceRoots: THREE.Object3D[] = [];
   let renderer: THREE.WebGLRenderer | undefined;
   let postBuffer: HTMLCanvasElement | undefined;
   let postContext: CanvasRenderingContext2D | undefined;
@@ -339,7 +342,9 @@ function start() {
       }, { signal });
       applyPreset(renderer);
       building = true;
-      specimens = await buildSpecimens(style);
+      const built = await buildSpecimens(referenceStyle, duskStyle);
+      const { specimens } = built;
+      resourceRoots = built.resourceRoots;
       if (signal.aborted) return;
       if (specimens.length !== 9 || specimens.some(specimen => !specimen.views.length)) {
         throw new Error('Expected nine specimens with at least one view each');
@@ -370,8 +375,10 @@ function start() {
   }
 
   function applyPreset(gpu: THREE.WebGLRenderer) {
-    style.setPreset(preset);
-    style.configureRenderer(gpu);
+    duskStyle.setPreset(preset);
+    referenceStyle.setPreset({ ...preset, shadowTint: preset.shadowTint === defaultGraphicPreset.shadowTint
+      ? legacyLookDevPreset.shadowTint : preset.shadowTint });
+    duskStyle.configureRenderer(gpu);
     // Viewport and scissor coordinates below are already in device pixels.
     if (gpu.getPixelRatio() !== 1) gpu.setPixelRatio(1);
     appliedPreset = preset;
@@ -426,7 +433,7 @@ function start() {
       gpu.setViewport(x, 0, pane, height);
       gpu.setScissor(x, 0, pane, height);
       // The buffer is device pixels, but the tunable ink widths are CSS pixels.
-      style.setViewportSize(pane / dpr, height / dpr);
+      specimen.style.setViewportSize(pane / dpr, height / dpr);
       gpu.render(specimen.scene, camera);
       x = end;
     });
@@ -529,13 +536,10 @@ function start() {
   }
 
   function disposeScenes() {
-    const scenes = specimens.map(specimen => specimen.scene);
-    for (const scene of scenes) scene.traverse(object => {
-      if (object instanceof THREE.DirectionalLight) object.shadow.dispose();
-    });
-    disposeObject3DResources(scenes);
-    style.dispose();
-    specimens = [];
+    disposeObject3DResources(resourceRoots);
+    referenceStyle.dispose();
+    duskStyle.dispose();
+    resourceRoots = [];
   }
 
   function dispose() {

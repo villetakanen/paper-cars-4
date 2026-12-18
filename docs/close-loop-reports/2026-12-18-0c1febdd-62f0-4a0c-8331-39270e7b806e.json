@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "run_id": "0c1febdd-62f0-4a0c-8331-39270e7b806e",
+  "recorded_at": "2026-12-18T10:10:56Z",
+  "loop": "First-mate delivery of 0.4.1 issue #30: dusk cel calibration, façade grounding, and layered sky",
+  "worked": [
+    "The spec approval and Look-Dev-first checkpoint separated the intended visuals from the production rollout. I inspected the real low-chase and overview captures before sending the rollout to a worker.",
+    "Independent implementation review caught a hard horizon seam and a shader derivative portability issue. A focused correction kept the same sky draw and added two WebGL regressions; I inspected the before-and-after capture and observed both regression tests pass.",
+    "Keeping test outputs outside the checkout avoided mixing new screenshots with existing work. Focused baseline comparisons helped distinguish browser input instability from a demonstrated persistence regression."
+  ],
+  "issues": [
+    {
+      "area": "harness",
+      "observation": "A final full Chromium run disconnected after 77 passing tests, and a serial rerun timed out. Focused Metal autosave and shader tests passed; SwiftShader click timeouts also occurred on untouched HEAD.",
+      "effect": "The final full browser suite could not be reported as passing. Baseline comparisons and targeted checks took extra time, and 60 FPS was not benchmarked.",
+      "interpretation": "Browser input timing is a plausible explanation for the reproduced SwiftShader failures. The Chromium disconnection cause and the reason for the earlier Metal autosave failure are unknown."
+    },
+    {
+      "area": "project",
+      "observation": "I found the 0.4.1 issues through the local plan and direct issue lookup, but the GitHub milestone filter did not list them and the issue data showed no assigned milestones.",
+      "effect": "Issue selection depended on the local delivery order rather than the GitHub milestone view. No issue or milestone changes were made.",
+      "interpretation": null
+    },
+    {
+      "area": "harness",
+      "observation": "I batched a Git status and index inspection for the requested commit alongside the close-loop skill read, before reading its report-only tool boundary.",
+      "effect": "The read-only Git inspection ran before the report was written instead of in a separate commit phase. I did not use it as report evidence.",
+      "interpretation": "I should load the closeout instructions alone, finish the report from memory, and only then switch to the separately requested Git work."
+    }
+  ]
+}

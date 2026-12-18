@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-17T21:10:40Z"
+  at: "2026-12-18T08:58:04Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-17T21:16:56Z"
+    at: "2026-12-18T09:01:19Z"
 ---
 
 # Stage
@@ -30,7 +30,8 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 
 - The stage does not own city layout, marker, or persistence state; it reads from and targets the headless domain models. For placements and replacements involving expanded footprints, the valid preview and the commit use the same [Grid](../grid/spec.md)-validated position and orientation. The marker tool targets the cell being marked and uses [Race markers](../race-markers/spec.md) eligibility, independently of the block edit target.
 - Stage previews and submits start-light gantry placements that straddle a road as add-only edits, never as replacements.
-- The stage shares its renderer setup, cel/ink/shadow/sky pipeline, and tone mapping (`NoToneMapping`, `SRGBColorSpace`, `PCFShadowMap`) with [Mode 2 racing](../../mode-2/spec.md).
+- The stage and [Mode 2 racing](../../mode-2/spec.md) share their renderer configuration (`NoToneMapping`, `SRGBColorSpace`, `PCFShadowMap`) and cel/ink/shadow/sky pipeline. [Look-Dev](../../../lookdev.html) uses the shared dusk pipeline as a tuning reference and can override specimen settings.
+- The shared procedural sky fragment shader blends distant silhouettes into the horizon mist using `sunsetBlend`, without adding draw calls beyond the existing sky draw.
 - For each view draw, the shared outline shader's `uViewportSize` uses the width and height of the actual viewport being drawn: the Stage or solo viewport, or the individual race pane for either side-by-side or stacked split-screen. A split-pane draw does not use the full canvas size or the other pane's dimensions. This keeps contour weights consistent across layouts.
 - The stage supports editing existing cities (such as the starter city or a reloaded city) as well as newly built layouts.
 
@@ -143,11 +144,27 @@ Feature: Stage
   Scenario: Read generated architecture from the street and from above
     Given a street made with the Kenney Road Block Kit is lined with varied generated buildings
     When the player views the street from chase distance
-    Then the streetscape shows Tile 05's pale walls, restrained red and teal accents, and framed windows with street-level details such as awnings or lit storefronts
-    And luminous cool shadows and the architectural palette complement the Kenney road colours
+    Then the streetscape shows Tile 05's pale walls and framed windows with street-level details such as awnings or lit storefronts
+    And the architectural palette, including clear but restrained vermilion and verdigris accents and luminous dusk shadows, complements the Kenney road colours
+    And subtle darkening baked into vertical crevices, under eaves, and along wall bases grounds the buildings against the pavement
     When the player inspects the same buildings from above in City Builder
     Then the roof forms are distinguishable
     And across the two views the buildings vary in footprint, storey count, roof form, window rhythm, and street detail rather than repeating one form
+
+  Scenario: See the layered sunset horizon
+    Given the sunset horizon is in frame in City Builder, Time Trial, or either split-screen pane
+    When the shared sky is drawn at dusk
+    Then two or three layers of distant hill and pine-ridge silhouettes recede into the horizon mist beneath the sunset gradient
+
+  Scenario: Read the dusk shadow palette
+    Given a dusk scene with shadows on streets and buildings
+    When the shared cel pipeline draws that view
+    Then the shadows read as deep, slightly desaturated slate-indigo so sunlit ivory walls, vermilion accents, and warm glows stand out
+
+  Scenario: Distinguish cel highlights from rim light
+    Given a hero car or glossy surface is visible at an angle that catches both specular and rim light
+    When the shared dusk cel pipeline draws that view
+    Then crisp specular highlights on the surface remain distinct from the rim light along its silhouette
 
   Scenario: Reproduce a placed building across views and reloads
     Given a city contains a generated building of a selected style at a grid cell with a recorded rotation

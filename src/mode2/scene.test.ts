@@ -28,7 +28,9 @@ function trackNextProceduralBuilding(cityId: string) {
   const descriptor = generateBuildingDescriptor(cityId, generatedBlock, generatedBlock.pieceId);
   const root = factory(descriptor);
   factory.mockClear().mockReturnValueOnce(root);
-  const resources = new Set<THREE.BufferGeometry | THREE.Material>();
+  const walls = root.getObjectByName('building-walls') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  expect(walls.material.map).toBeInstanceOf(THREE.DataTexture);
+  const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>([walls.material.map!]);
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     resources.add(object.geometry);

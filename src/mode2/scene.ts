@@ -20,7 +20,7 @@ import {
   getPieceGraphicRole,
   type GraphicStyle,
 } from '../render/graphicStyle.js';
-import { createProceduralBuilding } from '../render/proceduralBuilding.js';
+import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import { resolveAssetUrl } from '../stage/assets.js';
 import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from '../stage/markers3d.js';
 import {
@@ -306,19 +306,6 @@ function placeRaceBlock(instance: THREE.Object3D, block: PlacedRoadBlock, cellSi
   instance.scale.setScalar(scale);
 }
 
-function styleGeneratedBuilding(root: THREE.Object3D, surfaces: THREE.Mesh[], style: GraphicStyle): void {
-  const getMaterials = (): THREE.Material[] => surfaces.flatMap(({ material }) => material);
-  const sourceMaterials = new Set(getMaterials());
-  try {
-    style.style(root, 'structure');
-  } finally {
-    // The style replaces source materials with cel materials. Dispose the detached
-    // sources, but not any textures the replacements now use.
-    for (const material of getMaterials()) sourceMaterials.delete(material);
-    for (const material of sourceMaterials) material.dispose();
-  }
-}
-
 /** Attach the loaded blocks and foliage; return only placed-building cutaway candidates. */
 export async function loadRaceBlocks(
   scene: THREE.Scene,
@@ -443,10 +430,11 @@ export async function loadRaceBlocks(
           activeStyle.style(root, role);
           continue;
         }
-        const surfaces: THREE.Mesh[] = [];
-        root.traverse((object) => { if (object instanceof THREE.Mesh) surfaces.push(object); });
-        if (generated) styleGeneratedBuilding(root, surfaces, activeStyle);
-        else activeStyle.style(root, role);
+        const surfaces = generated ? styleProceduralBuilding(root, activeStyle) : [];
+        if (!generated) {
+          root.traverse((object) => { if (object instanceof THREE.Mesh) surfaces.push(object); });
+          activeStyle.style(root, role);
+        }
         // Include ink in the static broadphase and initialize its world matrices
         // for the first pane, before any renderer draw can update them.
         buildings.push({ root, surfaces, bounds: new THREE.Box3().setFromObject(root) });

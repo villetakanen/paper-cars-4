@@ -65,6 +65,15 @@ const STYLES: Readonly<Record<BuildingBlockPieceId, StyleProfile>> = {
   },
 };
 
+const LEGACY_ACCENTS = [0xa34e50, 0x367373, 0x486573, 0x914f54] as const;
+const DUSK_ACCENTS = [0xce543e, 0x469889, 0x39877f, 0xbb5140] as const;
+
+/** Lift the existing deterministic accent choice without re-rolling the descriptor. */
+export function calibrateBuildingAccent(accent: number): number {
+  const slot = LEGACY_ACCENTS.findIndex(color => color === accent);
+  return DUSK_ACCENTS[slot] ?? accent;
+}
+
 function variationSource(key: string): () => number {
   // FNV-1a over UTF-16 code units, then an integer-only Mulberry32 stream.
   let state = 0x811c9dc5;
@@ -115,7 +124,7 @@ export function generateBuildingDescriptor(
     palette: {
       walls: pick([0xe9e5db, 0xdddfe2, 0xe9dfd6, 0xe0e5e0]),
       trim: pick([0xf1ede4, 0xd4dce4, 0xf2e5d6]),
-      accent: pick([0xa34e50, 0x367373, 0x486573, 0x914f54]),
+      accent: pick(LEGACY_ACCENTS),
       roof: pick([0x3f455c, 0x4a556a, 0x655660]),
     },
   };

@@ -131,6 +131,43 @@ it('loads the dev page, paints each specimen on scroll and tunes a resettable dr
   }
 }, 35_000);
 
+it('tunes slate shadows in both dusk specimens and redraws the chase horizon', async () => {
+  const iframe = openLookDev();
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    const tint = doc.querySelector<HTMLInputElement>('#preset-shadowTint')!;
+    const bloom = doc.querySelector<HTMLInputElement>('#preset-bloomStrength')!;
+    const ridges = doc.querySelector<HTMLInputElement>('#preset-horizonRidgeStrength')!;
+    const reset = doc.querySelector<HTMLButtonElement>('#reset-preset')!;
+    expect(tint.value).toBe('#505a76');
+    const chase = doc.querySelector<HTMLCanvasElement>('[data-specimen="low-chase"] canvas')!;
+    for (const id of ['builder-overview', 'low-chase']) {
+      const canvas = doc.querySelector<HTMLCanvasElement>(`[data-specimen="${id}"] canvas`)!;
+      canvas.scrollIntoView({ block: 'center' });
+      await expect.poll(() => sampleColors(canvas), { timeout: 5_000 }).toBeGreaterThan(5);
+      reset.click();
+      // Same bench, different scenes: wait for a cast-shadow response in each rendered image.
+      const before = canvas.toDataURL();
+      setInput(tint, '#ae4266');
+      await expect.poll(() => canvas.toDataURL(), { timeout: 5_000 }).not.toBe(before);
+      reset.click();
+      await expect.poll(() => canvas.toDataURL(), { timeout: 5_000 }).toBe(before);
+    }
+    const post = chase.toDataURL();
+    setInput(bloom, '0');
+    await expect.poll(() => chase.toDataURL(), { timeout: 5_000 }).not.toBe(post);
+    const layeredSky = chase.toDataURL();
+    setInput(ridges, '0');
+    await expect.poll(() => chase.toDataURL(), { timeout: 5_000 }).not.toBe(layeredSky);
+    setInput(ridges, '1');
+    await expect.poll(() => chase.toDataURL(), { timeout: 5_000 }).toBe(layeredSky);
+    expect(pageStatus(iframe)?.hasAttribute('data-error')).toBe(false);
+  } finally {
+    iframe.remove();
+  }
+}, 35_000);
+
 it('replaces Live with a diagnostic when a newly compiled specimen shader fails', async () => {
   const iframe = openLookDev();
   try {

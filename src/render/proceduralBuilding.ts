@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { BuildingDescriptor, BuildingFootprint } from '../city/buildings.js';
+import { calibrateBuildingAccent, type BuildingDescriptor, type BuildingFootprint } from '../city/buildings.js';
+import type { GraphicStyle } from './graphicStyle.js';
 
 type Point = readonly [x: number, y: number, z: number];
 type Ring = readonly [Point, Point, Point, Point];
@@ -10,10 +11,17 @@ type Rect = readonly [left: number, bottom: number, right: number, top: number];
 class Batch {
   private readonly positions: number[] = [];
   private readonly indices: number[] = [];
+  private readonly uvs: number[] = [];
 
-  face(points: readonly Point[], triangles?: readonly (readonly number[])[]): void {
+  constructor(private readonly map?: THREE.Texture) {}
+
+  face(points: readonly Point[], triangles?: readonly (readonly number[])[],
+    uv?: (point: Point, index: number) => [number, number]): void {
     const offset = this.positions.length / 3;
-    for (const point of points) this.positions.push(...point);
+    for (const [index, point] of points.entries()) {
+      this.positions.push(...point);
+      if (this.map) this.uvs.push(...(uv?.(point, index) ?? [0.0625, 0.5]));
+    }
     if (triangles) {
       for (const triangle of triangles) for (const i of triangle) this.indices.push(offset + i);
     } else {
@@ -28,7 +36,8 @@ class Batch {
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setIndex(this.indices);
     geometry.computeVertexNormals();
-    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.88 });
+    if (this.map) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
+    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.88, map: this.map ?? null });
     if (surface) material.userData.celSurface = surface;
     if (surface === 'glow') {
       material.emissive.copy(material.color);
@@ -160,6 +169,28 @@ function faceBox(batch: Batch, face: Facade, [l, b, r, t]: Rect, from: number, t
   connect(batch, lower, upper);
 }
 
+// Small linear albedo bake: Y follows the wall height; X follows reveal depth.
+// The second half omits the horizontal eave band on pitched gable ends.
+const BAKE_WIDTH = 8, BAKE_HEIGHT = 64;
+function bakeWallCrevices(wallHeight: number): THREE.DataTexture {
+  const pixels = new Uint8Array(BAKE_WIDTH * BAKE_HEIGHT * 4);
+  for (let row = 0; row < BAKE_HEIGHT; row++) {
+    const y = row / (BAKE_HEIGHT - 1) * wallHeight;
+    const base = 1 - 0.26 * (1 - THREE.MathUtils.smoothstep(y, 0.012, 0.071));
+    const eave = 1 - 0.24 * (1 - THREE.MathUtils.smoothstep(wallHeight - y, 0.005, 0.061));
+    for (let col = 0; col < BAKE_WIDTH; col++) {
+      const reveal = 1 - 0.29 * (col % 4) / 3;
+      const albedo = Math.round(255 * base * reveal * (col < 4 ? eave : 1));
+      pixels.set([albedo, albedo, albedo, 255], (row * BAKE_WIDTH + col) * 4);
+    }
+  }
+  const map = new THREE.DataTexture(pixels, BAKE_WIDTH, BAKE_HEIGHT);
+  map.name = 'building-crevice-albedo';
+  map.minFilter = map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
 /** An unstyled, independently disposable visual in cell units. Rotation, scale,
  * placement and graphicStyle's 'structure' pass are the caller's responsibility. */
 export function createProceduralBuilding(descriptor: BuildingDescriptor): THREE.Group {
@@ -169,7 +200,9 @@ export function createProceduralBuilding(descriptor: BuildingDescriptor): THREE.
   const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
   const floor = wallHeight / storeys;
   const gableRise = roof.form === 'gable' ? roof.height - 0.024 + 0.002 : 0;
-  const walls = new Batch(), roofCap = new Batch(), stone = new Batch(), frame = new Batch();
+  const accentColor = calibrateBuildingAccent(palette.accent);
+  const walls = new Batch(bakeWallCrevices(wallHeight));
+  const roofCap = new Batch(), stone = new Batch(), frame = new Batch();
   const accent = new Batch(), cream = new Batch(), glass = new Batch(), glow = new Batch();
   const front: Facade = { span: width, at: (u, y, out) => [cx - u, y, minZ - out] };
   const back: Facade = { span: width, at: (u, y, out) => [cx + u, y, maxZ + out] };
@@ -182,7 +215,11 @@ export function createProceduralBuilding(descriptor: BuildingDescriptor): THREE.
     if (gable) contour.splice(3, 0, new THREE.Vector2(0, wallHeight + gableRise));
     const holes = openings.map(({ rect }) => outline(rect));
     const triangles = THREE.ShapeUtils.triangulateShape(contour, holes);
-    walls.face([...contour, ...holes.flat()].map(p => face.at(p.x, p.y, 0)), triangles);
+    const uv = (recess: (index: number) => number) => ([, y]: Point, index: number): [number, number] => [
+      ((gable ? 4 : 0) + recess(index) * 3 + 0.5) / BAKE_WIDTH,
+      (THREE.MathUtils.clamp(y / wallHeight, 0, 1) * (BAKE_HEIGHT - 1) + 0.5) / BAKE_HEIGHT,
+    ];
+    walls.face([...contour, ...holes.flat()].map(p => face.at(p.x, p.y, 0)), triangles, uv(() => 0));
 
     openings.forEach(({ rect, kind }, index) => {
       const isDoor = kind === 'door';
@@ -190,10 +227,10 @@ export function createProceduralBuilding(descriptor: BuildingDescriptor): THREE.
       const rim = holes[index]!;
       const mouth = rim.map(p => face.at(p.x, p.y, 0));
       const rear = rim.map(p => face.at(p.x, p.y, -inset));
-      walls.face(rear);
+      walls.face(rear, undefined, uv(() => 1));
       for (let i = 0; i < 4; i++) {
         const j = (i + 1) % 4;
-        walls.face([mouth[i]!, mouth[j]!, rear[j]!, rear[i]!]);
+        walls.face([mouth[i]!, mouth[j]!, rear[j]!, rear[i]!], undefined, uv(vertex => vertex < 2 ? 0 : 1));
       }
       const [l, b, r, t] = rect;
       const rail = Math.min(0.012, (r - l) * 0.16);
@@ -317,13 +354,30 @@ export function createProceduralBuilding(descriptor: BuildingDescriptor): THREE.
   root.name = `procedural-${style}`;
   walls.addTo(root, 'building-walls', palette.walls, undefined, true);
   const capColor = new THREE.Color(palette.roof);
-  if (roof.form !== 'parapet') capColor.lerp(new THREE.Color(palette.accent), 0.78);
+  if (roof.form !== 'parapet') capColor.lerp(new THREE.Color(accentColor), 0.78);
   roofCap.addTo(root, 'building-roof', capColor, undefined, true);
   stone.addTo(root, 'building-stone-trim', palette.trim);
   frame.addTo(root, 'building-frames', 0x383e55);
-  accent.addTo(root, 'building-accents', palette.accent);
+  accent.addTo(root, 'building-accents', accentColor);
   cream.addTo(root, 'building-awning-stripes', 0xfbf8f2);
   glass.addTo(root, 'building-glass', 0x26485e, 'glass');
   glow.addTo(root, 'building-warm-light', 0xffcb80, 'glow');
   return root;
+}
+
+/** Style an exclusive generated building, returning paint meshes (not the added ink).
+ * The root still owns the wall bake: the cel material borrows the same map, so
+ * replacing its source material must not dispose the texture. */
+export function styleProceduralBuilding(root: THREE.Object3D, style: GraphicStyle): THREE.Mesh[] {
+  const surfaces: THREE.Mesh[] = [];
+  root.traverse(child => { if (child instanceof THREE.Mesh) surfaces.push(child); });
+  const getMaterials = (): THREE.Material[] => surfaces.flatMap(({ material }) => material);
+  const detached = new Set(getMaterials());
+  try {
+    style.style(root, 'structure');
+  } finally {
+    for (const material of getMaterials()) detached.delete(material);
+    for (const material of detached) material.dispose();
+  }
+  return surfaces;
 }

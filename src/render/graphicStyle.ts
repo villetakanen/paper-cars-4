@@ -22,6 +22,7 @@ export interface GraphicPreset {
   rimStrength: number;
   specStrength: number;
   sunsetBlend: number;
+  horizonRidgeStrength: number;
   bloomStrength: number;
   shadowTint: string;
   lowBand: number;
@@ -34,7 +35,7 @@ export interface GraphicPreset {
   toneMapping: 'neutral' | 'none';
 }
 
-export const defaultGraphicPreset: GraphicPreset = Object.freeze({
+export const legacyLookDevPreset: GraphicPreset = Object.freeze({
   heroWidth: 2.6,
   structureWidth: 1.6,
   propWidth: 1.1,
@@ -42,6 +43,7 @@ export const defaultGraphicPreset: GraphicPreset = Object.freeze({
   rimStrength: 0.28,
   specStrength: 0.64,
   sunsetBlend: 0.98,
+  horizonRidgeStrength: 1,
   bloomStrength: 0.34,
   shadowTint: '#6072a4',
   lowBand: 0.46,
@@ -52,6 +54,11 @@ export const defaultGraphicPreset: GraphicPreset = Object.freeze({
   shadowBias: -0.0029,
   shadowNormalBias: 0.036,
   toneMapping: 'none',
+});
+
+export const defaultGraphicPreset: GraphicPreset = Object.freeze({
+  ...legacyLookDevPreset,
+  shadowTint: '#505a76',
 });
 
 const INK = 0x1d233a;
@@ -419,8 +426,9 @@ interface GraphicRig {
 }
 
 /** Shared cel, ink, lighting, sky and shadow pipeline for Look-Dev, City Builder and Mode 2. */
-export function createGraphicStyle() {
-  let preset = { ...defaultGraphicPreset };
+export function createGraphicStyle({ legacyLookDev = false } = {}) {
+  const calibratedDusk = !legacyLookDev;
+  let preset = { ...(legacyLookDev ? legacyLookDevPreset : defaultGraphicPreset) };
   const owned = new Set<THREE.BufferGeometry | THREE.Material>();
   const materialCaches: Record<CelSurface, WeakMap<SourceMaterial, THREE.MeshLambertMaterial>> = {
     hero: new WeakMap(),
@@ -456,6 +464,7 @@ export function createGraphicStyle() {
   const rimStrength = { value: preset.rimStrength };
   const specStrength = { value: preset.specStrength };
   const sunsetBlend = { value: preset.sunsetBlend };
+  const ridgeStrength = { value: preset.horizonRidgeStrength };
 
   function own<T extends THREE.BufferGeometry | THREE.Material>(resource: T): T {
     owned.add(resource);
@@ -569,10 +578,10 @@ export function createGraphicStyle() {
       const shadowAnchor = '#include <shadowmap_pars_fragment>';
       const lightingBlock = /#include <lights_lambert_fragment>[\s\S]*?(?=\s*#include <envmap_fragment>)/;
       if (!shader.fragmentShader.includes(shadowAnchor)) {
-        throw new Error(`Look-Dev cel shader: missing Lambert anchor ${shadowAnchor}`);
+        throw new Error(`Graphic cel shader: missing Lambert anchor ${shadowAnchor}`);
       }
       if (!lightingBlock.test(shader.fragmentShader)) {
-        throw new Error('Look-Dev cel shader: missing Lambert lighting block (<lights_lambert_fragment> through <envmap_fragment>)');
+        throw new Error('Graphic cel shader: missing Lambert lighting block (<lights_lambert_fragment> through <envmap_fragment>)');
       }
       shader.uniforms.uCelBands = bands;
       shader.uniforms.uShadowTint = shade;
@@ -617,6 +626,16 @@ export function createGraphicStyle() {
           uniform vec3 uSkyZenith;
           uniform vec4 uSurfaceFlags;
           uniform float uGradePavement;
+          ${calibratedDusk ? '#define CALIBRATED_DUSK' : ''}
+
+          #ifdef CALIBRATED_DUSK
+            float celGlint(vec3 normal, vec3 lightDir, vec3 viewDir, float facing) {
+              float ndoth = max(dot(normal, normalize(lightDir + viewDir)), 0.0);
+              float edge = clamp(fwidth(ndoth) * 0.65, 0.004, 0.025);
+              // Leave grazing angles to the silhouette band, not the key glint.
+              return smoothstep(0.94 - edge, 0.94 + edge, ndoth) * smoothstep(0.32, 0.52, facing);
+            }
+          #endif
         `)
         .replace(lightingBlock, /* glsl */`
           float incidence = 1.0;
@@ -650,9 +669,14 @@ export function createGraphicStyle() {
             fill = getHemisphereLightIrradiance(hemisphereLights[0], normal);
           #endif
 
-          // Deep, luminous ultramarine shadows that deepen smoothly into northern-summer-night / autumn dusk.
-          vec3 duskShadowTint = mix(uShadowTint, uShadowTint * vec3(0.72, 0.72, 0.94), uSunsetBlend);
-          vec3 deepShadow = duskShadowTint * mix(vec3(0.76, 0.82, 1.02), vec3(1.06, 1.10, 1.24), clamp(fill, 0.0, 1.0));
+          #ifdef CALIBRATED_DUSK
+            // Deepen into twilight without pushing the blue channel into cornflower.
+            vec3 duskShadowTint = mix(uShadowTint, uShadowTint * vec3(0.74, 0.76, 0.84), uSunsetBlend);
+            vec3 deepShadow = duskShadowTint * mix(vec3(0.84), vec3(1.14), clamp(fill, 0.0, 1.0));
+          #else
+            vec3 duskShadowTint = mix(uShadowTint, uShadowTint * vec3(0.72, 0.72, 0.94), uSunsetBlend);
+            vec3 deepShadow = duskShadowTint * mix(vec3(0.76, 0.82, 1.02), vec3(1.06, 1.10, 1.24), clamp(fill, 0.0, 1.0));
+          #endif
           vec3 coolMid = mix(deepShadow, sunColor * vec3(0.98, 0.96, 1.00), mix(0.58, 0.48, uSunsetBlend));
           vec3 lightBand = mix(deepShadow, coolMid, mid);
           lightBand = mix(deepShadow, mix(lightBand, sunColor, lit), coverage);
@@ -696,34 +720,56 @@ export function createGraphicStyle() {
             float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.1);
             vec3 glassDeep = mix(vec3(0.14, 0.25, 0.36), skyRefl, 0.45 + fresnel * 0.38);
             outgoingLight = glassDeep * mix(vec3(0.78, 0.84, 1.02), vec3(1.15, 1.12, 1.08), max(mid * 0.5, lit));
-            outgoingLight += mix(uSkyHorizon, vec3(1.0, 0.96, 0.88), 0.5) * smoothstep(0.62, 0.78, fresnel) * 0.28;
+            #ifdef CALIBRATED_DUSK
+              float facing = max(dot(normal, viewDir), 0.0);
+              if (uSpecStrength > 0.0) {
+                outgoingLight += vec3(1.0, 0.89, 0.73) * celGlint(normal, lightDir, viewDir, facing) * lit * uSpecStrength * 0.46;
+              }
+              outgoingLight += mix(uSkyZenith, uSkyHorizon, 0.47) * (1.0 - smoothstep(0.14, 0.26, facing)) * uRimStrength;
+            #else
+              outgoingLight += mix(uSkyHorizon, vec3(1.0, 0.96, 0.88), 0.5) * smoothstep(0.62, 0.78, fresnel) * 0.28;
+            #endif
           } else {
             outgoingLight = baseRgb * lightBand;
             float baseLuma = dot(baseRgb, vec3(0.299, 0.587, 0.114));
             float nonRubber = smoothstep(0.05, 0.18, baseLuma);
 
             // Slick cel specular highlight on hero cars and glossy surfaces.
-            float specAmt = uSurfaceFlags.y * uSpecStrength * nonRubber;
-            if (specAmt > 0.001) {
-              vec3 halfVec = normalize(lightDir + viewDir);
-              float ndoth = max(dot(normal, halfVec), 0.0);
-              float specStep = smoothstep(0.91, 0.95, ndoth) * lit;
-              outgoingLight += mix(vec3(1.0, 0.92, 0.88), uSkyHorizon, 0.35) * specStep * specAmt;
+            float surfaceSpec = uSurfaceFlags.y * uSpecStrength;
+            // Evaluate celGlint's derivatives before the per-fragment luminance cutoff.
+            if (surfaceSpec > 0.001) {
+              #ifdef CALIBRATED_DUSK
+                float specStep = celGlint(normal, lightDir, viewDir, max(dot(normal, viewDir), 0.0)) * lit;
+              #else
+                vec3 halfVec = normalize(lightDir + viewDir);
+                float ndoth = max(dot(normal, halfVec), 0.0);
+                float specStep = smoothstep(0.91, 0.95, ndoth) * lit;
+              #endif
+              float specAmt = surfaceSpec * nonRubber;
+              if (specAmt > 0.001) {
+                outgoingLight += mix(vec3(1.0, 0.92, 0.88), uSkyHorizon, 0.35) * specStep * specAmt;
+              }
             }
 
             // Anime sunset rim glow tracing silhouettes against deep twilight shadows.
             float rimAmt = uSurfaceFlags.x * uRimStrength * nonRubber;
             if (rimAmt > 0.001) {
-              float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.3);
               float rimDir = clamp(vCelWorldNormal.y * 0.5 + 0.55, 0.0, 1.0);
-              float rimStep = smoothstep(0.52, 0.66, fresnel * rimDir) * mix(0.32, 1.0, max(mid, lit));
-              vec3 rimCol = mix(uSkyHorizon * 1.15, vec3(1.0, 0.94, 0.92), 0.48);
+              #ifdef CALIBRATED_DUSK
+                float facing = max(dot(normal, viewDir), 0.0);
+                float rimStep = (1.0 - smoothstep(0.12, 0.25, facing)) * rimDir * mix(0.55, 1.0, mid);
+                vec3 rimCol = mix(uSkyZenith, uSkyHorizon, 0.47);
+              #else
+                float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.3);
+                float rimStep = smoothstep(0.52, 0.66, fresnel * rimDir) * mix(0.32, 1.0, max(mid, lit));
+                vec3 rimCol = mix(uSkyHorizon * 1.15, vec3(1.0, 0.94, 0.92), 0.48);
+              #endif
               outgoingLight += rimCol * rimStep * rimAmt;
             }
           }
         `);
     };
-    material.customProgramCacheKey = () => `lookdev-dusk-anime-r187-${surface}`;
+    material.customProgramCacheKey = () => `graphic-dusk-r187-${surface}-${calibratedDusk}`;
     cache.set(source, material);
     return material;
   }
@@ -731,7 +777,9 @@ export function createGraphicStyle() {
   const skyGeometry = own(new THREE.PlaneGeometry(2, 2));
   const skyMaterial = own(new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false, toneMapped: false,
+    defines: calibratedDusk ? { CALIBRATED_DUSK: 1 } : {},
     uniforms: {
+      uRidgeStrength: ridgeStrength,
       uHorizon: horizon,
       uZenith: zenith,
       uSunDir: sunDir,
@@ -752,6 +800,15 @@ export function createGraphicStyle() {
       uniform vec3 uZenith;
       uniform vec3 uSunDir;
       uniform float uSunsetBlend;
+
+      #ifdef CALIBRATED_DUSK
+        uniform float uRidgeStrength;
+
+        float ridgeMask(float elev, float crest) {
+          float edge = max(fwidth(elev - crest) * 0.65, 0.001);
+          return 1.0 - smoothstep(crest - edge, crest + edge, elev);
+        }
+      #endif
 
       float cloudPuff(vec2 p, vec2 c, vec2 r) {
         vec2 d = (p - c) / r;
@@ -812,7 +869,30 @@ export function createGraphicStyle() {
 
         // Warm atmospheric sunset horizon mist.
         float mist = exp(-abs(elev) * 15.0);
-        sky = mix(sky, mix(effHorizon, vec3(1.0, 0.78, 0.64), 0.5), mist * mix(0.40, 0.56, uSunsetBlend));
+        vec3 mistColor = mix(effHorizon, vec3(1.0, 0.78, 0.64), 0.5);
+        float mistCoverage = mist * mix(0.40, 0.56, uSunsetBlend);
+        #ifdef CALIBRATED_DUSK
+          // World-azimuth profiles: periodic across the -pi/pi seam and fixed as the camera moves.
+          float az = atan(dir.x, -dir.z);
+          float farHill = 0.117 + 0.018 * sin(7.0 * az + 0.8) + 0.017 * sin(13.0 * az - 1.5);
+          float midHill = 0.084 + 0.014 * sin(9.0 * az - 0.5) + 0.012 * sin(17.0 * az + 1.0);
+          float pineHeight = 0.013 + 0.005 * sin(67.0 * az) + 0.003 * cos(37.0 * az);
+          float pineTips = pow(1.0 - abs(2.0 * fract(az * (143.0 / 6.2831853)) - 1.0), 1.7);
+          float nearHill = 0.046 + 0.010 * sin(11.0 * az + 1.7) + 0.006 * cos(19.0 * az) + pineHeight * pineTips;
+          float strength = uRidgeStrength * mix(0.68, 1.0, uSunsetBlend);
+          vec3 ridgeInk = mix(vec3(0.12, 0.20, 0.28), vec3(0.085, 0.10, 0.17), uSunsetBlend);
+          float nearMask = ridgeMask(elev, nearHill) * strength;
+          sky = mix(sky, mix(mistColor, ridgeInk, 0.47), ridgeMask(elev, farHill) * strength);
+          sky = mix(sky, mix(mistColor, ridgeInk, 0.68), ridgeMask(elev, midHill) * strength);
+          sky = mix(sky, mix(mistColor, ridgeInk, 0.87), nearMask);
+          mistCoverage *= 1.0 - nearMask * 0.32;
+        #endif
+        sky = mix(sky, mistColor, mistCoverage);
+        #ifdef CALIBRATED_DUSK
+          // The fully fogged meadow ends in uHorizon, not the sunlit mist color.
+          // Match it at and below the world horizon (elev == 0) while keeping the crests crisp.
+          sky = mix(uHorizon, sky, smoothstep(0.0, 0.032, elev));
+        #endif
 
         gl_FragColor = vec4(sky, 1.0);
         #include <colorspace_fragment>
@@ -899,6 +979,7 @@ export function createGraphicStyle() {
       rimStrength.value = preset.rimStrength;
       specStrength.value = preset.specStrength;
       sunsetBlend.value = THREE.MathUtils.clamp(preset.sunsetBlend, 0, 1);
+      ridgeStrength.value = THREE.MathUtils.clamp(preset.horizonRidgeStrength, 0, 1);
       bands.value.set(preset.lowBand, preset.highBand);
       shade.value.set(preset.shadowTint);
       horizon.value.set(preset.skyHorizon);

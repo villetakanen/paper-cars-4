@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { generateBuildingDescriptor, type BuildingDescriptor } from '../city/buildings.js';
 import { disposeObject3DResources } from './dispose.js';
 import { createGraphicStyle } from './graphicStyle.js';
-import { createProceduralBuilding } from './proceduralBuilding.js';
+import { createProceduralBuilding, styleProceduralBuilding } from './proceduralBuilding.js';
 
 const sample: BuildingDescriptor = {
   ...generateBuildingDescriptor('visual-test', { x: 7, z: 2 }, 'building-rowhouse'),
@@ -60,9 +60,7 @@ describe('shared procedural building visual', () => {
     for (const uses of edges.values()) expect(uses.sort()).toEqual([-1, 1]);
 
     const style = createGraphicStyle();
-    const sourceMaterials = root.children.map(({ name }) => mesh(root, name).material);
-    style.style(root, 'structure');
-    sourceMaterials.forEach(material => material.dispose());
+    styleProceduralBuilding(root, style);
     for (const structure of [mesh(root, 'building-walls'), roof]) {
       expect(structure.getObjectByName('graphic-hull')).toBeDefined();
       expect(structure.getObjectByName('graphic-creases')).toBeDefined();
@@ -90,6 +88,39 @@ describe('shared procedural building visual', () => {
     expect(hit(cx, floor * 1.88)).toBeCloseTo(minZ);
     expect(mesh(root, 'building-warm-light').material.userData.celSurface).toBe('glow');
     disposeObject3DResources([root]);
+  });
+
+  it('bakes crevices and lifts accents by default, keeping the bake alive through cel styling', () => {
+    const descriptor = { ...sample, palette: { ...sample.palette, accent: 0xa34e50 } };
+    const root = createProceduralBuilding(descriptor);
+    const repeat = createProceduralBuilding(descriptor);
+    expect(mesh(root, 'building-accents').material.color.getHex()).toBe(0xce543e);
+    const wall = mesh(root, 'building-walls');
+    const map = wall.material.map as THREE.DataTexture;
+    expect(map).toBeInstanceOf(THREE.DataTexture);
+    expect(map.colorSpace).toBe(THREE.NoColorSpace);
+    const { data, width, height } = map.image;
+    if (!data) throw new Error('Missing wall bake pixels');
+    const albedo = (x: number, y: number) => Number(data[(y * width + x) * 4]);
+    const openWall = albedo(0, Math.floor(height / 2));
+    expect(openWall).toBe(255);
+    expect(albedo(0, 0)).toBeLessThan(openWall);         // Base
+    expect(albedo(0, height - 1)).toBeLessThan(openWall); // Eave
+    expect(albedo(3, height / 2)).toBeLessThan(openWall); // Recessed jamb
+    expect(wall.geometry.getAttribute('uv').count).toBe(wall.geometry.getAttribute('position').count);
+    expect((mesh(repeat, 'building-walls').material.map as THREE.DataTexture).image.data).toEqual(data);
+    expect(mesh(repeat, 'building-walls').material.map).not.toBe(map);
+    const style = createGraphicStyle();
+    const sourceDisposed = vi.spyOn(wall.material, 'dispose');
+    const mapDisposed = vi.spyOn(map, 'dispose');
+    styleProceduralBuilding(root, style);
+    expect(wall.material).toBeInstanceOf(THREE.MeshLambertMaterial);
+    expect(wall.material.map).toBe(map);
+    expect(sourceDisposed).toHaveBeenCalledOnce();
+    expect(mapDisposed).not.toHaveBeenCalled();
+    disposeObject3DResources([root, repeat]);
+    style.dispose();
+    expect(mapDisposed).toHaveBeenCalledTimes(1);
   });
 
   it('batches unstyled detail and creates reproducible but independently disposable resources', () => {

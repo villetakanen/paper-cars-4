@@ -317,8 +317,10 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
     const creases = building!.getObjectByName('graphic-creases') as THREE.LineSegments;
     expect(hull.parent).toBeInstanceOf(THREE.Mesh);
     expect(creases.parent).toBeInstanceOf(THREE.Mesh);
-    const disposeLayers = [(hull.parent as THREE.Mesh).geometry, hull.geometry, creases.geometry]
-      .map((geometry) => vi.spyOn(geometry, 'dispose'));
+    const wall = building!.getObjectByName('building-walls') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
+    expect(wall.material.map).toBeInstanceOf(THREE.DataTexture);
+    const disposeLayers = [(hull.parent as THREE.Mesh).geometry, hull.geometry, creases.geometry, wall.material.map!]
+      .map((resource) => vi.spyOn(resource, 'dispose'));
     mode.dispose();
     for (const dispose of disposeLayers) {
       expect(dispose).toHaveBeenCalledOnce();

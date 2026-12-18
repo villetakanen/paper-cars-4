@@ -7,9 +7,12 @@ import {
   ROAD_BLOCK_CATALOG,
   ROAD_SURFACE_Y,
   type BlockRotation,
+  type BuildingBlockPieceId,
   type BoundingBox3D,
   type RoadBlockPieceId,
 } from '../city/catalog.js';
+import { generateBuildingDescriptor } from '../city/buildings.js';
+import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import { createCarModel } from '../mode2/carModel.js';
 import type { CarId } from '../mode2/cars.js';
 import { CAR_COLORS } from '../mode2/scene.js';
@@ -41,9 +44,8 @@ export interface LookDevSpecimen {
   id: string;
   title: string;
   description: string;
-  // Cloned GLBs can share geometry and maps across scenes. On page teardown,
-  // pass all scenes together to disposeObject3DResources, and dispose light shadows separately.
   scene: THREE.Scene;
+  style: Style;
   views: LookDevView[];
 }
 
@@ -348,13 +350,18 @@ function createRacingCurbs(zStart: number, zEnd: number): THREE.Group {
   return group;
 }
 
-export async function buildSpecimens(style: Style): Promise<LookDevSpecimen[]> {
+export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
+  const styleOf = (scene: THREE.Scene) =>
+    scene.name === 'builder-overview' || scene.name === 'low-chase' ? duskStyle : referenceStyle;
   const loader = new GLTFLoader();
   // The unmodified comparison GLBs reference the same colormap as the vendored roads.
   const foliageLoader = new GLTFLoader().setResourcePath(resolveAssetUrl(`${ROAD_BLOCK_ASSET_BASE_URL}/`));
   const templates = new Map<string, THREE.Object3D>();
   const facades = new Map<number, THREE.Group>();
   const specimens: LookDevSpecimen[] = [];
+  // Clones borrow geometry and maps from templates, even across legacy and dusk
+  // specimens. Release all owners together with the original (unstyled) roots.
+  const resourceRoots = () => [...templates.values(), ...facades.values(), ...specimens.map(({ scene }) => scene)];
   const assets = [
     ...GROUND_TILES.map((id) => ROAD_BLOCK_CATALOG[id]),
     ...NATURE_MODELS.map((id) => NATURE_KIT_CATALOG[id]),
@@ -373,7 +380,7 @@ export async function buildSpecimens(style: Style): Promise<LookDevSpecimen[]> {
 
   const add = (scene: THREE.Scene, root: THREE.Object3D, role: Role) => {
     scene.add(root);
-    style.style(root, role);
+    styleOf(scene).style(root, role);
   };
 
   function tile(scene: THREE.Scene, id: typeof GROUND_TILES[number], x: number, z: number, rotation: BlockRotation = 0) {
@@ -441,10 +448,21 @@ export async function buildSpecimens(style: Style): Promise<LookDevSpecimen[]> {
     add(scene, root, 'structure');
   }
 
+  function generatedBuilding(scene: THREE.Scene, x: number, z: number, yaw: number,
+    piece: BuildingBlockPieceId, y: number) {
+    const descriptor = generateBuildingDescriptor(`lookdev-${scene.name}`, { x, z }, piece);
+    const root = createProceduralBuilding(descriptor);
+    root.position.set(x, y, z);
+    root.rotation.y = yaw;
+    scene.add(root);
+    styleProceduralBuilding(root, styleOf(scene));
+  }
+
   function specimen(id: string, title: string, description: string, radius: number, ...views: LookDevView[]) {
     const scene = new THREE.Scene();
     scene.name = id;
-    specimens.push({ id, title, description, scene, views });
+    const style = styleOf(scene);
+    specimens.push({ id, title, description, scene, style, views });
     style.setupScene(scene, radius);
     return scene;
   }
@@ -528,7 +546,7 @@ export async function buildSpecimens(style: Style): Promise<LookDevSpecimen[]> {
     for (let i = 0; i < 3; i++) racing(track, 'pylon', [0.21 - i * 0.065, ROAD_SURFACE_Y, 0.39 + i * 0.18], 0.55);
 
     const overview = specimen('builder-overview', 'Builder Overview',
-      'A miniature district: a continuous road loop, a central north–south street, lawn squares and street frontage on the same one-unit grid.',
+      'Dusk calibration: generated roofs and façades around a continuous road loop on the one-unit grid.',
       5.2, perspective(31, [4.25, 6.65, 7.65], [0.12, 0.12, 0.25]));
     for (const z of [-2, 2]) {
       tile(overview, 'pavement-road-corner', -2, z, z < 0 ? 0 : 270);
@@ -540,16 +558,19 @@ export async function buildSpecimens(style: Style): Promise<LookDevSpecimen[]> {
       for (const x of [-2, 0, 2]) tile(overview, z === 0 && x === 0 ? 'pavement-road-pedestrian' : 'pavement-road', x, z);
       for (const x of [-1, 1]) {
         tile(overview, 'terrain-grass', x, z);
-        if ((x === -1 && z < 1) || (x === 1 && z === 1)) building(overview, x, z, -x * Math.PI / 2, z + 1, lawn);
-        else nature(overview, z === 0 ? 'tree-oak-fall' : 'tree-fat-fall', [x, lawn, z], 0.69);
+        if ((x === -1 && z < 1) || (x === 1 && z === 1)) {
+          const piece = z === -1 ? 'building-corner-house' : z === 0 ? 'building-rowhouse' : 'building-shopfront';
+          generatedBuilding(overview, x, z, x > 0 ? Math.PI : -Math.PI / 2, piece, lawn);
+        } else nature(overview, z === 0 ? 'tree-oak-fall' : 'tree-fat-fall', [x, lawn, z], 0.69);
       }
     }
     car(overview, 'sports', RED, [0.12, ROAD_SURFACE_Y, 0.94]);
     car(overview, 'family', BLUE, [1.88, ROAD_SURFACE_Y, -0.76], Math.PI);
 
     const chase = specimen('low-chase', 'Low Chase Reference',
-      'A low static camera behind the paper car, looking along a building-lined road toward the sky horizon.',
+      'Dusk calibration: a low static camera behind the paper car, looking past generated façades toward the layered sunset horizon.',
       7.4, perspective(47, [0.04, 0.405, 1.48], [0, 0.475, -6]));
+    const chaseBuildings = ['building-shopfront', 'building-corner-house', 'building-cottage', 'building-rowhouse'] as const;
     for (let z = -9; z <= 2; z++) {
       tile(chase, z === -2 || z === -6 ? 'pavement-road-pedestrian' : 'pavement-road', 0, z);
       if (z > 0 || z < -7) continue;
@@ -558,7 +579,7 @@ export async function buildSpecimens(style: Style): Promise<LookDevSpecimen[]> {
         if ((z === -2 && side === -1) || (z === -5 && side === 1)) {
           nature(chase, 'tree-oak-fall', [side * 0.73, lawn, z], 0.64);
         } else {
-          building(chase, side * 0.86, z, -side * Math.PI / 2, (z + 10 + side) % 4, lawn);
+          generatedBuilding(chase, side, z, side * Math.PI / 2, chaseBuildings[(z + 9 + side) % 4]!, lawn);
         }
       }
     }
@@ -578,9 +599,9 @@ export async function buildSpecimens(style: Style): Promise<LookDevSpecimen[]> {
     gantryGlow.position.set(0, CURB_SURFACE_Y + 0.44, -4.42);
     gantryGlow.scale.set(0.42, 0.20, 1);
     chase.add(gantryGlow);
-    return specimens;
+    return { specimens, resourceRoots: resourceRoots() };
   } catch (error) {
-    disposeObject3DResources([...templates.values(), ...facades.values(), ...specimens.map(({ scene }) => scene)]);
+    disposeObject3DResources(resourceRoots());
     throw error;
   }
 }

@@ -60,6 +60,8 @@ function buildingAppearance(root: THREE.Object3D) {
     normals: mesh.geometry.getAttribute('normal').array,
     indices: mesh.geometry.index?.array,
     color: mesh.material.color.getHex(),
+    bake: mesh.material.map instanceof THREE.DataTexture ? mesh.material.map.image.data : null,
+    uvs: mesh.geometry.getAttribute('uv')?.array,
     celShader: mesh.material.customProgramCacheKey(),
   }));
 }
@@ -1505,12 +1507,14 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
       position: projectGridCellToViewport(stage!.getSnapshot(), coord),
     });
     const watchDisposal = (root: THREE.Object3D) => {
-      const surface = celSurfaces(root)[0]!;
-      const geometry = vi.fn();
-      const material = vi.fn();
-      surface.geometry.addEventListener('dispose', geometry);
-      surface.material.addEventListener('dispose', material);
-      return { geometry, material };
+      const wall = celSurfaces(root).find(({ name }) => name === 'building-walls')!;
+      const bake = wall.material.map!;
+      expect(bake).toBeInstanceOf(THREE.DataTexture);
+      const callbacks = { geometry: vi.fn(), material: vi.fn(), bake: vi.fn() };
+      wall.geometry.addEventListener('dispose', callbacks.geometry);
+      wall.material.addEventListener('dispose', callbacks.material);
+      bake.addEventListener('dispose', callbacks.bake);
+      return callbacks;
     };
 
     stage.setPlacementPreview(style, 0);
@@ -1529,6 +1533,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(getGhost()).toBe(firstGhost);
     expect(firstGhost.rotation.y).toBe(-Math.PI / 2);
     expect(firstDisposal.geometry).not.toHaveBeenCalled();
+    expect(firstDisposal.bake).not.toHaveBeenCalled();
 
     await hover(neighbor);
     const neighborGhost = getGhost()!;
@@ -1539,6 +1544,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(stage.element.dataset.previewGhostPos).toBe('1,0,0');
     expect(firstDisposal.geometry).toHaveBeenCalledTimes(1);
     expect(firstDisposal.material).toHaveBeenCalledTimes(1);
+    expect(firstDisposal.bake).toHaveBeenCalledOnce();
     const neighborDisposal = watchDisposal(neighborGhost);
 
     await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), neighbor) });
@@ -1551,15 +1557,18 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(buildingAppearance(firstPlaced)).toEqual(neighborAppearance);
     expect(neighborDisposal.geometry).toHaveBeenCalledTimes(1);
     expect(neighborDisposal.material).toHaveBeenCalledTimes(1);
+    expect(neighborDisposal.bake).toHaveBeenCalledOnce();
     expect(getGhost()).toBeUndefined();
 
+    const placedDisposal = watchDisposal(firstPlaced);
     await stage.updateCity({ ...placedCity, blocks: [{ ...placed, rotation: 180 }] });
     expect(getPlaced()).toBe(firstPlaced);
     expect(firstPlaced.rotation.y).toBe(-Math.PI);
-    const placedDisposal = watchDisposal(firstPlaced);
+    expect(placedDisposal.bake).not.toHaveBeenCalled();
     await stage.updateCity({ ...city, id: 'another-generated-preview-city' });
     expect(placedDisposal.geometry).toHaveBeenCalledTimes(1);
     expect(placedDisposal.material).toHaveBeenCalledTimes(1);
+    expect(placedDisposal.bake).toHaveBeenCalledOnce();
 
     await hover(neighbor);
     const anotherCityAppearance = buildingAppearance(getGhost()!);
@@ -1569,6 +1578,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(getGhost()).toBeUndefined();
     expect(modeDisposal.geometry).toHaveBeenCalledTimes(1);
     expect(modeDisposal.material).toHaveBeenCalledTimes(1);
+    expect(modeDisposal.bake).toHaveBeenCalledOnce();
 
     stage.setPlacementMode('piece');
     await hover(origin);
@@ -1579,6 +1589,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     stage.dispose();
     expect(teardownDisposal.geometry).toHaveBeenCalledTimes(1);
     expect(teardownDisposal.material).toHaveBeenCalledTimes(1);
+    expect(teardownDisposal.bake).toHaveBeenCalledOnce();
   });
 
   it('shows the rotated replacement ghost over an occupied generated building without changing roof picking', async () => {
@@ -1747,7 +1758,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
         expect(countNamed(building, 'graphic-creases')).toBeGreaterThanOrEqual(1);
       }
       const appearance = buildingAppearance(stageBuilding);
-      expect(appearance.length).toBeGreaterThan(0);
+      expect(appearance.some(({ bake }) => bake !== null)).toBe(true);
       expect(buildingAppearance(placedHouse)).toEqual(appearance);
     } finally {
       disposeObject3DResources([raceScene]);
