@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T06:50:15Z"
+  by: openai-codex/gpt-6.3-astra
+  at: "2026-12-18T09:01:32.340Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-18T06:51:51Z"
@@ -11,7 +11,7 @@ verified:
 
 ## Context
 
-Paper Cars 4 pairs city construction with open-city racing: players build miniature streets with intersections and shortcuts rather than a single fixed track corridor, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
+Paper Cars pairs city construction with open-city racing: players build miniature streets with intersections and shortcuts rather than a single fixed track corridor, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
 
 ## Blueprint
 
@@ -43,7 +43,9 @@ Feature: City builder
       When the launch menu is shown
       Then a live render of that starter layout is visible behind the menu with gentle camera motion
       And the launch menu uses dark translucent surfaces rather than cardboard or parchment styling
-      And it uses the Paper Cars 4 logo, display type for headings, and one primary UI accent harmonized with the Northern Dusk palette
+      And it shows the current package.json version alongside “Slicks & Stunts over three.js”
+      And the summary reads “Build open-grid streets and race across the tracks.”
+      And it uses the Paper Cars logo, display type for headings, and one primary UI accent harmonized with the Northern Dusk palette
       And it clearly distinguishes the three primary actions, stacked as 1 Player, 2 Player, and City Builder in that order
       And showing the launch menu does not write a city save
 

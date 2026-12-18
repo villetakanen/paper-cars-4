@@ -97,7 +97,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const header = element('header', 'mode2__header');
   const title = element('div', 'mode2__title');
   title.append(
-    element('p', 'mode2__eyebrow', `Paper Cars 4 · ${solo ? 'Time Trial' : 'Split-screen race'}`),
+    element('p', 'mode2__eyebrow', `Paper Cars · ${solo ? 'Time Trial' : 'Split-screen race'}`),
     element('h1', 'mode2__city', course.city.name),
   );
   const leave = element('button', 'mode2__leave', 'Leave race');
