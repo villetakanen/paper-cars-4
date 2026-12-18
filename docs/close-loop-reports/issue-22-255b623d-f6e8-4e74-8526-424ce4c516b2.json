@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "run_id": "255b623d-f6e8-4e74-8526-424ce4c516b2",
+  "recorded_at": "2026-12-16T14:46:36Z",
+  "loop": "Paper Cars 4 GitHub #22: specify, implement, and validate recoverable hard-cornering slides",
+  "worked": [
+    "I identified #22 as the next unimplemented task and obtained explicit human verification of the revised living spec before assigning implementation.",
+    "Independent review tightened the matched-input comparisons. A direct lateral-damping regression check distinguished progressive loss of grip from ordinary slip accumulating under fixed grip.",
+    "The browser worker reproduced and caught the same non-handbrake Sports Car slide in Time Trial and in both split-screen seats using real keyboard input. I inspected the split-screen screenshot and telemetry and independently reran typecheck, 126 headless tests, and all 9 targeted race browser tests.",
+    "I committed the verified spec, implementation, and regressions together in 00f49aa. The user subsequently reported that it works really well."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "The first approval draft carried forward a comparison to the previous driving tune and put a replay procedure in Blueprint. The user called out the history-like wording.",
+      "effect": "I had to revise and rereview the amendment before the user could verify it.",
+      "interpretation": "I treated preserving inherited phrasing as preserving intent. The durable intent belonged in Context, the constraints in Blueprint, and the matched maneuvers in Gherkin."
+    },
+    {
+      "area": "harness",
+      "observation": "The full browser suite lost its Vitest browser connection on the first attempt and exceeded the time limit on the serial retry. The targeted race suite and separate keyboard replay passed.",
+      "effect": "I could report targeted browser evidence but not a passing full browser suite.",
+      "interpretation": null
+    }
+  ]
+}

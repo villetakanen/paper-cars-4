@@ -1,13 +1,39 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:22:15Z"
-verified: []
+  by: google/gemini-4-neon
+  at: "2026-12-18T06:35:00Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-18T06:36:19Z"
 ---
 
 # Paper Cars 4
 
+## Context map
+
+```yaml
+vision.md: Long-term game direction, not current requirements.
+DESIGN.md: Living art direction, visual guardrails, and UI design-system guidance; not requirements.
+specs/:
+  city-builder/: City authoring and saved cities; race-markers/ owns marker rules shared with racing.
+  mode-2/: Time Trial and split-screen driving, race progression, and race presentation.
+docs/:
+  design-notes/: Design rationale, candidate treatments, and open questions; not requirements.
+  close-loop-reports/: Agent retrospectives for workflow improvement, not product decisions.
+proposals/: Earlier proposals and decisions; use living specs for current requirements.
+src/:
+  app.ts: Launch menu and City Builder-to-race handoff.
+  city/: Headless city data, placement and marker rules, starter layout, and saved-city library.
+  stage/: Three.js City Builder viewport and placement targeting; also houses shared piece and marker rendering.
+  mode2/: Race simulation and progression, separate from the race scene, camera, and browser UI.
+  render/: Scenery, lighting, and Three.js resource cleanup shared by Builder and racing.
+```
+
 ## Workflow & Coordination
+
+Use pnpm for dependency installs and project commands. Use `pnpm exec` for
+local binaries. This takes precedence over npm or npx examples in bundled
+skills.
 
 Work directly by default. Only when explicitly requested to use first-mate or
 conductor mode, follow [first-mate](.agents/skills/first-mate/SKILL.md); mere
@@ -38,23 +64,42 @@ to revise.
 - Use OKF v0.3 `generated` and `verified` frontmatter on maintained Markdown,
   with `verified: []` until a human reviews the text.
 
+## Factory
+
+First mates and agents seeking subagents: prefer [Assemble](factory.yaml)
+for delegated builds. Use a Pi project worker for a single specialist task.
+Delegation alone does not authorize a factory run. Propose Assemble first
+unless the user explicitly requests factory execution. All approval and
+spec checks above still apply before dispatch.
+
+From the checkout root, `fab-run plan` previews the workflow. Only when
+requested, use `fab-run run --task "<task>" --scope "<path>"` with the
+narrowest checkout-relative scope. This starts the whole workflow, not
+the similarly named Pi worker or saved blueprint.
+
+Assemble plans and implements subtasks sequentially, reviews each, then
+checks integration and critiques the result against the original request.
+Findings return to implementation (three build visits total). Factory
+workers must never dispatch recursively, commit, push, deploy or approve.
+Final acceptance belongs to the human.
+
 ## Pi Project Workers
 
 When delegation is authorized, dispatch workers in `.pi/agents/` through Pi's
 `subagent` tool with `agentScope: "project"`. All project workers use the
-`google-ai-ultra` provider:
+`openai-codex` provider:
 
-- `developer` (`google-ai-ultra/gemini-4-carbon:medium`): bounded implementation, fixes, tests, and investigation.
-- `ux-design-neon` (`google-ai-ultra/gemini-4-neon:medium`): visual, UX, layout, hierarchy, and interface copy.
-- `reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): independent read-only implementation review.
-- `architect` (`google-ai-ultra/gemini-4-carbon:high`): adversarial pre-implementation review of specs, designs, and plans.
-- `scout` (`google-ai-ultra/gemini-3.5-flash-lite:low`): fast read-only codebase reconnaissance.
-- `spec-writer` (`google-ai-ultra/gemini-4-neon:medium`): living-spec authoring and revision using `write-spec`.
-- `spec-reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): independent read-only living-spec review using `spec-review`.
-- `assemble` (`google-ai-ultra/gemini-3.5-flash-lite:low`): per-task assembly runner invoking the local `assemble_task` extension (max 3 dev ↔ review rounds in an isolated clean worktree).
-- `assemble-developer` (`google-ai-ultra/gemini-4-hydrogen:low`): lightweight bounded task implementer for the inner assembly loop.
-- `assemble-reviewer` (`google-ai-ultra/gemini-4-carbon:medium`): robust independent read-only task reviewer returning a strict JSON verdict.
-- `critic` (`google-ai-ultra/gemini-4-carbon:high`): single high-thinking adversarial critic verifying an entire integrated multi-step assembly batch against `./specs`.
+- `developer` (`openai-codex/gpt-6.2-sol:medium`): bounded implementation, fixes, tests, and investigation.
+- `ux-design-neon` (`openai-codex/gpt-6.2-sol:medium`): visual, UX, layout, hierarchy, and interface copy.
+- `reviewer` (`openai-codex/gpt-6.2-sol:medium`): independent read-only implementation review.
+- `architect` (`openai-codex/gpt-6.2-astra:high`): adversarial pre-implementation review of specs, designs, and plans.
+- `scout` (`openai-codex/gpt-6-luna:low`): fast read-only codebase reconnaissance.
+- `spec-writer` (`openai-codex/gpt-6.2-sol:medium`): living-spec authoring and revision using `write-spec`.
+- `spec-reviewer` (`openai-codex/gpt-6.2-sol:medium`): independent read-only living-spec review using `spec-review`.
+- `assemble` (`openai-codex/gpt-6-luna:low`): per-task assembly runner invoking the local `assemble_task` extension (max 3 dev ↔ review rounds in an isolated clean worktree).
+- `assemble-developer` (`openai-codex/gpt-6.1-terra:low`): lightweight bounded task implementer for the inner assembly loop.
+- `assemble-reviewer` (`openai-codex/gpt-6.2-sol:medium`): robust independent read-only task reviewer returning a strict JSON verdict.
+- `critic` (`openai-codex/gpt-6.2-astra:high`): single high-thinking adversarial critic verifying an entire integrated multi-step assembly batch against `./specs`.
 
 ## Blueprints
 

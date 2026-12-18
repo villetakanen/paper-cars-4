@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "run_id": "fafadd70-78b6-4cd8-b49d-bb55d203ebda",
+  "recorded_at": "2026-12-18T06:28:19Z",
+  "loop": "Paper Cars 4 GitHub #27: Spec-flow, implementation, and verification in first-mate mode",
+  "worked": [
+    "The human resolved four concrete product questions one at a time; the revised six-spec patch was independently reviewed and approved before application.",
+    "Independent implementation review reproduced two real regressions: erasing the last road support could leave an older marker that made the library unreadable, and clicking a gantry beam could erase the road beneath it. Focused regressions then passed.",
+    "Typecheck, production build, and all 294 headless tests passed, including full starter laps in solo and split-screen. I drove the starter in both modes in local Chromium and inspected the resulting screenshots. The three click timeouts in the 67-of-70 browser run passed on focused retry."
+  ],
+  "issues": [
+    {
+      "area": "project",
+      "observation": "The upstream assembled roundabout measured 3 by 3. Uniform scaling to the required 1.5 by 1.5 broke ordinary road joins. We checked the actual geometry only after the spec review rounds.",
+      "effect": "The roundabout needed a separate adaptation and proof of its rotated joins during implementation. That work competed with integration that depended on the footprint contract.",
+      "interpretation": "Proposed practice, not a workflow change: before the next Spec-flow with an unmeasured asset or a shared geometry assumption, time-box one local spike to about an hour. Use the actual asset and prove one rotated join, one rejected overlap, and one legal fit in empty space. Return the measurements, a tiny reproducible case, and any trade-off for human decision. Stop at the time box; do not merge probe code or turn the spike into a second spec."
+    },
+    {
+      "area": "project",
+      "observation": "The placement, pointer, save, marker, and racing paths assumed one piece per cell. Overhangs and road-plus-gantry placements invalidated that assumption. Expanding the catalog also exposed tests that hard-coded the inventory or forced every marker onto every road.",
+      "effect": "Workers had to coordinate interface changes and distinguish real defects from stale fixtures across several layers.",
+      "interpretation": "A thin vertical slice would likely reduce the coordination cost: first place, rotate, reload, and drive one representative piece, then fan out the catalog and presentation work once the shared interfaces are stable."
+    },
+    {
+      "area": "harness",
+      "observation": "Two parallel subagent batches returned aborted with partial edits still present. The conversation does not establish why they stopped.",
+      "effect": "On resumption I had to reconstruct what was on disk, which workers had finished, and which checks remained.",
+      "interpretation": "A short per-task checkpoint with owned paths, completed checks, and the next command could make an interrupted run resumable. The cause of the aborts is unknown."
+    },
+    {
+      "area": "harness",
+      "observation": "Broad headless and browser runs were repeated during integration. The final broad browser run had three click timeouts that passed on focused retry. Tests ran locally; GitHub and upstream Kenney assets were sources, not external test services.",
+      "effect": "Repeated runs duplicated some coverage, and the timeouts took extra triage without reproducing a product failure on retry.",
+      "interpretation": "Use focused checks per work item and one broad run on a stable integrated tree. Keep independent review and targeted browser regressions, which did find actual defects. The cause of the click timeouts was not established."
+    }
+  ]
+}

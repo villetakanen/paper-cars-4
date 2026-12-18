@@ -1,0 +1,38 @@
+{
+  "schema_version": 2,
+  "run_id": "07a3185f-38e2-4244-9996-08464f421191",
+  "recorded_at": "2026-12-16T07:44:57Z",
+  "loop": "First-mate delivery of GitHub issue #17: Time Trial, papercraft car selection, and arcade collision and drift.",
+  "worked": [
+    "Drafting and reviewing the Mode 2 spec before implementation exposed city selection, record lifetime, collision boundary, and scoring decisions. The human approved explicit defaults and verified the spec.",
+    "Giving parallel workers shared interfaces and separate file ownership produced an integrated change without requiring a new dependency.",
+    "An independent review found a reproducible two-car collision stall and two return-flow edge cases. Follow-up workers fixed them and added regressions.",
+    "The production build and all 130 tests passed together. A separate Chromium replay exercised solo drift, split-screen entry, and return to menu; I inspected the screenshots."
+  ],
+  "issues": [
+    {
+      "area": "harness",
+      "observation": "Three parallel workers returned terminated: read ECONNRESET, but their assigned edits were present in the worktree.",
+      "effect": "I had to inspect the integrated state rather than relying on completion reports.",
+      "interpretation": null
+    },
+    {
+      "area": "harness",
+      "observation": "Initial foreground browser checks timed out without test results; later logged runs completed.",
+      "effect": "Verification was delayed, and I switched to a logged run so progress and the final exit code could be checked separately.",
+      "interpretation": null
+    },
+    {
+      "area": "project",
+      "observation": "The initial collision solver could roll back both cars when just one car was pinched. Review also found Enter repeat could reopen the garage and a deleted city could reappear as an editable snapshot.",
+      "effect": "These required a second implementation pass and permanent regressions before the full suite was run.",
+      "interpretation": null
+    },
+    {
+      "area": "context",
+      "observation": "I initially used a replay action and final assertion form that the installed runner rejected, then targeted the visual card rather than the radio covering it.",
+      "effect": "The visual replay needed retries before it captured both racing modes successfully.",
+      "interpretation": "I relied in part on an example that did not match the installed runner and did not initially account for the garage control’s pointer target."
+    }
+  ]
+}

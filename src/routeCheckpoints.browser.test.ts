@@ -10,13 +10,13 @@ import {
 } from './city/index.js';
 import { projectWorldPointToViewport } from './stage/index.js';
 
-test('authors numbered checkpoints on saved roads and reopens them in placement order', async () => {
+test('reopens checkpoints in placement order and updates readiness when the only pit road is erased', { timeout: 35_000 }, async () => {
   localStorage.removeItem(CITY_LIBRARY_STORAGE_KEY);
   const library = openCityLibrary(localStorage);
   const draftId = 'course-draft';
   const draftName = 'Course Draft';
   const start = { x: 0, z: -2 };
-  const pit = { x: 0, z: 1 };
+  const pit = { x: -1, z: -2 };
   const first = { x: 0, z: 0 };
   const second = { x: 0, z: -1 };
   library.create(draftId, draftName);
@@ -32,12 +32,14 @@ test('authors numbered checkpoints on saved roads and reopens them in placement 
   const stage = page.getByTestId('city-stage');
   const summary = page.getByTestId('city-summary-badge');
   const enter = async () => {
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await app.getStage()!.waitForReady();
   };
   const openDraft = async () => {
-    await page.getByLabelText('Saved cities').selectOptions(draftName);
+    await page.getByRole('button', { name: 'Saved cities', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Saved cities' }).getByRole('button', { name: draftName, exact: true }).click();
     await expect.element(stage).toHaveAttribute('data-city-id', draftId);
+    await expect.element(stage).toHaveAttribute('data-stage-busy', 'false');
   };
   const renderedMarkers = () => app.getStage()!.getSnapshot().markers.map(({ marker }) => marker);
   const expected = listCityMarkers({
@@ -72,6 +74,15 @@ test('authors numbered checkpoints on saved roads and reopens them in placement 
     expect(badges.map((badge) => [badge.textContent, badge.getAttribute('data-grid-z')]))
       .toEqual([['1', '0'], ['2', '-1']]);
     await expect.element(summary).toHaveAttribute('data-readiness', 'race-ready');
+
+    // Erasing the only pit road saves the block and marker change together and updates the chrome.
+    await page.getByTestId('erase-tool-button').click();
+    const position = projectWorldPointToViewport(app.getStage()!.getSnapshot(), { ...pit, y: ROAD_SURFACE_Y });
+    await page.getByTestId('city-stage-canvas').click({ position });
+    await expect.element(summary).toHaveAttribute('data-readiness', 'draft');
+    const updated = openCityLibrary(localStorage).get(draftId)!;
+    expect(updated.blocks).toHaveLength(before.length - 1);
+    expect(updated.markers).toEqual({ startFinish: start, repairSlots: [], routeCheckpoints: [first, second] });
   } finally {
     app.dispose();
     root.remove();

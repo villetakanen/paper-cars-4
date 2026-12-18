@@ -3,22 +3,28 @@ import {
   CITY_LIBRARY_FORMAT_VERSION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
+  DEFAULT_BLOCK_ROTATION,
   STARTER_CITY_ID,
   createStarterCity,
   getRoadBlockPiece,
   hasMarkerPrerequisites,
   openCityLibrary,
   validateCityMarkerPrerequisites,
+  type BlockRotation,
   type CityDefinition,
   type CityLibrary,
   type CityLibraryStorage,
-  type DrivableRoadBlockPieceId,
   type GridCoord,
+  type PlacedRoadBlock,
+  type RoadBlockPieceId,
 } from './city/index.js';
-import type { Mode2Handle } from './mode2/mountMode2.js';
+import type { Mode2Handle, Mode2Options } from './mode2/mountMode2.js';
 import {
   createRoadPiecesToolbar,
+  isEraseTool,
   isMarkerTool,
+  isPieceTool,
+  isThumbnailInView,
   MARKER_TOOL_LABELS,
   type PlacementTool,
   type RoadPiecesToolbarHandle,
@@ -28,9 +34,12 @@ import {
   type CityStageHandle,
   type MountCityStageOptions,
 } from './stage/index.js';
+import type { CityStageBlockEdit } from './stage/cityStage.js';
+import { createShellThumbnailRenderer, mountStarterBackdrop } from './stage/shellPreviews.js';
 
 export type AppView = 'entry' | 'city-builder' | 'race';
 type RaceOrigin = Exclude<AppView, 'race'>;
+type RaceMode = NonNullable<Mode2Options['mode']>;
 
 export interface MountAppOptions extends MountCityStageOptions {
   /**
@@ -47,7 +56,7 @@ export interface AppController {
   getView(): AppView;
   getStage(): CityStageHandle | null;
   getActiveCity(): CityDefinition | null;
-  getSelectedPieceId(): DrivableRoadBlockPieceId | null;
+  getSelectedPieceId(): RoadBlockPieceId | null;
   openCityBuilder(): CityStageHandle;
   dispose(): void;
 }
@@ -55,7 +64,33 @@ export interface AppController {
 let mountInstanceCounter = 0;
 
 function toolLabel(tool: PlacementTool): string {
+  if (isEraseTool(tool)) {
+    return 'Erase';
+  }
   return isMarkerTool(tool) ? MARKER_TOOL_LABELS[tool] : getRoadBlockPiece(tool)?.label ?? tool;
+}
+
+function nextBlockRotation(rotation: BlockRotation): BlockRotation {
+  return ((rotation + 90) % 360) as BlockRotation;
+}
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  ) {
+    return true;
+  }
+  return target.isContentEditable || target.closest('[contenteditable="true"]') !== null;
+}
+
+function guardRepeatedActivation(event: KeyboardEvent): void {
+  // Focus can return to a launch button before the key that left the race is released.
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 }
 
 function createBrowserLocalStorageAdapter(): CityLibraryStorage {
@@ -140,8 +175,8 @@ function sameCoordList(a: readonly GridCoord[], b: readonly GridCoord[]): boolea
   return true;
 }
 
-function areCityDefinitionsEqual(a: CityDefinition, b: CityDefinition): boolean {
-  if (a.id !== b.id || a.name !== b.name || a.cellSize !== b.cellSize) {
+function areCityLayoutsEqual(a: CityDefinition, b: CityDefinition): boolean {
+  if (a.id !== b.id || a.cellSize !== b.cellSize) {
     return false;
   }
   if (a.blocks.length !== b.blocks.length) {
@@ -166,7 +201,18 @@ function areCityDefinitionsEqual(a: CityDefinition, b: CityDefinition): boolean 
   );
 }
 
+function areCityDefinitionsEqual(a: CityDefinition, b: CityDefinition): boolean {
+  return a.name === b.name && areCityLayoutsEqual(a, b);
+}
+
 type StageUpdateFailureMode = 'placement' | 'create' | 'switch';
+
+function createShellLogo(tag: 'h1' | 'p'): HTMLElement {
+  const logo = document.createElement(tag);
+  logo.className = 'shell-logo';
+  logo.textContent = 'Paper Cars 4';
+  return logo;
+}
 
 export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppController {
   mountInstanceCounter += 1;
@@ -189,58 +235,91 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   appEl.dataset.view = 'entry';
 
   const entryEl = document.createElement('main');
-  entryEl.className = 'entry-screen';
+  entryEl.className = 'entry-screen shell-screen';
   entryEl.dataset.testid = 'entry-screen';
 
+  const backdropEl = document.createElement('div');
+  backdropEl.className = 'entry-backdrop';
+  backdropEl.setAttribute('aria-hidden', 'true');
+  backdropEl.inert = true;
+
   const cardEl = document.createElement('div');
-  cardEl.className = 'entry-card';
+  cardEl.className = 'entry-card shell-panel';
+  cardEl.dataset.testid = 'entry-card';
 
   const eyebrowEl = document.createElement('p');
   eyebrowEl.className = 'entry-card__eyebrow';
-  eyebrowEl.textContent = 'Tabletop Arcade Preview';
+  eyebrowEl.textContent = 'Miniature City Arcade';
 
-  const titleEl = document.createElement('h1');
-  titleEl.className = 'entry-card__title';
-  titleEl.textContent = 'Paper Cars 4';
+  const titleEl = createShellLogo('h1');
+  titleEl.classList.add('entry-card__title', 'shell-heading');
 
   const summaryEl = document.createElement('p');
   summaryEl.className = 'entry-card__summary';
   summaryEl.textContent =
-    'Race the starter city in two-player split-screen, or open City Builder to create and race your own course.';
+    'Build open-grid miniature streets and race across checkpoints by any route.';
+
+  const onePlayerButtonEl = document.createElement('button');
+  onePlayerButtonEl.type = 'button';
+  onePlayerButtonEl.className = 'entry-card__button shell-action';
+  onePlayerButtonEl.dataset.testid = 'launch-1-player';
+  onePlayerButtonEl.textContent = '1 Player';
+
+  const twoPlayerButtonEl = document.createElement('button');
+  twoPlayerButtonEl.type = 'button';
+  twoPlayerButtonEl.className = 'entry-card__button entry-card__button--accent shell-action shell-action--primary';
+  twoPlayerButtonEl.dataset.testid = 'launch-2-player';
+  twoPlayerButtonEl.textContent = '2 Player';
 
   const openButtonEl = document.createElement('button');
   openButtonEl.type = 'button';
-  openButtonEl.className = 'entry-card__button entry-card__button--secondary';
+  openButtonEl.className = 'entry-card__button shell-action';
   openButtonEl.dataset.testid = 'open-city-builder';
-  openButtonEl.textContent = 'Open City Builder';
-
-  const raceStarterButtonEl = document.createElement('button');
-  raceStarterButtonEl.type = 'button';
-  raceStarterButtonEl.className = 'entry-card__button';
-  raceStarterButtonEl.textContent = 'Race starter city';
+  openButtonEl.textContent = 'City Builder';
 
   const entryActionsEl = document.createElement('div');
   entryActionsEl.className = 'entry-card__actions';
-  entryActionsEl.append(raceStarterButtonEl, openButtonEl);
+  entryActionsEl.dataset.testid = 'entry-actions';
+  entryActionsEl.append(onePlayerButtonEl, twoPlayerButtonEl, openButtonEl);
+
   const entryAlertEl = document.createElement('p');
   entryAlertEl.className = 'entry-card__alert';
+  entryAlertEl.dataset.testid = 'entry-alert';
   entryAlertEl.setAttribute('role', 'alert');
   entryAlertEl.hidden = true;
+
   cardEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryAlertEl);
-  entryEl.append(cardEl);
+  entryEl.append(backdropEl, cardEl);
   appEl.append(entryEl);
   root.replaceChildren(appEl);
+
+  function hideEntryAlert(): void {
+    entryAlertEl.hidden = true;
+    entryAlertEl.textContent = '';
+  }
 
   let currentView: AppView = 'entry';
   let library: CityLibrary | null = null;
   let activeCity: CityDefinition | null = null;
-  let selectedTool: PlacementTool | null = null;
+  let lastOpenedCityId = STARTER_CITY_ID;
 
-  function syncStageTool(handle = stageHandle): void {
-    const mode = library === null || selectedTool === null
-      ? null
-      : isMarkerTool(selectedTool) ? 'marker' : 'road';
-    handle?.setPlacementMode(mode);
+  function setOpenedCity(city: CityDefinition): void {
+    activeCity = city;
+    lastOpenedCityId = city.id;
+  }
+
+  let selectedTool: PlacementTool | null = null;
+  let selectedRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
+
+  function syncStageTool(handle: CityStageHandle | null = stageHandle): void {
+    if (!handle) return;
+    const editable = !raceStarting && library !== null && !stageRecovering && !stageUpdateFailed && handle.getState() !== 'error';
+    handle.setEraseEnabled(editable);
+    const tool = editable ? selectedTool : null;
+    const piece = tool !== null && isPieceTool(tool) ? tool : null;
+    if (tool !== null && isMarkerTool(tool)) handle.setMarkerPlacementType(tool);
+    handle.setPlacementMode(tool === null ? null : piece !== null ? 'piece' : isEraseTool(tool) ? 'erase' : 'marker');
+    handle.setPlacementPreview(piece, selectedRotation);
   }
   let stageHandle: CityStageHandle | null = null;
   let mode2Handle: Mode2Handle | null = null;
@@ -248,9 +327,43 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   let stageUpdateFailed = false;
   let stageRecovering = false;
   let cityEpoch = 0;
+  let raceStarting = false;
   let disposed = false;
 
   const builderCleanupListeners: Array<() => void> = [];
+  let backdrop: ReturnType<typeof mountStarterBackdrop> | undefined;
+  let backdropCity: CityDefinition | undefined;
+
+  function stopEntryBackdrop(): void {
+    backdrop?.dispose();
+    backdrop = undefined;
+    backdropCity = undefined;
+    backdropEl.replaceChildren();
+  }
+
+  function refreshEntryBackdrop(): void {
+    try {
+      const city = openCityLibrary(storage).get(STARTER_CITY_ID);
+      if (city && backdropCity && areCityLayoutsEqual(city, backdropCity)) return;
+      stopEntryBackdrop();
+      if (city) {
+        backdrop = mountStarterBackdrop(backdropEl, city, options.assetBaseUrl);
+        backdropCity = city;
+      }
+    } catch {
+      // Decorative only; menus and their own storage errors must still work without it.
+      stopEntryBackdrop();
+    }
+  }
+
+  function onEntryStorage(event: StorageEvent): void {
+    if (!disposed && currentView === 'entry' && (event.key === null || event.key === CITY_LIBRARY_STORAGE_KEY)
+      && (event.storageArea === null || event.storageArea === window.localStorage)) {
+      refreshEntryBackdrop();
+    }
+  }
+  if (usesWindowLocalStorage) window.addEventListener('storage', onEntryStorage);
+  refreshEntryBackdrop();
 
   function openCityBuilder(returnCity?: CityDefinition): CityStageHandle {
     if (stageHandle) {
@@ -258,17 +371,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
 
     let initialStorageError: string | null = null;
+    let missingReturnCity = false;
     try {
       library = openCityLibrary(storage);
       const savedCities = library.list();
-      activeCity = savedCities.find((city) => city.id === (returnCity?.id ?? STARTER_CITY_ID))
-        ?? savedCities.find((city) => city.id === STARTER_CITY_ID) ?? savedCities[0] ?? createStarterCity();
+      const reopenedCity = returnCity && savedCities.find((city) => city.id === returnCity.id);
+      missingReturnCity = returnCity !== undefined && reopenedCity === undefined;
+      setOpenedCity(
+        reopenedCity ?? savedCities.find((city) => city.id === STARTER_CITY_ID)
+          ?? savedCities[0] ?? createStarterCity(),
+      );
     } catch (cause) {
       library = null;
-      activeCity = returnCity ?? createStarterCity();
+      setOpenedCity(returnCity ?? createStarterCity());
       initialStorageError = formatErrorMessage(cause);
     }
 
+    hideEntryAlert();
+    stopEntryBackdrop();
     currentView = 'city-builder';
     appEl.dataset.view = 'city-builder';
 
@@ -276,7 +396,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     builderViewEl.className = 'city-builder-view';
     builderViewEl.dataset.testid = 'city-builder-view';
 
-    // 1. Header + Local Saved Cities Library Bar
+    // Compact controls overlay the Stage; secondary actions live in separate panels.
     const headerEl = document.createElement('header');
     headerEl.className = 'city-builder-header';
 
@@ -293,6 +413,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     const cityTitleEl = document.createElement('h1');
     cityTitleEl.className = 'city-builder-header__city';
     cityTitleEl.dataset.testid = 'city-name';
+    cityTitleEl.tabIndex = -1;
 
     const summaryBadgeEl = document.createElement('span');
     summaryBadgeEl.className = 'city-builder-header__badge';
@@ -305,22 +426,51 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     libraryControlsEl.className = 'city-library-controls';
     libraryControlsEl.dataset.testid = 'city-library-controls';
 
-    // Saved cities <select>
-    const savedCitiesFieldEl = document.createElement('div');
-    savedCitiesFieldEl.className = 'city-library-field';
+    function makeOverlay(className: string, title: string) {
+      const panel = document.createElement('section');
+      panel.id = `${className}-${instanceId}`;
+      panel.className = `${className} shell-panel`;
+      panel.dataset.testid = className;
+      panel.hidden = true;
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+      const heading = document.createElement('h2');
+      heading.id = `${panel.id}-title`;
+      heading.className = 'shell-heading';
+      heading.textContent = title;
+      heading.tabIndex = -1;
+      panel.setAttribute('aria-labelledby', heading.id);
+      panel.append(heading);
+      return { panel, heading };
+    }
 
-    const savedSelectId = `saved-cities-select-${instanceId}`;
-    const savedCitiesLabelEl = document.createElement('label');
-    savedCitiesLabelEl.className = 'city-library-field__label';
-    savedCitiesLabelEl.htmlFor = savedSelectId;
-    savedCitiesLabelEl.textContent = 'Saved cities';
+    const savedSheet = makeOverlay('saved-city-sheet', 'Saved cities');
+    const savedCitiesListEl = document.createElement('ul');
+    savedCitiesListEl.className = 'saved-city-sheet__list';
+    const sheetErrorEl = document.createElement('p');
+    sheetErrorEl.className = 'city-builder-alert';
+    sheetErrorEl.setAttribute('role', 'alert');
+    sheetErrorEl.hidden = true;
+    const raceChooser = makeOverlay('race-mode-chooser', 'Choose race mode');
 
-    const savedCitiesSelectEl = document.createElement('select');
-    savedCitiesSelectEl.id = savedSelectId;
-    savedCitiesSelectEl.className = 'city-library-select';
-    savedCitiesSelectEl.dataset.testid = 'saved-cities-select';
+    function makeButton(text: string, className: string): HTMLButtonElement {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      button.textContent = text;
+      return button;
+    }
 
-    savedCitiesFieldEl.append(savedCitiesLabelEl, savedCitiesSelectEl);
+    const savedCitiesButtonEl = makeButton('Saved cities', 'city-create-button');
+    savedCitiesButtonEl.dataset.testid = 'open-saved-cities';
+    const closeSheetButtonEl = makeButton('Close', 'city-builder-action-button');
+    const soloModeButtonEl = makeButton('Time Trial', 'entry-card__button shell-action');
+    const splitModeButtonEl = makeButton('Split-screen', 'entry-card__button shell-action');
+    const cancelModeButtonEl = makeButton('Cancel', 'entry-card__button shell-action');
+    const modeActionsEl = document.createElement('div');
+    modeActionsEl.className = 'entry-card__actions race-mode-chooser__actions';
+    modeActionsEl.append(soloModeButtonEl, splitModeButtonEl, cancelModeButtonEl);
+    raceChooser.panel.append(modeActionsEl);
 
     // New city creation <form>
     const createCityFormEl = document.createElement('form');
@@ -355,25 +505,32 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     newCityInputRowEl.append(newCityInputEl, createCityButtonEl);
     createCityFormEl.append(newCityLabelEl, newCityInputRowEl);
 
-    const raceCityButtonEl = document.createElement('button');
-    raceCityButtonEl.type = 'button';
-    raceCityButtonEl.className = 'city-create-button city-race-button';
-    raceCityButtonEl.textContent = 'Race this city';
-    const onRaceCityClick = (): void => {
-      if (activeCity === null) return;
-      clearAppError();
-      void startRace('city-builder', activeCity.id, raceCityButtonEl, showAppError);
-    };
-    raceCityButtonEl.addEventListener('click', onRaceCityClick);
-    builderCleanupListeners.push(() => raceCityButtonEl.removeEventListener('click', onRaceCityClick));
+    savedSheet.panel.append(savedCitiesListEl, createCityFormEl, sheetErrorEl, closeSheetButtonEl);
 
-    libraryControlsEl.append(savedCitiesFieldEl, createCityFormEl, raceCityButtonEl);
+    const raceCityButtonEl = makeButton('Race', 'city-create-button city-race-button');
+    raceCityButtonEl.dataset.testid = 'race-city';
+    const backButtonEl = makeButton('Back to menu', 'city-create-button city-menu-button');
+    for (const [button, overlay] of [[savedCitiesButtonEl, savedSheet], [raceCityButtonEl, raceChooser]] as const) {
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.setAttribute('aria-controls', overlay.panel.id);
+      button.setAttribute('aria-expanded', 'false');
+    }
+
+    const navigationEl = document.createElement('div');
+    navigationEl.className = 'city-builder-navigation';
+    navigationEl.append(raceCityButtonEl, savedCitiesButtonEl, backButtonEl);
+    libraryControlsEl.append(navigationEl);
     headerEl.append(identityEl, libraryControlsEl);
 
-    // 2. Road Pieces Toolbar + Status / Error Feedback Bar
-    const workbenchEl = document.createElement('section');
+    // Overlay tray and feedback.
+    const workspaceEl = document.createElement('div');
+    workspaceEl.className = 'city-builder-workspace';
+    workspaceEl.dataset.testid = 'city-builder-workspace';
+
+    const workbenchEl = document.createElement('aside');
     workbenchEl.className = 'city-builder-workbench';
-    workbenchEl.setAttribute('aria-label', 'City editing workbench');
+    workbenchEl.dataset.testid = 'city-builder-side-sheet';
+    workbenchEl.setAttribute('aria-label', 'City editing tray');
 
     const feedbackBarEl = document.createElement('div');
     feedbackBarEl.className = 'city-builder-feedback';
@@ -411,18 +568,143 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     recoveryActionsEl.append(retryStorageButtonEl, retryStageButtonEl);
     feedbackBarEl.append(statusTextEl, errorAlertEl, recoveryActionsEl);
 
+    let overlay: typeof savedSheet | null = null;
+    let chooserCityId: string | null = null;
+    let sheetCities: readonly CityDefinition[] | null = null;
+    let sheetRevision = 0;
+    let thumbnailRenderer: ReturnType<typeof createShellThumbnailRenderer> | undefined;
+    let previewsDisposed = false;
+
+    function getThumbnailRenderer() {
+      return thumbnailRenderer ??= createShellThumbnailRenderer(options.assetBaseUrl);
+    }
+
+    builderCleanupListeners.push(() => {
+      previewsDisposed = true;
+      thumbnailRenderer?.dispose();
+    });
+
+    function syncWorkspaceInteraction(): void {
+      workspaceEl.inert = overlay !== null || raceStarting;
+    }
+
+    function syncRaceHandoff(): void {
+      syncWorkspaceInteraction();
+      syncStageTool();
+    }
+
+    function openOverlay(next: typeof savedSheet, opener: HTMLButtonElement): void {
+      overlay = next;
+      next.panel.hidden = false;
+      opener.setAttribute('aria-expanded', 'true');
+      headerEl.inert = true;
+      syncWorkspaceInteraction();
+      next.heading.focus();
+    }
+
+    function closeOverlay(): void {
+      if (!overlay) return;
+      const opener = overlay === savedSheet ? savedCitiesButtonEl : raceCityButtonEl;
+      overlay.panel.hidden = true;
+      overlay = null;
+      chooserCityId = null;
+      sheetRevision += 1;
+      sheetCities = null;
+      savedCitiesListEl.replaceChildren();
+      sheetErrorEl.hidden = true;
+      headerEl.inert = false;
+      syncWorkspaceInteraction();
+      opener.setAttribute('aria-expanded', 'false');
+      opener.focus();
+    }
+
+    function renderCitySheet(cities: readonly CityDefinition[]): void {
+      if (overlay !== savedSheet) return;
+      const previous = sheetCities;
+      if (previous?.length === cities.length && cities.every((city, i) => areCityDefinitionsEqual(city, previous[i]!))) {
+        for (const button of savedCitiesListEl.querySelectorAll<HTMLButtonElement>('button[data-city-id]')) {
+          button.setAttribute('aria-current', String(button.dataset.cityId === activeCity?.id));
+        }
+        return;
+      }
+      const focusedCity = savedCitiesListEl.contains(document.activeElement)
+        ? (document.activeElement as HTMLButtonElement).dataset.cityId
+        : undefined;
+      sheetCities = cities;
+      const revision = ++sheetRevision;
+      let focusTarget: HTMLButtonElement | undefined;
+      savedCitiesListEl.replaceChildren(...cities.map((city, index) => {
+        const item = document.createElement('li');
+        const button = makeButton('', 'saved-city-sheet__item');
+        button.dataset.cityId = city.id;
+        button.setAttribute('aria-label', city.name);
+        button.setAttribute('aria-current', String(city.id === activeCity?.id));
+        if (focusedCity === city.id) focusTarget = button;
+        const preview = document.createElement('span');
+        preview.className = 'saved-city-sheet__preview';
+        const empty = city.blocks.length === 0;
+        preview.dataset.state = empty ? 'empty' : 'loading';
+        preview.textContent = empty ? 'Empty city' : 'Loading preview…';
+        if (empty) {
+          preview.id = `${savedSheet.panel.id}-empty-${index}`;
+          button.setAttribute('aria-describedby', preview.id);
+        } else {
+          preview.setAttribute('aria-hidden', 'true');
+        }
+        const label = document.createElement('span');
+        label.textContent = city.name;
+        button.append(preview, label);
+        item.append(button);
+        if (!empty) {
+          const isCurrent = () => !previewsDisposed && overlay === savedSheet && revision === sheetRevision;
+          void getThumbnailRenderer().city(city, isCurrent, () => isThumbnailInView(preview, savedSheet.panel))
+            .then((src) => {
+              if (!src || !isCurrent()) return;
+              const image = document.createElement('img');
+              image.alt = '';
+              image.src = src;
+              preview.dataset.state = 'ready';
+              preview.replaceChildren(image);
+            }, () => {
+              if (!isCurrent()) return;
+              preview.dataset.state = 'unavailable';
+              preview.textContent = 'Preview unavailable';
+            });
+        }
+        return item;
+      }));
+      if (cities.length === 0) {
+        const empty = document.createElement('li');
+        empty.textContent = library ? 'No saved cities' : 'Storage unavailable';
+        savedCitiesListEl.append(empty);
+      }
+      if (focusedCity !== undefined) (focusTarget ?? savedSheet.heading).focus();
+    }
+
+    function bindClick(button: HTMLButtonElement, handler: () => void): void {
+      button.addEventListener('click', handler);
+      button.addEventListener('keydown', guardRepeatedActivation);
+      builderCleanupListeners.push(
+        () => button.removeEventListener('click', handler),
+        () => button.removeEventListener('keydown', guardRepeatedActivation),
+      );
+    }
+
     function setStatus(message: string): void {
       statusTextEl.textContent = message;
     }
 
     function showAppError(message: string): void {
-      errorAlertEl.textContent = message;
-      errorAlertEl.hidden = false;
+      const alert = overlay === savedSheet ? sheetErrorEl : errorAlertEl;
+      alert.textContent = message;
+      alert.hidden = false;
     }
 
     function clearAppError(): void {
       errorAlertEl.textContent = '';
       errorAlertEl.hidden = true;
+      sheetErrorEl.textContent = '';
+      sheetErrorEl.hidden = true;
     }
 
     function isStageFailed(): boolean {
@@ -449,10 +731,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         return `Stage rendering failed for "${cityName}" · Use Retry stage to reload the 3D view.`;
       }
       if (selectedTool !== null) {
-        const target = isMarkerTool(selectedTool) ? 'an unmarked road tile' : 'an open grid cell';
-        return `Selected ${toolLabel(selectedTool)} · Click ${target} to place and auto-save.`;
+        if (isEraseTool(selectedTool)) {
+          return 'Erase tool active · Click a placed block to remove and auto-save (or right-click anytime).';
+        }
+        if (isMarkerTool(selectedTool)) {
+          return `Selected ${toolLabel(selectedTool)} · Click an unmarked road tile to place and auto-save.`;
+        }
+        const action = selectedTool === 'overhead-lights' ? 'place' : 'place or replace';
+        return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click a grid cell to ${action} and auto-save. Press R to rotate.`;
       }
-      return `Inspecting "${cityName}" · Select a road piece or race marker to edit the city.`;
+      return `Inspecting "${cityName}" · Select a piece, marker, or Erase in the palette (right-click any block to erase).`;
     }
 
     function transitionToStorageUnavailable(cause: unknown): void {
@@ -460,7 +748,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       selectedTool = null;
       toolbarHandle?.setSelectedTool(null);
       toolbarHandle?.setDisabled(true);
-      stageHandle?.setPlacementEnabled(false);
+      syncStageTool();
       syncHeaderAndLibraryControls();
       syncRecoveryButtons();
       const detail = formatErrorMessage(cause);
@@ -478,11 +766,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         summaryBadgeEl.textContent = 'Storage unavailable · Read-only';
         summaryBadgeEl.dataset.readiness = 'unavailable';
 
-        const placeholderOption = document.createElement('option');
-        placeholderOption.value = '';
-        placeholderOption.textContent = 'Storage unavailable';
-        savedCitiesSelectEl.replaceChildren(placeholderOption);
-        savedCitiesSelectEl.disabled = true;
+        renderCitySheet([]);
         newCityInputEl.disabled = true;
         createCityButtonEl.disabled = true;
         toolbarHandle?.setSelectedTool(null);
@@ -491,10 +775,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         return false;
       }
 
-      let cities: readonly CityDefinition[];
-      if (knownCities !== undefined) {
-        cities = knownCities;
-      } else {
+      let cities = knownCities;
+      if (cities === undefined) {
         try {
           cities = library.list();
         } catch (cause) {
@@ -509,41 +791,65 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         : `Draft layout · ${formatBlockCount(city.blocks.length)}`;
       summaryBadgeEl.dataset.readiness = raceReady ? 'race-ready' : 'draft';
 
-      const optionEls = cities.map((entry) => {
-        const opt = document.createElement('option');
-        opt.value = entry.id;
-        opt.textContent = entry.name;
-        return opt;
-      });
-      savedCitiesSelectEl.replaceChildren(...optionEls);
-      savedCitiesSelectEl.value = city.id;
-      savedCitiesSelectEl.disabled = false;
+      renderCitySheet(cities);
       newCityInputEl.disabled = false;
       createCityButtonEl.disabled = false;
       toolbarHandle?.setDisabled(isStageUnavailableForPlacement());
       return true;
     }
 
+    function rotateSelectedPiece(): void {
+      if (disposed || overlay || raceStarting || library === null || isStageUnavailableForPlacement()) {
+        return;
+      }
+      selectedRotation = nextBlockRotation(selectedRotation);
+      toolbarHandle?.setRotation(selectedRotation);
+      clearAppError();
+      syncStageTool();
+      if (selectedTool !== null && isPieceTool(selectedTool)) {
+        setStatus(
+          `Rotated ${toolLabel(selectedTool)} to ${selectedRotation}° · Click a grid cell to ${selectedTool === 'overhead-lights' ? 'place' : 'place or replace'}.`,
+        );
+      } else {
+        setStatus(`Placement rotation set to ${selectedRotation}°.`);
+      }
+    }
+
     toolbarHandle = createRoadPiecesToolbar({
       idSuffix: instanceId,
+      initialRotation: selectedRotation,
+      renderThumbnail: (pieceId, isVisible) => getThumbnailRenderer().piece(pieceId, isVisible),
       onSelectTool: (nextTool) => {
-        if (disposed || library === null || isStageUnavailableForPlacement()) return;
+        if (disposed || overlay || raceStarting || library === null || isStageUnavailableForPlacement()) return;
         selectedTool = nextTool;
         clearAppError();
         syncStageTool();
         setStatus(buildDefaultStatusForCurrentState());
       },
+      onRotate: rotateSelectedPiece,
+      onFocusStage: () => getFocusableStage()?.focus(),
     });
 
-    workbenchEl.append(toolbarHandle.element, feedbackBarEl);
+    workbenchEl.append(feedbackBarEl, toolbarHandle.element);
 
     // 3. 3D Stage Host
     const stageHostEl = document.createElement('div');
     stageHostEl.className = 'city-builder-stage-host';
     stageHostEl.dataset.testid = 'city-stage-host';
 
-    builderViewEl.append(headerEl, workbenchEl, stageHostEl);
+    workspaceEl.append(stageHostEl, workbenchEl);
+    builderViewEl.append(headerEl, workspaceEl, savedSheet.panel, raceChooser.panel);
     appEl.replaceChildren(builderViewEl);
+
+    function getFocusableStage(): HTMLElement | null {
+      return stageHandle?.getState() === 'ready' && !stageHostEl.hidden
+        ? stageHandle.element
+        : null;
+    }
+
+    function syncStageFocusAction(): void {
+      toolbarHandle?.setStageFocusAvailable(getFocusableStage() !== null);
+    }
 
     function transitionToStageUpdateFailure(
       targetHandle: CityStageHandle,
@@ -554,8 +860,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const detail = formatErrorMessage(cause);
       stageUpdateFailed = true;
       stageRecovering = false;
-      targetHandle.setPlacementEnabled(false);
+      syncStageTool(targetHandle);
       stageHostEl.hidden = true;
+      syncStageFocusAction();
       syncHeaderAndLibraryControls();
       syncRecoveryButtons();
 
@@ -583,11 +890,117 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       );
     }
 
-    function handleStageTargetCell(coord: GridCoord, sourceStage: CityStageHandle): void {
-      if (disposed || sourceStage !== stageHandle || isStageUnavailableForPlacement()) {
+    function handleStageEraseCell(coord: PlacedRoadBlock, sourceStage: CityStageHandle): void {
+      if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement()) {
+        return;
+      }
+      if (library === null || activeCity === null) {
+        return;
+      }
+
+      const targetCityId = activeCity.id;
+      const targetCityName = activeCity.name;
+      clearAppError();
+
+      let updatedCity: CityDefinition | undefined;
+      try {
+        updatedCity = library.eraseBlock(targetCityId, coord);
+      } catch (cause) {
+        const detail = formatErrorMessage(cause);
+        const storageReadable = syncHeaderAndLibraryControls();
+        if (!storageReadable) {
+          return;
+        }
+        showAppError(
+          `Could not auto-save removal at (${coord.x}, ${coord.z}) in "${targetCityName}": ${detail}`,
+        );
+        setStatus(`Save failed for "${targetCityName}" — removal was not applied.`);
+        return;
+      }
+
+      if (updatedCity === undefined) {
+        let latestCities: readonly CityDefinition[];
+        try {
+          latestCities = library.list();
+        } catch (cause) {
+          transitionToStorageUnavailable(cause);
+          return;
+        }
+        const latestCity = latestCities.find((entry) => entry.id === targetCityId);
+        if (!latestCity) {
+          const fallbackCity =
+            latestCities.find((entry) => entry.id === STARTER_CITY_ID) ??
+            latestCities[0] ??
+            createStarterCity();
+          activateCity(
+            fallbackCity,
+            `Opened "${fallbackCity.name}" because "${targetCityName}" is no longer in saved cities.`,
+          );
+          return;
+        }
+        if (!areCityDefinitionsEqual(activeCity, latestCity)) {
+          activeCity = latestCity;
+          syncHeaderAndLibraryControls(latestCities);
+          if (stageHandle && stageHandle.getState() === 'ready') {
+            const syncEpoch = ++cityEpoch;
+            const currentHandle = stageHandle;
+            void currentHandle.updateCity(latestCity).catch((cause: unknown) => {
+              if (disposed || syncEpoch !== cityEpoch || currentHandle !== stageHandle) {
+                return;
+              }
+              transitionToStageUpdateFailure(currentHandle, latestCity, cause, 'switch');
+            });
+          }
+        }
+        setStatus(`No placed block to erase at (${coord.x}, ${coord.z}).`);
+        return;
+      }
+
+      activeCity = updatedCity;
+      syncHeaderAndLibraryControls();
+      setStatus(
+        `Auto-saved removal at (${coord.x}, ${coord.z}) in "${updatedCity.name}" · Updating city stage…`,
+      );
+
+      const requestEpoch = ++cityEpoch;
+      const currentHandle = stageHandle;
+      if (!currentHandle) {
+        return;
+      }
+
+      void currentHandle.updateCity(updatedCity).then(
+        () => {
+          if (
+            disposed ||
+            requestEpoch !== cityEpoch ||
+            currentHandle !== stageHandle ||
+            isStageUnavailableForPlacement()
+          ) {
+            return;
+          }
+          setStatus(
+            `Erased block at (${coord.x}, ${coord.z}) · Auto-saved to "${updatedCity.name}".`,
+          );
+        },
+        (cause: unknown) => {
+          if (disposed || requestEpoch !== cityEpoch || currentHandle !== stageHandle) {
+            return;
+          }
+          transitionToStageUpdateFailure(currentHandle, updatedCity, cause, 'placement');
+        },
+      );
+    }
+
+    function handleStageTargetCell(coord: GridCoord, sourceStage: CityStageHandle, edit?: CityStageBlockEdit): void {
+      if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement()) {
         return;
       }
       if (library === null || activeCity === null || selectedTool === null) return;
+
+      if (isEraseTool(selectedTool)) {
+        if (edit?.kind === 'erase') handleStageEraseCell(edit.target, sourceStage);
+        return;
+      }
 
       const tool = selectedTool;
       const targetCityId = activeCity.id;
@@ -598,9 +1011,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       let updatedCity: CityDefinition | undefined;
       try {
-        updatedCity = isMarkerTool(tool)
-          ? library.placeMarker(targetCityId, tool, coord)
-          : library.placeRoadBlock(targetCityId, tool, coord);
+        if (isMarkerTool(tool)) {
+          updatedCity = library.placeMarker(targetCityId, tool, coord);
+        } else {
+          if (edit?.kind !== 'place' || edit.plan.candidate.pieceId !== tool) return;
+          const { candidate, target } = edit.plan;
+          updatedCity = library.placeBlock(targetCityId, candidate.pieceId, candidate, candidate.rotation, target ?? null);
+        }
       } catch (cause) {
         const detail = formatErrorMessage(cause);
         const storageReadable = syncHeaderAndLibraryControls();
@@ -648,7 +1065,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
             });
           }
         }
-        const target = isMarkerTool(tool) ? 'an unmarked road tile' : 'an open grid cell';
+        const target = isMarkerTool(tool) ? 'an unmarked road tile' : 'a grid cell';
         setStatus(`Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose ${target}.`);
         return;
       }
@@ -656,7 +1073,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       activeCity = updatedCity;
       syncHeaderAndLibraryControls();
       setStatus(
-        `Auto-saved ${pieceLabel} at (${coord.x}, ${coord.z}) to "${updatedCity.name}" · Updating tabletop stage…`,
+        `Auto-saved ${pieceLabel} at (${coord.x}, ${coord.z}) to "${updatedCity.name}" · Updating city stage…`,
       );
 
       const requestEpoch = ++cityEpoch;
@@ -711,19 +1128,30 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
 
       let mountedHandle: CityStageHandle | null = null;
-      const handle = mountCityStage(stageHostEl, activeCity!, {
+      const stageOptions: MountCityStageOptions = {
+        eraseEnabled: false,
         assetBaseUrl: options.assetBaseUrl,
         preserveDrawingBuffer: options.preserveDrawingBuffer,
-        onTargetCell: (coord) => {
+        onTargetCell: (coord, edit) => {
+          if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
+            return;
+          }
+          handleStageTargetCell(coord, mountedHandle, edit);
+          if (edit) options.onTargetCell?.(coord, edit);
+          else options.onTargetCell?.(coord);
+        },
+        onEraseCell: (_coord, target) => {
           if (disposed || mountedHandle === null || mountedHandle !== stageHandle) {
             return;
           }
-          handleStageTargetCell(coord, mountedHandle);
-          options.onTargetCell?.(coord);
+          handleStageEraseCell(target, mountedHandle);
         },
-      });
+      };
+      const handle = mountCityStage(stageHostEl, activeCity!, stageOptions);
+      handle.element.tabIndex = -1;
       mountedHandle = handle;
       stageHandle = handle;
+      syncStageFocusAction();
 
       if (!stageRecovering) syncStageTool(handle);
 
@@ -734,8 +1162,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           return;
         }
         stageRecovering = false;
+        syncStageFocusAction();
         if (snapshot.state === 'error') {
-          handle.setPlacementEnabled(false);
+          syncStageTool(handle);
           syncHeaderAndLibraryControls();
           syncRecoveryButtons();
           setStatus(
@@ -747,9 +1176,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         syncHeaderAndLibraryControls();
         syncRecoveryButtons();
         syncStageTool(handle);
-        if (library !== null) {
-          clearAppError();
-        }
         if (request.readyStatus !== undefined) {
           setStatus(request.readyStatus);
         } else if (wasFailedOrRecovering) {
@@ -775,13 +1201,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         stageHandle.getState() !== 'ready' ||
         wasStageUnavailable;
 
-      activeCity = nextCity;
+      setOpenedCity(nextCity);
       clearAppError();
       syncHeaderAndLibraryControls();
 
       if (shouldRemount) {
         mountStageForActiveCity({
-          loadingStatus: `Loading "${nextCity.name}" on tabletop stage…`,
+          loadingStatus: `Loading "${nextCity.name}" on city stage…`,
           readyStatus: announcement,
           recovering: wasStageUnavailable,
         });
@@ -792,6 +1218,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const currentHandle = stageHandle!;
       const failureMode = activateOptions.failureMode ?? 'switch';
       stageHostEl.hidden = false;
+      syncStageFocusAction();
       syncStageTool(currentHandle);
       setStatus(`Opening "${nextCity.name}"…`);
 
@@ -816,12 +1243,50 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       );
     }
 
-    // Event wiring: Saved cities <select>
-    const onSavedCityChange = (): void => {
-      if (disposed || library === null) {
+    bindClick(savedCitiesButtonEl, () => {
+      if (disposed || raceStarting || overlay) return;
+      openOverlay(savedSheet, savedCitiesButtonEl);
+      if (library === null) showAppError('Saved cities are unavailable. Close the sheet to retry loading storage.');
+      syncHeaderAndLibraryControls();
+    });
+    bindClick(closeSheetButtonEl, closeOverlay);
+    bindClick(raceCityButtonEl, () => {
+      if (disposed || raceStarting || overlay || activeCity === null) return;
+      clearAppError();
+      try {
+        readRaceCity(activeCity.id);
+      } catch (cause) {
+        showAppError(`Cannot start race: ${formatErrorMessage(cause)}`);
         return;
       }
-      const chosenId = savedCitiesSelectEl.value;
+      chooserCityId = activeCity.id;
+      openOverlay(raceChooser, raceCityButtonEl);
+    });
+    const launchFromBuilder = (mode: RaceMode): void => {
+      if (disposed || raceStarting || overlay !== raceChooser || chooserCityId === null) return;
+      const cityId = chooserCityId;
+      closeOverlay();
+      if (activeCity?.id !== cityId) {
+        showAppError('Cannot start race: The requested city is no longer open.');
+        return;
+      }
+      void startRace('city-builder', cityId, mode, raceCityButtonEl,
+        [raceCityButtonEl, savedCitiesButtonEl, backButtonEl], showAppError, syncRaceHandoff);
+    };
+    bindClick(soloModeButtonEl, () => launchFromBuilder('time-trial'));
+    bindClick(splitModeButtonEl, () => launchFromBuilder('split-screen'));
+    bindClick(cancelModeButtonEl, closeOverlay);
+    bindClick(backButtonEl, () => {
+      if (disposed || raceStarting || overlay || currentView !== 'city-builder') return;
+      teardownBuilder();
+      showEntry(openButtonEl);
+    });
+
+    const onSavedCityClick = (event: MouseEvent): void => {
+      if (disposed || library === null || overlay !== savedSheet || raceStarting) return;
+      const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button[data-city-id]') : null;
+      const chosenId = button?.dataset.cityId;
+      if (!chosenId) return;
       let chosenCity: CityDefinition | undefined;
       try {
         chosenCity = library.get(chosenId);
@@ -838,20 +1303,23 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         selectedTool !== null
           ? `Ready to place ${toolLabel(selectedTool)}.`
           : 'Select a piece in Road pieces to edit streets.';
+      closeOverlay();
       activateCity(
         chosenCity,
         `Opened "${chosenCity.name}" (${formatBlockCount(chosenCity.blocks.length)}) · ${pieceNote}`,
       );
     };
-    savedCitiesSelectEl.addEventListener('change', onSavedCityChange);
-    builderCleanupListeners.push(() =>
-      savedCitiesSelectEl.removeEventListener('change', onSavedCityChange),
+    savedCitiesListEl.addEventListener('click', onSavedCityClick);
+    savedCitiesListEl.addEventListener('keydown', guardRepeatedActivation);
+    builderCleanupListeners.push(
+      () => savedCitiesListEl.removeEventListener('click', onSavedCityClick),
+      () => savedCitiesListEl.removeEventListener('keydown', guardRepeatedActivation),
     );
 
     // Event wiring: Create city <form>
     const onCreateCitySubmit = (event: SubmitEvent): void => {
       event.preventDefault();
-      if (disposed) {
+      if (disposed || overlay !== savedSheet || raceStarting) {
         return;
       }
       if (library === null) {
@@ -899,10 +1367,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
 
       newCityInputEl.value = '';
+      closeOverlay();
       const pieceNote =
-        selectedTool !== null && !isMarkerTool(selectedTool)
-          ? `Click an open grid cell to place ${toolLabel(selectedTool)}.`
-          : 'Select a piece in Road pieces to place your first road.';
+        selectedTool !== null && isPieceTool(selectedTool)
+          ? `Click a grid cell to place ${toolLabel(selectedTool)} (${selectedRotation}°).`
+          : 'Select a piece in the palette to place your first road.';
       activateCity(createdCity, `Created and opened "${createdCity.name}" · ${pieceNote}`, {
         failureMode: 'create',
       });
@@ -914,7 +1383,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     // Event wiring: Retry loading saved cities from storage
     const onRetryStorageClick = (): void => {
-      if (disposed || currentView !== 'city-builder') {
+      if (disposed || raceStarting || overlay || currentView !== 'city-builder') {
         return;
       }
       try {
@@ -945,7 +1414,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     // Event wiring: Retry failed 3D stage render
     const onRetryStageClick = (): void => {
-      if (disposed || currentView !== 'city-builder' || activeCity === null) {
+      if (disposed || raceStarting || overlay || currentView !== 'city-builder' || activeCity === null) {
         return;
       }
       if (library !== null) {
@@ -955,10 +1424,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
             activeCity = canonical;
           } else {
             const cities = library.list();
-            activeCity =
-              cities.find((entry) => entry.id === STARTER_CITY_ID) ??
-              cities[0] ??
-              createStarterCity();
+            setOpenedCity(
+              cities.find((entry) => entry.id === STARTER_CITY_ID) ?? cities[0] ?? createStarterCity(),
+            );
           }
         } catch (cause) {
           transitionToStorageUnavailable(cause);
@@ -967,7 +1435,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         clearAppError();
       }
       mountStageForActiveCity({
-        loadingStatus: `Retrying 3D tabletop stage for "${activeCity.name}"…`,
+        loadingStatus: `Retrying 3D city stage for "${activeCity.name}"…`,
         recovering: true,
       });
     };
@@ -976,28 +1444,53 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       retryStageButtonEl.removeEventListener('click', onRetryStageClick),
     );
 
-    // Escape deselects the active placement tool when not typing in a form control.
+    // Keyboard shortcuts outside editable controls: Escape deselects, R rotates 90° clockwise.
     const onBuilderKeyDown = (event: KeyboardEvent): void => {
+      if (disposed || currentView !== 'city-builder' || (event.key === 'Escape' && event.repeat)) return;
+      if (overlay) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          closeOverlay();
+        } else if (event.key === 'Tab') {
+          const controls = overlay.panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          const focused = document.activeElement;
+          if (focused === (event.shiftKey ? first : last) || (!overlay.panel.contains(focused)) ||
+            (event.shiftKey && focused === overlay.heading)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          }
+        }
+        return;
+      }
+      if (raceStarting || isStageUnavailableForPlacement() || isEditableEventTarget(event.target)) {
+        return;
+      }
+      if (event.key === 'Escape') {
+        if (selectedTool === null) {
+          return;
+        }
+        selectedTool = null;
+        toolbarHandle?.setSelectedTool(null);
+        syncStageTool();
+        setStatus(buildDefaultStatusForCurrentState());
+        return;
+      }
       if (
-        disposed ||
-        event.key !== 'Escape' ||
-        selectedTool === null ||
-        isStageUnavailableForPlacement()
+        (event.key === 'r' || event.key === 'R') &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        library !== null
       ) {
-        return;
+        event.preventDefault();
+        rotateSelectedPiece();
       }
-      const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
-        return;
-      }
-      selectedTool = null;
-      toolbarHandle?.setSelectedTool(null);
-      syncStageTool();
-      setStatus(buildDefaultStatusForCurrentState());
     };
-    builderViewEl.addEventListener('keydown', onBuilderKeyDown);
+    window.addEventListener('keydown', onBuilderKeyDown);
     builderCleanupListeners.push(() =>
-      builderViewEl.removeEventListener('keydown', onBuilderKeyDown),
+      window.removeEventListener('keydown', onBuilderKeyDown),
     );
 
     // Event wiring: Cross-tab browser `storage` reconciliation for real window.localStorage
@@ -1044,7 +1537,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           switchedTargetCity ||
           !areCityDefinitionsEqual(activeCity, targetCity);
 
-        activeCity = targetCity;
+        setOpenedCity(targetCity);
         syncHeaderAndLibraryControls(cities);
         syncRecoveryButtons();
 
@@ -1115,10 +1608,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       showAppError(
         `Could not load saved cities from browser storage: ${initialStorageError} Existing saved data was not modified.`,
       );
+    } else if (missingReturnCity && returnCity) {
+      showAppError(`“${returnCity.name}” is no longer available in saved cities. Opened “${activeCity!.name}” instead.`);
     }
     setStatus(buildDefaultStatusForCurrentState());
 
-    return mountStageForActiveCity();
+    const handle = mountStageForActiveCity();
+    (returnCity && !missingReturnCity ? raceCityButtonEl : cityTitleEl).focus();
+    return handle;
   }
 
   function teardownBuilder(): void {
@@ -1134,6 +1631,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     stageRecovering = false;
     stageUpdateFailed = false;
     selectedTool = null;
+    selectedRotation = DEFAULT_BLOCK_ROTATION;
+    activeCity = null;
+    library = null;
+  }
+
+  function showEntry(focusButton: HTMLButtonElement): void {
+    hideEntryAlert();
+    currentView = 'entry';
+    appEl.dataset.view = 'entry';
+    appEl.replaceChildren(entryEl);
+    refreshEntryBackdrop();
+    focusButton.focus();
   }
 
   function readRaceCity(id: string): CityDefinition {
@@ -1149,60 +1658,91 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   async function startRace(
     origin: RaceOrigin,
     cityId: string,
+    mode: RaceMode,
     button: HTMLButtonElement,
+    launchControls: readonly HTMLButtonElement[],
     reportError: (message: string) => void,
+    syncOriginInteraction?: () => void,
   ): Promise<void> {
-    if (disposed || currentView !== origin || button.disabled) return;
-    button.disabled = true;
+    if (disposed || currentView !== origin || raceStarting) return;
+    raceStarting = true;
+    const hadFocus = document.activeElement === button;
+    for (const control of launchControls) control.disabled = true;
     try {
+      syncOriginInteraction?.();
       readRaceCity(cityId);
       const { mountMode2 } = await import('./mode2/mountMode2.js');
-      if (disposed || currentView !== origin || (origin === 'city-builder' && activeCity?.id !== cityId)) return;
+      if (disposed || currentView !== origin) return;
+      if (origin === 'city-builder' && activeCity?.id !== cityId) {
+        throw new Error('The requested city is no longer open.');
+      }
       // Resolve the current saved snapshot again after loading Mode 2 instead of racing a stale draft.
       const city = readRaceCity(cityId);
       mode2Handle = mountMode2(appEl, city, {
         assetBaseUrl: options.assetBaseUrl,
+        mode,
+        storage: mode === 'time-trial' ? storage : undefined,
         onLeave: () => {
           mode2Handle = null;
           if (disposed) return;
           if (origin === 'city-builder') {
             openCityBuilder(city);
           } else {
-            currentView = 'entry';
-            appEl.dataset.view = 'entry';
-            appEl.replaceChildren(entryEl);
-            raceStarterButtonEl.focus();
+            showEntry(button);
           }
         },
       });
+      // Mode 2 owns the garage markup; apply the shared shell styling at the handoff.
+      const garage = appEl.querySelector('.mode2__garage');
+      garage?.classList.add('shell-screen', 'shell-panel');
+      garage?.querySelector('.mode2__garage-intro')?.prepend(createShellLogo('p'));
+      garage?.querySelector('h2')?.classList.add('shell-heading');
+      garage?.querySelector('.mode2__start')?.classList.add('shell-action', 'shell-action--primary');
+      appEl.querySelector('.mode2__leave')?.classList.add('shell-action');
       if (origin === 'city-builder') teardownBuilder();
+      else stopEntryBackdrop();
       currentView = 'race';
       appEl.dataset.view = 'race';
     } catch (cause) {
       if (!disposed && currentView === origin) reportError(`Cannot start race: ${formatErrorMessage(cause)}`);
     } finally {
-      button.disabled = false;
+      raceStarting = false;
+      for (const control of launchControls) control.disabled = false;
+      if (!disposed && currentView === origin) {
+        syncOriginInteraction?.();
+        if (hadFocus && document.activeElement === document.body) button.focus();
+      }
     }
   }
 
-  const onOpenClick = (): void => {
-    if (!disposed && currentView === 'entry') openCityBuilder();
-  };
-  const onRaceStarterClick = (): void => {
-    entryAlertEl.hidden = true;
-    void startRace('entry', STARTER_CITY_ID, raceStarterButtonEl, (message) => {
+  const entryButtons = [onePlayerButtonEl, twoPlayerButtonEl, openButtonEl];
+  function launchFromEntry(mode: RaceMode, cityId: string, button: HTMLButtonElement): void {
+    if (disposed || currentView !== 'entry' || raceStarting) return;
+    hideEntryAlert();
+    void startRace('entry', cityId, mode, button, entryButtons, (message) => {
       entryAlertEl.textContent = message;
       entryAlertEl.hidden = false;
     });
+  }
+  const onOnePlayerClick = (): void => launchFromEntry('time-trial', lastOpenedCityId, onePlayerButtonEl);
+  const onTwoPlayerClick = (): void => launchFromEntry('split-screen', STARTER_CITY_ID, twoPlayerButtonEl);
+  const onOpenClick = (): void => {
+    if (!disposed && !raceStarting && currentView === 'entry') openCityBuilder();
   };
+  onePlayerButtonEl.addEventListener('click', onOnePlayerClick);
+  twoPlayerButtonEl.addEventListener('click', onTwoPlayerClick);
   openButtonEl.addEventListener('click', onOpenClick);
-  raceStarterButtonEl.addEventListener('click', onRaceStarterClick);
+  for (const button of entryButtons) button.addEventListener('keydown', guardRepeatedActivation);
 
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    onePlayerButtonEl.removeEventListener('click', onOnePlayerClick);
+    twoPlayerButtonEl.removeEventListener('click', onTwoPlayerClick);
     openButtonEl.removeEventListener('click', onOpenClick);
-    raceStarterButtonEl.removeEventListener('click', onRaceStarterClick);
+    for (const button of entryButtons) button.removeEventListener('keydown', guardRepeatedActivation);
+    if (usesWindowLocalStorage) window.removeEventListener('storage', onEntryStorage);
+    stopEntryBackdrop();
     teardownBuilder();
     mode2Handle?.dispose();
     mode2Handle = null;
@@ -1219,8 +1759,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     getActiveCity(): CityDefinition | null {
       return activeCity;
     },
-    getSelectedPieceId(): DrivableRoadBlockPieceId | null {
-      return selectedTool !== null && !isMarkerTool(selectedTool) ? selectedTool : null;
+    getSelectedPieceId(): RoadBlockPieceId | null {
+      return selectedTool !== null && isPieceTool(selectedTool) ? selectedTool : null;
     },
     openCityBuilder,
     dispose,

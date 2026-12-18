@@ -1,0 +1,233 @@
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { cdp, page } from 'vitest/browser';
+
+const live = 'Live · 9 specimens · Draft preset';
+let importShimId: string;
+
+beforeAll(async () => {
+  // Vitest wraps imports on its Vite server, but standalone iframe documents have no mock runner.
+  const session = cdp();
+  await session.send('Page.enable');
+  const { identifier } = await session.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: 'globalThis.__vitest_browser_runner__ ??= { wrapDynamicImport: (load, specifier) => load(specifier) };',
+  });
+  importShimId = identifier;
+});
+
+afterAll(async () => {
+  const session = cdp();
+  if (importShimId) await session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: importShimId });
+  await session.send('Page.disable');
+});
+
+function openLookDev() {
+  const iframe = document.createElement('iframe');
+  iframe.title = 'Look-Dev smoke test';
+  iframe.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
+  iframe.src = '/lookdev.html';
+  document.body.append(iframe);
+  return iframe;
+}
+
+function pageStatus(iframe: HTMLIFrameElement) {
+  return iframe.contentDocument?.querySelector('#lookdev-status');
+}
+
+function setInput(input: HTMLInputElement | HTMLSelectElement, value: string, event = 'input') {
+  input.value = value;
+  input.dispatchEvent(new Event(event, { bubbles: true }));
+}
+
+function pixel(canvas: HTMLCanvasElement, x: number, y: number) {
+  const { data } = canvas.getContext('2d')!.getImageData(
+    Math.floor(x * canvas.width), Math.floor(y * canvas.height), 1, 1);
+  return { red: data[0]!, green: data[1]!, blue: data[2]! };
+}
+
+function assertHeroFillAndShadow(hero: HTMLCanvasElement) {
+  // Interior red body panels, away from ink, glass and the background, in both panes.
+  for (const [x, y] of [[0.17, 0.57], [0.84, 0.48]] as const) {
+    const { red, green, blue } = pixel(hero, x, y);
+    expect(red - Math.max(green, blue)).toBeGreaterThan(55);
+  }
+  // In the side view the shadow projects past the right bumper onto bare ground.
+  // Most of the lit-to-shadow jump must happen within three CSS pixels.
+  const row = 0.58;
+  const shadow = pixel(hero, 0.94, row).green;
+  const light = pixel(hero, 0.99, row).green;
+  expect(light - shadow).toBeGreaterThan(20);
+  const step = 3 / hero.getBoundingClientRect().width;
+  let steepest = 0;
+  for (let x = Math.floor(hero.width * 0.94); x < hero.width * 0.98; x++) {
+    const u = x / hero.width;
+    steepest = Math.max(steepest, pixel(hero, u + step, row).green - pixel(hero, u, row).green);
+  }
+  expect(steepest).toBeGreaterThan((light - shadow) * 0.8);
+}
+
+function sampleColors(canvas: HTMLCanvasElement): number {
+  const sample = document.createElement('canvas');
+  sample.width = 32;
+  sample.height = 18;
+  const context = sample.getContext('2d')!;
+  context.drawImage(canvas, 0, 0, sample.width, sample.height);
+  const { data } = context.getImageData(0, 0, sample.width, sample.height);
+  const colors = new Set<number>();
+  for (let i = 0; i < data.length; i += 4) {
+    colors.add(((data[i]! >> 4) << 8) | ((data[i + 1]! >> 4) << 4) | (data[i + 2]! >> 4));
+  }
+  return colors.size;
+}
+
+it('loads the dev page, paints each specimen on scroll and tunes a resettable draft', async () => {
+  const iframe = openLookDev();
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    const canvases = [...doc.querySelectorAll<HTMLCanvasElement>('.tile-frame canvas')];
+    expect(canvases).toHaveLength(9);
+    for (const canvas of canvases) {
+      canvas.scrollIntoView({ block: 'center' });
+      await expect.poll(() => sampleColors(canvas), { timeout: 3_000 }).toBeGreaterThan(5);
+      expect(canvas.width).toBe(Math.round(canvas.getBoundingClientRect().width * iframe.contentWindow!.devicePixelRatio));
+    }
+
+    const hero = doc.querySelector<HTMLCanvasElement>('[data-specimen="hero-car"] canvas')!;
+    assertHeroFillAndShadow(hero);
+    hero.scrollIntoView({ block: 'center' });
+    const sun = doc.querySelector<HTMLInputElement>('#preset-sunElevation')!;
+    const reset = doc.querySelector<HTMLButtonElement>('#reset-preset')!;
+    // Raising the sun shortens the cast shadow: the same ground point becomes lit.
+    setInput(sun, '80');
+    await expect.poll(() => Math.abs(pixel(hero, 0.94, 0.58).green - pixel(hero, 0.99, 0.58).green))
+      .toBeLessThan(3);
+    reset.click();
+    await expect.poll(() => pixel(hero, 0.99, 0.58).green - pixel(hero, 0.94, 0.58).green)
+      .toBeGreaterThan(20);
+    const heroBefore = hero.toDataURL();
+    const presetJson = doc.querySelector<HTMLTextAreaElement>('#preset-json')!;
+    const original = presetJson.value;
+    const slider = doc.querySelector<HTMLInputElement>('#preset-heroWidth')!;
+    setInput(slider, '4.9');
+    expect(JSON.parse(presetJson.value).heroWidth).toBe(4.9);
+    await expect.poll(() => hero.toDataURL(), { timeout: 3_000 }).not.toBe(heroBefore);
+    expect(presetJson.readOnly).toBe(true);
+    reset.click();
+    expect(presetJson.value).toBe(original);
+
+    const notes = doc.querySelector<HTMLTextAreaElement>('#asset-notes')!.value;
+    expect(notes).toContain('official Kenney Road Block Kit 2.0: APPROVED');
+    expect(notes).toContain('Broadleaf (tree.glb), pine (tree-pine.glb), gray rock cluster (rocks-grey.glb)');
+    expect(notes).toContain('CC0 1.0');
+    expect(notes).toContain('APPROVED — Gate 0 asset disposition');
+
+    const toggles = doc.querySelectorAll<HTMLInputElement>('.speed-toggle input');
+    expect(toggles).toHaveLength(1);
+    expect(doc.querySelectorAll('.speed-lines[data-active]')).toHaveLength(0);
+    toggles[0]!.click();
+    expect(doc.querySelector('[data-specimen]:last-child .speed-lines[data-active]')).not.toBeNull();
+  } finally {
+    iframe.remove();
+  }
+}, 35_000);
+
+it('replaces Live with a diagnostic when a newly compiled specimen shader fails', async () => {
+  const iframe = openLookDev();
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    const win = iframe.contentWindow as Window & typeof globalThis;
+    const gl = win.WebGL2RenderingContext.prototype;
+    const shaderSource = gl.shaderSource;
+    const marker = 'LOOKDEV_TEST_INVALID_CEL_SHADER';
+    const sourceSpy = vi.spyOn(gl, 'shaderSource').mockImplementation(function (this: WebGL2RenderingContext, shader, source) {
+      // Leave the sky and shadow pass intact; break only Look-Dev's geometry fill.
+      shaderSource.call(this, shader, source.includes('uniform vec2 uCelBands;') ? `${source}\n#error ${marker}\n` : source);
+    });
+    const diagnostic = vi.spyOn(win.console, 'error').mockImplementation(() => {});
+    try {
+      const road = doc.querySelector<HTMLCanvasElement>('[data-specimen="single-road"] canvas')!;
+      const lastGoodFrame = road.toDataURL();
+      // Changing tone mapping compiles another fill program after the page was already Live.
+      setInput(doc.querySelector<HTMLSelectElement>('#preset-toneMapping')!, 'neutral', 'change');
+      await expect.poll(() => pageStatus(iframe)?.textContent).toBe(
+        'Look-Dev shader failed. See the browser console for details. Reload to try again.');
+      expect(pageStatus(iframe)?.hasAttribute('data-error')).toBe(true);
+      expect(doc.querySelector<HTMLFieldSetElement>('#preset-controls')!.disabled).toBe(true);
+      expect(doc.querySelector('#lookdev-tiles')?.getAttribute('aria-busy')).toBe('false');
+      expect(road.toDataURL()).toBe(lastGoodFrame);
+      expect(diagnostic).toHaveBeenCalledTimes(1);
+      const error = diagnostic.mock.calls[0]?.[1] as Error;
+      expect(error.message).toMatch(/failed to link/);
+      expect(error.message).toContain(marker);
+    } finally {
+      sourceSpy.mockRestore();
+      diagnostic.mockRestore();
+    }
+  } finally {
+    iframe.remove();
+  }
+}, 18_000);
+
+it('changes the actual car fill when a cel band crosses the roof light angle', async () => {
+  const iframe = openLookDev();
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    const hero = doc.querySelector<HTMLCanvasElement>('[data-specimen="hero-car"] canvas')!;
+    hero.scrollIntoView({ block: 'center' });
+    const roofRed = () => pixel(hero, 0.71, 0.35).red;
+    await expect.poll(roofRed).toBeGreaterThan(100);
+    const lit = roofRed();
+    // A roughly horizontal roof faces the 38° sun at sin(38°) ≈ 0.62.
+    // Moving the high band from 0.57 to 0.95 should demote it to the mid band.
+    setInput(doc.querySelector<HTMLInputElement>('#preset-highBand')!, '0.95');
+    await expect.poll(roofRed).toBeLessThan(lit - 12);
+  } finally {
+    iframe.remove();
+  }
+}, 18_000);
+
+it('shares the dev-docs tray and follows its links in both directions', async () => {
+  const session = cdp();
+  const iframe = document.createElement('iframe');
+  iframe.title = 'Dev docs navigation';
+  iframe.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
+
+  try {
+    // Keep the Typography stylesheet from waiting on third-party font servers in CI.
+    await session.send('Network.enable');
+    await session.send('Network.setBlockedURLs', {
+      urlPatterns: ['https://fonts.googleapis.com/*', 'https://fonts.gstatic.com/*']
+        .map(urlPattern => ({ urlPattern, block: true })),
+    });
+    await session.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'forced-colors', value: 'active' }],
+    });
+    iframe.src = '/typography.html';
+    document.body.append(iframe);
+
+    const tray = page.frameLocator(page.elementLocator(iframe)).getByRole('navigation', { name: 'Dev docs' });
+    const typography = tray.getByRole('link', { name: 'Typography', exact: true });
+    const lookDev = tray.getByRole('link', { name: 'Look-Dev', exact: true });
+    async function expectTray(path: string, current: typeof typography, other: typeof typography) {
+      await expect.poll(() => iframe.contentWindow?.location.pathname).toBe(path);
+      await expect.element(tray.getByRole('link')).toHaveLength(2);
+      await expect.element(current).toHaveAttribute('aria-current', 'page');
+      await expect.element(other).not.toHaveAttribute('aria-current');
+    }
+
+    await expectTray('/typography.html', typography, lookDev);
+    await expect.element(typography).toHaveStyle({ textDecorationLine: 'underline' });
+    await expect.element(lookDev).toHaveStyle({ textDecorationLine: 'none' });
+    await lookDev.click();
+    await expectTray('/lookdev.html', lookDev, typography);
+    await typography.click();
+    await expectTray('/typography.html', typography, lookDev);
+  } finally {
+    iframe.remove();
+    await session.send('Emulation.setEmulatedMedia', { features: [] });
+    await session.send('Network.setBlockedURLs', { urlPatterns: [] });
+    await session.send('Network.disable');
+  }
+});

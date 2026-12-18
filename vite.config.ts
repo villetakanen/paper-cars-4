@@ -1,7 +1,16 @@
+// @ts-expect-error This config runs in Node; project types omit Node's built-ins.
+import { fileURLToPath } from 'node:url';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      input: ['index.html', 'lookdev.html', 'typography.html'].map((page) =>
+        fileURLToPath(new URL(page, import.meta.url)),
+      ),
+    },
+  },
   test: {
     projects: [
       {
@@ -17,6 +26,8 @@ export default defineConfig({
         extends: true,
         test: {
           include: ['src/**/*.browser.test.ts'],
+          // Concurrent WebGL pages can starve the frame-driven race tests.
+          fileParallelism: false,
           browser: {
             enabled: true,
             headless: true,

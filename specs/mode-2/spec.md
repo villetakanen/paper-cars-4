@@ -1,29 +1,71 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T19:31:00Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-18T06:45:02Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-14T20:04:55Z"
+    at: "2026-12-18T06:51:51Z"
 ---
 
 # Mode 2 racing
 
 ## Context
 
-[City Builder](../city-builder/spec.md) supplies the course for a two-player, shared-keyboard race. The selected city must determine what players actually drive and in which order they clear checkpoints. A first playable run establishes this without requiring the cardboard damage and repair loop from the [vision](../../vision.md#mode-2-split-screen-racing).
+[City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open. The [shared shell rule](../city-builder/spec.md#scenarios) in City Builder defines the visual style for both the launch menu and car selection.
+
+Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
+
+A low chase view brings drivers closer to the street. Following forward travel rather than locking to the car’s nose lets drivers read the street ahead and see the body rotate in a slide. Dense corners can hide the car or the next target, so the view keeps the car readable while giving each player enough direction to find their own way through the city.
 
 ## Blueprint
 
-- Two players drive distinct cars simultaneously with WASD and the arrow keys in a split-screen view of the same city.
-- Each player has an independent high angled top-down follow camera oriented relative to their own car's heading rather than a fixed compass direction:
-  - At spawn, each camera initializes behind its own car's starting heading.
-  - Through turns, the camera smoothly follows the car's heading along the shortest angular path without spinning a full rotation across angle wraparound.
-  - Forward speed adds a modest forward look-ahead that increases with speed and settles back toward the car when stopping.
-  - Reversing does not flip the view around.
-  - Turning in one player's pane does not reorient the other player's camera.
-- Both cars start on the city's Start / Finish cell. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. The first player to finish wins the run.
-- Players choose how to reach each checkpoint. The first playable rule set permits travel across gaps between road tiles rather than only allowing connected street paths. Repair slots are visible but do not repair cars in this slice.
+### Race modes and car choice
+
+- **Time Trial** is a solo race in a single full-screen viewport. **Split-screen** is a shared-keyboard race: two players drive simultaneously in separate views of the same city. [City Builder and the launch menu](../city-builder/spec.md) select which city's snapshot to supply.
+- Before either kind of race starts, each participating player independently chooses their car from these three options:
+
+| Car | Handling |
+| --- | --- |
+| Sports Car | Highest top speed, agile and drifty, with a light feel |
+| Family Car | Balanced speed, acceleration, and grip, with predictable handling |
+| Jeep | Sturdy, heavier feel, higher grip and slightly lower top speed than the Family Car, with stronger control through tight corners |
+
+Each archetype has a distinct low-poly silhouette with clean graphic cel shading, crisp slate-indigo outlines, grounded contact shadows, and near-sunset headlight and crimson tail-light glows. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Meshes allow for future vertex crumpling; impacts do not cause damage in this version. Repair slots remain visible but do not repair cars.
+
+### Driving and contact
+
+| Player | Driving | Handbrake / drift |
+| --- | --- | --- |
+| Player 1 (including Time Trial) | WASD | Left Shift or Space |
+| Player 2 | Arrow keys | Right Shift or Enter |
+
+In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away most readily, then the Family Car, then the Jeep. The handbrake reduces lateral grip while cornering. Handbrake drift response, grip, and speed differ noticeably by archetype.
+
+Before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
+
+Each car starts with centred steering. On each fixed simulation tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
+
+At settled full lock, the steering-induced heading change per tick is smaller at high forward speed than at mid forward speed for the same car under otherwise matching conditions. The same steering direction turns the body in the opposite direction when reversing. Steering alone does not pivot a stationary car, but the car can turn as it pulls away.
+
+Each car advances its steering exactly once per fixed tick. A same-tick collision retry may reject the proposed heading change, but does not advance steering again, undo that tick's steering advance, or treat a held input as released. With the same starting race state and inputs on the same ticks, car poses match at equal tick counts regardless of how frames group those ticks.
+
+Steering input does not directly change longitudinal drag or follow-camera settings.
+
+Lifting off the accelerator without braking lets the car carry momentum into a corner. From the same forward-driving state, with no contact and all other inputs equal, braking slows the car faster than coasting. With neutral input, the car settles without reversing. Holding the brake brings the car through zero speed into reverse without a second press.
+
+Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised terrain and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface instead of killing its speed, and direct impacts rebound lightly rather than letting the body clip into the obstacle or through the edge.
+
+The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the placeable Racing Kit start-light gantry; it is separate from the non-colliding [Start / Finish marker](../city-builder/race-markers/spec.md).
+
+Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
+
+### Race progress and presentation
+
+- Every car starts on the city's Start / Finish cell. [Start / Finish validation](../city-builder/race-markers/spec.md) and actual race launch use the same deterministic, road-aligned starting poses (positions and headings) for the same city snapshot, race mode, and ordered car choices. Already supported layouts keep their existing starting positions (centred in Time Trial and laterally offset in split-screen) and headings. The implementation may choose how to resolve poses for newly supported road geometry.
+- Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
+- The Time Trial clock starts when the player gains control, whether they drive immediately or wait. The HUD shows checkpoint progress and elapsed time, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
+- Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation).
+- The race presentation targets 60 FPS on a standard laptop with integrated graphics in Time Trial and split-screen.
 
 ### Architecture
 
@@ -36,12 +78,134 @@ verified:
 ```gherkin
 Feature: Mode 2 racing
 
+  Scenario Outline: Present car selection in the launch shell's visual style
+    Given a race-ready city has been supplied for <mode>
+    When car selection opens
+    Then it uses the shared shell style defined in City Builder
+    And the heading, player choices, and Start race action have a clear visual hierarchy
+    And each participating player can independently choose a Sports Car, Family Car, or Jeep
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | Split-screen |
+
+  Scenario: Start Time Trial on the supplied city with the selected Jeep
+    Given Mode 2 has received a race-ready city for Time Trial
+    And the supplied layout differs from the starter layout
+    And the player has selected the Jeep
+    When the player starts the race
+    Then one full-screen follow view shows the Jeep at the supplied Start / Finish
+    And the chase camera starts low and close behind the Jeep, aligned with its starting heading
+    And the minimal dark translucent HUD shows elapsed run time and progress through the supplied checkpoint sequence without obscuring the road ahead
+
   Scenario: Run the supplied city instead of a default course
     Given a race-ready city snapshot whose streets and marker locations differ from the starter
-    When Mode 2 starts a race on that snapshot
-    Then both cars start at the supplied Start / Finish
+    When two players start split-screen with that snapshot after choosing Sports Car and Family Car respectively
+    Then both chosen cars start at the supplied Start / Finish
     And both views present the supplied streets and markers
+    And each chase camera starts low and close behind its own car, aligned with that car's starting heading
     And each player must clear the supplied route checkpoint sequence
+
+  Scenario: Launch with the poses used to validate Start / Finish on newly supported geometry
+    Given a race-ready snapshot has Start / Finish on newly supported road geometry
+    When the player starts the same snapshot twice in the same mode with the same car choices in player order
+    Then each car starts at the same position and heading in both runs
+    And those positions and headings match the road-aligned poses used to validate Start / Finish for those choices
+
+  Scenario: Refuse a saved course whose marker cell is ineligible
+    Given an older saved city has been reopened with all its required marker types intact
+    And its Start / Finish cell no longer meets the marker prerequisites for safe starting poses
+    When the player attempts to race that saved snapshot
+    Then no race starts and no other city is substituted
+    And the saved layout and markers remain unchanged
+
+  Scenario: Tell the players apart when they choose the same archetype
+    Given Player 1 has chosen the Jeep for a split-screen race
+    When Player 2 also chooses the Jeep and the race starts
+    Then both players drive Jeeps
+    And both views show which Jeep belongs to each player
+
+  Scenario: Keep a Time Trial best for the city across sessions
+    Given the local best for this city is 40 seconds
+    When the player clears every checkpoint in order and re-enters Start / Finish in 38 seconds
+    Then the finish result clearly shows 38 seconds as both the final time and the new local best
+    When the player returns in a later browser session and finishes the same city in 42 seconds
+    Then the finish time shows 42 seconds and the local best remains 38 seconds
+    And the result has not changed any other city's best or saved layout
+
+  Scenario: Track a gentle bend and slide under sustained steering
+    Given the same car enters two turns from the same fast forward state on a clear, flat course
+    When the player uses brief steering taps for a gentle bend in one run and holds steering in the same direction in the other
+    And accelerator and brake inputs match across both runs and the handbrake is not used
+    Then the car's direction of travel stays close to its heading through the gentle bend
+    And the held turn produces a noticeable slip angle between the car's heading and direction of travel
+
+  Scenario: Reduce a slide by countersteering
+    Given two runs on a clear, flat course start from the same slide in the same car
+    When the player steers opposite the original turn in one run and keeps steering into it in the other
+    And accelerator and brake inputs match across both runs and the handbrake is not used
+    Then at the end of the same recovery window, the countersteered car's slip angle is smaller than it was at the start of the window
+    And it is smaller than the slip angle in the run that continued steering into the turn
+
+  Scenario: Reach noticeable slide onset in archetype order
+    Given the Sports Car, Family Car, and Jeep each start a separate run on the same clear, flat course at the same fast forward speed attainable by all three
+    And each car starts with centred steering and its direction of travel aligned with its heading
+    When the player applies the same sustained steering and pedal inputs in all three runs without using the handbrake
+    Then the Sports Car reaches a common noticeable slip-angle threshold first
+    And the Family Car reaches that same threshold next, followed by the Jeep
+
+  Scenario: Initiate a slide with the handbrake
+    Given a car takes a bend on a clear, flat course with its direction of travel staying close to its heading without the handbrake
+    When the player repeats the bend from the same entry state with the same steering, accelerator, and brake inputs but applies the handbrake while cornering
+    Then the car begins to slide, with a noticeable slip angle between its heading and direction of travel
+
+  Scenario: Slide along a building without clipping into it
+    Given a car is moving diagonally toward a placed building
+    When the edge of its body meets the building before the car's center reaches it
+    Then the body stays outside the building and the car continues sliding along the surface
+
+  Scenario: Contain the car at the city board edge
+    Given a car is moving directly toward the outer edge of the city board
+    When its body reaches the edge
+    Then it rebounds lightly without passing beyond the edge
+
+  Scenario: Make contact with the other car in split-screen
+    Given both cars are approaching the same gap from opposite directions
+    When their bodies meet
+    Then they collide instead of driving through one another
+
+  Scenario: Drive through aligned openings in the expanded flat roads
+    Given a race-ready city has compatible approaches to rotated flat road pieces, including an assembled roundabout
+    When a car follows a clear driving line across the joined road surfaces
+    Then the car can pass between the approaches and those pieces without contact from a tile seam or from the pieces' placement footprints alone
+
+  Scenario: Drive under a placeable start-light gantry and make contact with its posts
+    Given a Racing Kit start-light gantry straddles a road with its posts on either side
+    When a car drives between the posts under the beam
+    Then the beam does not obstruct the car
+    When the car's body meets either post
+    Then the car collides with that post instead of passing through it
+
+  Scenario: Keep handling unchanged on flat dirt roads
+    Given two runs use the same car and inputs from matching driving states on clear, level road surfaces, one dirt and one paved
+    When the car accelerates, corners, or drifts without contact
+    Then the road material does not change grip or handling
+
+  Scenario Outline: Complete a race on the preloaded starter layout
+    Given a clean profile uses the preloaded starter city
+    When a player drives that city in <mode>, clears the supplied checkpoints in order, and re-enters Start / Finish
+    Then the run finishes on the supplied starter layout
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | Split-screen |
+
+  Scenario: Take a shortcut through an unobstructed gap
+    Given the next required checkpoint is on an isolated straight road across an unobstructed gap of level lawn within the board
+    When the player drives across the lawn and the car's centre enters the checkpoint cell
+    Then the car crosses the gap and clears the checkpoint without following a connected road route
 
   Scenario: Enter a later checkpoint early
     Given checkpoint 1 is the next required checkpoint for Player 1
@@ -49,23 +213,193 @@ Feature: Mode 2 racing
     Then checkpoint 1 remains the next required checkpoint for Player 1
     And Player 2's progress is unchanged
 
+  Scenario: Move the active checkpoint cue in Time Trial
+    Given checkpoint 1 is active and checkpoint 2 is visible ahead in the Time Trial viewport
+    When the player's car center enters checkpoint 1's cell
+    Then checkpoint 2 carries the active accent, distinguishing it from cleared and upcoming checkpoints at racing speed
+    And checkpoint 1 no longer has the active cue
+
+  Scenario: Show different active checkpoints in split-screen
+    Given both players are approaching checkpoint 1 and can see checkpoints 1 and 2 in their views
+    When Player 1 clears checkpoint 1 while Player 2 has not yet entered it
+    Then only checkpoint 2 carries the active accent in Player 1's pane
+    And only checkpoint 1 carries the active accent in Player 2's pane
+    And each accent is readable at racing speed in its own pane
+
+  Scenario Outline: Locate a hidden in-frame checkpoint regardless of car visibility
+    Given the next required route checkpoint is in frame and hidden by scene geometry
+    When the chase view is drawn <car_visibility>
+    Then the occluded checkpoint accent indicates its location regardless of what still hides it
+    And the direction arrow points toward the checkpoint
+    And another player's pane shows an occluded accent only if its own active checkpoint is hidden in-frame there
+    And nothing is cut away or faded solely to reveal the checkpoint
+
+    Examples:
+      | car_visibility                                                 |
+      | with the followed car unobstructed                             |
+      | while the followed car is obscured                             |
+      | after a cutaway or fade reveals the car but not the checkpoint |
+
+  Scenario Outline: Guide the player to hidden in-frame Start / Finish regardless of car visibility
+    Given the player has cleared every route checkpoint and has not finished
+    And Start / Finish is in frame and hidden by scene geometry
+    When the chase view is drawn <car_visibility>
+    Then the direction arrow points toward Start / Finish regardless of what still hides it
+    And Start / Finish receives no new 3D accent
+    And nothing is cut away or faded solely to reveal it
+
+    Examples:
+      | car_visibility                                                 |
+      | with the followed car unobstructed                             |
+      | while the followed car is obscured                             |
+      | after a cutaway or fade reveals the car but not Start / Finish |
+
+  Scenario Outline: Follow the direction arrow to an off-screen target
+    Given the player's next required target is <target>
+    When the target is off-screen, <position>
+    Then the direction arrow in that player's HUD indicates which way to head toward it
+    And any other pane's arrow continues to guide its own player relative to that pane's view
+    And the cue does not prescribe a route or change the cell-entry rule
+
+    Examples:
+      | target             | position                |
+      | a route checkpoint | past the left edge      |
+      | a route checkpoint | past the right edge     |
+      | a route checkpoint | past the top edge       |
+      | a route checkpoint | past the bottom edge    |
+      | a route checkpoint | behind the chase camera |
+      | Start / Finish     | past the left edge      |
+      | Start / Finish     | past the right edge     |
+      | Start / Finish     | past the top edge       |
+      | Start / Finish     | past the bottom edge    |
+      | Start / Finish     | behind the chase camera |
+
+  Scenario Outline: Read every active-target cue at racing speed
+    Given a player is racing toward their next required target in <view>
+    When the player drives at racing speed
+    Then the active checkpoint accent is readable when the checkpoint is in frame and unobstructed
+    And the occluded checkpoint accent is readable when the checkpoint remains hidden in frame
+    And the HUD direction arrow is readable whether the required checkpoint or Start / Finish is visible, hidden in frame, or off-screen
+
+    Examples:
+      | view                                    |
+      | Time Trial                              |
+      | their pane in side-by-side split-screen |
+      | their pane in stacked split-screen      |
+
+  Scenario Outline: Retire the active cue after the final route checkpoint
+    Given a player in <mode> has reached the final required route checkpoint of a course with any valid number of route checkpoints
+    When the player's car center enters that checkpoint's cell
+    Then the checkpoint loses its active cue in that player's view, including its occluded accent
+    And the player's direction arrow switches to Start / Finish without adding a 3D accent there
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | Split-screen |
+
+  Scenario: Keep hidden and off-screen guidance independent in split-screen
+    Given both players still need the same final route checkpoint
+    And the checkpoint is unobstructed in Player 2's pane
+    When scene geometry hides the in-frame checkpoint in Player 1's pane
+    Then the occluded checkpoint accent appears only in Player 1's pane
+    And Player 2's pane keeps its unobstructed accent and its own direction arrow
+    When the checkpoint moves off-screen in Player 1's pane
+    Then Player 1's arrow guides them toward the off-screen checkpoint without changing Player 2's guidance
+    When Player 1 clears the checkpoint before Player 2
+    Then only Player 1's arrow switches to Start / Finish, even if it is hidden or off-screen
+    And Player 2's active checkpoint cue and direction arrow still identify the final route checkpoint
+
   Scenario: Complete the run after clearing checkpoints
     Given neither player has finished
     And Player 2 has cleared every route checkpoint in order
     When Player 2 re-enters Start / Finish
     Then Player 2 wins the run
+    And the race result clearly identifies the winner
 
-  Scenario: Follow a player's heading independently across angle wraparound
-    Given a race has started with each camera initialized behind its own car
-    When Player 1 turns across the heading wraparound boundary while Player 2 drives straight
-    Then Player 1's camera smoothly follows Player 1's new heading without spinning a full rotation
+  Scenario Outline: Make a forward slide visible
+    Given a player is approaching their next checkpoint in <mode>
+    When their car sustains a forward slide with its nose pointing away from its direction of travel
+    Then the view settles toward the direction of travel while the nose remains visibly angled away from the view's forward axis
+    And the next checkpoint cue remains distinguishable at racing speed when the checkpoint is in view
+    When the car's heading and direction of travel align again
+    Then the view settles smoothly toward their common direction
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | Split-screen |
+
+  Scenario Outline: Follow forward travel along the shortest yaw arc
+    Given both cameras have settled behind their cars' forward directions of travel
+    When Player 1's direction of travel changes <turn>
+    And Player 2 continues straight
+    Then Player 1's camera smoothly follows the new direction along the shortest yaw arc without spinning around
     And Player 2's camera orientation is unchanged
 
-  Scenario: Look ahead at speed and keep orientation in reverse
-    Given a race is underway with Player 1 stopped
+    Examples:
+      | turn                                                                    |
+      | without crossing the angle wraparound boundary                          |
+      | across the angle wraparound boundary without the car's nose crossing it |
+
+  Scenario: Widen the chase view at speed and settle at a stop
+    Given a race is underway with Player 1 stopped in the close chase view
     When Player 1 accelerates forward
-    Then Player 1's camera shifts its aim modestly ahead of the car in proportion to forward speed
-    When Player 1 slows to a stop and then reverses
-    Then the forward look-ahead settles back toward the car
-    And reversing does not flip Player 1's view around
+    Then the camera widens the view and pulls back slightly
+    And the aim leads modestly along the view's forward axis by a distance proportional to the car's forward speed up to a limit
+    When Player 1's forward speed dwindles while their car is still sliding sideways
+    Then the view eases toward the car's heading without jitter
+    When Player 1 comes to a stop
+    Then the camera settles smoothly back to close framing, following the car's heading
+    And the look-ahead settles back toward the car
+    When Player 1 reverses
+    Then the camera follows the car's heading rather than turning around to follow backward travel
+    And the look-ahead stays settled toward the car
+
+  Scenario: Keep Player 2's framing independent of Player 1's speed
+    Given Player 1 is stopped in split-screen and Player 2's chase camera has settled
+    And Player 2's car position, heading, and motion remain unchanged throughout
+    When Player 1 accelerates and their chase view widens and pulls back
+    And Player 1 slows to a stop and their chase view settles back to close framing
+    Then Player 2's camera framing is unchanged at every point from the start of acceleration through the return to close framing
+    And this includes Player 2's field of view, follow distance, and look-ahead
+
+  Scenario: Keep the followed car visible around a dense corner
+    Given a player is approaching a dense corner in Time Trial or split-screen
+    When buildings intervene between the chase camera and the followed car
+    Then only the intervening buildings are cut away or faded enough to keep that car visible
+    And no other pane inherits that view's cutaway or fade
+    And the treatment does not change collision or race progression
+    When the buildings no longer obstruct the car from that camera
+    Then those buildings return to their ordinary appearance in that view
+
+  Scenario: Present a minimal chase HUD without altering race rules
+    Given a race-ready city snapshot is loaded into split-screen Mode 2
+    When the race starts and players drive toward their required checkpoints
+    Then both views render the miniature city scenery defined in Stage
+    And each pane shows its player's progress and guidance in a minimal dark translucent HUD that leaves the street readable
+    And decorative scene dressing does not alter collisions, gap traversal, or checkpoint progression
+
+  Scenario: Tap, release, hold, and reverse steering
+    Given a car is moving forward without contact and its steering is centred
+    When the player briefly taps left
+    Then the body turns less during the tap than it would with immediate full left lock under the same conditions
+    When the player releases left
+    Then the steering returns to centre without restoring the body's earlier heading
+    When the player holds left
+    Then the steering builds to full left lock
+    When the player switches directly from holding left to holding right
+    Then the steering crosses neutral before building to full right lock
+
+  Scenario: Keep Player 2's steering independent of Player 1
+    Given two split-screen runs start from the same race state
+    And neither car makes contact and neither race finishes at any point in the comparison
+    When Player 2 gives the same inputs on the same ticks in both runs and only Player 1's steering input differs
+    Then Player 2's steering level and car pose match at every compared tick
+
+  Scenario: Preserve the steering advance when contact rejects a turn
+    Given a car is holding a steering input and has not yet reached full lock
+    When a same-tick collision retry rejects its proposed heading change
+    Then the car keeps its previous heading for that tick
+    And its steering level is the result of exactly one advance toward the held input
 ```

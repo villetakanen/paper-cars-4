@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "run_id": "4d41564c-9ded-468b-9936-d87bca9024c6",
+  "recorded_at": "2026-12-18T07:47:20Z",
+  "loop": "Paper Cars 4 GitHub #28: First Mate spec approval, full-screen Builder and game shell implementation, and verification",
+  "worked": [
+    "Separating the product decisions from approval of the exact spec patch let the human settle Builder race entry, the backdrop, and saved-city previews without approving unseen wording.",
+    "Parallel app, renderer, and style assignments with explicit interfaces and file ownership enabled integration without overlapping edits.",
+    "Independent review and browser evidence caught different defects: inaccessible cells under the tray, portrait fog, tool state after refusal, and the zero-area thumbnail observer transition. Focused regressions exercised the fixes."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "The original brief did not specify which city the live backdrop should show, whether Builder should offer both modes directly, or which revision a city thumbnail should depict.",
+      "effect": "Implementation waited for a human decision on three visible outcomes.",
+      "interpretation": null
+    },
+    {
+      "area": "project",
+      "observation": "The first overlay implementation left the short landscape Start / Finish tile under the tray and the portrait camera far enough back for fog to wash out the board.",
+      "effect": "Required a Builder-only safe framing adjustment and dedicated short-viewport verification.",
+      "interpretation": "The full-viewport canvas bounds were not the same as the usable editing area once overlays were added."
+    },
+    {
+      "area": "harness",
+      "observation": "The full serial WebGL browser suite took about eight minutes, and the final thumbnail observer fix arrived after its race-entry file had run.",
+      "effect": "The full-suite result needed a separate targeted browser run for the final thumbnail regression.",
+      "interpretation": null
+    },
+    {
+      "area": "project",
+      "observation": "The working tree already contained unrelated tracked, staged, and generated files.",
+      "effect": "The delivery needed an explicit path list rather than a blanket stage or commit.",
+      "interpretation": null
+    }
+  ]
+}

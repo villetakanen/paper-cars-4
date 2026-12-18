@@ -35,7 +35,7 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
     expect(resolveAssetUrl(piece.modelUrl, './')).toBe(
       './assets/kenney/road-block-kit/pavement-road-crossing.glb',
     );
-    expect(resolveAssetUrl(piece.textureUrl, '/paper-cars-4/')).toBe(
+    expect(resolveAssetUrl(piece.textureUrl!, '/paper-cars-4/')).toBe(
       '/paper-cars-4/assets/kenney/road-block-kit/Textures/colormap.png',
     );
     expect(resolveAssetUrl('https://example.com/model.glb', '/paper-cars-4/')).toBe(

@@ -14,6 +14,7 @@ export {
 export {
   mountCityStage,
   type CityStageHandle,
+  type CityStagePlacementMode,
   type CityStageSnapshot,
   type CityStageState,
   type MountCityStageOptions,

@@ -6,6 +6,9 @@ import {
   type GridCoord,
   type PlacedRoadBlock,
 } from '../city/index.js';
+import { disableObjectRaycasting } from '../render/autumnScenery.js';
+
+export type PlacementReticleVariant = 'place' | 'erase';
 
 function pushHorizontalQuad(
   positions: number[],
@@ -108,9 +111,9 @@ export function createPlacementGridContent(
   const gridLineGeo = new THREE.BufferGeometry();
   gridLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridLinePositions, 3));
   const gridLineMat = new THREE.LineBasicMaterial({
-    color: 0x6b4f31,
+    color: 0x26314c,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.45,
   });
   const gridLines = new THREE.LineSegments(gridLineGeo, gridLineMat);
   gridLines.name = 'placement-grid-lines';
@@ -162,35 +165,38 @@ export function createPlacementGridContent(
     const padGeo = new THREE.BufferGeometry();
     padGeo.setAttribute('position', new THREE.Float32BufferAttribute(padPositions, 3));
     padGeo.setAttribute('normal', new THREE.Float32BufferAttribute(padNormals, 3));
-    const padMat = new THREE.MeshStandardMaterial({
-      color: 0xf7efe1,
-      roughness: 0.9,
-      metalness: 0.01,
+    const padMat = new THREE.MeshBasicMaterial({
+      color: 0xf4f6fb,
+      transparent: true,
+      opacity: 0.82,
     });
     const padMesh = new THREE.Mesh(padGeo, padMat);
     padMesh.name = 'placement-free-cell-pads';
-    padMesh.receiveShadow = true;
     group.add(padMesh);
 
     const slotLineGeo = new THREE.BufferGeometry();
     slotLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(slotLinePositions, 3));
     const slotLineMat = new THREE.LineBasicMaterial({
-      color: 0x7c5c38,
+      color: 0x334466,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.72,
     });
     const slotLines = new THREE.LineSegments(slotLineGeo, slotLineMat);
     slotLines.name = 'placement-free-cell-frames';
     group.add(slotLines);
   }
 
+  disableObjectRaycasting(group);
   return group;
 }
 
 /**
- * Builds a reusable 3D hover/focus snapping reticle moved across free integer cells.
+ * Builds a reusable 3D hover/focus snapping reticle moved across targetable integer cells.
  */
-export function createPlacementHoverReticle(cellSize: number = GRID_CELL_SIZE): THREE.Group {
+export function createPlacementHoverReticle(
+  cellSize: number = GRID_CELL_SIZE,
+  variant: PlacementReticleVariant = 'place',
+): THREE.Group {
   const group = new THREE.Group();
   group.name = 'placement-hover-reticle';
   group.visible = false;
@@ -209,6 +215,8 @@ export function createPlacementHoverReticle(cellSize: number = GRID_CELL_SIZE): 
     depthWrite: false,
   });
   const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+  fillMesh.name = 'placement-hover-reticle-fill';
+  fillMesh.renderOrder = 5;
   group.add(fillMesh);
 
   const framePositions: number[] = [];
@@ -221,7 +229,39 @@ export function createPlacementHoverReticle(cellSize: number = GRID_CELL_SIZE): 
     color: 0x1d4ed8,
   });
   const frameLines = new THREE.LineSegments(frameGeo, frameMat);
+  frameLines.name = 'placement-hover-reticle-frame';
+  frameLines.renderOrder = 5;
   group.add(frameLines);
 
+  group.userData = {
+    variant: 'place' as PlacementReticleVariant,
+    fillMat,
+    frameMat,
+  };
+  setPlacementHoverReticleVariant(group, variant);
+  disableObjectRaycasting(group);
+
   return group;
+}
+
+export function setPlacementHoverReticleVariant(
+  reticleGroup: THREE.Group,
+  variant: PlacementReticleVariant,
+): void {
+  const data = reticleGroup.userData as {
+    variant?: PlacementReticleVariant;
+    fillMat?: THREE.MeshBasicMaterial;
+    frameMat?: THREE.LineBasicMaterial;
+  };
+  if (data.variant === variant) {
+    return;
+  }
+  data.variant = variant;
+  if (data.fillMat) {
+    data.fillMat.color.setHex(variant === 'erase' ? 0xef4444 : 0x2563eb);
+    data.fillMat.opacity = variant === 'erase' ? 0.26 : 0.24;
+  }
+  if (data.frameMat) {
+    data.frameMat.color.setHex(variant === 'erase' ? 0xdc2626 : 0x1d4ed8);
+  }
 }

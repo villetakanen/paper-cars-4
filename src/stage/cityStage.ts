@@ -2,37 +2,73 @@ import './placement.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
+  DEFAULT_BLOCK_ROTATION,
   canPlaceMarkerAt,
-  getBlockAt,
-  getBlockWorldTransform,
+  generateBuildingDescriptor,
   getGridBounds,
   getRoadBlockPiece,
   gridCoordKey,
+  isDrivableBlock,
+  isValidBlockRotation,
   listCityMarkers,
   sameGridCoord,
   type BlockRotation,
+  type BuildingBlockPieceId,
   type CityDefinition,
   type GridBounds,
   type GridCoord,
   type PlacedRaceMarker,
+  type PlacedRoadBlock,
+  type RaceMarkerType,
   type RoadBlockPieceId,
   type WorldPoint3D,
 } from '../city/index.js';
+import { getPlacedGroundPolygons, groundContainsPoint, isSingleCellFootprint } from '../city/footprints.js';
+import { getGroundBlockAt, planBlockPlacement, type BlockPlacementPlan } from '../city/grid.js';
 import {
   computeTabletopCameraFrame,
   computeWorkingGridBounds,
-  getTabletopPlinthBounds,
   resolveAssetUrl,
   snapWorldPointToGridCell,
+  type TabletopSafeArea,
 } from './assets.js';
+import {
+  PERIMETER_AUTUMN_TREE_IDS,
+  createKenneyEdgeMaterial,
+  loadAutumnFoliageTemplates,
+  planAutumnFoliagePlacements,
+  populateAutumnFoliageGroup,
+  serializeAutumnBoundsSignature,
+  shouldEnableWebGlAntialias,
+} from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
-import { createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
+import {
+  computeGridSceneBounds,
+  createGraphicStyle,
+  getPieceGraphicRole,
+} from '../render/graphicStyle.js';
+import { createProceduralBuilding } from '../render/proceduralBuilding.js';
+import type { NatureAutumnTreeAssetId } from './kenneyKits.js';
+import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
+import {
+  createGhostEdgeMaterial,
+  createTranslucentGhostInstance,
+  getPieceEdgeKind,
+  getPiecePlacementTransform,
+  getPieceSeatedTopY,
+  isNatureKitPiece,
+  prepareLoadedPieceModel,
+  type TranslucentGhostInstance,
+} from './pieceRendering.js';
 import {
   createPlacementGridContent,
   createPlacementHoverReticle,
+  setPlacementHoverReticleVariant,
 } from './placementGrid3d.js';
 
 export type CityStageState = 'loading' | 'ready' | 'error';
+
+export type CityStagePlacementMode = 'road' | 'piece' | 'marker' | 'erase' | null;
 
 export interface RenderedBlockSummary {
   readonly pieceId: RoadBlockPieceId;
@@ -65,11 +101,16 @@ export interface CityStageSnapshot {
   };
   readonly cameraPosition: WorldPoint3D;
   readonly cameraTarget: WorldPoint3D;
+  readonly viewOffsetY: number;
   readonly renderedBlockCount: number;
   readonly renderedMarkerCount: number;
   readonly blocks: readonly RenderedBlockSummary[];
   readonly markers: readonly RenderedMarkerSummary[];
 }
+
+export type CityStageBlockEdit =
+  | { readonly kind: 'place'; readonly plan: BlockPlacementPlan }
+  | { readonly kind: 'erase'; readonly target: PlacedRoadBlock };
 
 export interface MountCityStageOptions {
   /** Override base URL for catalog GLB / texture resolution (defaults to `import.meta.env.BASE_URL`). */
@@ -77,10 +118,19 @@ export interface MountCityStageOptions {
   /** Retain the WebGL drawing buffer after presentation for `readPixels` verification (defaults to `false`). */
   readonly preserveDrawingBuffer?: boolean;
   /**
-   * Invoked with snapped coordinates when Stage is ready and idle.
-   * Road mode targets empty cells; marker mode targets visible, unmarked road tiles.
+   * Invoked with snapped coordinates on primary (left) click when Stage is ready and idle.
+   * - `'road'` mode (legacy): targets empty cells only.
+   * Piece and erase modes also supply the validated placement or the resolved piece to remove.
+   * Marker mode reports the cell being marked, independently of any block's anchor.
    */
-  readonly onTargetCell?: (coord: GridCoord) => void;
+  readonly onTargetCell?: (coord: GridCoord, edit?: CityStageBlockEdit) => void;
+  /** Invoked with the targeted piece on right-click when Stage is ready, idle and erasing is enabled. */
+  readonly onEraseCell?: (coord: GridCoord, target: PlacedRoadBlock) => void;
+  /**
+   * Initial gate for right-click `onEraseCell` interception (defaults to `true` when `onEraseCell` is provided).
+   * Set to `false` (or call `handle.setEraseEnabled(false)`) when the app is read-only so native `contextmenu` is not intercepted.
+   */
+  readonly eraseEnabled?: boolean;
 }
 
 export interface CityStageHandle {
@@ -93,11 +143,21 @@ export interface CityStageHandle {
   getState(): CityStageState;
   getSnapshot(): CityStageSnapshot;
   /**
-   * Toggles the interactive grid-snapping placement overlay.
+   * Toggles the legacy empty-only interactive grid-snapping placement overlay (`'road'` | `null`).
    * Disabled (`false`) by default so inspect mode renders without any grid overlay.
    */
   setPlacementEnabled(enabled: boolean): void;
-  setPlacementMode(mode: 'road' | 'marker' | null): void;
+  setPlacementMode(mode: CityStagePlacementMode): void;
+  setMarkerPlacementType(type: RaceMarkerType): void;
+  /**
+   * Configures the active catalog piece and quarter-turn clockwise rotation for translucent
+   * 3D ghost previews at the hovered grid cell's exact placement transform.
+   */
+  setPlacementPreview(pieceId: RoadBlockPieceId | null, rotation: BlockRotation): void;
+  /**
+   * Toggles whether right-click (`contextmenu`) on existing cells intercepts and fires `onEraseCell`.
+   */
+  setEraseEnabled(enabled: boolean): void;
   /**
    * Promptly updates the rendered 3D tabletop blocks, markers, working grid, and framing
    * to match canonical `city` state after autosave without remounting Stage.
@@ -114,10 +174,16 @@ interface MarkerBadgeEntry {
   screenY: number;
 }
 
+interface GeneratedBuildingInstance {
+  readonly object: THREE.Group;
+  readonly topY: number;
+  dispose(): void;
+}
+
 type PointerTargetStatus = 'idle' | 'free' | 'occupied';
 
 type PointerTargetResolution =
-  | { readonly kind: 'free'; readonly coord: GridCoord }
+  | { readonly kind: 'free'; readonly coord: GridCoord; readonly edit?: CityStageBlockEdit }
   | { readonly kind: 'occupied'; readonly coord: GridCoord | null }
   | { readonly kind: 'off-grid' }
   | { readonly kind: 'blocked' };
@@ -163,7 +229,7 @@ function cloneCityDefinition(source: CityDefinition): CityDefinition {
   };
 }
 
-function collectUniquePieceIds(city: CityDefinition): Set<RoadBlockPieceId> {
+function collectGlbPieceIds(city: CityDefinition): Set<RoadBlockPieceId> {
   const uniquePieceIds = new Set<RoadBlockPieceId>();
   for (const block of city.blocks) {
     const definition = getRoadBlockPiece(block.pieceId);
@@ -172,21 +238,24 @@ function collectUniquePieceIds(city: CityDefinition): Set<RoadBlockPieceId> {
         `Unknown Road Block Kit piece "${String(block.pieceId)}" at (${block.x}, ${block.z}).`,
       );
     }
-    uniquePieceIds.add(definition.id);
+    if (!definition.generatedBuildingStyle) {
+      uniquePieceIds.add(definition.id);
+    }
   }
   return uniquePieceIds;
 }
 
-function serializeMarkersSignature(city: CityDefinition): string {
-  const markers = listCityMarkers(city.markers);
-  return markers
-    .map((marker) => {
-      const underlying = getBlockAt(city.blocks, marker);
-      const underlyingPart = underlying ? `${underlying.pieceId}@${underlying.rotation}` : 'none';
-      const orderPart = marker.type === 'route-checkpoint' ? `#${marker.order}` : '';
-      return `${marker.type}${orderPart}:${marker.x},${marker.z}:${underlyingPart}:${city.cellSize}`;
-    })
-    .join('|');
+function serializeMarkersSignature(
+  city: CityDefinition,
+  markers: readonly PlacedRaceMarker[],
+  supportingRoads: ReadonlyMap<string, PlacedRoadBlock>,
+): string {
+  return markers.map((marker) => {
+    const road = supportingRoads.get(gridCoordKey(marker));
+    const support = road ? `${gridCoordKey(road)}:${road.pieceId}@${road.rotation}` : 'none';
+    const order = marker.type === 'route-checkpoint' ? `#${marker.order}` : '';
+    return `${marker.type}${order}:${gridCoordKey(marker)}:${support}:${city.cellSize}`;
+  }).join('|');
 }
 
 function serializePlacementGridSignature(
@@ -200,49 +269,17 @@ function serializePlacementGridSignature(
   return `${workingBounds.minX},${workingBounds.maxX},${workingBounds.minZ},${workingBounds.maxZ}|${city.cellSize}|${occupied}`;
 }
 
-function extractGridCoordFromObject(object: THREE.Object3D | null): GridCoord | null {
-  let current: THREE.Object3D | null = object;
-  while (current) {
-    const data = current.userData as { x?: unknown; z?: unknown } | undefined;
-    if (typeof data?.x === 'number' && typeof data?.z === 'number') {
-      return { x: data.x, z: data.z };
+function extractBlockSurfaceOwner(object: THREE.Object3D): {
+  block: PlacedRoadBlock;
+  markerStructure?: true;
+} | undefined {
+  for (let current: THREE.Object3D | null = object; current; current = current.parent) {
+    if (current.userData.kind === 'city-block') return { block: current.userData.block };
+    if (current.userData.kind === 'race-marker' && current.userData.block) {
+      return { block: current.userData.block, markerStructure: true };
     }
-    current = current.parent;
   }
-  return null;
-}
-
-function createTabletopBoard(bounds: GridBounds | null, cellSize: number): THREE.Group {
-  const plinth = getTabletopPlinthBounds(bounds, cellSize);
-
-  const boardGroup = new THREE.Group();
-  boardGroup.name = 'tabletop-plinth';
-
-  // Warm kraft cardboard mat directly beneath the city tiles (Y <= 0 so tile bases at Y = 0 sit flush).
-  const topBoardGeo = new THREE.BoxGeometry(plinth.topWidth, plinth.topHeight, plinth.topDepth);
-  const topBoardMat = new THREE.MeshStandardMaterial({
-    color: 0xdcc39c,
-    roughness: 0.88,
-    metalness: 0.02,
-  });
-  const topBoard = new THREE.Mesh(topBoardGeo, topBoardMat);
-  topBoard.position.set(plinth.centerX, plinth.topCenterY, plinth.centerZ);
-  topBoard.receiveShadow = true;
-  boardGroup.add(topBoard);
-
-  // Subtle darker cardboard rim beneath the mat for crisp tabletop silhouette.
-  const baseRimGeo = new THREE.BoxGeometry(plinth.rimWidth, plinth.rimHeight, plinth.rimDepth);
-  const baseRimMat = new THREE.MeshStandardMaterial({
-    color: 0xb08d5b,
-    roughness: 0.9,
-    metalness: 0.02,
-  });
-  const baseRim = new THREE.Mesh(baseRimGeo, baseRimMat);
-  baseRim.position.set(plinth.centerX, plinth.rimCenterY, plinth.centerZ);
-  baseRim.receiveShadow = true;
-  boardGroup.add(baseRim);
-
-  return boardGroup;
+  return undefined;
 }
 
 function createMarkerBadgeElement(marker: PlacedRaceMarker): HTMLElement {
@@ -375,9 +412,16 @@ export function mountCityStage(
   const preserveDrawingBuffer = options.preserveDrawingBuffer ?? false;
 
   let activeCity: CityDefinition = cloneCityDefinition(city);
-  let placementMode: 'road' | 'marker' | null = null;
+  let placementMode: CityStagePlacementMode = null;
+  let eraseEnabled = options.eraseEnabled ?? true;
+  let previewPieceId: RoadBlockPieceId | null = null;
+  let previewRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
+  let latestPreviewToken = 0;
   let targetStatus: PointerTargetStatus = 'idle';
   let hoveredFreeCoord: GridCoord | null = null;
+  let hoveredEdit: CityStageBlockEdit | undefined;
+  let hoverPointer: { x: number; y: number } | null = null;
+  let markerPlacementType: RaceMarkerType = 'repair-slot';
   let latestRevision = 0;
   let settledRevision = 0;
 
@@ -389,6 +433,10 @@ export function mountCityStage(
   stageEl.dataset.stageState = 'loading';
   stageEl.dataset.stageBusy = 'true';
   stageEl.dataset.placementEnabled = 'false';
+  stageEl.dataset.placementMode = 'none';
+  stageEl.dataset.previewPiece = '';
+  stageEl.dataset.previewRotation = String(DEFAULT_BLOCK_ROTATION);
+  stageEl.dataset.previewGhostVisible = 'false';
   stageEl.dataset.targetStatus = 'idle';
   stageEl.dataset.cityId = activeCity.id;
   stageEl.dataset.renderedBlocks = '0';
@@ -402,6 +450,10 @@ export function mountCityStage(
   const canvas = document.createElement('canvas');
   canvas.className = 'city-stage__canvas';
   canvas.dataset.testid = 'city-stage-canvas';
+
+  const atmosphereEl = document.createElement('div');
+  atmosphereEl.className = 'city-stage__atmosphere';
+  atmosphereEl.setAttribute('aria-hidden', 'true');
 
   const markersOverlayEl = document.createElement('div');
   markersOverlayEl.className = 'city-stage__markers';
@@ -437,10 +489,16 @@ export function mountCityStage(
   errorEl.setAttribute('role', 'alert');
   errorEl.hidden = true;
 
-  viewportEl.append(canvas, markersOverlayEl, placementOverlayEl, statusEl, errorEl);
+  viewportEl.append(canvas, atmosphereEl, markersOverlayEl, placementOverlayEl, statusEl, errorEl);
   let legendEl = buildLegendElement(initialMarkers);
   stageEl.append(viewportEl, legendEl);
   container.replaceChildren(stageEl);
+
+  // Only the Builder host opts in. Measure its actual overlays so wrapping text,
+  // responsive tray sizing and safe-area CSS all feed the same camera fit.
+  const builder = container.matches('.city-builder-stage-host') ? container.closest('.city-builder-view') : null;
+  const builderHeader = builder?.querySelector('.city-builder-header');
+  const builderTray = builder?.querySelector('.city-builder-workbench');
 
   let state: CityStageState = 'loading';
   let errorMessage: string | null = null;
@@ -448,15 +506,24 @@ export function mountCityStage(
   let resourcesReleased = false;
 
   let renderer: THREE.WebGLRenderer | null = null;
+  let appliedRendererSizeKey = '';
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xf3ece0);
+  const graphicStyle = createGraphicStyle();
+  const initialBounds = computeGridSceneBounds(getFramingBounds(), activeCity.cellSize);
+  graphicStyle.setupScene(scene, initialBounds.radius);
+  graphicStyle.syncSceneBounds(scene, initialBounds.center, initialBounds.radius);
 
-  let keyLight: THREE.DirectionalLight | null = null;
-  let tabletopBoardGroup: THREE.Group | null = null;
-  let currentPlinthSignature = '';
+  const roadEdgeMaterial = createKenneyEdgeMaterial('road');
+  const foliageEdgeMaterial = createKenneyEdgeMaterial('foliage');
+  const ghostRoadEdgeMaterial = createGhostEdgeMaterial('road');
+  const ghostFoliageEdgeMaterial = createGhostEdgeMaterial('foliage');
+
+  let currentFoliageSignature = '';
   let currentMarkersSignature = '';
   let currentPlacementGridSignature = '';
 
+  const foliageGroup = new THREE.Group();
+  foliageGroup.name = 'autumn-foliage';
   const blocksGroup = new THREE.Group();
   blocksGroup.name = 'city-blocks';
   const markersGroup = new THREE.Group();
@@ -464,15 +531,24 @@ export function mountCityStage(
   const placementGridGroup = new THREE.Group();
   placementGridGroup.name = 'placement-grid';
   placementGridGroup.visible = false;
+  const placementPreviewGroup = new THREE.Group();
+  placementPreviewGroup.name = 'placement-preview';
+  placementPreviewGroup.visible = false;
 
   let staticGridContentGroup: THREE.Group | null = null;
   let hoverReticleGroup: THREE.Group = createPlacementHoverReticle(activeCity.cellSize);
   let hoverReticleCellSize = activeCity.cellSize;
   placementGridGroup.add(hoverReticleGroup);
+  let activeGhost: (TranslucentGhostInstance & {
+    readonly generated?: { key: string; template: GeneratedBuildingInstance };
+  }) | null = null;
+  const generatedBlocks = new Map<string, GeneratedBuildingInstance>();
+  let lastSuppressedBuilding: THREE.Object3D | undefined;
 
   const ownedRoots = new Set<THREE.Object3D>([scene]);
   const templateByPieceId = new Map<RoadBlockPieceId, THREE.Object3D>();
   const inFlightPieceLoads = new Map<RoadBlockPieceId, Promise<THREE.Object3D>>();
+  let foliageTemplates: ReadonlyMap<NatureAutumnTreeAssetId, THREE.Object3D> = new Map();
 
   const renderedBlocks: RenderedBlockSummary[] = [];
   const markerBadges: MarkerBadgeEntry[] = [];
@@ -482,6 +558,7 @@ export function mountCityStage(
   const pointerNdc = new THREE.Vector2();
   const planeHitVec = new THREE.Vector3();
   let pointerDownClientPos: { readonly x: number; readonly y: number } | null = null;
+  let rightPointerDownClientPos: { readonly x: number; readonly y: number } | null = null;
 
   function isBusy(): boolean {
     if (state === 'error' || disposed) {
@@ -494,10 +571,170 @@ export function mountCityStage(
     stageEl.dataset.stageBusy = String(isBusy());
   }
 
+  function usesWorkingGridBounds(mode: CityStagePlacementMode): boolean {
+    return mode === 'road' || mode === 'piece';
+  }
+
   function getFramingBounds(): GridBounds | null {
-    return placementMode === 'road'
+    return usesWorkingGridBounds(placementMode)
       ? computeWorkingGridBounds(activeCity.blocks)
       : getGridBounds(activeCity.blocks);
+  }
+
+  function buildingKey(cityId: string, coord: GridCoord, style: BuildingBlockPieceId): string {
+    return JSON.stringify([cityId, coord.x, coord.z, style]);
+  }
+
+  function createGeneratedBuildingInstance(
+    cityId: string,
+    coord: GridCoord,
+    style: BuildingBlockPieceId,
+  ): GeneratedBuildingInstance {
+    const descriptor = generateBuildingDescriptor(cityId, coord, style);
+    const object = createProceduralBuilding(descriptor);
+    const surfaces: THREE.Mesh[] = [];
+    const materials = new Set<THREE.Material>();
+    const collectMaterials = (mesh: THREE.Mesh): void => {
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        materials.add(material);
+      }
+    };
+    object.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        surfaces.push(child);
+        collectMaterials(child);
+      }
+    });
+    const topY = new THREE.Box3().setFromObject(object).max.y;
+    graphicStyle.style(object, 'structure');
+    // Discard replaced source materials and track live surface materials only. The
+    // graphic style owns the shared hull/crease inks, not these individual buildings.
+    const sourceMaterials = [...materials];
+    materials.clear();
+    surfaces.forEach(collectMaterials);
+    for (const material of sourceMaterials) {
+      if (!materials.has(material)) material.dispose();
+    }
+
+    return {
+      object,
+      topY,
+      dispose() {
+        const geometries = new Set<THREE.BufferGeometry>();
+        object.traverse((child) => {
+          if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+            geometries.add(child.geometry);
+          }
+        });
+        for (const geometry of geometries) geometry.dispose();
+        for (const material of materials) material.dispose();
+      },
+    };
+  }
+
+  function clearActiveGhostInstance(): void {
+    placementPreviewGroup.clear();
+    placementPreviewGroup.visible = false;
+    if (activeGhost) {
+      for (const mat of activeGhost.clonedMaterials) {
+        mat.dispose();
+      }
+      activeGhost.generated?.template.dispose();
+      activeGhost = null;
+    }
+    stageEl.dataset.previewGhostVisible = 'false';
+    delete stageEl.dataset.previewGhostPiece;
+    delete stageEl.dataset.previewGhostPos;
+    delete stageEl.dataset.previewGhostYaw;
+  }
+
+  function canShowPlacementPreview(): boolean {
+    return (
+      !disposed &&
+      !resourcesReleased &&
+      state === 'ready' &&
+      !isBusy() &&
+      (placementMode === 'piece' || placementMode === 'road') &&
+      previewPieceId !== null &&
+      hoveredEdit?.kind === 'place' &&
+      targetStatus === 'free' &&
+      hoveredFreeCoord !== null
+    );
+  }
+
+  function syncPlacementPreviewTransform(): boolean {
+    const wasVisible = placementPreviewGroup.visible;
+    if (!canShowPlacementPreview() || !hoveredFreeCoord || !previewPieceId) {
+      if (activeGhost?.generated) clearActiveGhostInstance();
+      placementPreviewGroup.visible = false;
+      stageEl.dataset.previewGhostVisible = 'false';
+      delete stageEl.dataset.previewGhostPos;
+      delete stageEl.dataset.previewGhostYaw;
+      return wasVisible;
+    }
+
+    const style = getRoadBlockPiece(previewPieceId)?.generatedBuildingStyle;
+    if (style) {
+      const key = buildingKey(activeCity.id, hoveredFreeCoord, style);
+      if (activeGhost?.generated?.key !== key) {
+        clearActiveGhostInstance();
+        const template = createGeneratedBuildingInstance(activeCity.id, hoveredFreeCoord, style);
+        activeGhost = {
+          ...createTranslucentGhostInstance(
+            previewPieceId,
+            template.object,
+            'road',
+            ghostRoadEdgeMaterial,
+            ghostFoliageEdgeMaterial,
+          ),
+          generated: { key, template },
+        };
+        placementPreviewGroup.add(activeGhost.object);
+      }
+    }
+    if (activeGhost?.pieceId !== previewPieceId) return wasVisible;
+
+    if (hoveredEdit?.kind !== 'place') return wasVisible;
+    const { candidate } = hoveredEdit.plan;
+    const transform = getPiecePlacementTransform(
+      candidate.pieceId, candidate, candidate.rotation, activeCity.cellSize,
+    );
+    activeGhost.object.position.set(
+      transform.position.x,
+      transform.position.y,
+      transform.position.z,
+    );
+    activeGhost.object.rotation.set(0, transform.yawRadians, 0);
+    activeGhost.object.scale.setScalar(transform.scale);
+    placementPreviewGroup.visible = true;
+
+    stageEl.dataset.previewGhostVisible = 'true';
+    stageEl.dataset.previewGhostPiece = previewPieceId;
+    stageEl.dataset.previewGhostPos = `${transform.position.x},${transform.position.y},${transform.position.z}`;
+    stageEl.dataset.previewGhostYaw = String(Number(transform.yawRadians.toFixed(6)));
+    return true;
+  }
+
+  function editOwner(edit: CityStageBlockEdit | undefined): PlacedRoadBlock | undefined {
+    return edit?.kind === 'place' ? edit.plan.target : edit?.target;
+  }
+
+  function computeHoverReticleY(coord: GridCoord): number {
+    if (placementMode === 'road') {
+      return 0;
+    }
+    const block = hoveredEdit ? editOwner(hoveredEdit) : getGroundBlockAt(activeCity.blocks, coord);
+    const piece = block ? getRoadBlockPiece(block.pieceId) : undefined;
+    if (!piece) {
+      return 0;
+    }
+    if (piece.generatedBuildingStyle) {
+      return generatedBlocks.get(buildingKey(activeCity.id, coord, piece.generatedBuildingStyle))?.topY ?? 0;
+    }
+    if (placementMode !== 'marker' && isNatureKitPiece(piece)) {
+      return 0;
+    }
+    return getPieceSeatedTopY(piece);
   }
 
   function syncPlacementOverlayUI(): void {
@@ -517,6 +754,36 @@ export function mountCityStage(
         : 'Choose an unmarked road tile to place a marker';
       return;
     }
+    if (placementMode === 'erase') {
+      if (targetStatus === 'free' && hoveredFreeCoord !== null) {
+        placementTextEl.textContent = `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click to erase`;
+        return;
+      }
+      placementTextEl.textContent =
+        activeCity.blocks.length === 0
+          ? 'No placed pieces on grid to erase'
+          : 'Erase mode · Click an occupied tile to remove';
+      return;
+    }
+    if (placementMode === 'piece') {
+      if (targetStatus === 'free' && hoveredFreeCoord !== null) {
+        const isReplacing = hoveredEdit?.kind === 'place' && hoveredEdit.plan.target !== undefined;
+        const rotLabel = previewPieceId !== null ? ` (${previewRotation}°)` : '';
+        placementTextEl.textContent = isReplacing
+          ? `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z})${rotLabel} · Click to replace`
+          : `Snap cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z})${rotLabel} · Click to place`;
+        return;
+      }
+      placementTextEl.textContent =
+        activeCity.blocks.length === 0
+          ? 'Empty tabletop grid · Tap any cell to start building'
+          : targetStatus === 'occupied'
+            ? 'Piece does not fit here · Choose clear ground or rotate'
+            : previewPieceId === 'overhead-lights'
+              ? 'Snap grid active · Place the gantry where both posts fit'
+              : 'Snap grid active · Click any grid cell to place or replace';
+      return;
+    }
     if (targetStatus === 'free' && hoveredFreeCoord !== null) {
       placementTextEl.textContent = `Snap cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click to place`;
       return;
@@ -532,21 +799,33 @@ export function mountCityStage(
     placementTextEl.textContent = 'Snap grid active · Tap an open cell to place road';
   }
 
-  function measureViewport(): { width: number; height: number } {
+  function measureViewport(): { width: number; height: number; safeArea: TabletopSafeArea } {
     const rect = viewportEl.getBoundingClientRect();
     const width = Math.max(Math.round(rect.width || viewportEl.clientWidth || 640), 1);
     const height = Math.max(Math.round(rect.height || viewportEl.clientHeight || 360), 1);
-    return { width, height };
+    const header = builderHeader?.getBoundingClientRect();
+    const tray = builderTray?.getBoundingClientRect();
+    return {
+      width,
+      height,
+      safeArea: {
+        top: header?.height ? Math.max(0, header.bottom - rect.top) : 0,
+        bottom: tray?.height ? Math.max(0, rect.bottom - tray.top) : 0,
+      },
+    };
   }
 
   const initialViewport = measureViewport();
   let viewportWidth = initialViewport.width;
   let viewportHeight = initialViewport.height;
+  let safeArea = initialViewport.safeArea;
+  let builderFog: { near: number; far: number; referenceDistance: number } | undefined;
   let currentFrame = computeTabletopCameraFrame(
     getFramingBounds(),
     activeCity.cellSize,
     viewportWidth,
     viewportHeight,
+    safeArea,
   );
 
   const camera = new THREE.PerspectiveCamera(
@@ -562,30 +841,47 @@ export function mountCityStage(
     }
     resourcesReleased = true;
 
+    clearActiveGhostInstance();
+    for (const building of generatedBlocks.values()) {
+      building.object.removeFromParent();
+      building.dispose();
+    }
+    generatedBlocks.clear();
+    lastSuppressedBuilding = undefined;
     disposeObject3DResources(ownedRoots);
+    graphicStyle.dispose();
+    roadEdgeMaterial.dispose();
+    foliageEdgeMaterial.dispose();
+    ghostRoadEdgeMaterial.dispose();
+    ghostFoliageEdgeMaterial.dispose();
     ownedRoots.clear();
     templateByPieceId.clear();
     inFlightPieceLoads.clear();
+    foliageTemplates = new Map();
     scene.clear();
-    tabletopBoardGroup = null;
     staticGridContentGroup = null;
 
     if (renderer) {
       renderer.dispose();
       renderer = null;
     }
+    appliedRendererSizeKey = '';
+    canvas.width = 1;
+    canvas.height = 1;
   }
 
-  function applyCameraAndProjection(): void {
-    const measured = measureViewport();
+  function applyCameraAndProjection(measured = measureViewport()): void {
     viewportWidth = measured.width;
     viewportHeight = measured.height;
+    safeArea = measured.safeArea;
+    if (builder) stageEl.style.setProperty('--stage-tray-inset', `${safeArea.bottom}px`);
 
     currentFrame = computeTabletopCameraFrame(
       getFramingBounds(),
       activeCity.cellSize,
       viewportWidth,
       viewportHeight,
+      safeArea,
     );
 
     camera.fov = currentFrame.fovDegrees;
@@ -598,14 +894,30 @@ export function mountCityStage(
       currentFrame.position.z,
     );
     camera.lookAt(currentFrame.target.x, currentFrame.target.y, currentFrame.target.z);
-    camera.updateProjectionMatrix();
+    if (currentFrame.viewOffsetY !== 0) {
+      camera.setViewOffset(viewportWidth, viewportHeight, 0, currentFrame.viewOffsetY, viewportWidth, viewportHeight);
+    } else {
+      camera.clearViewOffset();
+    }
     camera.updateMatrixWorld(true);
+
+    if (builderFog && scene.fog instanceof THREE.Fog) {
+      // Fog uses camera-space depth. Compensate for responsive dolly-out so the
+      // city keeps its normal contrast while the parkland still fades into dusk.
+      const shift = Math.max(0, distanceToFrameTarget(currentFrame) - builderFog.referenceDistance);
+      scene.fog.near = builderFog.near + shift;
+      scene.fog.far = builderFog.far + shift;
+    }
 
     if (renderer) {
       const pixelRatio =
-        typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
-      renderer.setPixelRatio(pixelRatio);
-      renderer.setSize(viewportWidth, viewportHeight, false);
+        typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 1.5) : 1;
+      const nextSizeKey = `${viewportWidth}x${viewportHeight}@${pixelRatio}`;
+      if (nextSizeKey !== appliedRendererSizeKey) {
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(viewportWidth, viewportHeight, false);
+        appliedRendererSizeKey = nextSizeKey;
+      }
     }
 
     for (const badge of markerBadges) {
@@ -626,8 +938,28 @@ export function mountCityStage(
     if (disposed || !renderer) {
       return;
     }
-    renderer.render(scene, camera);
-    if (finishGl) {
+    const replacedBlock = placementPreviewGroup.visible && hoveredEdit?.kind === 'place'
+      ? hoveredEdit.plan.target
+      : undefined;
+    const replacedStyle = replacedBlock && getRoadBlockPiece(replacedBlock.pieceId)?.generatedBuildingStyle;
+    const suppressedBuilding = replacedBlock && replacedStyle
+      ? generatedBlocks.get(buildingKey(activeCity.id, replacedBlock, replacedStyle))?.object
+      : undefined;
+    if (suppressedBuilding !== lastSuppressedBuilding) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+
+    graphicStyle.setViewportSize(viewportWidth, viewportHeight);
+    // Hide the replaced building's surfaces, inks and shadows only for the draw.
+    // Keep its complete geometry in the picking scene so roof hits still target its own cell.
+    if (suppressedBuilding) suppressedBuilding.visible = false;
+    try {
+      renderer.render(scene, camera);
+      lastSuppressedBuilding = suppressedBuilding;
+    } finally {
+      if (suppressedBuilding) suppressedBuilding.visible = true;
+    }
+    if (finishGl && preserveDrawingBuffer) {
       renderer.getContext().finish();
     }
   }
@@ -644,6 +976,7 @@ export function mountCityStage(
       },
       cameraPosition: { ...currentFrame.position },
       cameraTarget: { ...currentFrame.target },
+      viewOffsetY: currentFrame.viewOffsetY,
       renderedBlockCount: renderedBlocks.length,
       renderedMarkerCount: markerBadges.length,
       blocks: renderedBlocks.map((block) => ({
@@ -662,40 +995,36 @@ export function mountCityStage(
     };
   }
 
+  function distanceToFrameTarget({ position, target }: ReturnType<typeof computeTabletopCameraFrame>): number {
+    return Math.hypot(position.x - target.x, position.y - target.y, position.z - target.z);
+  }
+
   function syncTabletopAndLighting(): void {
     const framingBounds = getFramingBounds();
-    const plinth = getTabletopPlinthBounds(framingBounds, activeCity.cellSize);
-    const nextPlinthSignature = [
-      plinth.centerX,
-      plinth.centerZ,
-      plinth.topWidth,
-      plinth.topDepth,
-      plinth.rimWidth,
-      plinth.rimDepth,
-      activeCity.cellSize,
-    ].join(',');
-
-    if (nextPlinthSignature !== currentPlinthSignature || !tabletopBoardGroup) {
-      if (tabletopBoardGroup) {
-        scene.remove(tabletopBoardGroup);
-        disposeObject3DResources([tabletopBoardGroup]);
-      }
-      tabletopBoardGroup = createTabletopBoard(framingBounds, activeCity.cellSize);
-      scene.add(tabletopBoardGroup);
-      currentPlinthSignature = nextPlinthSignature;
+    const { center, radius } = computeGridSceneBounds(framingBounds, activeCity.cellSize);
+    graphicStyle.syncSceneBounds(scene, center, radius);
+    if (builder && scene.fog instanceof THREE.Fog) {
+      const referenceFrame = computeTabletopCameraFrame(framingBounds, activeCity.cellSize);
+      builderFog = {
+        near: scene.fog.near,
+        far: scene.fog.far,
+        referenceDistance: distanceToFrameTarget(referenceFrame),
+      };
     }
 
-    if (keyLight) {
-      const span = Math.max(framingBounds?.width ?? 7, framingBounds?.depth ?? 7, 7);
-      const shadowHalfExtent = Math.max(span * activeCity.cellSize * 0.75, 5.5);
-      keyLight.position.set(plinth.centerX + 5.5, 9.8, plinth.centerZ + 6.4);
-      keyLight.target.position.set(plinth.centerX, 0, plinth.centerZ);
-      keyLight.shadow.camera.left = -shadowHalfExtent;
-      keyLight.shadow.camera.right = shadowHalfExtent;
-      keyLight.shadow.camera.top = shadowHalfExtent;
-      keyLight.shadow.camera.bottom = -shadowHalfExtent;
-      keyLight.shadow.camera.updateProjectionMatrix();
-      keyLight.target.updateMatrixWorld(true);
+    const nextScenerySignature = serializeAutumnBoundsSignature(
+      framingBounds,
+      activeCity.cellSize,
+    );
+
+    if (foliageTemplates.size > 0 && nextScenerySignature !== currentFoliageSignature) {
+      const placements = planAutumnFoliagePlacements(framingBounds, activeCity.cellSize);
+      const count = populateAutumnFoliageGroup(foliageGroup, placements, foliageTemplates);
+      stageEl.dataset.renderedFoliage = String(count);
+      currentFoliageSignature = nextScenerySignature;
+    }
+    if (renderer) {
+      renderer.shadowMap.needsUpdate = true;
     }
   }
 
@@ -706,21 +1035,35 @@ export function mountCityStage(
     if (placementMode === null || state !== 'ready') {
       placementGridGroup.visible = false;
       hoverReticleGroup.visible = false;
+      syncPlacementPreviewTransform();
       return;
     }
 
+    const reticleVariant = placementMode === 'erase' ? 'erase' : 'place';
     if (hoverReticleCellSize !== activeCity.cellSize) {
       placementGridGroup.remove(hoverReticleGroup);
       disposeObject3DResources([hoverReticleGroup]);
-      hoverReticleGroup = createPlacementHoverReticle(activeCity.cellSize);
+      hoverReticleGroup = createPlacementHoverReticle(activeCity.cellSize, reticleVariant);
       hoverReticleCellSize = activeCity.cellSize;
       placementGridGroup.add(hoverReticleGroup);
+    } else {
+      setPlacementHoverReticleVariant(hoverReticleGroup, reticleVariant);
     }
 
-    if (placementMode === 'marker') {
+    if (placementMode === 'marker' || placementMode === 'erase') {
       placementGridGroup.visible = true;
       if (staticGridContentGroup) staticGridContentGroup.visible = false;
-      hoverReticleGroup.visible = false;
+      if (targetStatus === 'free' && hoveredFreeCoord !== null && !isBusy()) {
+        hoverReticleGroup.position.set(
+          hoveredFreeCoord.x * activeCity.cellSize,
+          computeHoverReticleY(hoveredFreeCoord),
+          hoveredFreeCoord.z * activeCity.cellSize,
+        );
+        hoverReticleGroup.visible = true;
+      } else {
+        hoverReticleGroup.visible = false;
+      }
+      syncPlacementPreviewTransform();
       return;
     }
 
@@ -741,39 +1084,25 @@ export function mountCityStage(
 
     placementGridGroup.visible = true;
     staticGridContentGroup!.visible = true;
-    if (hoveredFreeCoord && getBlockAt(activeCity.blocks, hoveredFreeCoord) === undefined) {
+    if (targetStatus === 'free' && hoveredFreeCoord) {
       hoverReticleGroup.position.set(
         hoveredFreeCoord.x * activeCity.cellSize,
-        0,
+        computeHoverReticleY(hoveredFreeCoord),
         hoveredFreeCoord.z * activeCity.cellSize,
       );
       hoverReticleGroup.visible = !isBusy();
     } else {
       hoverReticleGroup.visible = false;
     }
+    syncPlacementPreviewTransform();
   }
 
   function setupSceneHierarchyAndLighting(): void {
-    const hemiLight = new THREE.HemisphereLight(0xfff9ef, 0xc7d2de, 1.55);
-    hemiLight.position.set(0, 12, 0);
-    scene.add(hemiLight);
-
-    keyLight = new THREE.DirectionalLight(0xfff5e4, 2.35);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 36;
-    keyLight.shadow.bias = -0.0008;
-    scene.add(keyLight);
-    scene.add(keyLight.target);
-
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.75);
-    fillLight.position.set(-5.2, 5.8, -4.4);
-    scene.add(fillLight);
-
+    scene.add(foliageGroup);
     scene.add(blocksGroup);
     scene.add(markersGroup);
     scene.add(placementGridGroup);
+    scene.add(placementPreviewGroup);
 
     syncTabletopAndLighting();
   }
@@ -789,6 +1118,9 @@ export function mountCityStage(
     }
 
     const piece = getRoadBlockPiece(pieceId)!;
+    if (piece.generatedBuildingStyle) {
+      return Promise.reject(new Error(`Generated building "${pieceId}" has no GLB template.`));
+    }
     const resolvedModelUrl = resolveAssetUrl(piece.modelUrl, assetBaseUrl);
     const failedAssetUrls: string[] = [];
     const loadingManager = new THREE.LoadingManager();
@@ -812,40 +1144,24 @@ export function mountCityStage(
         throw new StageDisposedError();
       }
 
-      let meshCount = 0;
-      let missingTexture = false;
-      gltf.scene.traverse((child) => {
-        if (child instanceof THREE.Mesh) {
-          meshCount += 1;
-          child.castShadow = true;
-          child.receiveShadow = true;
-          const materials = Array.isArray(child.material) ? child.material : [child.material];
-          for (const mat of materials) {
-            if (mat instanceof THREE.MeshStandardMaterial) {
-              if (!mat.map) {
-                missingTexture = true;
-              } else {
-                mat.map.colorSpace = THREE.SRGBColorSpace;
-              }
-            }
-          }
-        }
-      });
-
-      if (meshCount === 0) {
-        disposeObject3DResources(templateRoots);
-        throw new Error(`Loaded GLB "${resolvedModelUrl}" contained no renderable meshes.`);
-      }
-      if (missingTexture) {
-        disposeObject3DResources(templateRoots);
-        const expectedTextureUrl = resolveAssetUrl(piece.textureUrl, assetBaseUrl);
-        throw new Error(
-          `Failed to load shared road colormap texture "${expectedTextureUrl}" for "${pieceId}".`,
-        );
-      }
       if (failedAssetUrls.length > 0) {
         disposeObject3DResources(templateRoots);
         throw new Error(`Failed to load city assets: ${failedAssetUrls.join(', ')}`);
+      }
+
+      try {
+        prepareLoadedPieceModel(gltf.scene, piece, {
+          resolvedModelUrl,
+          assetBaseUrl,
+          roadEdgeMaterial,
+          foliageEdgeMaterial,
+          enforceExternalTexture: true,
+          skipLegacyEdges: true,
+        });
+        graphicStyle.style(gltf.scene, getPieceGraphicRole(piece));
+      } catch (processingError) {
+        disposeObject3DResources(templateRoots);
+        throw processingError;
       }
 
       for (const root of templateRoots) {
@@ -864,14 +1180,33 @@ export function mountCityStage(
   }
 
   function populateBlocksAndMarkers(nextCity: CityDefinition, forceMarkersRebuild: boolean): void {
-    // Cloned block instances share BufferGeometry/Material/Texture owned by templateByPieceId.
+    // GLB clones borrow template resources; generated blocks own theirs and can
+    // retain the same shape when only the placement rotation or other cells change.
     blocksGroup.clear();
     renderedBlocks.length = 0;
+    const retainedBuildingKeys = new Set<string>();
 
     for (const block of nextCity.blocks) {
-      const template = templateByPieceId.get(block.pieceId)!;
-      const instance = template.clone(true);
-      const transform = getBlockWorldTransform(block, nextCity.cellSize);
+      const style = getRoadBlockPiece(block.pieceId)?.generatedBuildingStyle;
+      let instance: THREE.Object3D;
+      if (style) {
+        const key = buildingKey(nextCity.id, block, style);
+        let building = generatedBlocks.get(key);
+        if (!building) {
+          building = createGeneratedBuildingInstance(nextCity.id, block, style);
+          generatedBlocks.set(key, building);
+        }
+        retainedBuildingKeys.add(key);
+        instance = building.object;
+      } else {
+        instance = templateByPieceId.get(block.pieceId)!.clone(true);
+      }
+      const transform = getPiecePlacementTransform(
+        block.pieceId,
+        block,
+        block.rotation,
+        nextCity.cellSize,
+      );
 
       instance.position.set(transform.position.x, transform.position.y, transform.position.z);
       instance.rotation.set(0, transform.yawRadians, 0);
@@ -879,10 +1214,7 @@ export function mountCityStage(
       instance.name = `block-${block.pieceId}-${block.x}-${block.z}`;
       instance.userData = {
         kind: 'city-block',
-        pieceId: block.pieceId,
-        x: block.x,
-        z: block.z,
-        rotation: block.rotation,
+        block,
       };
 
       blocksGroup.add(instance);
@@ -897,7 +1229,23 @@ export function mountCityStage(
       });
     }
 
-    const nextMarkersSignature = serializeMarkersSignature(nextCity);
+    for (const [key, building] of generatedBlocks) {
+      if (!retainedBuildingKeys.has(key)) {
+        building.dispose();
+        generatedBlocks.delete(key);
+      }
+    }
+
+    const placedMarkers = listCityMarkers(nextCity.markers);
+    const supportingRoads = new Map<string, PlacedRoadBlock>();
+    if (placedMarkers.length > 0) {
+      const roadAt = createMarkerRoadQuery(nextCity.blocks);
+      for (const marker of placedMarkers) {
+        const support = roadAt(marker);
+        if (support) supportingRoads.set(gridCoordKey(marker), support);
+      }
+    }
+    const nextMarkersSignature = serializeMarkersSignature(nextCity, placedMarkers, supportingRoads);
     if (forceMarkersRebuild || nextMarkersSignature !== currentMarkersSignature) {
       if (markersGroup.children.length > 0) {
         disposeObject3DResources([markersGroup]);
@@ -906,9 +1254,8 @@ export function mountCityStage(
       markersOverlayEl.replaceChildren();
       markerBadges.length = 0;
 
-      const placedMarkers = listCityMarkers(nextCity.markers);
       for (const marker of placedMarkers) {
-        const underlyingBlock = getBlockAt(nextCity.blocks, marker);
+        const underlyingBlock = supportingRoads.get(gridCoordKey(marker));
         const entry3D = createRaceMarker3D(marker, underlyingBlock, nextCity.cellSize);
         markersGroup.add(entry3D.object);
 
@@ -927,27 +1274,38 @@ export function mountCityStage(
       legendEl = nextLegendEl;
       currentMarkersSignature = nextMarkersSignature;
     }
+    blocksGroup.updateMatrixWorld(true);
+    const terrain = blocksGroup.children.filter((root) => isDrivableBlock(root.userData.block));
+    for (const { entry3D } of markerBadges) {
+      entry3D.object.userData.block = supportingRoads.get(gridCoordKey(entry3D.marker));
+      entry3D.seatStructures(terrain);
+    }
 
     stageEl.dataset.cityId = nextCity.id;
     stageEl.setAttribute('aria-label', `${nextCity.name} tabletop stage`);
     stageEl.dataset.renderedBlocks = String(renderedBlocks.length);
     stageEl.dataset.renderedMarkers = String(markerBadges.length);
+    if (renderer) {
+      renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   function clearHoverState(shouldRender: boolean): void {
-    const hadVisibleHover = hoverReticleGroup.visible;
+    const hadVisibleHover = hoverReticleGroup.visible || placementPreviewGroup.visible;
     const hadStatus = targetStatus !== 'idle' || hoveredFreeCoord !== null;
     hoveredFreeCoord = null;
+    hoveredEdit = undefined;
     targetStatus = 'idle';
     stageEl.dataset.targetStatus = 'idle';
     delete stageEl.dataset.hoveredCell;
     hoverReticleGroup.visible = false;
+    syncPlacementPreviewTransform();
 
     if (hadStatus) {
       syncPlacementOverlayUI();
     }
     if (shouldRender && hadVisibleHover) {
-      renderFrame(false);
+      renderFrame(true);
     }
   }
 
@@ -955,13 +1313,6 @@ export function mountCityStage(
     activeCity = nextCity;
     settledRevision = revision;
     syncBusyState();
-
-    if (hoveredFreeCoord && getBlockAt(activeCity.blocks, hoveredFreeCoord) !== undefined) {
-      hoveredFreeCoord = null;
-      targetStatus = 'occupied';
-      stageEl.dataset.targetStatus = 'occupied';
-      delete stageEl.dataset.hoveredCell;
-    }
 
     populateBlocksAndMarkers(activeCity, false);
     syncTabletopAndLighting();
@@ -971,11 +1322,17 @@ export function mountCityStage(
     renderFrame(true);
   }
 
-  function resolvePointerTarget(clientX: number, clientY: number): PointerTargetResolution {
-    if (disposed || resourcesReleased || placementMode === null || state !== 'ready' || isBusy()) {
-      return { kind: 'blocked' };
-    }
+  function canInterceptErase(): boolean {
+    return (
+      Boolean(options.onEraseCell) &&
+      eraseEnabled &&
+      !disposed &&
+      !resourcesReleased &&
+      state === 'ready'
+    );
+  }
 
+  function castCanvasPointerRay(clientX: number, clientY: number): 'off-canvas' | 'dom-occluded' | 'ok' {
     const rect = canvas.getBoundingClientRect();
     if (
       rect.width <= 0 ||
@@ -985,14 +1342,14 @@ export function mountCityStage(
       clientY < rect.top ||
       clientY > rect.bottom
     ) {
-      return { kind: 'off-grid' };
+      return 'off-canvas';
     }
 
     // Guard against UI/DOM surface occlusion (e.g. floating toolbars, modals, alerts, or legend).
     if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
       const topEl = document.elementFromPoint(clientX, clientY);
       if (topEl !== null && topEl !== canvas) {
-        return { kind: 'blocked' };
+        return 'dom-occluded';
       }
     }
 
@@ -1002,61 +1359,104 @@ export function mountCityStage(
     pointerNdc.set(ndcX, ndcY);
     camera.updateMatrixWorld(true);
     raycaster.setFromCamera(pointerNdc, camera);
+    return 'ok';
+  }
 
-    const hitPoint = raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, planeHitVec);
-    if (!hitPoint) {
-      return { kind: 'off-grid' };
-    }
-    const planeDistance = raycaster.ray.origin.distanceTo(hitPoint);
-    if (!Number.isFinite(planeDistance) || planeDistance <= 0) {
-      return { kind: 'off-grid' };
-    }
-
-    // Guard against 3D surface occlusion: tall blocks (buildings/tunnels) and 3D marker gantries
-    // intercept rays aimed through them before reaching free cells behind them on Y = 0.
+  function readPointerSurfaces(purpose: 'erase' | 'replace' | 'blocks-only') {
+    const includeMarkerStructures = purpose !== 'blocks-only';
+    const ground = raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, planeHitVec);
+    const planeDistance = ground ? raycaster.ray.origin.distanceTo(ground) : Infinity;
     blocksGroup.updateMatrixWorld(true);
-    markersGroup.updateMatrixWorld(true);
-    const occluderHits = raycaster.intersectObjects([blocksGroup, markersGroup], true);
-    const firstOccluder = occluderHits[0];
-    if (placementMode === 'marker') {
-      const coord = extractGridCoordFromObject(firstOccluder?.object ?? null);
-      if (coord && canPlaceMarkerAt(activeCity.blocks, activeCity.markers, coord)) {
-        return { kind: 'free', coord };
+    if (includeMarkerStructures) markersGroup.updateMatrixWorld(true);
+    const roots = includeMarkerStructures ? [blocksGroup, markersGroup] : [blocksGroup];
+    const hits = raycaster.intersectObjects(roots, true);
+    for (const hit of hits) {
+      if (hit.distance > planeDistance + 1e-4) break;
+      const owner = extractBlockSurfaceOwner(hit.object);
+      if (!owner) continue;
+      // The visible gantry beam is an erase target, but does not occupy ground for placement.
+      // Other expanded blocks only own the occupied portions of their ground footprint.
+      if (
+        owner.markerStructure ||
+        (purpose === 'erase' && owner.block.pieceId === 'overhead-lights') ||
+        isSingleCellFootprint(owner.block) ||
+        groundContainsPoint(getPlacedGroundPolygons(owner.block), toGridPoint(hit.point))
+      ) {
+        return { ground, surface: { ...owner, point: hit.point } };
       }
-      return { kind: 'occupied', coord };
     }
-    if (firstOccluder && firstOccluder.distance <= planeDistance + 1e-4) {
-      return {
-        kind: 'occupied',
-        coord: extractGridCoordFromObject(firstOccluder.object),
-      };
+    return { ground, surface: undefined };
+  }
+
+  function toGridPoint(point: WorldPoint3D): GridCoord {
+    return { x: point.x / activeCity.cellSize, z: point.z / activeCity.cellSize };
+  }
+
+  function resolveBlockOwner(surfaces: ReturnType<typeof readPointerSurfaces>): PlacedRoadBlock | undefined {
+    return surfaces.surface?.block ?? (surfaces.ground
+      ? getGroundBlockAt(activeCity.blocks, toGridPoint(surfaces.ground))
+      : undefined);
+  }
+
+  function resolvePointerTarget(clientX: number, clientY: number): PointerTargetResolution {
+    if (disposed || resourcesReleased || placementMode === null || state !== 'ready' || isBusy()) {
+      return { kind: 'blocked' };
     }
 
-    const workingBounds = computeWorkingGridBounds(activeCity.blocks);
-    const snapped = snapWorldPointToGridCell(
-      hitPoint.x,
-      hitPoint.z,
-      workingBounds,
-      activeCity.cellSize,
-    );
-    if (!snapped) {
+    const rayStatus = castCanvasPointerRay(clientX, clientY);
+    if (rayStatus === 'off-canvas') {
       return { kind: 'off-grid' };
     }
-
-    if (getBlockAt(activeCity.blocks, snapped) !== undefined) {
-      return { kind: 'occupied', coord: snapped };
+    if (rayStatus === 'dom-occluded') {
+      return { kind: 'blocked' };
     }
 
-    return { kind: 'free', coord: snapped };
+    const addOnlyGantry = placementMode === 'piece' && previewPieceId === 'overhead-lights';
+    const surfaces = readPointerSurfaces(placementMode === 'erase' ? 'erase'
+      : placementMode === 'piece' && !addOnlyGantry ? 'replace' : 'blocks-only');
+    const owner = resolveBlockOwner(surfaces);
+    if (placementMode === 'erase') {
+      return owner ? { kind: 'free', coord: owner, edit: { kind: 'erase', target: owner } } : { kind: 'off-grid' };
+    }
+
+    const point = surfaces.surface?.point ?? surfaces.ground;
+    const snapped = point ? snapWorldPointToGridCell(
+      point.x, point.z, computeWorkingGridBounds(activeCity.blocks), activeCity.cellSize,
+    ) : null;
+    if (placementMode === 'marker') {
+      return snapped && (!owner || isDrivableBlock(owner)) && canPlaceMarkerAt(
+        activeCity.blocks, activeCity.markers, snapped, markerPlacementType, activeCity.id,
+      ) ? { kind: 'free', coord: snapped } : { kind: 'occupied', coord: snapped };
+    }
+
+    if (placementMode === 'road' && owner) return { kind: 'occupied', coord: owner };
+    const replace = placementMode === 'piece' && !addOnlyGantry ? owner ?? null : null;
+    const coord = replace ?? snapped;
+    if (!coord) return { kind: 'off-grid' };
+    if (!previewPieceId) return { kind: 'free', coord };
+
+    const plan = planBlockPlacement(activeCity.blocks, previewPieceId, coord, previewRotation, replace);
+    return plan ? { kind: 'free', coord: plan.candidate, edit: { kind: 'place', plan } }
+      : { kind: 'occupied', coord };
   }
 
   function applyHoverResolution(resolution: PointerTargetResolution): void {
     if (resolution.kind === 'free') {
+      const expectedGhostVisible =
+        (placementMode === 'piece' || placementMode === 'road') &&
+        previewPieceId !== null &&
+        activeGhost !== null &&
+        activeGhost.pieceId === previewPieceId;
+      const previousEdit = hoveredEdit;
+      hoveredEdit = resolution.edit;
       const unchanged =
         targetStatus === 'free' &&
         hoveredFreeCoord !== null &&
         sameGridCoord(hoveredFreeCoord, resolution.coord) &&
-        hoverReticleGroup.visible;
+        previousEdit?.kind === hoveredEdit?.kind &&
+        editOwner(previousEdit) === editOwner(hoveredEdit) &&
+        hoverReticleGroup.visible &&
+        placementPreviewGroup.visible === expectedGhostVisible;
       if (unchanged) {
         return;
       }
@@ -1065,35 +1465,43 @@ export function mountCityStage(
       targetStatus = 'free';
       stageEl.dataset.targetStatus = 'free';
       stageEl.dataset.hoveredCell = `${resolution.coord.x},${resolution.coord.z}`;
-      const block = placementMode === 'marker' ? getBlockAt(activeCity.blocks, resolution.coord) : undefined;
-      const height = block ? getRoadBlockPiece(block.pieceId)?.bounds.max[1] ?? 0 : 0;
+      setPlacementHoverReticleVariant(
+        hoverReticleGroup,
+        placementMode === 'erase' ? 'erase' : 'place',
+      );
       hoverReticleGroup.position.set(
         resolution.coord.x * activeCity.cellSize,
-        height,
+        computeHoverReticleY(resolution.coord),
         resolution.coord.z * activeCity.cellSize,
       );
       hoverReticleGroup.visible = true;
+      syncPlacementPreviewTransform();
       syncPlacementOverlayUI();
-      renderFrame(false);
+      renderFrame(true);
       return;
     }
 
     if (resolution.kind === 'occupied') {
       const unchanged =
-        targetStatus === 'occupied' && hoveredFreeCoord === null && !hoverReticleGroup.visible;
+        targetStatus === 'occupied' &&
+        hoveredFreeCoord === null &&
+        !hoverReticleGroup.visible &&
+        !placementPreviewGroup.visible;
       if (unchanged) {
         return;
       }
 
-      const wasReticleVisible = hoverReticleGroup.visible;
+      const wasHoverVisible = hoverReticleGroup.visible || placementPreviewGroup.visible;
       hoveredFreeCoord = null;
+      hoveredEdit = undefined;
       targetStatus = 'occupied';
       stageEl.dataset.targetStatus = 'occupied';
       delete stageEl.dataset.hoveredCell;
       hoverReticleGroup.visible = false;
+      syncPlacementPreviewTransform();
       syncPlacementOverlayUI();
-      if (wasReticleVisible) {
-        renderFrame(false);
+      if (wasHoverVisible) {
+        renderFrame(true);
       }
       return;
     }
@@ -1102,6 +1510,11 @@ export function mountCityStage(
   }
 
   const onCanvasPointerDown = (event: PointerEvent): void => {
+    if (event.button === 2) {
+      rightPointerDownClientPos =
+        canInterceptErase() && !isBusy() ? { x: event.clientX, y: event.clientY } : null;
+      return;
+    }
     if (event.button !== 0 || placementMode === null || disposed || state !== 'ready' || isBusy()) {
       pointerDownClientPos = null;
       return;
@@ -1113,11 +1526,18 @@ export function mountCityStage(
     if (placementMode === null || disposed) {
       return;
     }
-    applyHoverResolution(resolvePointerTarget(event.clientX, event.clientY));
+    hoverPointer = { x: event.clientX, y: event.clientY };
+    refreshHoverTarget();
   };
 
+  function refreshHoverTarget(): void {
+    if (hoverPointer) applyHoverResolution(resolvePointerTarget(hoverPointer.x, hoverPointer.y));
+  }
+
   const onCanvasPointerLeave = (): void => {
+    hoverPointer = null;
     pointerDownClientPos = null;
+    rightPointerDownClientPos = null;
     if (placementMode === null || disposed) {
       return;
     }
@@ -1138,11 +1558,40 @@ export function mountCityStage(
       return;
     }
 
+    hoverPointer = { x: event.clientX, y: event.clientY };
     const resolution = resolvePointerTarget(event.clientX, event.clientY);
     applyHoverResolution(resolution);
     if (resolution.kind === 'free') {
-      options.onTargetCell?.({ x: resolution.coord.x, z: resolution.coord.z });
+      const coord = { x: resolution.coord.x, z: resolution.coord.z };
+      if (resolution.edit) options.onTargetCell?.(coord, resolution.edit);
+      else options.onTargetCell?.(coord);
     }
+  };
+
+  const onCanvasContextMenu = (event: MouseEvent): void => {
+    const downPos = rightPointerDownClientPos;
+    rightPointerDownClientPos = null;
+
+    if (!canInterceptErase()) {
+      return;
+    }
+
+    if (castCanvasPointerRay(event.clientX, event.clientY) !== 'ok') return;
+    if (isBusy()) {
+      event.preventDefault();
+      return;
+    }
+    const target = resolveBlockOwner(readPointerSurfaces('erase'));
+    if (!target) return;
+    event.preventDefault();
+    if (
+      downPos &&
+      Math.hypot(event.clientX - downPos.x, event.clientY - downPos.y) > POINTER_DRAG_SLOP_PX
+    ) {
+      return;
+    }
+
+    options.onEraseCell?.({ x: target.x, z: target.z }, target);
   };
 
   canvas.addEventListener('pointerdown', onCanvasPointerDown);
@@ -1150,18 +1599,19 @@ export function mountCityStage(
   canvas.addEventListener('pointerleave', onCanvasPointerLeave);
   canvas.addEventListener('pointercancel', onCanvasPointerLeave);
   canvas.addEventListener('click', onCanvasClick);
+  canvas.addEventListener('contextmenu', onCanvasContextMenu);
 
   async function initializeStage(): Promise<CityStageSnapshot> {
     if (disposed || resourcesReleased) {
       return getSnapshot();
     }
 
-    const uniquePieceIds = collectUniquePieceIds(activeCity);
+    const uniquePieceIds = collectGlbPieceIds(activeCity);
 
     try {
       renderer = new THREE.WebGLRenderer({
         canvas,
-        antialias: true,
+        antialias: shouldEnableWebGlAntialias(),
         alpha: false,
         preserveDrawingBuffer,
       });
@@ -1170,27 +1620,49 @@ export function mountCityStage(
       throw new Error(`Unable to initialize WebGL tabletop renderer: ${reason}`);
     }
 
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = 1.04;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    graphicStyle.configureRenderer(renderer);
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
 
     setupSceneHierarchyAndLighting();
     applyCameraAndProjection();
 
+    const foliagePromise = loadAutumnFoliageTemplates({
+      assetBaseUrl,
+      assetIds: PERIMETER_AUTUMN_TREE_IDS,
+      edgeMaterial: null,
+      castShadow: true,
+      isAbandoned: () => disposed || resourcesReleased,
+    });
+
     try {
       await Promise.all([...uniquePieceIds].map((pieceId) => loadPieceTemplate(pieceId)));
     } catch (cause) {
+      void foliagePromise.then(
+        (loaded) => {
+          disposeObject3DResources(loaded.templateRoots);
+        },
+        () => undefined,
+      );
       if (cause instanceof StageDisposedError || disposed || resourcesReleased) {
         return getSnapshot();
       }
       throw cause;
     }
 
+    const loadedFoliage = await foliagePromise;
+
     if (disposed || resourcesReleased) {
+      disposeObject3DResources(loadedFoliage.templateRoots);
       return getSnapshot();
     }
+
+    for (const root of loadedFoliage.templateRoots) {
+      graphicStyle.style(root, 'foliage');
+      ownedRoots.add(root);
+    }
+    foliageTemplates = loadedFoliage.templates;
+    currentFoliageSignature = '';
 
     populateBlocksAndMarkers(activeCity, true);
 
@@ -1229,11 +1701,12 @@ export function mountCityStage(
     return getSnapshot();
   });
 
-  function setPlacementMode(mode: 'road' | 'marker' | null): void {
+  function setPlacementMode(mode: CityStagePlacementMode): void {
     if (disposed || mode === placementMode) return;
 
     placementMode = mode;
     stageEl.dataset.placementEnabled = String(mode !== null);
+    stageEl.dataset.placementMode = mode ?? 'none';
     pointerDownClientPos = null;
     clearHoverState(false);
 
@@ -1248,6 +1721,158 @@ export function mountCityStage(
     }
   }
 
+  function setMarkerPlacementType(type: RaceMarkerType): void {
+    if (type !== markerPlacementType) {
+      markerPlacementType = type;
+      if (placementMode === 'marker') refreshHoverTarget();
+    }
+  }
+
+  function setPlacementPreview(
+    pieceId: RoadBlockPieceId | null,
+    rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
+  ): void {
+    if (disposed || resourcesReleased) {
+      return;
+    }
+
+    const validPiece = pieceId !== null ? getRoadBlockPiece(pieceId) : undefined;
+    const normalizedPieceId: RoadBlockPieceId | null = validPiece ? validPiece.id : null;
+    const normalizedRotation: BlockRotation = isValidBlockRotation(rotation)
+      ? rotation
+      : DEFAULT_BLOCK_ROTATION;
+
+    const pieceChanged = normalizedPieceId !== previewPieceId;
+    const rotationChanged = normalizedRotation !== previewRotation;
+    if (
+      !pieceChanged &&
+      !rotationChanged &&
+      (normalizedPieceId === null || activeGhost?.pieceId === normalizedPieceId)
+    ) {
+      return;
+    }
+
+    previewPieceId = normalizedPieceId;
+    previewRotation = normalizedRotation;
+    stageEl.dataset.previewPiece = previewPieceId ?? '';
+    stageEl.dataset.previewRotation = String(previewRotation);
+
+    if (previewPieceId === null) {
+      latestPreviewToken += 1;
+      const wasVisible = placementPreviewGroup.visible;
+      clearActiveGhostInstance();
+      refreshHoverTarget();
+      syncPlacementOverlayUI();
+      if (wasVisible && state === 'ready') {
+        renderFrame(true);
+      }
+      return;
+    }
+
+    // Fast path: same piece already instantiated as activeGhost (e.g. rotating preview live).
+    if (activeGhost && activeGhost.pieceId === previewPieceId) {
+      refreshHoverTarget();
+      const needsRender = syncPlacementPreviewTransform();
+      syncPlacementOverlayUI();
+      if (needsRender && state === 'ready') {
+        renderFrame(true);
+      }
+      return;
+    }
+
+    const requestToken = ++latestPreviewToken;
+    const wasVisible = placementPreviewGroup.visible;
+    clearActiveGhostInstance();
+    refreshHoverTarget();
+    syncPlacementOverlayUI();
+
+    if (validPiece?.generatedBuildingStyle) {
+      const nowVisible = syncPlacementPreviewTransform();
+      if (wasVisible || nowVisible) renderFrame(true);
+      return;
+    }
+
+    const cachedTemplate = templateByPieceId.get(previewPieceId);
+    if (cachedTemplate && state === 'ready') {
+      const pieceDef = getRoadBlockPiece(previewPieceId)!;
+      activeGhost = createTranslucentGhostInstance(
+        previewPieceId,
+        cachedTemplate,
+        getPieceEdgeKind(pieceDef),
+        ghostRoadEdgeMaterial,
+        ghostFoliageEdgeMaterial,
+      );
+      placementPreviewGroup.add(activeGhost.object);
+      const nowVisible = syncPlacementPreviewTransform();
+      if (wasVisible || nowVisible) {
+        renderFrame(true);
+      }
+      return;
+    }
+
+    if (wasVisible && state === 'ready') {
+      renderFrame(true);
+    }
+
+    const targetPieceId = previewPieceId;
+    void (async () => {
+      if (state === 'loading') {
+        await settled;
+      }
+      if (
+        disposed ||
+        resourcesReleased ||
+        state !== 'ready' ||
+        requestToken !== latestPreviewToken ||
+        previewPieceId !== targetPieceId
+      ) {
+        return;
+      }
+
+      let template: THREE.Object3D;
+      try {
+        template = await loadPieceTemplate(targetPieceId);
+      } catch {
+        // Resilient preview degradation: failed preview GLB load leaves Stage ready and targetable.
+        return;
+      }
+
+      if (
+        disposed ||
+        resourcesReleased ||
+        state !== 'ready' ||
+        requestToken !== latestPreviewToken ||
+        previewPieceId !== targetPieceId
+      ) {
+        return;
+      }
+
+      clearActiveGhostInstance();
+      const pieceDef = getRoadBlockPiece(targetPieceId)!;
+      activeGhost = createTranslucentGhostInstance(
+        targetPieceId,
+        template,
+        getPieceEdgeKind(pieceDef),
+        ghostRoadEdgeMaterial,
+        ghostFoliageEdgeMaterial,
+      );
+      placementPreviewGroup.add(activeGhost.object);
+      if (syncPlacementPreviewTransform()) {
+        renderFrame(true);
+      }
+    })();
+  }
+
+  function setEraseEnabled(enabled: boolean): void {
+    if (disposed) {
+      return;
+    }
+    eraseEnabled = Boolean(enabled);
+    if (!eraseEnabled) {
+      rightPointerDownClientPos = null;
+    }
+  }
+
   async function updateCity(nextCity: CityDefinition): Promise<void> {
     if (disposed || resourcesReleased) {
       return;
@@ -1256,7 +1881,7 @@ export function mountCityStage(
     const myRevision = ++latestRevision;
 
     try {
-      const requiredPieceIds = collectUniquePieceIds(nextCity);
+      const requiredPieceIds = collectGlbPieceIds(nextCity);
       const clonedNextCity = cloneCityDefinition(nextCity);
 
       const allTemplatesCached = [...requiredPieceIds].every((id) => templateByPieceId.has(id));
@@ -1302,22 +1927,35 @@ export function mountCityStage(
     }
   }
 
-  function resize(): void {
-    if (disposed) {
-      return;
-    }
-    applyCameraAndProjection();
+  function resizeTo(measured?: ReturnType<typeof measureViewport>): void {
+    if (disposed) return;
+    applyCameraAndProjection(measured);
     if (state === 'ready') {
+      if (builder) refreshHoverTarget();
       renderFrame(false);
     }
+  }
+
+  function resize(): void {
+    resizeTo();
   }
 
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
-      resize();
+      if (disposed) {
+        return;
+      }
+      const measured = measureViewport();
+      if (measured.width === viewportWidth && measured.height === viewportHeight &&
+          measured.safeArea.top === safeArea.top && measured.safeArea.bottom === safeArea.bottom) {
+        return;
+      }
+      resizeTo(measured);
     });
     resizeObserver.observe(viewportEl);
+    if (builderHeader) resizeObserver.observe(builderHeader);
+    if (builderTray) resizeObserver.observe(builderTray);
   }
 
   const onWindowResize = (): void => {
@@ -1338,6 +1976,7 @@ export function mountCityStage(
     canvas.removeEventListener('pointerleave', onCanvasPointerLeave);
     canvas.removeEventListener('pointercancel', onCanvasPointerLeave);
     canvas.removeEventListener('click', onCanvasClick);
+    canvas.removeEventListener('contextmenu', onCanvasContextMenu);
 
     resizeObserver?.disconnect();
     resizeObserver = null;
@@ -1365,6 +2004,9 @@ export function mountCityStage(
     getSnapshot,
     setPlacementEnabled: (enabled) => setPlacementMode(enabled ? 'road' : null),
     setPlacementMode,
+    setMarkerPlacementType,
+    setPlacementPreview,
+    setEraseEnabled,
     updateCity,
     resize,
     dispose,

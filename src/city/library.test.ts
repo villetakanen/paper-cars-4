@@ -1,22 +1,30 @@
 import { describe, expect, it } from 'vitest';
+import { createRaceState, prepareRaceCourse, stepRace, type DriveInput } from '../mode2/race.js';
+import { getPlacedGroundPolygons, getPlacedRoadOpenings } from './footprints.js';
 import {
+  BLOCK_ROTATIONS,
+  BUILDING_BLOCK_PIECES,
   CITY_LIBRARY_FORMAT_VERSION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
-  DEFAULT_BLOCK_ROTATION,
   DRIVABLE_ROAD_BLOCK_PIECES,
   GRID_CELL_SIZE,
   ROAD_BLOCK_PIECES,
+  SCENERY_BLOCK_PIECES,
   STARTER_CITY,
   STARTER_CITY_ID,
   STARTER_CITY_NAME,
   canPlaceRoadBlockAt,
   getBlockAt,
+  getRoadBlockPiece,
   hasMarkerPrerequisites,
   isDrivableRoadBlockPieceId,
   listCityMarkers,
   openCityLibrary,
   placeRoadBlockAt,
+  validateCityMarkerPrerequisites,
+  validateRoadNetworkConnectivity,
+  type BlockRotation,
   type CityDefinition,
   type CityLibraryStorage,
   type GridCoord,
@@ -51,6 +59,11 @@ function createMemoryStorage(initialValue?: string): MemoryStorage {
   return storage;
 }
 
+// Leave space between fixtures for pieces whose footprints overhang their anchors.
+function catalogCoord(index: number): GridCoord {
+  return { x: -120 + 4 * index, z: 85 - 4 * index };
+}
+
 describe('Headless editable grid & saved-city library', () => {
   it('preloads the race-ready starter city on empty storage without DOM, Three.js, or browser crypto', () => {
     const storage = createMemoryStorage();
@@ -72,14 +85,117 @@ describe('Headless editable grid & saved-city library', () => {
     expect(listCityMarkers(starter!.markers)).toEqual(listCityMarkers(STARTER_CITY.markers));
   });
 
-  it('places all curated drivable road pieces at unbounded integer coordinates with default kit orientation (rotation 0)', () => {
-    expect(DRIVABLE_ROAD_BLOCK_PIECES).toHaveLength(12);
-    const sceneryPieces = ROAD_BLOCK_PIECES.filter((piece) => !piece.drivable);
-    expect(sceneryPieces.map((piece) => piece.id)).toEqual([
+  it('migrates only legacy houses when reading an edited starter or custom city, including direct race entry', () => {
+    const aliases = [
+      ['building-type-a', 'building-rowhouse'], ['building-type-c', 'building-shopfront'],
+      ['building-type-h', 'building-cottage'], ['building-type-i', 'building-corner-house'],
+    ] as const;
+    function props(legacy: boolean, x: number, z: number) {
+      return aliases.map(([oldId, style], i) => ({
+        x: x + i, z, pieceId: legacy ? oldId : style, rotation: BLOCK_ROTATIONS[i]!,
+      }));
+    }
+    function starter(legacy: boolean) {
+      return { ...STARTER_CITY, blocks: [
+        ...STARTER_CITY.blocks.map((block) => getRoadBlockPiece(block.pieceId)?.generatedBuildingStyle
+          ? { ...block, pieceId: 'terrain-sand-block', rotation: 0 } : block),
+        ...props(legacy, 4, 0),
+      ] };
+    }
+    const customRoads: CityDefinition = {
+      id: 'legacy-custom', name: 'Legacy Custom', cellSize: GRID_CELL_SIZE,
+      blocks: [-2, -1, 0, 1].map((z) => ({ x: 0, z, pieceId: 'pavement-road', rotation: 0 })),
+      markers: {
+        startFinish: { x: 0, z: 0 }, routeCheckpoints: [{ x: 0, z: -2 }, { x: 0, z: -1 }],
+        repairSlots: [{ x: 0, z: 1 }],
+      },
+    };
+    function custom(legacy: boolean) {
+      return { ...customRoads, blocks: [
+        ...customRoads.blocks, ...props(legacy, 2, 0),
+        { x: 2, z: 1, pieceId: 'terrain-sand-block', rotation: 270 },
+        { x: 3, z: 1, pieceId: 'tree-oak-fall', rotation: 180 },
+      ] };
+    }
+    const sibling = { ...customRoads, id: 'untouched' };
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [starter(true), custom(true), sibling] });
+    const storage = createMemoryStorage(raw);
+    const library = openCityLibrary(storage);
+    const expected = [starter(false), custom(false), sibling];
+    expect(library.list()).toEqual(expected);
+    expect(openCityLibrary(storage).list()).toEqual(expected);
+    for (const [id] of aliases) expect(getRoadBlockPiece(id)).toBeUndefined();
+
+    const starterCourse = prepareRaceCourse(library.get(STARTER_CITY_ID)!);
+    expect(starterCourse.city).toEqual(expected[0]);
+    expect(createRaceState(starterCourse, ['sports']).cars[0].z).toBe(3);
+    expect(createRaceState(starterCourse, ['sports', 'jeep']).cars.map(({ x, z }) => ({
+      x: Math.round(x), z: Math.round(z),
+    }))).toEqual([STARTER_CITY.markers.startFinish, STARTER_CITY.markers.startFinish]);
+
+    const course = prepareRaceCourse(library.get(customRoads.id)!);
+    expect(course.city).toEqual(expected[1]);
+    let run = createRaceState(course, ['sports']);
+    const forward: DriveInput = { accelerate: true, brake: false, left: false, right: false };
+    const reverse = { ...forward, accelerate: false, brake: true };
+    for (let tick = 0; tick < 600 && run.finishSeconds === null; tick += 1) {
+      run = stepRace(course, run, [run.cars[0].checkpointsCleared === 0 ? forward : reverse], 1 / 120);
+    }
+    expect(run.cars[0].checkpointsCleared).toBe(2);
+    expect(run.finishSeconds).toBeGreaterThan(0);
+    expect(storage.setCalls).toBe(0);
+    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+
+    const cell = { x: 2, z: 0 };
+    const adjacent = { x: 3, z: 0, pieceId: 'building-shopfront', rotation: 90 };
+    const replaced = library.placeBlock(customRoads.id, 'building-cottage', cell, 270)!;
+    expect(getBlockAt(replaced.blocks, cell)).toEqual({ ...cell, pieceId: 'building-cottage', rotation: 270 });
+    expect(getBlockAt(replaced.blocks, adjacent)).toEqual(adjacent);
+    library.eraseBlock(customRoads.id, cell);
+    const reopened = openCityLibrary(storage);
+    const canonicalCustom = custom(false);
+    expect(reopened.get(customRoads.id)).toEqual({
+      ...canonicalCustom, blocks: canonicalCustom.blocks.filter(({ x, z }) => x !== cell.x || z !== cell.z),
+    });
+    expect(reopened.get(STARTER_CITY_ID)).toEqual(starter(false));
+    expect(reopened.get(sibling.id)).toEqual(sibling);
+    for (const [id] of aliases) expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).not.toContain(id);
+  });
+
+  it('places all catalog drivable roads at unbounded integer coordinates with default rotation', () => {
+    expect(BUILDING_BLOCK_PIECES.map((piece) => piece.id)).toEqual([
+      'building-rowhouse',
+      'building-shopfront',
+      'building-cottage',
+      'building-corner-house',
+    ]);
+    expect(new Set(SCENERY_BLOCK_PIECES.map((piece) => piece.id))).toEqual(new Set([
       'terrain-grass',
       'terrain-grass-block',
       'terrain-sand-block',
-    ]);
+      'tree-pine',
+      'tree',
+      'rocks-grey',
+      'stone-large-a',
+      'barrier-red',
+      'barrier-white',
+      'pylon',
+      'overhead-lights',
+      'grand-stand-covered',
+      'tree-oak-fall',
+      'tree-detailed-fall',
+      'tree-default-fall',
+      'tree-fat-fall',
+      'tree-simple-fall',
+      'tree-small-fall',
+      'tree-tall-fall',
+      'tree-cone-fall',
+    ]));
+    expect(ROAD_BLOCK_PIECES).toHaveLength(
+      DRIVABLE_ROAD_BLOCK_PIECES.length +
+        BUILDING_BLOCK_PIECES.length +
+        SCENERY_BLOCK_PIECES.length,
+    );
 
     const storage = createMemoryStorage();
     const library = openCityLibrary(storage);
@@ -96,34 +212,15 @@ describe('Headless editable grid & saved-city library', () => {
       },
     });
 
-    const farCoords: GridCoord[] = [
-      { x: -120, z: -85 },
-      { x: -12, z: 0 },
-      { x: -1, z: 1 },
-      { x: 0, z: 0 },
-      { x: 0, z: 1 },
-      { x: 1, z: 0 },
-      { x: 4, z: -7 },
-      { x: 15, z: 22 },
-      { x: 42, z: -99 },
-      { x: 100, z: 100 },
-      { x: -250, z: 310 },
-      { x: 512, z: -512 },
-    ];
-
     DRIVABLE_ROAD_BLOCK_PIECES.forEach((piece, index) => {
       expect(isDrivableRoadBlockPieceId(piece.id)).toBe(true);
-      const coord = farCoords[index]!;
-      const updated = library.placeRoadBlock('custom-catalog-test', piece.id, coord);
-      expect(updated).toBeDefined();
-      const placed = getBlockAt(updated!.blocks, coord);
-      expect(placed).toEqual({
-        x: coord.x,
-        z: coord.z,
+      const coord = catalogCoord(index);
+      const updated = library.placeRoadBlock(created.id, piece.id, coord);
+      expect(updated?.blocks.at(-1), piece.id).toEqual({
+        ...coord,
         pieceId: piece.id,
-        rotation: DEFAULT_BLOCK_ROTATION,
+        rotation: 0,
       });
-      expect(placed!.rotation).toBe(0);
     });
 
     // Normalizes -0 coordinates to +0.
@@ -208,7 +305,7 @@ describe('Headless editable grid & saved-city library', () => {
       z: -3,
     })!;
 
-    // Starter city updated in place: 49 original blocks (with rotations 0, 90, 180, 270) + 2 new blocks.
+    // Starter city updated in place: the original layout plus two new blocks.
     expect(starterEdited.id).toBe(STARTER_CITY_ID);
     expect(starterEdited.name).toBe(STARTER_CITY_NAME);
     expect(starterEdited.blocks).toHaveLength(STARTER_CITY.blocks.length + 2);
@@ -230,15 +327,6 @@ describe('Headless editable grid & saved-city library', () => {
     const starterRotations = new Set(starterEdited.blocks.map((block) => block.rotation));
     expect([...starterRotations].sort((a, b) => a - b)).toEqual([0, 90, 180, 270]);
     expect(starterEdited.markers).toEqual(STARTER_CITY.markers);
-    expect(listCityMarkers(starterEdited.markers)).toEqual([
-      { type: 'start-finish', x: -1, z: 3 },
-      { type: 'route-checkpoint', x: -3, z: 1, order: 1 },
-      { type: 'route-checkpoint', x: -1, z: -3, order: 2 },
-      { type: 'route-checkpoint', x: 3, z: -1, order: 3 },
-      { type: 'route-checkpoint', x: 0, z: 1, order: 4 },
-      { type: 'repair-slot', x: 2, z: 3 },
-      { type: 'repair-slot', x: 0, z: -1 },
-    ]);
     expect(hasMarkerPrerequisites(starterEdited)).toBe(true);
 
     // No duplicate entries created; City A and City B remain intact.
@@ -257,6 +345,35 @@ describe('Headless editable grid & saved-city library', () => {
     expect(session3.get(STARTER_CITY_ID)).toEqual(starterEdited);
     expect(session3.get('city-a')).toEqual(cityASession2);
     expect(session3.get('city-b')).toEqual(cityBSession1);
+  });
+
+  it('keeps a legacy ineligible start on read, then saves its last support erase without breaking other city reads', () => {
+    const start = { x: 0, z: 0 };
+    const checkpoint = { x: 0, z: -2 };
+    const legacy: CityDefinition = {
+      id: 'legacy-start', name: 'Legacy Start', cellSize: GRID_CELL_SIZE,
+      blocks: [
+        { ...start, pieceId: 'grass-road-small', rotation: 0 },
+        { ...checkpoint, pieceId: 'pavement-road', rotation: 0 },
+      ],
+      markers: { startFinish: start, routeCheckpoints: [checkpoint], repairSlots: [] },
+    };
+    expect(validateCityMarkerPrerequisites(legacy).errors.map(({ code }) => code)).toContain('ineligible-start-finish');
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [legacy, STARTER_CITY] });
+    const storage = createMemoryStorage(raw);
+    const library = openCityLibrary(storage);
+    expect(library.get(legacy.id)).toEqual(legacy);
+    expect(storage.setCalls).toBe(0);
+    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+
+    const edited = library.eraseBlock(legacy.id, start);
+    expect(library.get(STARTER_CITY_ID)).toEqual(STARTER_CITY);
+    const reopened = openCityLibrary(storage);
+    expect(reopened.list()).toEqual([{
+      ...legacy, blocks: legacy.blocks.slice(1), markers: { ...legacy.markers, startFinish: null },
+    }, STARTER_CITY]);
+    expect(reopened.get(legacy.id)).toEqual(edited);
+    expect(storage.setCalls).toBe(1);
   });
 
   it('returns isolated snapshots so mutating returned cities cannot corrupt library state', () => {
@@ -497,6 +614,95 @@ describe('Headless editable grid & saved-city library', () => {
     }
   });
 
+  it('round-trips an add-only gantry at a road anchor and erases the explicit owner', () => {
+    const storage = createMemoryStorage();
+    const city = openCityLibrary(storage).create('shared-anchor', 'Shared Anchor');
+    const library = openCityLibrary(storage);
+    const road = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 90 } as const;
+    const gantry = { ...road, pieceId: 'overhead-lights', rotation: 0 } as const;
+    library.placeBlock(city.id, road.pieceId, road, road.rotation, null);
+    library.placeMarker(city.id, 'repair-slot', road);
+    expect(library.placeBlock(city.id, gantry.pieceId, gantry, gantry.rotation, null)?.blocks)
+      .toEqual([road, gantry]);
+
+    const reopened = openCityLibrary(storage);
+    expect(reopened.get(city.id)).toMatchObject({ blocks: [road, gantry], markers: { repairSlots: [{ x: 0, z: 0 }] } });
+    expect(reopened.eraseBlock(city.id, gantry)).toMatchObject({ blocks: [road], markers: { repairSlots: [{ x: 0, z: 0 }] } });
+    expect(openCityLibrary(storage).get(city.id)?.blocks).toEqual([road]);
+  });
+
+  it('preserves disjoint partial roads sharing an anchor through reload and replacement', () => {
+    const storage = createMemoryStorage();
+    const library = openCityLibrary(storage);
+    const city = library.create('partial-shared', 'Partial Shared');
+    const first = { x: 0, z: 0, pieceId: 'empty-road-roundabout-corner', rotation: 0 } as const;
+    const second = { ...first, rotation: 180 } as const;
+    library.placeBlock(city.id, first.pieceId, first, first.rotation, null);
+    expect(library.placeBlock(city.id, second.pieceId, second, second.rotation, null)?.blocks)
+      .toEqual([first, second]);
+
+    const reopened = openCityLibrary(storage);
+    expect(reopened.get(city.id)?.blocks).toEqual([first, second]);
+    const writes = storage.setCalls;
+    expect(reopened.placeBlock(city.id, 'building-cottage', first, 0, first)).toBeUndefined();
+    expect(storage.setCalls).toBe(writes);
+    expect(reopened.eraseBlock(city.id, second)?.blocks).toEqual([first]);
+  });
+
+  it('decodes an off-anchor marker on a rotated expanded road and rejects overlaps across different anchors', () => {
+    const writerStorage = createMemoryStorage();
+    const library = openCityLibrary(writerStorage);
+    const city = library.create('partial', 'Partial');
+    const curve = { x: 0, z: 0, pieceId: 'pavement-road-corner-large', rotation: 90 } as const;
+    const arcCell = { x: -1, z: 1 };
+    library.placeBlock(city.id, curve.pieceId, curve, curve.rotation, null);
+    const placed = library.placeMarker(city.id, 'repair-slot', arcCell);
+    expect(placed?.markers.repairSlots).toEqual([arcCell]);
+    expect(openCityLibrary(writerStorage).get(city.id)).toEqual(placed);
+
+    const overlapping = { ...placed, blocks: [curve, { ...arcCell, pieceId: 'building-cottage', rotation: 0 }] };
+    const payload = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [overlapping] });
+    const invalidStorage = createMemoryStorage(payload);
+    expect(() => openCityLibrary(invalidStorage)).toThrow(/Overlapping block/);
+    expect(invalidStorage.setCalls).toBe(0);
+  });
+
+  it('reopens the rotated assembled roundabout with the same footprint and four approach joins', () => {
+    const storage = createMemoryStorage();
+    const writer = openCityLibrary(storage);
+    const city = writer.create('roundabout', 'Roundabout');
+    const roundabout = { x: 4, z: -6, pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90 } as const;
+    const approaches = [
+      { x: 4, z: -7, pieceId: 'empty-road-end', rotation: 270 },
+      { x: 5, z: -6, pieceId: 'empty-road-end', rotation: 0 },
+      { x: 4, z: -5, pieceId: 'empty-road-end', rotation: 90 },
+      { x: 3, z: -6, pieceId: 'empty-road-end', rotation: 180 },
+    ] as const satisfies readonly PlacedRoadBlock[];
+    for (const approach of approaches) {
+      writer.placeBlock(city.id, approach.pieceId, approach, approach.rotation, null);
+    }
+
+    const joined = { valid: true, drivableCellCount: 5, componentCount: 1, disconnectedOpenings: [] };
+    const editor = openCityLibrary(storage);
+    expect(editor.get(city.id)?.blocks).toEqual(approaches);
+    const placed = editor.placeBlock(city.id, roundabout.pieceId, roundabout, roundabout.rotation, null)!;
+    expect(placed.blocks).toEqual([...approaches, roundabout]);
+    expect(validateRoadNetworkConnectivity(placed.blocks)).toEqual(joined);
+    const committed = getBlockAt(placed.blocks, roundabout)!;
+    const footprint = getPlacedGroundPolygons(committed);
+    const openings = getPlacedRoadOpenings(committed);
+    expect(openings).toHaveLength(4);
+
+    const writes = storage.setCalls;
+    const reloaded = openCityLibrary(storage).get(city.id)!;
+    expect(reloaded).toEqual(placed);
+    const restored = getBlockAt(reloaded.blocks, roundabout)!;
+    expect(getPlacedGroundPolygons(restored)).toEqual(footprint);
+    expect(getPlacedRoadOpenings(restored)).toEqual(openings);
+    expect(validateRoadNetworkConnectivity(reloaded.blocks)).toEqual(joined);
+    expect(storage.setCalls).toBe(writes);
+  });
+
   it('surfaces synchronous storage read/write failures and preserves consistent in-memory state on failed writes', () => {
     // 1. Storage read failure on openCityLibrary is not hidden.
     const unreadableStorage: CityLibraryStorage = {
@@ -645,5 +851,222 @@ describe('Headless editable grid & saved-city library', () => {
     ).toThrowError(CityLibraryError);
     expect(sharedStorage.setCalls).toBe(writesBeforeCorrupt);
     expect(sharedStorage.data.get(CITY_LIBRARY_STORAGE_KEY)).toBe(corruptPayload);
+  });
+
+  it('round-trips the full catalog, cycling through quarter turns across placements', () => {
+    const storage = createMemoryStorage();
+    const writer = openCityLibrary(storage);
+    writer.create('full-catalog', 'Full Catalog Neighbourhood');
+
+    const placements = ROAD_BLOCK_PIECES.map((piece, index): PlacedRoadBlock => ({
+      ...catalogCoord(index),
+      pieceId: piece.id,
+      rotation: BLOCK_ROTATIONS[index % BLOCK_ROTATIONS.length]!,
+    }));
+    for (const block of placements) {
+      const snap = writer.placeBlock('full-catalog', block.pieceId, block, block.rotation, null);
+      expect(snap?.blocks.at(-1), block.pieceId).toEqual(block);
+    }
+
+    // Default rotation (0) and -0 normalization when rotation argument is omitted.
+    const defaultRotSnap = writer.placeBlock('full-catalog', 'building-rowhouse', {
+      x: -0,
+      z: 20,
+    });
+    expect(defaultRotSnap).toBeDefined();
+    const atDefault = getBlockAt(defaultRotSnap!.blocks, { x: 0, z: 20 })!;
+    expect(Object.is(atDefault.x, 0)).toBe(true);
+    expect(atDefault.rotation).toBe(0);
+
+    // Reject invalid rotations, unknown pieces, non-integer coordinates, and unknown cities without writing storage.
+    const writesBeforeRejects = storage.setCalls;
+    for (const badRot of [45, -90, 360, Number.NaN, null] as unknown as BlockRotation[]) {
+      expect(
+        writer.placeBlock('full-catalog', 'building-rowhouse', { x: 50, z: 50 }, badRot),
+      ).toBeUndefined();
+    }
+    expect(
+      writer.placeBlock(
+        'full-catalog',
+        'not-in-catalog' as RoadBlockPieceId,
+        { x: 50, z: 50 },
+        90,
+      ),
+    ).toBeUndefined();
+    expect(
+      writer.placeBlock('full-catalog', 'tree-oak-fall', { x: 1.5, z: 0 }, 90),
+    ).toBeUndefined();
+    expect(
+      writer.placeBlock('unknown-city', 'tree-oak-fall', { x: 1, z: 1 }, 90),
+    ).toBeUndefined();
+    expect(storage.setCalls).toBe(writesBeforeRejects);
+
+    // Legacy placeRoadBlock continues rejecting buildings, trees, and occupied cells.
+    expect(
+      writer.placeRoadBlock('full-catalog', 'building-shopfront', { x: 60, z: 60 }),
+    ).toBeUndefined();
+    expect(
+      writer.placeRoadBlock('full-catalog', 'tree-oak-fall', { x: 61, z: 61 }),
+    ).toBeUndefined();
+    expect(
+      writer.placeRoadBlock('full-catalog', 'pavement-road', atDefault),
+    ).toBeUndefined();
+    expect(storage.setCalls).toBe(writesBeforeRejects);
+
+    // Reopen in a fresh session and confirm whole-snapshot envelope round-trip.
+    const rawEnvelope = JSON.parse(storage.data.get(CITY_LIBRARY_STORAGE_KEY)!) as {
+      version: number;
+      cities: CityDefinition[];
+    };
+    expect(rawEnvelope.version).toBe(CITY_LIBRARY_FORMAT_VERSION);
+
+    const reader = openCityLibrary(storage);
+    const reloaded = reader.get('full-catalog')!;
+    expect(reloaded.blocks).toEqual([
+      ...placements,
+      { x: 0, z: 20, pieceId: 'building-rowhouse', rotation: 0 },
+    ]);
+  });
+
+  it('replaces occupied cells in place, preserves markers on drivable replacements, and clears markers while preserving checkpoint order on non-drivable replacements or eraseBlock', () => {
+    const storage = createMemoryStorage();
+    const library = openCityLibrary(storage);
+    library.create('edit-course', 'Editable Autumn Course');
+
+    const sfCell = { x: 0, z: 0 };
+    const cp1Cell = { x: 1, z: 0 };
+    const cp2Cell = { x: 2, z: 0 };
+    const cp3Cell = { x: 3, z: 0 };
+    const pit1Cell = { x: 0, z: 1 };
+    const pit2Cell = { x: 1, z: 1 };
+    const propCell = { x: 2, z: 1 };
+
+    for (const cell of [sfCell, cp1Cell, cp2Cell, cp3Cell, pit1Cell, pit2Cell]) {
+      library.placeBlock('edit-course', 'pavement-road', cell, 90);
+    }
+    library.placeBlock('edit-course', 'building-rowhouse', propCell, 180);
+
+    library.placeMarker('edit-course', 'start-finish', sfCell);
+    library.placeMarker('edit-course', 'route-checkpoint', cp1Cell);
+    library.placeMarker('edit-course', 'route-checkpoint', cp2Cell);
+    library.placeMarker('edit-course', 'route-checkpoint', cp3Cell);
+    library.placeMarker('edit-course', 'repair-slot', pit1Cell);
+    const initialCourse = library.placeMarker('edit-course', 'repair-slot', pit2Cell)!;
+    expect(hasMarkerPrerequisites(initialCourse)).toBe(true);
+
+    // 1. Drivable -> drivable replacement (piece and rotation change) preserves Start/Finish, checkpoint order, and repair slot.
+    library.placeBlock('edit-course', 'grass-road-crossing', sfCell, 270);
+    library.placeBlock('edit-course', 'tunnel-open', cp2Cell, 0);
+    const afterDrivableReplace = library.placeBlock(
+      'edit-course',
+      'pavement-road-parking',
+      pit1Cell,
+      180,
+    )!;
+
+    expect(afterDrivableReplace.blocks).toHaveLength(7);
+    expect(getBlockAt(afterDrivableReplace.blocks, sfCell)).toEqual({
+      ...sfCell,
+      pieceId: 'grass-road-crossing',
+      rotation: 270,
+    });
+    expect(getBlockAt(afterDrivableReplace.blocks, cp2Cell)).toEqual({
+      ...cp2Cell,
+      pieceId: 'tunnel-open',
+      rotation: 0,
+    });
+    expect(afterDrivableReplace.markers).toEqual({
+      startFinish: sfCell,
+      routeCheckpoints: [cp1Cell, cp2Cell, cp3Cell],
+      repairSlots: [pit1Cell, pit2Cell],
+    });
+    expect(hasMarkerPrerequisites(afterDrivableReplace)).toBe(true);
+    expect(openCityLibrary(storage).get('edit-course')).toEqual(afterDrivableReplace);
+
+    // 2. Replacing non-drivable prop cell in place across building -> autumn tree -> terrain without duplicating cell entries.
+    library.placeBlock('edit-course', 'tree-detailed-fall', propCell, 270);
+    expect(getBlockAt(library.get('edit-course')!.blocks, propCell)).toEqual({
+      ...propCell,
+      pieceId: 'tree-detailed-fall',
+      rotation: 270,
+    });
+    expect(library.get('edit-course')!.blocks).toHaveLength(7);
+
+    // 3. Drivable -> non-drivable replacement on checkpoint #2 clears ONLY checkpoint #2 and renumbers remaining [cp1, cp3] -> orders [1, 2].
+    const afterTreeOnCp2 = library.placeBlock('edit-course', 'tree-oak-fall', cp2Cell, 90)!;
+    expect(getBlockAt(afterTreeOnCp2.blocks, cp2Cell)).toEqual({
+      ...cp2Cell,
+      pieceId: 'tree-oak-fall',
+      rotation: 90,
+    });
+    expect(afterTreeOnCp2.markers.routeCheckpoints).toEqual([cp1Cell, cp3Cell]);
+    expect(
+      listCityMarkers(afterTreeOnCp2.markers).filter((m) => m.type === 'route-checkpoint'),
+    ).toEqual([
+      { type: 'route-checkpoint', x: cp1Cell.x, z: cp1Cell.z, order: 1 },
+      { type: 'route-checkpoint', x: cp3Cell.x, z: cp3Cell.z, order: 2 },
+    ]);
+    expect(hasMarkerPrerequisites(afterTreeOnCp2)).toBe(true);
+
+    // 4. eraseBlock on checkpoint #1 removes both the road block and checkpoint #1, leaving [cp3] as order 1.
+    const afterEraseCp1 = library.eraseBlock('edit-course', cp1Cell)!;
+    expect(getBlockAt(afterEraseCp1.blocks, cp1Cell)).toBeUndefined();
+    expect(afterEraseCp1.blocks).toHaveLength(6);
+    expect(afterEraseCp1.markers.routeCheckpoints).toEqual([cp3Cell]);
+    expect(
+      listCityMarkers(afterEraseCp1.markers).filter((m) => m.type === 'route-checkpoint'),
+    ).toEqual([{ type: 'route-checkpoint', x: cp3Cell.x, z: cp3Cell.z, order: 1 }]);
+    expect(hasMarkerPrerequisites(afterEraseCp1)).toBe(true);
+
+    // 5. eraseBlock on empty cell, non-integer coord, or unknown city returns undefined without writing storage.
+    const writesBeforeEmptyErase = storage.setCalls;
+    expect(library.eraseBlock('edit-course', cp1Cell)).toBeUndefined();
+    expect(library.eraseBlock('edit-course', { x: 99, z: -99 })).toBeUndefined();
+    expect(library.eraseBlock('edit-course', { x: 0.25, z: 0 })).toBeUndefined();
+    expect(library.eraseBlock('missing-city', sfCell)).toBeUndefined();
+    expect(storage.setCalls).toBe(writesBeforeEmptyErase);
+
+    // 6. Replacing pit1 with a building clears pit1 while pit2 keeps the city race-ready; erasing pit2 drops race-readiness.
+    const afterBuildingOnPit1 = library.placeBlock(
+      'edit-course',
+      'building-cottage',
+      pit1Cell,
+      180,
+    )!;
+    expect(afterBuildingOnPit1.markers.repairSlots).toEqual([pit2Cell]);
+    expect(hasMarkerPrerequisites(afterBuildingOnPit1)).toBe(true);
+
+    const afterErasePit2 = library.eraseBlock('edit-course', pit2Cell)!;
+    expect(afterErasePit2.markers.repairSlots).toEqual([]);
+    expect(hasMarkerPrerequisites(afterErasePit2)).toBe(false);
+    expect(validateCityMarkerPrerequisites(afterErasePit2).errors.map((e) => e.code)).toEqual([
+      'missing-repair-slot',
+    ]);
+
+    // 7. Replacing Start/Finish with terrain clears startFinish; reopened storage preserves valid draft state.
+    const afterTerrainOnSf = library.placeBlock('edit-course', 'terrain-grass', sfCell, 0)!;
+    expect(afterTerrainOnSf.markers.startFinish).toBeNull();
+    expect(validateCityMarkerPrerequisites(afterTerrainOnSf).errors.map((e) => e.code)).toEqual([
+      'missing-start-finish',
+      'missing-repair-slot',
+    ]);
+
+    const reopened = openCityLibrary(storage);
+    expect(reopened.get('edit-course')).toEqual(afterTerrainOnSf);
+
+    // 8. Re-placing road tiles and missing markers restores race-readiness; a city with only buildings/trees fails with empty-city-grid.
+    reopened.placeBlock('edit-course', 'pavement-road', sfCell, 90);
+    reopened.placeBlock('edit-course', 'pavement-road-parking', pit2Cell, 0);
+    reopened.placeMarker('edit-course', 'start-finish', sfCell);
+    const restoredReady = reopened.placeMarker('edit-course', 'repair-slot', pit2Cell)!;
+    expect(hasMarkerPrerequisites(restoredReady)).toBe(true);
+
+    reopened.create('props-only', 'Props Only Diorama');
+    reopened.placeBlock('props-only', 'building-corner-house', { x: 0, z: 0 }, 90);
+    const propsOnly = reopened.placeBlock('props-only', 'tree-tall-fall', { x: 1, z: 0 }, 180)!;
+    expect(hasMarkerPrerequisites(propsOnly)).toBe(false);
+    expect(validateCityMarkerPrerequisites(propsOnly).errors.map((e) => e.code)).toContain(
+      'empty-city-grid',
+    );
   });
 });

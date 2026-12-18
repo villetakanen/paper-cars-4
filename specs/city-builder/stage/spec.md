@@ -1,36 +1,168 @@
 ---
 generated:
-  by: google-ai-ultra/gemini-4-neon
-  at: "2026-12-14T12:25:09Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-17T21:10:40Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-14T12:52:00.942Z"
+    at: "2026-12-17T21:16:56Z"
 ---
 
 # Stage
 
 ## Context
 
-In [City builder](../spec.md), players need a readable tabletop view of the miniature city to inspect streets and place pieces directly on the grid. Keeping the stage strictly as a presentation and targeting surface prevents Three.js rendering and browser input from absorbing headless city state.
+In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. Presenting the city in a **Northern Dusk × Shirow-Ghibli graphic cel** miniature scene — crisp pale stone pavements, luminous twilight shadows, directional cast shadows, smooth silhouette-outlined autumn foliage, and a sunset sky fading into deep emerald parkland without a kraft-board base — gives the miniature city a modern, cohesive arcade look, while keeping the stage strictly as a presentation and targeting surface prevents Three.js rendering and browser input from absorbing headless city state.
+
+The approved [Look-Dev Tile 05 façade and street canyon](../../../docs/design-notes/references/lookdev-05-street-canyon.png) anchors generated architecture so the city reads as well at chase distance as it does from above.
 
 ## Blueprint
 
 The stage renders the current city layout from [Grid](../grid/spec.md) and marker locations from [Race markers](../race-markers/spec.md), and targets grid placement using the active selection from [Toolbar](../toolbar/spec.md).
 
+- The stage presents the city using the shared **Northern Dusk × Shirow-Ghibli graphic cel** pipeline (`createGraphicStyle`):
+  - Two-weight dark slate-indigo ink on 3D structures and props (outer silhouette hulls + crisp inner technical creases), with `0 px` outer hulls on flat ground/road tiles and smooth cel shading with silhouette-only outlines (`0` interior wireframe creases) on autumn foliage.
+  - Crisp pale architectural stone pavements (never brown/sepia) against deep slate asphalt and emerald parkland ground with a subtle warm dusk border fade and no kraft-board base.
+  - Low-angle near-sunset directional sunlight casting anti-aliased cel shadows across streets, buildings, and foliage paired with twilight hemisphere fill and a sunset sky gradient.
+- Off-grid Kenney foliage is non-interactive scene dressing and does not alter grid state or placement targeting. Trees placed from the palette, by contrast, are editable catalog blocks.
+- For ordinary single-cell edits, hovering a targetable cell with a block selected shows a translucent 3D preview snapped to the cell with the active placement rotation. Clicking uses the same cell and orientation, including for ordinary single-cell replacement.
+
 ### Architecture
 
-- The stage does not own city layout, marker, or persistence state; it reads from and targets the headless domain models.
+- The stage does not own city layout, marker, or persistence state; it reads from and targets the headless domain models. For placements and replacements involving expanded footprints, the valid preview and the commit use the same [Grid](../grid/spec.md)-validated position and orientation. The marker tool targets the cell being marked and uses [Race markers](../race-markers/spec.md) eligibility, independently of the block edit target.
+- Stage previews and submits start-light gantry placements that straddle a road as add-only edits, never as replacements.
+- The stage shares its renderer setup, cel/ink/shadow/sky pipeline, and tone mapping (`NoToneMapping`, `SRGBColorSpace`, `PCFShadowMap`) with [Mode 2 racing](../../mode-2/spec.md).
+- For each view draw, the shared outline shader's `uViewportSize` uses the width and height of the actual viewport being drawn: the Stage or solo viewport, or the individual race pane for either side-by-side or stacked split-screen. A split-pane draw does not use the full canvas size or the other pane's dimensions. This keeps contour weights consistent across layouts.
 - The stage supports editing existing cities (such as the starter city or a reloaded city) as well as newly built layouts.
+
+### Constraints
+
+- Vendored CC0 Kenney asset kits (Road Block Kit plus Nature, city, and racing kits) retain each kit's `License.txt`, code provenance metadata (such as [src/city/catalog.ts](../../../src/city/catalog.ts)), and credit in [README.md](../../../README.md).
+- Placed vendored blocks render with the model defined by the grid catalog. Expanded flat roads and scenery use the shared `createGraphicStyle` pipeline in Builder and Mode 2, using the original Kenney sRGB colours as inputs. The approved pale-stone pavement grade is applied in the shared pipeline, not baked into the assets, and does not alter green `terrain-grass` turf. Generated building blocks render using their [Grid](../grid/spec.md) placement and style.
+- All generated building meshes go through the shared `createGraphicStyle` cel/ink/shadow pipeline, using the structure outline weight with smooth-normal hulls and crisp architectural technical creases.
 
 ## Scenarios
 
 ```gherkin
 Feature: Stage
 
-  Scenario: Target grid placement with an active selection
+  Scenario: Target ordinary single-cell placement with an active selection
     Given the stage is presenting a city layout
-    And a road block piece is selected in the toolbar
-    When the player targets an allowed grid location on the stage to place it
-    Then the stage requests placement of that piece at the targeted grid location
+    And an ordinary single-cell road block is selected in the toolbar
+    When the player hovers an allowed cell for an ordinary single-cell edit
+    Then a translucent 3D preview shows the selected piece and its active orientation at that location
+    When the player clicks that location
+    Then the stage requests placement at the previewed cell and rotation
     And the rendered city reflects the updated grid state
+
+  Scenario: Render Northern Dusk graphic cel scenery without changing editable grid placement
+    Given the stage is presenting a city layout in the shared Northern Dusk graphic cel scene
+    When the player inspects the city and targets an allowed grid location for placement
+    Then Kenney structures and foliage render with graphic cel shading, active directional cast shadows, smooth silhouette-only foliage outlines, pale stone pavements, and no kraft-board base
+    And decorative foliage does not alter the editable grid or block valid placement targeting
+
+  Scenario: Place at the validated preview transform after turning the piece
+    Given the player is previewing a placement or replacement involving an expanded footprint
+    When the player turns the selected piece to an orientation that fits
+    Then the translucent 3D preview shows the position and orientation validated by Grid
+    When the player confirms that preview without changing the target, rotation, or layout
+    Then the edit commits at that same position and orientation
+
+  Scenario: Do not commit a placement that becomes blocked when turned
+    Given the player is previewing a valid placement involving an expanded footprint
+    When the player turns the selected piece so it overlaps the occupied ground of a piece that would remain
+    Then the stage does not present the turned placement as valid
+    When the player clicks to place it
+    Then the city remains unchanged
+
+  Scenario: Preview and place a start-light gantry over an existing road
+    Given the Racing Kit start-light gantry is selected on an editable stage
+    When the player hovers over an existing road at a placement where the beam straddles the road and both posts are on unoccupied ground
+    Then the stage shows a valid translucent preview of the gantry straddling the road
+    When the player confirms without changing the target, rotation, or layout
+    Then the gantry is placed at the previewed position and orientation and the road is unchanged
+
+  Scenario Outline: Refuse gantry placement when a post overlaps occupied ground
+    Given the Racing Kit start-light gantry is selected on an editable stage
+    When the player hovers a placement with the beam over an existing road and a post overlapping <occupied_ground>
+    Then the stage does not present the placement as valid
+    When the player clicks to place it
+    Then no gantry is placed and all existing pieces and markers are unchanged
+
+    Examples:
+      | occupied_ground                        |
+      | the road's occupied ground             |
+      | a neighbouring piece's occupied ground |
+
+  Scenario Outline: Erase the piece targeted on an editable stage
+    Given the pointer targets an occupied part of a placed block on an editable stage
+    When the player <action>
+    Then the stage requests removal of the whole piece that owns the targeted part
+
+    Examples:
+      | action                     |
+      | clicks with Erase selected |
+      | right-clicks               |
+
+  Scenario Outline: Edit the whole roundabout from its occupied overhang
+    Given an assembled roundabout extends into a cell beyond its grid anchor on an editable stage
+    When the player <action>
+    Then the stage requests <edit> of the whole roundabout, not an edit of the underlying cell
+
+    Examples:
+      | action                                                | edit        |
+      | clicks the occupied overhang with a valid replacement | replacement |
+      | clicks the occupied overhang with Erase selected      | removal     |
+      | right-clicks the occupied overhang                    | removal     |
+
+  Scenario: Do not erase a roundabout from empty ground
+    Given genuinely empty ground lies in a cell touched by an assembled roundabout
+    When the player clicks that ground with Erase selected or right-clicks it on an editable stage
+    Then no piece is removed
+
+  Scenario Outline: Keep otherwise valid empty-ground placements targetable around an expanded piece
+    Given Grid validates a placement on empty ground without removing the placed expanded piece
+    And the target is <location>
+    When the player hovers that target
+    Then the stage targets the empty ground and previews at the Grid-validated position and orientation
+    When the player confirms it without changing the target, rotation, or layout
+    Then the selected piece is placed at that same position and orientation without removing the expanded piece
+
+    Examples:
+      | location                                                                   |
+      | inside the placed piece's bounding rectangle                               |
+      | outside that rectangle but in a cell touched by the placed piece           |
+
+  Scenario: Draw the approved flat kit and scenery with their shared ink treatments
+    Given a city contains connected flat road and terrain blocks and approved foliage, rocks, and Racing Kit props
+    When the city is viewed in City Builder, Time Trial, or either split-screen pane
+    Then flat roads and terrain use the ground role with a 0 px outer hull, crisp welded curb creases, and no ink seams between tiles
+    And autumn and evergreen trees use the foliage role with smooth-normal silhouettes and no interior crease ink
+    And rocks, barriers, and pylons use prop silhouettes while the start-light gantry and covered grandstand use structure silhouettes, all with smooth normals
+    And the start-light gantry shows a subtle red glow
+
+  Scenario: Read generated architecture from the street and from above
+    Given a street made with the Kenney Road Block Kit is lined with varied generated buildings
+    When the player views the street from chase distance
+    Then the streetscape shows Tile 05's pale walls, restrained red and teal accents, and framed windows with street-level details such as awnings or lit storefronts
+    And luminous cool shadows and the architectural palette complement the Kenney road colours
+    When the player inspects the same buildings from above in City Builder
+    Then the roof forms are distinguishable
+    And across the two views the buildings vary in footprint, storey count, roof form, window rhythm, and street detail rather than repeating one form
+
+  Scenario: Reproduce a placed building across views and reloads
+    Given a city contains a generated building of a selected style at a grid cell with a recorded rotation
+    When the same saved placement is viewed in City Builder before and after reopening, in Time Trial, and in each split-screen pane
+    Then the same city identity, cell, and placed style yield matching building geometry and base materials before view-specific lighting and occlusion effects
+    And the building uses its recorded orientation in each view
+
+  Scenario: Treat the building's render layers as one in a chase view
+    Given Mode 2 applies a building cutaway or fade for a chase view to a placed building, whether generated or vendored
+    When the shared graphic cel pipeline draws that view
+    Then the building's cel-shaded mesh, inverted-hull outline, and technical creases are cut away or faded together
+    And no ink layer remains visible on its own or at full strength against a faded mesh
+
+  Scenario: Keep directional shadows crisp at chase height
+    Given Mode 2 renders a street from its low chase camera
+    When directional sunlight casts shadows across the visible street and buildings
+    Then the cast shadows retain crisp, anti-aliased edges at chase distance
 ```

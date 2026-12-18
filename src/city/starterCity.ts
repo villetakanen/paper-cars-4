@@ -15,73 +15,65 @@ function block(
 }
 
 /**
- * 7x7 tabletop miniature city centered at world origin (x in [-3..3], z in [-3..3]):
+ * A 7×7 city with a dirt bend around the northwest park, a paved market cross street,
+ * and a spectator district by the south pit straight. The perimeter and central streets
+ * give drivers multiple routes between markers.
  *
- *   z\x   -3     -2     -1      0     +1     +2     +3
- *   -3   ┌──────═══════[CP2]═══╦═══════════════════┐   North Park Boulevard (grass-road)
- *   -2   ║     (park)  [knoll] ║     (park)  [knoll]║   Park-to-Urban transitions
- *   -1   ║     (park)  [bldg] [PIT2] [bldg]  (park)[CP3] Upper Midtown
- *    0   ╠═════════════[xwalk]═╬═════════════[tunl]╣   Midtown Cross Street + Central 4-way
- *   +1  [CP1]  [bldg]  (park) [CP4]  [bldg]  [bldg]║   Lower Midtown
- *   +2   ║     [bldg]  [bldg]  ║     (park)  [bldg]║   Downtown South
- *   +3   └═════════════[S/F]═══╩═════════════[PIT1]┘   South Grand Straight & Pit Lane
- *
- * Every race marker occupies a distinct drivable road cell, and multiple open-city routes
- * connect each ordered checkpoint (outer boulevard vs central avenue vs tunnel shortcut).
+ * Start / Finish faces east on the south straight. For an all-road lap, turn up Central
+ * Avenue for CP1, then east on Market Street for CP2 on the northeast approach. Follow
+ * the perimeter west for CP3, south for CP4, then east again for the finish.
  */
 const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
-  // Row z = -3: North Park Boulevard
-  block(-3, -3, 'grass-road-corner', 0),
-  block(-2, -3, 'grass-road', 90),
+  // Row z = -3: North Park Boulevard and its dirt bend
+  block(-3, -3, 'dirt-path-corner-wide'),
+  block(-2, -3, 'dirt-path-straight', 90),
   block(-1, -3, 'grass-road', 90),
   block(0, -3, 'grass-road-junction', 180),
   block(1, -3, 'grass-road', 90),
-  block(2, -3, 'grass-road', 90),
+  block(2, -3, 'grass-road-pedestrian', 90),
   block(3, -3, 'grass-road-corner', 90),
 
-  // Row z = -2: Parkside transitions & northern park blocks
-  block(-3, -2, 'grass-road-transition', 0),
-  block(-2, -2, 'terrain-grass', 0),
-  block(-1, -2, 'terrain-grass-block', 0),
-  block(0, -2, 'grass-road-transition', 0),
-  block(1, -2, 'terrain-grass', 0),
-  block(2, -2, 'terrain-grass-block', 0),
-  block(3, -2, 'grass-road-transition', 0),
+  // Row z = -2: Leave both sides of Central Avenue free for the light gantry posts.
+  block(-3, -2, 'dirt-path-straight'),
+  block(-2, -2, 'terrain-grass'),
+  block(0, -2, 'grass-road-transition'),
+  block(2, -2, 'tree-pine'),
+  block(3, -2, 'grass-road-transition'),
 
   // Row z = -1: Upper Midtown streets, pit bay, & corner building blocks
   block(-3, -1, 'pavement-road', 0),
-  block(-2, -1, 'terrain-grass', 0),
-  block(-1, -1, 'terrain-sand-block', 0),
-  block(0, -1, 'pavement-road-parking', 0),
-  block(1, -1, 'terrain-sand-block', 0),
-  block(2, -1, 'terrain-grass', 0),
+  block(-2, -1, 'tree-oak-fall'),
+  block(-1, -1, 'building-corner-house', 180),
+  block(0, -1, 'pavement-road-parking-smooth'),
+  block(1, -1, 'building-shopfront', 180),
+  block(2, -1, 'rocks-grey', 90),
   block(3, -1, 'pavement-road', 0),
 
-  // Row z = 0: Midtown Cross Street, Central 4-Way Intersection, & Covered Arcade Tunnel
+  // Row z = 0: Market Street and the Central Avenue crossing
   block(-3, 0, 'pavement-road-junction', 90),
   block(-2, 0, 'pavement-road', 90),
   block(-1, 0, 'pavement-road-pedestrian', 90),
   block(0, 0, 'pavement-road-crossing', 0),
   block(1, 0, 'pavement-road', 90),
-  block(2, 0, 'tunnel-open', 0),
+  block(2, 0, 'empty-road'),
   block(3, 0, 'pavement-road-junction', 270),
 
   // Row z = +1: Lower Midtown avenues & urban building blocks
   block(-3, 1, 'pavement-road', 0),
-  block(-2, 1, 'terrain-sand-block', 0),
-  block(-1, 1, 'terrain-grass', 0),
+  block(-2, 1, 'building-shopfront', 270),
+  block(-1, 1, 'tree-fat-fall'),
   block(0, 1, 'pavement-road', 0),
-  block(1, 1, 'terrain-sand-block', 0),
-  block(2, 1, 'terrain-sand-block', 0),
+  block(1, 1, 'pylon'),
+  block(2, 1, 'barrier-white', 90),
   block(3, 1, 'pavement-road', 0),
 
-  // Row z = +2: Downtown South avenues & urban building blocks
+  // Row z = +2: South straight spectator area and pit-side barriers
   block(-3, 2, 'pavement-road', 0),
-  block(-2, 2, 'terrain-sand-block', 0),
-  block(-1, 2, 'terrain-sand-block', 0),
+  block(-2, 2, 'building-cottage', 270),
+  block(-1, 2, 'building-rowhouse', 180),
   block(0, 2, 'pavement-road', 0),
-  block(1, 2, 'terrain-grass', 0),
-  block(2, 2, 'terrain-sand-block', 0),
+  block(1, 2, 'grand-stand-covered'),
+  block(2, 2, 'barrier-red', 90),
   block(3, 2, 'pavement-road', 0),
 
   // Row z = +3: South Grand Straight, Crosswalk Start/Finish, & Double Pit Bay
@@ -90,17 +82,20 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
   block(-1, 3, 'pavement-road-pedestrian', 90),
   block(0, 3, 'pavement-road-junction', 0),
   block(1, 3, 'pavement-road', 90),
-  block(2, 3, 'pavement-road-parkings', 90),
+  block(2, 3, 'pavement-road-parkings-smooth', 90),
   block(3, 3, 'pavement-road-corner', 180),
+
+  // The posts occupy ground alongside the road; the beam spans the clear lane.
+  block(0, -2, 'overhead-lights'),
 ]);
 
 const STARTER_MARKERS: CityMarkers = Object.freeze({
   startFinish: Object.freeze({ x: -1, z: 3 }),
   routeCheckpoints: Object.freeze([
-    Object.freeze({ x: -3, z: 1 }),
-    Object.freeze({ x: -1, z: -3 }),
-    Object.freeze({ x: 3, z: -1 }),
     Object.freeze({ x: 0, z: 1 }),
+    Object.freeze({ x: 3, z: -1 }),
+    Object.freeze({ x: -1, z: -3 }),
+    Object.freeze({ x: -3, z: 1 }),
   ]),
   repairSlots: Object.freeze([
     Object.freeze({ x: 2, z: 3 }),

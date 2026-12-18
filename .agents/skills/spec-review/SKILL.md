@@ -3,13 +3,24 @@ name: spec-review
 description: Review a living spec or draft for unsupported decisions, lost guarantees and claims that can drift as other features change.
 generated:
   by: openai-codex/gpt-6.1-terra
-  at: "2026-12-14T07:59:43Z"
+  at: "2026-12-15T09:59:12Z"
 verified: []
 ---
 
 # Review a living spec
 
-Read the brief, the spec or draft, governing rules and relevant neighbouring specs. Check consequential claims wherever they appear, including scenarios and tables.
+## Mandatory scope on invocation
+
+| Situation | Procedure |
+| --- | --- |
+| Entire affected spec or draft is available and can be assessed | Review all of it and return the full review's findings, even when the caller requests only changed lines. A diff, section or line range is a focus, not a boundary. Never deliberately restrict the review and report it as incomplete to accommodate a narrower request. |
+| Entire affected spec or draft is unavailable, or cannot be assessed | Report the review as incomplete and explain why rather than approving it. |
+
+For example, if asked to “review only changed lines” and the full spec is available, respond: “I'll review the entire spec, with attention to the changed lines,” then complete that review and return its findings.
+
+Read the brief, the entire affected spec or draft, and governing rules. Consult neighbouring specs as needed, but do not audit them by default.
+
+Check consequential claims wherever they appear, including scenarios and tables. Before returning, sweep the unedited sections for consequential claims and apply the same checks to them; reading them for context alone is not enough. Flag existing problems without requiring the change under review to fix them, and label inherited findings separately from findings introduced by the change.
 
 1. **Which feature decides this?** Trace each claim to its governing rule or configuration. Preserve interface guarantees, illustrative examples and grounded reasons for consequential choices.
 2. **Has this decision been made?** Look for explicit agreement or a rule that requires it. Implementation establishes current behaviour. It cannot alone establish intent.
@@ -18,6 +29,6 @@ Read the brief, the spec or draft, governing rules and relevant neighbouring spe
 
 For example, flag a claim that every subscription plan includes export when plan entitlements are governed elsewhere. A plan can remove export independently. A scenario that assumes export access to illustrate an empty-selection outcome can stay.
 
-Return **problems** and **open questions** separately to the caller. For each finding, cite the evidence and quote and locate the claim. For an omitted guarantee, quote its earlier source and point to the affected section of the revision. Explain the consequence of each demonstrated problem and propose the smallest correction. For an open question, explain what the evidence leaves unresolved and ask about a concrete outcome. Say when there are no problems or open questions.
+Return **problems** and **open questions** separately to the caller. For each finding, cite the evidence and quote and locate the claim. For an omitted guarantee, quote its earlier source and point to the affected section of the revision. Explain the consequence of each demonstrated problem and propose the smallest correction. For an open question, explain what the evidence leaves unresolved and ask about a concrete outcome. Say when there are no problems or open questions. Explicitly confirm that the entire affected spec or draft was assessed, or state that the review is incomplete and why.
 
 Keep the review read-only. The human decides product behaviour.

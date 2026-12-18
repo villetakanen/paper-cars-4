@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Typography · Paper Cars 4</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Kanit:ital,wght@0,700;0,800;0,900;1,700;1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/typography/specimen.css" />
+  </head>
+  <body>
+    <aside data-dev-docs-tray></aside>
+    <main id="typography">
+      <div class="type-sheet">
+        <header class="type-masthead">
+          <div class="type-intro">
+            <p class="type-meta type-kicker">Paper Cars 4 / Design lab</p>
+            <h1>Typography</h1>
+            <p class="type-deck">A type and chrome specimen for racing at dusk.</p>
+            <nav class="type-index" aria-label="Specimen sections">
+              <a href="#pairing"><span aria-hidden="true">01</span> Pairing</a>
+              <a href="#surfaces"><span aria-hidden="true">02</span> Surfaces</a>
+              <a href="#legibility"><span aria-hidden="true">03</span> Legibility</a>
+            </nav>
+          </div>
+          <figure class="type-cover">
+            <img src="/docs/design-notes/references/lookdev-09-low-chase.png" width="2002" height="1002" alt="A vermilion paper car on a slate road between lit storefronts under a bright dusk sky" />
+            <figcaption class="type-meta">Dusk reference / Look-Dev 09 · Low Chase</figcaption>
+          </figure>
+        </header>
+
+        <section class="type-section" aria-labelledby="pairing">
+          <div class="type-section-head">
+            <p class="type-meta type-kicker">01 / Type scale</p>
+            <h2 id="pairing" tabindex="-1">Three voices</h2>
+            <p>Display for calls, mono for numbers, sans for instructions.</p>
+          </div>
+          <div class="type-pairing">
+            <article class="type-panel type-display">
+              <h3>Kanit <code>--font-display</code></h3>
+              <p class="type-stage">Paper Cars 4</p>
+              <table class="type-cuts">
+                <caption class="type-meta">Stage title / same size, six cuts</caption>
+                <thead>
+                  <tr><th scope="col">Weight</th><th scope="col">Upright</th><th scope="col">Italic</th></tr>
+                </thead>
+                <tbody>
+                  <tr class="type-w700"><th scope="row">700</th><td>Time Trial</td><td>Time Trial</td></tr>
+                  <tr class="type-w800"><th scope="row">800</th><td>Time Trial</td><td>Time Trial</td></tr>
+                  <tr class="type-w900"><th scope="row">900</th><td>Time Trial</td><td>Time Trial</td></tr>
+                </tbody>
+              </table>
+              <p class="type-meta type-menu-label">Launch menu / display in use</p>
+              <ul class="type-menu">
+                <li class="type-plate"><span>01</span> Time Trial</li>
+                <li class="type-plate"><span>02</span> Split-Screen</li>
+                <li class="type-plate"><span>03</span> City Builder</li>
+              </ul>
+            </article>
+            <div class="type-support">
+              <article class="type-panel type-telemetry">
+                <h3>JetBrains Mono <code>--font-hud</code></h3>
+                <div class="type-hud">
+                  <dl>
+                    <div class="type-timer">
+                      <dt>Split / 800</dt>
+                      <dd><time datetime="PT38.42S">00:38.42</time></dd>
+                    </div>
+                    <div class="type-checkpoint">
+                      <dt>Checkpoint / 700</dt>
+                      <dd>CP 02/04</dd>
+                    </div>
+                    <div class="type-best">
+                      <dt>Local best / 600</dt>
+                      <dd><time datetime="PT37.96S">00:37.96</time></dd>
+                    </div>
+                  </dl>
+                  <p class="type-keys"><kbd>[W][A][S][D]</kbd> <kbd>[SHIFT]</kbd></p>
+                </div>
+              </article>
+              <article class="type-panel type-interface">
+                <h3>Plus Jakarta Sans <code>--font-ui</code></h3>
+                <dl class="type-ui-cuts">
+                  <div class="type-w700"><dt>700 / Primary</dt><dd><span class="type-plate">Start stage</span></dd></div>
+                  <div class="type-w600"><dt>600 / Secondary</dt><dd><span class="type-plate">Back to garage</span></dd></div>
+                  <div class="type-w500"><dt>500 / Controls</dt><dd>Drive with WASD. Hold Shift to handbrake.</dd></div>
+                  <div class="type-w400"><dt>400 / Microcopy</dt><dd>Your fastest run is saved on this device.</dd></div>
+                </dl>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section class="type-section" aria-labelledby="surfaces">
+          <div class="type-section-head">
+            <p class="type-meta type-kicker">02 / World palette</p>
+            <h2 id="surfaces" tabindex="-1">Six solid surfaces</h2>
+            <p>Warm Bone on Midnight Indigo; Midnight Indigo on every lighter fill.</p>
+          </div>
+          <ul class="type-swatches">
+            <li class="type-swatch type-ink"><strong>Stage ready</strong><span>Midnight Indigo Ink <code>#111522</code></span></li>
+            <li class="type-swatch type-bone"><strong>Time Trial</strong><span>Warm Bone <code>#f4efe6</code></span></li>
+            <li class="type-swatch type-red"><strong>Start stage</strong><span>Rally Vermilion <code>#e84535</code></span></li>
+            <li class="type-swatch type-mint"><strong>CP 02/04</strong><span>CRT Mint <code>#4cd4b0</code></span></li>
+            <li class="type-swatch type-amber"><strong>Local best</strong><span>Sunset Amber <code>#f6b96b</code></span></li>
+            <li class="type-swatch type-cobalt"><strong>Player 2</strong><span>Signal Cobalt <code>#4f86f7</code></span></li>
+          </ul>
+        </section>
+
+        <section class="type-section type-comparison" aria-labelledby="legibility">
+          <div class="type-section-head">
+            <p class="type-meta type-kicker">03 / Dusk legibility</p>
+            <h2 id="legibility" tabindex="-1">One frame, two tests</h2>
+            <p>Each tile repeats the same crop of Look-Dev’s Low Chase capture. Compare the plates over the bright horizon and lit storefronts.</p>
+          </div>
+
+          <h3>Backing treatment</h3>
+          <p>Same readout and 8° geometry. Only the backing changes.</p>
+          <div class="type-test-grid">
+            <figure>
+              <div class="type-context"><span class="type-treatment type-flat">00:38.42</span></div>
+              <figcaption><strong>Flat</strong><span>Solid Midnight Indigo</span></figcaption>
+            </figure>
+            <figure>
+              <div class="type-context"><span class="type-treatment type-frost">00:38.42</span></div>
+              <figcaption><strong>Frosted</strong><span>68% ink · 12 px blur · 125% saturation</span></figcaption>
+            </figure>
+            <figure>
+              <div class="type-context"><span class="type-treatment type-optical">00:38.42</span></div>
+              <figcaption><strong>Hard-light</strong><span>Subtle amber sheen on solid ink</span></figcaption>
+            </figure>
+          </div>
+
+          <h3>Plate slant</h3>
+          <p>Same callout and solid fill. Only the plate leans; Kanit keeps its native italic.</p>
+          <div class="type-test-grid">
+            <figure>
+              <div class="type-context"><span class="type-angle type-lean-4 type-plate">New best</span></div>
+              <figcaption><strong>4°</strong><span>Shallow</span></figcaption>
+            </figure>
+            <figure>
+              <div class="type-context"><span class="type-angle type-lean-8 type-plate">New best</span></div>
+              <figcaption><strong>8°</strong><span>Mid-angle</span></figcaption>
+            </figure>
+            <figure>
+              <div class="type-context"><span class="type-angle type-lean-11 type-plate">New best</span></div>
+              <figcaption><strong>11°</strong><span>Closest to the italic lean</span></figcaption>
+            </figure>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="/src/dev-docs/tray.ts"></script>
+  </body>
+</html>

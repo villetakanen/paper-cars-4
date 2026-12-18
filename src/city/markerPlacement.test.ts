@@ -1,13 +1,17 @@
 import { expect, test } from 'vitest';
 import {
   createStarterCity,
+  eraseCityBlock,
   hasMarkerPrerequisites,
   listCityMarkers,
   openCityLibrary,
+  placeCityBlock,
   placeRaceMarker,
+  validateCityMarkerPrerequisites,
   STARTER_CITY_ID,
   type CityDefinition,
 } from './index.js';
+import { createCourseGeometry } from '../mode2/courseGeometry.js';
 
 test('places the first Start / Finish on a draft road without requiring a race-ready city', () => {
   const draft: CityDefinition = {
@@ -90,4 +94,93 @@ test('saves an incomplete course as a draft and appends checkpoints across sessi
   expect(ready.markers).toEqual({ startFinish: start, repairSlots: [pit], routeCheckpoints: [first, second] });
   expect(hasMarkerPrerequisites(ready)).toBe(true);
   expect(openCityLibrary(storage).get(STARTER_CITY_ID)).toEqual(createStarterCity());
+});
+
+const emptyMarkers = { startFinish: null, routeCheckpoints: [], repairSlots: [] };
+const origin = { x: 0, z: 0 };
+
+function draft(blocks: CityDefinition['blocks'], markers = emptyMarkers as CityDefinition['markers']): CityDefinition {
+  return { id: 'cell-markers', name: 'Cell markers', cellSize: 1, blocks, markers };
+}
+
+test('requires every ordered start choice, but accepts narrow roads for the other marker types', () => {
+  const narrow = { ...origin, pieceId: 'grass-road-small', rotation: 0 } as const;
+  const wide = { x: 0, z: -2, pieceId: 'pavement-road', rotation: 0 } as const;
+  const city = draft([wide, narrow], { ...emptyMarkers, startFinish: { x: wide.x, z: wide.z } });
+  const starts = createCourseGeometry(city.blocks, city.cellSize, city.id).startResolver(origin);
+  expect(starts(['sports'])).toBeDefined();
+  expect(starts(['family'])).toBeDefined();
+  expect(starts(['jeep'])).toBeDefined();
+  expect(starts(['jeep', 'jeep'])).toBeUndefined();
+  expect(placeRaceMarker(city, 'start-finish', origin)).toBeUndefined();
+  expect(city.markers.startFinish).toEqual({ x: 0, z: -2 });
+  expect(placeRaceMarker(city, 'route-checkpoint', origin)?.markers.routeCheckpoints).toEqual([origin]);
+  expect(placeRaceMarker(city, 'repair-slot', origin)?.markers.repairSlots).toEqual([origin]);
+});
+
+test('checks the marker cell, including off-anchor road and cells with only a sliver', () => {
+  const sweeping = { ...origin, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const city = draft([sweeping]);
+  const overhang = { x: 1, z: 1 };
+  const sliver = { x: 0, z: 1 };
+  expect(placeRaceMarker(city, 'route-checkpoint', overhang)?.markers.routeCheckpoints).toEqual([overhang]);
+  expect(placeRaceMarker(city, 'repair-slot', sliver)?.markers.repairSlots).toEqual([sliver]);
+  expect(placeRaceMarker(city, 'route-checkpoint', sliver)).toBeUndefined();
+  expect(placeRaceMarker(city, 'start-finish', sliver)).toBeUndefined();
+});
+
+test('a rejected replacement changes nothing; a committed one rechecks all served cells atomically', () => {
+  const sweeping = { ...origin, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const west = { x: -1, z: 0, pieceId: 'empty-road', rotation: 0 } as const;
+  const overhang = { x: 1, z: 1 };
+  const city = draft([sweeping, west], { ...emptyMarkers, routeCheckpoints: [overhang, origin] });
+  expect(placeCityBlock(city, 'pavement-road', west, 90, sweeping)).toBeUndefined();
+  expect(city.blocks).toEqual([sweeping, west]);
+  expect(city.markers.routeCheckpoints).toEqual([overhang, origin]);
+
+  const replaced = placeCityBlock(city, 'pavement-road', origin, 90, sweeping)!;
+  expect(replaced.blocks).toEqual([{ ...origin, pieceId: 'pavement-road', rotation: 90 }, west]);
+  expect(listCityMarkers(replaced.markers)).toEqual([{ ...origin, type: 'route-checkpoint', order: 1 }]);
+  expect(eraseCityBlock(city, sweeping)?.markers.routeCheckpoints).toEqual([]);
+});
+
+test('a road edit clears a newly unsupported start without deleting an old invalid marker', () => {
+  const oldInvalid = { x: 50, z: 52 };
+  const city = draft([
+    { ...origin, pieceId: 'pavement-road', rotation: 0 },
+    { x: 0, z: -2, pieceId: 'grass-road', rotation: 90 },
+    { x: 0, z: 2, pieceId: 'pavement-road', rotation: 0 },
+  ], { startFinish: origin, routeCheckpoints: [{ x: 0, z: -2 }], repairSlots: [{ x: 0, z: 2 }] });
+  expect(hasMarkerPrerequisites(city)).toBe(true);
+  const underpass = placeCityBlock(city, 'tunnel-open', origin, 90)!;
+  expect(underpass.markers).toEqual(city.markers);
+  expect(hasMarkerPrerequisites(underpass)).toBe(true);
+  const narrow = placeCityBlock(city, 'grass-road-small', origin, 0)!;
+  expect(narrow.markers).toEqual({ ...city.markers, startFinish: null });
+  expect(hasMarkerPrerequisites(narrow)).toBe(false);
+
+  const olderSave = { ...city, markers: { ...city.markers, routeCheckpoints: [...city.markers.routeCheckpoints, oldInvalid] } };
+  const edited = placeCityBlock(olderSave, 'grass-road-small', origin, 0)!;
+  expect(edited.markers.routeCheckpoints).toEqual(olderSave.markers.routeCheckpoints);
+  expect(validateCityMarkerPrerequisites({ ...narrow, markers: city.markers }).errors.map(({ code }) => code))
+    .toContain('ineligible-start-finish');
+});
+
+test('clears an already-ineligible start only when an edit removes its last local road support', () => {
+  const sweeping = { ...origin, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const start = { x: 0, z: 1 }; // Off-anchor cell with only a sliver of road.
+  const checkpoint = { x: -3, z: 0 };
+  const pit = { x: 3, z: 0 };
+  const city = draft([
+    sweeping,
+    { ...checkpoint, pieceId: 'pavement-road', rotation: 0 },
+    { ...pit, pieceId: 'pavement-road', rotation: 0 },
+  ], { startFinish: start, routeCheckpoints: [checkpoint], repairSlots: [pit] });
+  expect(validateCityMarkerPrerequisites(city).errors.map(({ code }) => code)).toEqual(['ineligible-start-finish']);
+
+  const unrelatedEdit = placeCityBlock(city, 'pavement-road', checkpoint, 90)!;
+  expect(unrelatedEdit.markers).toEqual(city.markers);
+  const expected = { ...city.markers, startFinish: null };
+  expect(eraseCityBlock(city, sweeping)?.markers).toEqual(expected);
+  expect(placeCityBlock(city, 'pavement-road', origin, 90, sweeping)?.markers).toEqual(expected);
 });

@@ -1,28 +1,31 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { mountApp, type AppController } from './app.js';
 import {
+  CITY_LIBRARY_STORAGE_KEY,
   ROAD_SURFACE_Y,
   STARTER_CITY,
   createStarterCity,
-  getBlockWorldTransform,
   getGridBounds,
   getRoadBlockPiece,
   gridCoordToWorldPosition,
   listCityMarkers,
+  openCityLibrary,
   type CityDefinition,
   type GridCoord,
 } from './city/index.js';
 import {
-  computeTabletopCameraFrame,
   getTabletopPlinthBounds,
   mountCityStage,
+  projectGridCellToViewport,
+  projectWorldPointToViewport,
   type CityStageHandle,
   type CityStageSnapshot,
   type RenderedMarkerSummary,
 } from './stage/index.js';
+import { getPiecePlacementTransform } from './stage/pieceRendering.js';
 
 interface CanvasSampleStats {
   readonly cornerBackgroundRgb: readonly [number, number, number];
@@ -34,21 +37,25 @@ interface CanvasSampleStats {
 
 function sampleStageCanvasPixels(
   gl: WebGLRenderingContext | WebGL2RenderingContext,
+  visibleBand: { top: number; bottom: number },
 ): CanvasSampleStats {
   const width = gl.drawingBufferWidth;
   const height = gl.drawingBufferHeight;
 
   const cornerPixel = new Uint8Array(4);
   gl.readPixels(4, height - 5, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, cornerPixel);
+  expect(cornerPixel[3]).toBe(255);
   const bgR = cornerPixel[0] ?? 0;
   const bgG = cornerPixel[1] ?? 0;
   const bgB = cornerPixel[2] ?? 0;
 
-  // Sample the central tabletop region (middle 60% width x 65% height) where the 7x7 city sits.
+  // Sample the middle 60% width in the part of the canvas the player can see.
+  // DOM overlays cannot affect readPixels, but must not supply hidden geometry to this check.
   const regionX = Math.floor(width * 0.2);
-  const regionY = Math.floor(height * 0.175);
+  const regionY = Math.ceil(height * (1 - visibleBand.bottom));
   const regionW = Math.max(1, Math.floor(width * 0.6));
-  const regionH = Math.max(1, Math.floor(height * 0.65));
+  const regionH = Math.floor(height * (1 - visibleBand.top)) - regionY;
+  expect(regionH).toBeGreaterThan(0);
 
   const pixels = new Uint8Array(regionW * regionH * 4);
   gl.readPixels(regionX, regionY, regionW, regionH, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -57,6 +64,7 @@ function sampleStageCanvasPixels(
   let sampledCount = 0;
   let nonBackgroundCount = 0;
   let darkPixelCount = 0;
+  let opaqueCount = 0;
   let minLuma = 255;
   let maxLuma = 0;
 
@@ -69,7 +77,7 @@ function sampleStageCanvasPixels(
       const b = pixels[idx + 2] ?? 0;
       const a = pixels[idx + 3] ?? 0;
 
-      expect(a).toBe(255);
+      if (a === 255) opaqueCount += 1;
       sampledCount += 1;
 
       const colorDist = Math.hypot(r - bgR, g - bgG, b - bgB);
@@ -89,6 +97,7 @@ function sampleStageCanvasPixels(
     }
   }
 
+  expect(opaqueCount).toBe(sampledCount);
   return {
     cornerBackgroundRgb: [bgR, bgG, bgB],
     nonBackgroundRatio: sampledCount > 0 ? nonBackgroundCount / sampledCount : 0,
@@ -149,15 +158,22 @@ function findRenderedMarker(
 }
 
 const isRedGantryPixel = (r: number, g: number, b: number): boolean =>
-  r > 150 && r - g > 70 && r - b > 70;
+  r > 65 && r - g > 42 && r - b > 45;
 const isBlueCheckpointPixel = (r: number, g: number, b: number): boolean =>
-  b > 165 && b - r > 60 && b - g > 15;
-const isEmeraldPitPixel = (r: number, g: number, b: number): boolean =>
-  g > 115 && g - r > 45 && g - b > 25;
+  b > 170 && g > 145 && g - r > 65 && b - g > 8;
+const isPetrolPitPixel = (r: number, g: number, b: number): boolean =>
+  r < 65 && g > 75 && g < 120 && g - r > 42 && Math.abs(g - b) < 14;
+
+function getBuilderVisibleBand(): { top: number; bottom: number } {
+  const header = page.getByTestId('city-builder-view').element().querySelector('.city-builder-header')!;
+  const tray = page.getByRole('complementary', { name: 'City editing tray' }).element();
+  return { top: header.getBoundingClientRect().bottom, bottom: tray.getBoundingClientRect().top };
+}
 
 function expectHealthyWebGlTabletopFrame(
   stage: CityStageHandle,
   snapshot: CityStageSnapshot,
+  expectGroundCorner = true,
 ): void {
   const gl = stage.canvas.getContext('webgl2') ?? stage.canvas.getContext('webgl');
   expect(gl).not.toBeNull();
@@ -166,14 +182,28 @@ function expectHealthyWebGlTabletopFrame(
   expect(gl!.drawingBufferWidth).toBeGreaterThanOrEqual(snapshot.viewport.width);
   expect(gl!.drawingBufferHeight).toBeGreaterThanOrEqual(snapshot.viewport.height);
 
-  const pixelStats = sampleStageCanvasPixels(gl!);
-  expect(pixelStats.cornerBackgroundRgb[0]).toBeGreaterThan(215);
-  expect(pixelStats.cornerBackgroundRgb[1]).toBeGreaterThan(205);
-  expect(pixelStats.cornerBackgroundRgb[2]).toBeGreaterThan(190);
+  const band = getBuilderVisibleBand();
+  const pixelStats = sampleStageCanvasPixels(gl!, {
+    top: band.top / snapshot.viewport.height,
+    bottom: band.bottom / snapshot.viewport.height,
+  });
+  const [bgR, bgG, bgB] = pixelStats.cornerBackgroundRgb;
+  const bgLuma = 0.2126 * bgR + 0.7152 * bgG + 0.0722 * bgB;
+  // The full-height responsive frame can put sky, not ground, in the upper corner.
+  // Retain the pine-ground palette check on desktop and reject blank frames at every size.
+  expect(bgLuma).toBeGreaterThan(65);
+  expect(bgLuma).toBeLessThan(expectGroundCorner ? 175 : 245);
+  if (expectGroundCorner) {
+    expect(Math.min(bgR, bgG, bgB)).toBeGreaterThan(45);
+    expect(Math.max(bgR, bgG, bgB)).toBeLessThan(210);
+    expect(bgG).toBeGreaterThanOrEqual(bgR - 12);
+    expect(bgG).toBeGreaterThan(bgB);
+  }
   expect(pixelStats.nonBackgroundRatio).toBeGreaterThan(0.22);
   expect(pixelStats.distinctColorBuckets).toBeGreaterThanOrEqual(12);
   expect(pixelStats.luminanceSpan).toBeGreaterThan(60);
-  expect(pixelStats.darkPixelCount).toBeGreaterThan(25);
+  expect(pixelStats.darkPixelCount, `dark city detail at ${snapshot.viewport.width}×${snapshot.viewport.height}`)
+    .toBeGreaterThan(25);
 }
 
 describe('City Builder clean-session browser flow & WebGL starter city stage', () => {
@@ -207,9 +237,9 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     app = mountApp(mountRoot, { preserveDrawingBuffer: true });
     expect(app.getView()).toBe('entry');
     expect(app.getStage()).toBeNull();
-    expect(mountRoot.querySelector('canvas')).toBeNull();
+    expect(mountRoot.querySelector('[data-testid="city-stage-canvas"]')).toBeNull();
 
-    const openBuilderButton = page.getByRole('button', { name: 'Open City Builder' });
+    const openBuilderButton = page.getByRole('button', { name: 'City Builder', exact: true });
     await expect.element(openBuilderButton).toBeVisible();
     await openBuilderButton.click();
 
@@ -240,7 +270,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
 
     // 1. Every starter city block is placed with its exact piece, grid cell, rotation, and 3D world transform.
     const expectedBlocks = STARTER_CITY.blocks.map((block) => {
-      const transform = getBlockWorldTransform(block, STARTER_CITY.cellSize);
+      const transform = getPiecePlacementTransform(block.pieceId, block, block.rotation, STARTER_CITY.cellSize);
       return {
         pieceId: block.pieceId,
         x: block.x,
@@ -264,8 +294,8 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         ROAD_SURFACE_Y,
       );
       expect(entry.worldPosition).toEqual(expectedWorld);
-      expect(entry.labelAnchor.x).toBe(expectedWorld.x);
-      expect(entry.labelAnchor.z).toBe(expectedWorld.z);
+      expect(Math.abs(entry.labelAnchor.x - expectedWorld.x)).toBeLessThan(STARTER_CITY.cellSize / 2);
+      expect(Math.abs(entry.labelAnchor.z - expectedWorld.z)).toBeLessThan(STARTER_CITY.cellSize / 2);
       expect(entry.labelAnchor.y).toBeGreaterThan(expectedWorld.y);
 
       expect(entry.screenPosition.x).toBeGreaterThan(0);
@@ -323,7 +353,8 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     expect(pitNorth.screenPosition.y).toBeLessThan(cp4.screenPosition.y);
     expect(cp4.screenPosition.y).toBeLessThan(startFinish.screenPosition.y);
 
-    expect(cp1.screenPosition.x).toBeLessThan(cp4.screenPosition.x);
+    expect(cp4.screenPosition.x).toBeLessThan(cp1.screenPosition.x);
+    expect(cp1.screenPosition.x).toBeLessThan(cp2.screenPosition.x);
     expect(cp4.screenPosition.x).toBeLessThan(cp3.screenPosition.x);
     expect(startFinish.screenPosition.x).toBeLessThan(pitSouth.screenPosition.x);
 
@@ -424,7 +455,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         gl,
         snapshot.viewport,
         startFinish.screenPosition,
-        isEmeraldPitPixel,
+        isPetrolPitPixel,
       ),
     ).toBe(false);
     expect(
@@ -449,7 +480,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
 
     for (const pitSlot of [pitSouth, pitNorth]) {
       expect(
-        hasWebGlPixelBelowMarker(gl, snapshot.viewport, pitSlot.screenPosition, isEmeraldPitPixel),
+        hasWebGlPixelBelowMarker(gl, snapshot.viewport, pitSlot.screenPosition, isPetrolPitPixel),
       ).toBe(true);
     }
   });
@@ -521,7 +552,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         thirdGl,
         thirdSnapshot.viewport,
         pitSouth.screenPosition,
-        isEmeraldPitPixel,
+        isPetrolPitPixel,
       ),
     ).toBe(true);
   });
@@ -693,25 +724,23 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     stageB.dispose();
   });
 
-  it('frames the entire plinth, all 49 starter tiles, and all marker badges inside Stage across desktop (1280x800), narrow mobile portrait (375x667), and short windows (844x390)', async () => {
+  it('keeps the tabletop, starter blocks and marker badges framed on desktop, portrait and short windows', async () => {
     app = mountApp(mountRoot, { preserveDrawingBuffer: true });
     const stage = app.openCityBuilder();
     await stage.waitForReady();
 
     const bounds = getGridBounds(STARTER_CITY.blocks);
-    const plinth = getTabletopPlinthBounds(bounds, STARTER_CITY.cellSize);
-    const projectPoint = new THREE.Vector3();
-
+    const framingBounds = getTabletopPlinthBounds(bounds, STARTER_CITY.cellSize);
     const testViewports = [
       { width: 1280, height: 800, label: 'desktop 1280x800' },
-      { width: 375, height: 667, label: 'narrow portrait 375x667' },
       { width: 844, height: 390, label: 'short landscape 844x390' },
+      { width: 640, height: 360, label: 'short landscape 640x360' },
+      { width: 375, height: 667, label: 'narrow portrait 375x667' },
     ] as const;
 
     for (const vp of testViewports) {
       await page.viewport(vp.width, vp.height);
-      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-      stage.resize();
+      await expect.poll(() => stage.getSnapshot().viewport).toEqual({ width: vp.width, height: vp.height });
 
       const snapshot = stage.getSnapshot();
       expect(snapshot.state).toBe('ready');
@@ -722,36 +751,24 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         `${vp.label} horizontal overflow`,
       ).toBeLessThanOrEqual(vp.width);
 
-      // Reconstruct the active PerspectiveCamera from the live Stage viewport and verify
-      // actual plinth rim + all 49 placed block bounding boxes stay strictly within [-0.95, 0.95] NDC.
-      const frame = computeTabletopCameraFrame(
-        bounds,
-        STARTER_CITY.cellSize,
-        snapshot.viewport.width,
-        snapshot.viewport.height,
-      );
-      expect(snapshot.cameraPosition).toEqual(frame.position);
-      expect(snapshot.cameraTarget).toEqual(frame.target);
+      const band = getBuilderVisibleBand();
+      function expectPointInEditableBand(x: number, y: number, z: number, subject: string): void {
+        const projected = projectWorldPointToViewport(snapshot, { x, y, z });
+        expect(Math.abs((projected.x / vp.width) * 2 - 1), `${vp.label} ${subject} ndcX`)
+          .toBeLessThanOrEqual(0.95);
+        expect(projected.y, `${vp.label} ${subject} below header`).toBeGreaterThan(band.top);
+        expect(projected.y, `${vp.label} ${subject} above tray`).toBeLessThan(band.bottom);
+      }
 
-      const camera = new THREE.PerspectiveCamera(
-        frame.fovDegrees,
-        frame.aspect,
-        frame.near,
-        frame.far,
-      );
-      camera.position.set(frame.position.x, frame.position.y, frame.position.z);
-      camera.lookAt(frame.target.x, frame.target.y, frame.target.z);
-      camera.updateProjectionMatrix();
-      camera.updateMatrixWorld(true);
-
-      const halfRimX = plinth.rimWidth * 0.5;
-      const halfRimZ = plinth.rimDepth * 0.5;
-      for (const x of [plinth.centerX - halfRimX, plinth.centerX + halfRimX]) {
-        for (const y of [plinth.minY, plinth.maxY]) {
-          for (const z of [plinth.centerZ - halfRimZ, plinth.centerZ + halfRimZ]) {
-            projectPoint.set(x, y, z).project(camera);
-            expect(Math.abs(projectPoint.x), `${vp.label} plinth ndcX`).toBeLessThanOrEqual(0.95);
-            expect(Math.abs(projectPoint.y), `${vp.label} plinth ndcY`).toBeLessThanOrEqual(0.95);
+      const halfFrameX = framingBounds.rimWidth * 0.5;
+      const halfFrameZ = framingBounds.rimDepth * 0.5;
+      for (const x of [framingBounds.centerX - halfFrameX, framingBounds.centerX + halfFrameX]) {
+        for (const y of [framingBounds.minY, framingBounds.maxY]) {
+          for (const z of [
+            framingBounds.centerZ - halfFrameZ,
+            framingBounds.centerZ + halfFrameZ,
+          ]) {
+            expectPointInEditableBand(x, y, z, 'framing envelope');
           }
         }
       }
@@ -763,23 +780,16 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         for (const lx of [minLx, maxLx]) {
           for (const ly of [minLy, maxLy]) {
             for (const lz of [minLz, maxLz]) {
-              projectPoint
-                .set(block.position.x + lx, block.position.y + ly, block.position.z + lz)
-                .project(camera);
-              expect(Math.abs(projectPoint.x), `${vp.label} block ndcX`).toBeLessThanOrEqual(0.95);
-              expect(Math.abs(projectPoint.y), `${vp.label} block ndcY`).toBeLessThanOrEqual(0.95);
+              expectPointInEditableBand(block.position.x + lx, block.position.y + ly, block.position.z + lz, 'block');
             }
           }
         }
       }
 
-      // Every live DOM marker badge bounding box remains completely inside the Stage viewport.
-      const viewportRect = page
-        .getByTestId('city-stage-viewport')
-        .element()
-        .getBoundingClientRect();
-      expect(viewportRect.width).toBeGreaterThanOrEqual(320);
-      expect(viewportRect.height).toBeGreaterThanOrEqual(350);
+      // Canvas remains edge to edge, but the live marker badges are clear of both overlays.
+      const viewportRect = stage.canvas.getBoundingClientRect();
+      expect([viewportRect.left, viewportRect.top, viewportRect.width, viewportRect.height], vp.label)
+        .toEqual([0, 0, vp.width, vp.height]);
 
       const badgeElements = page
         .getByTestId('stage-marker')
@@ -791,13 +801,45 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         const rect = badgeEl.getBoundingClientRect();
         expect(rect.left, `${vp.label} badge left`).toBeGreaterThanOrEqual(viewportRect.left);
         expect(rect.right, `${vp.label} badge right`).toBeLessThanOrEqual(viewportRect.right);
-        expect(rect.top, `${vp.label} badge top`).toBeGreaterThanOrEqual(viewportRect.top);
-        expect(rect.bottom, `${vp.label} badge bottom`).toBeLessThanOrEqual(viewportRect.bottom);
+        expect(rect.top, `${vp.label} badge top`).toBeGreaterThanOrEqual(band.top);
+        expect(rect.bottom, `${vp.label} badge bottom`).toBeLessThanOrEqual(band.bottom);
       }
 
       // Live WebGL framebuffer remains healthy and shaded after responsive resize.
-      expectHealthyWebGlTabletopFrame(stage, snapshot);
+      expectHealthyWebGlTabletopFrame(stage, snapshot, vp.width === 1280);
+      if (vp.width === 375) {
+        const checkpoint = findRenderedMarker(snapshot.markers, 'route-checkpoint', STARTER_CITY.markers.routeCheckpoints[0]!);
+        expect(hasWebGlPixelBelowMarker(stage.canvas.getContext('webgl2')!, snapshot.viewport,
+          checkpoint.screenPosition, isBlueCheckpointPixel)).toBe(true);
+      }
     }
+  });
+
+  it('can target the full starter Start / Finish tile above the tray in short landscape', async () => {
+    await page.viewport(640, 360);
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    const stage = app.getStage()!;
+    await stage.waitForReady();
+    await page.getByTestId('erase-tool-button').click();
+
+    const snapshot = stage.getSnapshot();
+    const tile = STARTER_CITY.markers.startFinish!;
+    const center = gridCoordToWorldPosition(tile, STARTER_CITY.cellSize, ROAD_SURFACE_Y);
+    const half = STARTER_CITY.cellSize / 2;
+    for (const dx of [-half, half]) {
+      for (const dz of [-half, half]) {
+        const point = projectWorldPointToViewport(snapshot, { ...center, x: center.x + dx, z: center.z + dz });
+        expect(document.elementFromPoint(point.x, point.y)).toBe(stage.canvas);
+      }
+    }
+
+    const canvas = page.getByTestId('city-stage-canvas');
+    await canvas.click({ position: projectWorldPointToViewport(snapshot, center) });
+    await expect.poll(() => stage.getSnapshot().blocks.some((block) => block.x === tile.x && block.z === tile.z))
+      .toBe(false);
+    expect(openCityLibrary(localStorage).get(STARTER_CITY.id)?.markers.startFinish).toBeNull();
+    await expect.element(page.getByTestId('erase-tool-button')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('surfaces a visible Stage alert when road block assets cannot be loaded from assetBaseUrl', async () => {
@@ -805,7 +847,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       assetBaseUrl: '/__missing_road_block_assets__/',
     });
 
-    await page.getByRole('button', { name: 'Open City Builder' }).click();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
 
     const stage = app.getStage();
     expect(stage).not.toBeNull();
@@ -830,5 +872,303 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
 
     expect((page.getByTestId('stage-status').element() as HTMLElement).hidden).toBe(true);
     expect((page.getByTestId('stage-markers-overlay').element() as HTMLElement).hidden).toBe(true);
+  });
+
+  function visiblePaletteLabels(): string[] {
+    return [...mountRoot.querySelectorAll('.road-piece-button__label')]
+      .filter((label) => label.checkVisibility())
+      .map((label) => label.textContent!);
+  }
+
+  it('browses roads by shape and verge and saves a rotated corner from its rendered palette choice', async () => {
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await app.getStage()!.waitForReady();
+    await page.getByTestId('category-chip-road').click();
+
+    function groupTitles(pieceId: string): string[] {
+      let element = mountRoot.querySelector(`[data-piece-id="${pieceId}"]`)!
+        .closest('.road-toolbar__road-group');
+      const titles: string[] = [];
+      while (element) {
+        titles.unshift(element.querySelector(':scope > :is(h3, h4)')!.textContent!);
+        element = element.parentElement!.closest('.road-toolbar__road-group');
+      }
+      return titles;
+    }
+    expect(groupTitles('pavement-road-corner')).toEqual(['Corners', 'Pavement verge']);
+    expect(groupTitles('grass-road-corner')).toEqual(['Corners', 'Grass verge']);
+    expect(groupTitles('empty-road-corner-large')).toEqual(['Corners', 'No verge']);
+    expect(groupTitles('grass-road-roundabout-exit')).toEqual(['Roundabouts', 'Grass verge']);
+    expect(groupTitles('dirt-path-straight')).toEqual(['Dirt roads']);
+    expect(groupTitles('tunnel-open')).toEqual(['Underpass']);
+
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    await search.fill('verge-free large sweeping corner');
+    expect(visiblePaletteLabels()).toEqual(['Verge-Free Large Sweeping Corner']);
+    const visibleHeadings = [...mountRoot.querySelectorAll('.road-toolbar__road-group-title')]
+      .filter((heading) => heading.checkVisibility())
+      .map((heading) => heading.textContent);
+    expect(visibleHeadings).toEqual(['Corners', 'No verge']);
+
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    const shape = page.getByRole('combobox', { name: 'Road shape' });
+    expect([...((shape.element() as HTMLSelectElement).options)].map((option) => option.label))
+      .toEqual(expect.arrayContaining(['Straights', 'Corners', 'Junctions', 'Crossings', 'Parking',
+        'Narrow roads', 'Transitions', 'Ends', 'Open edges', 'Roundabouts', 'Dirt roads', 'Underpass']));
+    await shape.selectOptions(shape.getByRole('option', { name: 'Corners', exact: true }));
+    expect(visiblePaletteLabels()).toEqual(expect.arrayContaining([
+      'Urban Road Corner', 'Verge-Free Large Sweeping Corner', getRoadBlockPiece('grass-road-corner')!.label,
+    ]));
+    expect(visiblePaletteLabels()).not.toContain('Urban Straight Road');
+    const corner = page.getByRole('button', { name: getRoadBlockPiece('grass-road-corner')!.label, exact: true });
+    await corner.click();
+    await expect.poll(() => corner.element().querySelector('img')?.naturalWidth ?? 0, { timeout: 5000 })
+      .toBeGreaterThan(32);
+    await userEvent.keyboard('r');
+    const cell = { x: -4, z: 0 };
+    await page.getByTestId('city-stage-canvas').click({
+      position: projectGridCellToViewport(app.getStage()!.getSnapshot(), cell),
+    });
+    const placed = { ...cell, pieceId: 'grass-road-corner', rotation: 90 };
+    expect(openCityLibrary(localStorage).get(STARTER_CITY.id)?.blocks).toContainEqual(placed);
+    await expect.poll(() => app!.getStage()!.getSnapshot().blocks).toContainEqual(expect.objectContaining(placed));
+  });
+
+  it('places road and repair-slot search results and restores each category without deselecting', async () => {
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    const stage = app.getStage()!;
+    await stage.waitForReady();
+
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    const clear = page.getByRole('button', { name: 'Clear search' });
+    const canvas = page.getByTestId('city-stage-canvas');
+    const roads = page.getByTestId('category-chip-road');
+    const markers = page.getByTestId('category-chip-marker');
+    const corner = page.getByRole('button', { name: 'Urban Road Corner', exact: true });
+    const repair = page.getByRole('button', { name: 'Repair slot', exact: true });
+    const roadCell = { x: 4, z: 0 };
+    const repairCell = { x: -3, z: 2 };
+
+    await roads.click();
+    const roadLabels = visiblePaletteLabels();
+    await search.click();
+    await userEvent.keyboard('CORNER');
+    expect(visiblePaletteLabels()).toEqual(roadLabels.filter((label) => /corner/i.test(label)));
+    await corner.click();
+    await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), roadCell) });
+    expect(app.getActiveCity()!.blocks).toContainEqual({
+      ...roadCell, pieceId: 'pavement-road-corner', rotation: 0,
+    });
+
+    await clear.click();
+    await expect.element(search).toHaveValue('');
+    await expect.element(search).toHaveFocus();
+    expect(visiblePaletteLabels()).toEqual(roadLabels);
+    await expect.element(roads).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(corner).toHaveAttribute('aria-pressed', 'true');
+
+    await markers.click();
+    const markerLabels = visiblePaletteLabels();
+    await search.click();
+    await userEvent.keyboard('PAIR');
+    expect(visiblePaletteLabels()).toEqual(['Repair slot']);
+    await repair.click();
+    await canvas.click({
+      position: projectWorldPointToViewport(stage.getSnapshot(), { ...repairCell, y: ROAD_SURFACE_Y }),
+    });
+    expect(app.getActiveCity()!.markers.repairSlots).toContainEqual(repairCell);
+
+    await clear.click();
+    expect(visiblePaletteLabels()).toEqual(markerLabels);
+    await expect.element(markers).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(repair).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps hidden tools selected, searches across All, and restores stage editing via keyboard', async () => {
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    const stage = app.getStage()!;
+    await stage.waitForReady();
+
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    const clear = page.getByRole('button', { name: 'Clear search' });
+    const focusStage = page.getByRole('button', { name: 'Focus stage' });
+    const roads = page.getByTestId('category-chip-road');
+    const all = page.getByTestId('category-chip-all');
+    const toolbar = page.getByTestId('road-pieces-toolbar');
+    const rotation = page.getByTestId('rotation-readout');
+    const corner = page.getByRole('button', { name: 'Urban Road Corner', exact: true });
+    const noMatches = page.getByText('No matching pieces or markers.', { exact: true });
+
+    await roads.click();
+    await corner.click();
+    await expect.element(rotation).toHaveTextContent('0°');
+    await search.click();
+    await userEvent.keyboard('r');
+    await expect.element(search).toHaveValue('r');
+    await expect.element(rotation).toHaveTextContent('0°');
+    await userEvent.keyboard('{Escape}epair');
+    await expect.element(search).toHaveValue('repair');
+    await expect.element(rotation).toHaveTextContent('0°');
+    await expect.element(noMatches).toBeVisible();
+    expect(visiblePaletteLabels()).toEqual([]);
+    await expect.element(roads).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(toolbar).toHaveAttribute('data-selected-tool', 'pavement-road-corner');
+
+    await all.click();
+    await expect.element(noMatches).not.toBeVisible();
+    expect(visiblePaletteLabels()).toEqual(['Repair slot']);
+    await expect.element(toolbar).toHaveAttribute('data-selected-tool', 'pavement-road-corner');
+    await roads.click();
+    await expect.element(noMatches).toBeVisible();
+
+    // Clear is reachable from search; activating it returns focus there even as it disappears.
+    await search.click();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(clear).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(search).toHaveFocus();
+    await expect.element(roads).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(corner).toHaveAttribute('aria-pressed', 'true');
+
+    await userEvent.keyboard('{Tab}');
+    await expect.element(focusStage).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).toBe(stage.element);
+    await userEvent.keyboard('r');
+    await expect.element(rotation).toHaveTextContent('90°');
+    await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-preview-rotation', '90');
+
+    await all.click();
+    const allLabels = visiblePaletteLabels();
+    await search.click();
+    await userEvent.keyboard('corner');
+    expect(visiblePaletteLabels()).toEqual(allLabels.filter((label) => /corner/i.test(label)));
+    expect(visiblePaletteLabels()).toContain('Corner Townhouse');
+  });
+
+  it('moves keyboard focus from palette search to the visible read-only stage when storage is unavailable', async () => {
+    const corruptPayload = '{invalid-json';
+    window.localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, corruptPayload);
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await app.getStage()!.waitForReady();
+
+    const stage = page.getByTestId('city-stage');
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    const clear = page.getByRole('button', { name: 'Clear search' });
+    const focusStage = page.getByRole('button', { name: 'Focus stage' });
+    const corner = page.getByRole('button', { name: 'Urban Road Corner', exact: true });
+    await expect.element(page.getByTestId('city-summary-badge')).toHaveTextContent('Storage unavailable · Read-only');
+    await expect.element(stage).toBeVisible();
+
+    await search.click();
+    await userEvent.keyboard('corner');
+    await expect.element(search).toHaveValue('corner');
+    await expect.element(corner).toBeVisible();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(clear).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(focusStage).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(stage).toHaveFocus();
+
+    await userEvent.keyboard('r');
+    await expect.element(page.getByTestId('rotation-readout')).toHaveTextContent('0°');
+    await expect.element(page.getByTestId('rotate-piece-button')).toBeDisabled();
+    await expect.element(corner).toBeDisabled();
+    await expect.element(stage).toHaveAttribute('data-placement-enabled', 'false');
+    expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(corruptPayload);
+  });
+
+  it('overlays a slim tray on the full viewport with category filtering, rotation, Erase and Escape deselect', async () => {
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    const canvas = page.getByTestId('city-stage-canvas').element();
+    const tray = page.getByRole('complementary', { name: 'City editing tray' }).element();
+    const bounds = canvas.getBoundingClientRect();
+    expect([bounds.left, bounds.top, bounds.width, bounds.height]).toEqual([0, 0, innerWidth, innerHeight]);
+    expect(tray.getBoundingClientRect().height).toBeLessThan(bounds.height / 2);
+    await expect.element(page.getByTestId('city-summary-badge')).toHaveAttribute('data-readiness', 'race-ready');
+
+    // All four categorized palette sections are visible by default.
+    await expect.element(page.getByTestId('palette-section-road')).toBeVisible();
+    await expect.element(page.getByTestId('palette-section-building')).toBeVisible();
+    await expect.element(page.getByTestId('palette-section-scenery')).toBeVisible();
+    await expect.element(page.getByTestId('palette-section-marker')).toBeVisible();
+
+    // Category filter chips filter to a single category and toggle back to All.
+    await page.getByTestId('category-chip-scenery').click();
+    expect((page.getByTestId('palette-section-scenery').element() as HTMLElement).hidden).toBe(false);
+    expect((page.getByTestId('palette-section-road').element() as HTMLElement).hidden).toBe(true);
+    expect((page.getByTestId('palette-section-building').element() as HTMLElement).hidden).toBe(true);
+    expect((page.getByTestId('palette-section-marker').element() as HTMLElement).hidden).toBe(true);
+
+    await page.getByTestId('category-chip-all').click();
+    expect((page.getByTestId('palette-section-road').element() as HTMLElement).hidden).toBe(false);
+    expect((page.getByTestId('palette-section-marker').element() as HTMLElement).hidden).toBe(false);
+
+    const toolbarEl = page.getByTestId('road-pieces-toolbar').element() as HTMLElement;
+    await page.getByRole('button', { name: 'Urban Road Corner', exact: true }).click();
+    expect(toolbarEl.dataset.rotation).toBe('0');
+
+    await page.getByTestId('rotate-piece-button').click();
+    expect(toolbarEl.dataset.rotation).toBe('90');
+    for (const rotation of ['180', '270', '0']) {
+      await userEvent.keyboard('r');
+      expect(toolbarEl.dataset.rotation).toBe(rotation);
+    }
+
+    // Typing in the saved-city form does not rotate. Escape closes only the sheet.
+    const opener = page.getByRole('button', { name: 'Saved cities', exact: true });
+    opener.element().focus();
+    await userEvent.keyboard('{Enter}');
+    const sheet = page.getByRole('dialog', { name: 'Saved cities' });
+    const first = sheet.getByRole('button', { name: STARTER_CITY.name, exact: true });
+    await expect.element(sheet.getByRole('heading')).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(first).toHaveFocus();
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    await expect.element(sheet.getByRole('button', { name: 'Close', exact: true })).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(first).toHaveFocus();
+    const input = sheet.getByRole('textbox', { name: 'New city name' });
+    await input.click();
+    await userEvent.keyboard('r');
+    await expect.element(input).toHaveValue('r');
+    expect(toolbarEl.dataset.rotation).toBe('0');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(opener).toHaveFocus();
+    expect(toolbarEl.dataset.selectedTool).toBe('pavement-road-corner');
+    expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
+
+    const race = page.getByRole('button', { name: 'Race', exact: true });
+    race.element().focus();
+    await userEvent.keyboard('{Enter>4/}');
+    const chooser = page.getByRole('dialog', { name: 'Choose race mode' });
+    await expect.element(chooser.getByRole('heading')).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(chooser.getByRole('button', { name: 'Time Trial' })).toHaveFocus();
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    await expect.element(chooser.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await userEvent.keyboard('r{Escape}');
+    await expect.element(race).toHaveFocus();
+    expect(toolbarEl.dataset.rotation).toBe('0');
+    expect(toolbarEl.dataset.selectedTool).toBe('pavement-road-corner');
+    expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
+
+    // Erase tool toggles active state and Escape outside inputs deselects it.
+    const eraseBtn = page.getByTestId('erase-tool-button');
+    await eraseBtn.click();
+    await expect.element(eraseBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(toolbarEl.dataset.selectedTool).toBe('erase');
+
+    await userEvent.keyboard('{Escape}');
+    await expect.element(eraseBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(toolbarEl.dataset.selectedTool).toBe('');
   });
 });
