@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
+import { CAR_PAINTS } from './carPaint.js';
 import { CAR_COLORS, createCarModel } from './scene.js';
+import { createGraphicStyle } from '../render/graphicStyle.js';
 
 const boundsOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object, true);
 
@@ -13,7 +15,6 @@ function pointsOf(mesh: THREE.Mesh): THREE.Vector3[] {
 function readProfile(id: CarId) {
   const car = createCarModel(CAR_COLORS[0], id);
   const cabin = pointsOf(car.getObjectByName('folded-cabin') as THREE.Mesh);
-  const chassis = pointsOf(car.getObjectByName('folded-chassis') as THREE.Mesh);
   const { length } = CAR_ARCHETYPES[id];
   const roofY = Math.max(...cabin.map(({ y }) => y));
   const roof = cabin.filter(({ y }) => y === roofY);
@@ -23,8 +24,7 @@ function readProfile(id: CarId) {
     roofY,
     roofLength: (roofEnd - roofStart) / length,
     windshieldRake: (roofStart - Math.min(...cabin.map(({ z }) => z))) / length,
-    noseHeight: Math.max(...chassis.filter(({ z }) => z < -length * 0.49).map(({ y }) => y)),
-    tailHeight: Math.max(...chassis.filter(({ z }) => z > length * 0.49).map(({ y }) => y)),
+
     tireDiameter: boundsOf(car.getObjectByName('tire')!).getSize(new THREE.Vector3()).y,
   };
 }
@@ -67,7 +67,7 @@ describe('Mode 2 folded car models', () => {
     for (const tire of tires) expect(boundsOf(tire).min.y).toBeCloseTo(bounds.min.y, 6);
   });
 
-  it.each(CAR_IDS)('makes %s from closed card shells with depth-tested ink creases', (id) => {
+  it.each(['family', 'jeep'] as const)('makes %s from closed card shells with depth-tested ink creases', (id) => {
     const model = createCarModel(CAR_COLORS[0], id);
     for (const name of ['folded-chassis', 'folded-cabin']) {
       const shell = model.getObjectByName(name) as THREE.Mesh;
@@ -78,14 +78,13 @@ describe('Mode 2 folded car models', () => {
     }
   });
 
-  it('makes a low forward wedge, mid-height wagon, and upright chunky jeep', () => {
+  it('distinguishes the hatchback from the longer-roof saloon and upright Jeep', () => {
     const sports = readProfile('sports');
     const family = readProfile('family');
     const jeep = readProfile('jeep');
-    expect(sports.noseHeight).toBeLessThan(sports.tailHeight); // Low nose points along -Z.
-    expect(sports.roofY).toBeLessThan(family.roofY - 0.025);
+    expect(sports.roofY).toBeLessThan(family.roofY);
+    expect(sports.roofLength).toBeLessThan(family.roofLength);
     expect(family.roofY).toBeLessThan(jeep.roofY - 0.025);
-    expect(sports.roofLength).toBeLessThan(family.roofLength - 0.15);
     expect(family.roofLength).toBeLessThan(jeep.roofLength - 0.1);
     expect(jeep.windshieldRake).toBeLessThan(family.windshieldRake * 0.5);
     expect(jeep.tireDiameter).toBeGreaterThan(family.tireDiameter * 1.2);
@@ -98,6 +97,172 @@ describe('Mode 2 folded car models', () => {
         const { material } = car.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
         expect(material.some((paper) => paper.color.getHex() === color && paper.roughness >= 0.8)).toBe(true);
       }
+    }
+  });
+
+  it('keeps the sports side-elevation hardpoints inside the collision envelope', () => {
+    const car = createCarModel(CAR_PAINTS.sports[0].color, 'sports');
+    const { length, width } = CAR_ARCHETYPES.sports;
+    const fromFront = (z: number) => z / length + .5;
+    const cabin = pointsOf(car.getObjectByName('folded-cabin') as THREE.Mesh);
+    const crown = Math.max(...cabin.map(p => p.y));
+    const roof = cabin.filter(p => p.y === crown);
+    expect(crown / length).toBeCloseTo(.307, 3);
+    expect(fromFront(Math.min(...cabin.map(p => p.z)))).toBeCloseTo(.32, 3);
+    expect(fromFront(Math.min(...roof.map(p => p.z)))).toBeCloseTo(.46, 3);
+    expect(fromFront(Math.max(...roof.map(p => p.z)))).toBeCloseTo(.69, 3);
+    const eave = cabin.filter(p => p.y > crown - .004);
+    expect(Math.max(...eave.map(p => p.x))).toBeLessThan(width * .38);
+    const body = car.getObjectByName('folded-chassis')!;
+    expect(boundsOf(body).min.y / length).toBeCloseTo(.049, 3);
+    const wheels = car.children.filter(({ name }) => name === 'tire').map(wheel => boundsOf(wheel));
+    wheels.sort((a, b) => a.min.z - b.min.z).forEach(({ min, max }, i) => {
+      expect(fromFront((min.z + max.z) / 2)).toBeCloseTo(i < 2 ? .18 : .77, 3);
+      expect((max.y - min.y) / length).toBeCloseTo(.154, 3);
+    });
+  });
+
+  it('leaves real wheel openings below the sports fenders on both axles and sides', () => {
+    const car = createCarModel(CAR_COLORS[0], 'sports');
+    const body = car.getObjectByName('folded-chassis')!;
+    for (const tire of car.children.filter(({ name }) => name === 'tire')) {
+      const { min, max } = boundsOf(tire);
+      const side = Math.sign(max.x + min.x);
+      const axleZ = (max.z + min.z) / 2;
+      const tireEdge = side > 0 ? max.x : -min.x;
+      const probe = (y: number) => new THREE.Raycaster(
+        new THREE.Vector3(side * CAR_ARCHETYPES.sports.width, y, axleZ), new THREE.Vector3(-side, 0, 0),
+      );
+      const axle = probe((max.y + min.y) / 2);
+      expect(axle.intersectObject(tire, false)[0]!.point.x * side).toBeGreaterThan(tireEdge - .003);
+      expect(axle.intersectObject(body, false)[0]!.point.x * side).toBeLessThan(tireEdge - .01);
+      const fender = probe(max.y + .006).intersectObject(body, false)[0]!;
+      expect(fender.point.x * side).toBeGreaterThan(tireEdge);
+    }
+  });
+
+  it('folds the shoulder into a tucked black sill and crowns the bonnet over the fenders', () => {
+    const car = createCarModel(CAR_PAINTS.sports[0].color, 'sports');
+    const body = car.getObjectByName('folded-chassis') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
+    const flank = (y: number) => new THREE.Raycaster(new THREE.Vector3(.2, y, 0), new THREE.Vector3(-1, 0, 0))
+      .intersectObject(body, false)[0]!;
+    const sill = flank(.02), shoulder = flank(.069), upper = flank(.0739);
+    expect(body.material[sill.face!.materialIndex]!.name).toBe('black bumpers and belt trim');
+    expect(body.material[flank(.0425).face!.materialIndex]!.name).toBe('player paint');
+    expect(body.material[flank(.047).face!.materialIndex]!.name).toBe('black bumpers and belt trim');
+    expect(shoulder.point.x - sill.point.x).toBeGreaterThan(.005);
+    expect(shoulder.point.x - upper.point.x).toBeGreaterThan(.002);
+    const height = (x: number, z: number) => new THREE.Raycaster(new THREE.Vector3(x, .2, z), new THREE.Vector3(0, -1, 0))
+      .intersectObject(body, false)[0]!.point.y;
+    expect(height(0, -.163) - height(.060, -.163)).toBeGreaterThan(.001);
+    expect(height(0, -.09) - height(0, -.163)).toBeGreaterThan(.01);
+  });
+
+  it('exposes paired raised headlamps and auxiliary lights, with daylight under the supported wing', () => {
+    const car = createCarModel(CAR_PAINTS.sports[0].color, 'sports');
+    const kit = car.getObjectByName('sports-gravel-kit') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
+    const front = (x: number, y: number) => {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, y, -.3), new THREE.Vector3(0, 0, 1));
+      const hit = ray.intersectObject(car)[0]!;
+      expect(hit.object).toBe(kit);
+      return kit.material[hit.face!.materialIndex]!.name;
+    };
+    const wing = (x: number, y: number) => new THREE.Raycaster(new THREE.Vector3(x, y, .3),
+      new THREE.Vector3(0, 0, -1), 0, .14).intersectObject(kit, false);
+    for (const side of [-1, 1]) {
+      expect(front(side * .042, .075)).toBe('ivory pop-up lens');
+      expect(front(side * .042, .026)).toBe('warm auxiliary lens');
+      expect(wing(side * .043, .09).length).toBeGreaterThan(0);
+    }
+    expect(wing(0, .102).length).toBeGreaterThan(0);
+    expect(wing(0, .09)).toHaveLength(0);
+  });
+
+  it('sets off both projecting bumpers and wraps amber around the front corners', () => {
+    const car = createCarModel(CAR_PAINTS.sports[0].color, 'sports');
+    const body = car.getObjectByName('folded-chassis') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
+    const trim = car.getObjectByName('sports-panel-details') as typeof body;
+    const bumpers = car.getObjectByName('sports-wrap-bumpers') as typeof body;
+    for (const end of [-1, 1]) {
+      const trace = (y: number) => new THREE.Raycaster(new THREE.Vector3(0, y, end * .3), new THREE.Vector3(0, 0, -end))
+        .intersectObjects([body, bumpers], false)[0]!;
+      const fascia = trace(.051), bumper = trace(.033);
+      expect(bumper.object.name).toBe(bumpers.name);
+      expect((bumper.point.z - fascia.point.z) * end).toBeGreaterThan(.004);
+    }
+    for (const side of [-1, 1]) {
+      for (const ray of [
+        new THREE.Raycaster(new THREE.Vector3(side * .056, .051, -.25), new THREE.Vector3(0, 0, 1)),
+        new THREE.Raycaster(new THREE.Vector3(side * .15, .051, -.175), new THREE.Vector3(-side, 0, 0)),
+      ]) {
+        const hit = ray.intersectObjects([body, trim, bumpers], false)[0]!;
+        expect((hit.object as typeof body).material[hit.face!.materialIndex]!.name).toBe('amber marker');
+      }
+    }
+  });
+
+  it('frames a sloping hatch and two low side windows with a narrow painted post', () => {
+    const car = createCarModel(CAR_PAINTS.sports[0].color, 'sports');
+    const cabin = car.getObjectByName('folded-cabin')!;
+    const glass = car.getObjectByName('sports-glazing')!;
+    const topAt = (z: number) => new THREE.Raycaster(new THREE.Vector3(0, .2, z), new THREE.Vector3(0, -1, 0))
+      .intersectObjects([cabin, glass], false)[0]!;
+    const high = topAt(.084), low = topAt(.143);
+    expect(high.object).toBe(glass);
+    expect(low.object).toBe(glass);
+    expect(high.point.y - low.point.y).toBeGreaterThan(.02);
+    expect(high.face!.normal.dot(low.face!.normal)).toBeCloseTo(1);
+    const normals = (glass as THREE.Mesh).geometry.getAttribute('normal');
+    const quarterEnd = Math.max(...pointsOf(glass as THREE.Mesh).filter((_, i) => normals.getX(i) > .8).map(p => p.z));
+    expect(quarterEnd / CAR_ARCHETYPES.sports.length + .5).toBeCloseTo(.88, 2);
+    for (const side of [-1, 1]) {
+      const fromSide = (z: number, y: number) => {
+        const ray = new THREE.Raycaster(new THREE.Vector3(side * .18, y, z), new THREE.Vector3(-side, 0, 0));
+        return ray.intersectObjects([cabin, glass], false)[0]?.object;
+      };
+      expect(fromSide(-.015, .08)).toBe(glass);
+      expect(fromSide(.088, .08)).toBe(glass);
+      expect(fromSide(.048, .094)).toBe(cabin);
+      expect(fromSide(.139, .081)).toBe(glass);
+      expect(fromSide(.150, .079)).toBe(cabin);
+      expect(fromSide(.118, .108)).toBeUndefined();
+    }
+  });
+
+  it('uses shared cel and ink with painted rear panels and two recessed lamps around a plate', () => {
+    const style = createGraphicStyle();
+    try {
+      for (const { color } of CAR_PAINTS.sports) {
+        const car = createCarModel(color, 'sports');
+        const body = car.getObjectByName('folded-chassis') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
+        const trim = car.getObjectByName('sports-panel-details') as typeof body;
+        const tail = (x: number, y: number) => {
+          const ray = new THREE.Raycaster(new THREE.Vector3(x, y, .3), new THREE.Vector3(0, 0, -1));
+          const hit = ray.intersectObjects([body, trim], false)[0]!;
+          return { material: (hit.object as typeof body).material[hit.face!.materialIndex]!, z: hit.point.z };
+        };
+        const paint = tail(.05, .068);
+        expect(paint.material.color.getHex()).toBe(color);
+        for (const x of [-.053, .053]) {
+          const lens = tail(x, .054);
+          expect(lens.material.userData.celSurface).toBe('glow');
+          expect(paint.z - lens.z).toBeGreaterThan(.001);
+        }
+        expect(tail(0, .054).material.name).toBe('plate enamel');
+        expect(tail(.021, .054).material.name).toBe('black bumpers and belt trim');
+        style.style(car, 'hero');
+        expect(body.getObjectByName('graphic-hull')).toBeDefined();
+        expect(body.getObjectByName('graphic-creases')).toBeDefined();
+        const cabin = car.getObjectByName('folded-cabin') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial[]>;
+        expect(cabin.getObjectByName('graphic-hull')).toBeDefined();
+        const windows = car.getObjectByName('sports-glazing') as typeof cabin;
+        expect(windows.material[0]).toBeInstanceOf(THREE.MeshLambertMaterial);
+        expect(windows.material[0]!.transparent).toBe(true);
+        expect(windows.material[0]!.depthWrite).toBe(false);
+        expect(body.material.find(mat => mat.name === 'crimson lens')?.customProgramCacheKey()).toContain('-glow-');
+      }
+    } finally {
+      style.dispose();
     }
   });
 

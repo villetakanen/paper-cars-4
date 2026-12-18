@@ -103,7 +103,7 @@ it('keeps dev-docs navigation out of the player launch menu served by index.html
     await expect.element(game.getByRole('navigation', { name: 'Dev docs' })).not.toBeInTheDocument();
     const doc = iframe.contentDocument!;
     expect(doc.querySelector('[data-dev-docs-tray]')).toBeNull();
-    expect([...doc.links].some(link => link.pathname.endsWith('/chrome.html'))).toBe(false);
+    expect([...doc.links].some(link => /\/(chrome|cars)\.html$/.test(link.pathname))).toBe(false);
   } finally {
     iframe.remove();
   }

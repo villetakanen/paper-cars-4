@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T12:12:28Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-18T12:14:22Z"
+  at: "2026-12-18T14:35:47Z"
+verified: []
 ---
 
 # Mode 2 racing
@@ -65,7 +63,7 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 
 ### Race progress and presentation
 
-- Every car starts on the city's Start / Finish cell. [Start / Finish validation](../city-builder/race-markers/spec.md) and actual race launch use the same deterministic, road-aligned starting poses (positions and headings) for the same city snapshot, race mode, and ordered car choices. Already supported layouts keep their existing starting positions (centred in Time Trial and laterally offset in split-screen) and headings. The implementation may choose how to resolve poses for newly supported road geometry.
+- Every car starts on the city's Start / Finish cell. [Start / Finish validation](../city-builder/race-markers/spec.md) and actual race launch use the same deterministic, road-aligned starting poses (positions and headings) for the same city snapshot, race mode, and ordered car choices. On already supported layouts, the default is the established heading and starting positions (centred in Time Trial and laterally offset in split-screen). If the current car footprints make an established start unsafe, use safe fallback poses when available, even if this changes historical positions or headings, including those of earlier fallback poses. At both default and fallback poses, each car's footprint must be fully covered by drivable road, stay within the board, and clear obstacles and the other car. The implementation may choose how to resolve poses for newly supported road geometry.
 - Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
 - The Time Trial HUD shows checkpoint progress and elapsed time during the run, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
 - Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation).

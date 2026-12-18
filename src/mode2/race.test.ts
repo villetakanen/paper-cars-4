@@ -280,7 +280,7 @@ test('shares distinct world dimensions and spawns every archetype pairing clear 
   expect(CAR_IDS).toEqual(['sports', 'family', 'jeep']);
   expect(createRaceState(course).cars.map((car) => car.archetype)).toEqual(['family', 'family']);
   expect(CAR_IDS.map((id) => [CAR_ARCHETYPES[id].width, CAR_ARCHETYPES[id].length]))
-    .toEqual([[0.18, 0.30], [0.185, 0.28], [0.21, 0.29]]);
+    .toEqual([[0.150, 0.380], [0.150, 0.375], [0.180, 0.380]]);
   for (const first of CAR_IDS) {
     const solo = createRaceState(course, [first]);
     expect(solo.cars).toHaveLength(1);
@@ -333,11 +333,8 @@ test('keeps exact legacy start positions and heading on a quarter-turned road', 
   const course = prepareRaceCourse(turned);
   const heading = Math.PI / 2;
   expect(createRaceState(course, ['jeep']).cars[0]).toMatchObject({ x: 8, z: 0, heading });
-  const lane = (CAR_ARCHETYPES.sports.width + CAR_ARCHETYPES.jeep.width) / 4 + 0.02;
   expect(createRaceState(course, ['sports', 'jeep']).cars.map(({ x, z, heading }) => ({ x, z, heading })))
-    .toEqual([-lane, lane].map((offset) => ({
-      x: 8 + Math.cos(heading) * offset, z: 0 + Math.sin(heading) * offset, heading,
-    })));
+    .toEqual([{ x: 8, z: -0.11750000000000001, heading }, { x: 8, z: 0.11750000000000001, heading }]);
 });
 
 test.each([0, 90] as const)('drives through a gantry and contacts either isolated post at %s degrees', (rotation) => {
@@ -362,7 +359,7 @@ test.each([0, 90] as const)('drives through a gantry and contacts either isolate
     const from = transform(offset, 0.7);
     const car = moving(original.cars[0], from.x, from.z, heading, CAR_ARCHETYPES.sports.topSpeed);
     const stopped = run(course, { ...original, cars: [car] }, [forward], 90).cars[0];
-    expect(turned ? -stopped.x : stopped.z).toBeGreaterThanOrEqual(0.095 + 0.15 - 1e-8);
+    expect(turned ? -stopped.x : stopped.z).toBeGreaterThanOrEqual(0.095 + CAR_ARCHETYPES.sports.length / 2 - 1e-8);
     expect(stopped.checkpointsCleared).toBe(0);
   }
 });
@@ -863,7 +860,7 @@ test('a Jeep pinched between two trees can retry driving without stopping an uni
   });
   const start = atGo(createRaceState(course, ['jeep', 'sports']));
   // At this heading the Jeep fits between the trees, but turning farther right doesn't.
-  const jeep = { ...moving(start.cars[0], 0.5, 1, 0.12, 2.23), steeringLevel: 0.5, corneringLoad: 0.6 };
+  const jeep = { ...moving(start.cars[0], 0.5, 1, 0.175, 2.23), steeringLevel: 0.5, corneringLoad: 0.6 };
   const sports = moving(start.cars[1], 2, 0, 0, 1);
   let race: RaceState = { ...start, cars: [jeep, sports] };
   let solo: RaceState = { ...start, cars: [sports] };
@@ -914,12 +911,14 @@ test('partial rollback keeps only motion that clears the stalled car’s restore
   const edge = base.board.minX;
   // The slot beside the obstacle is 0.005 narrower than the Jeep. On entry the
   // solver alternates sideways corrections against the obstacle and board edge.
+  const { width, length } = CAR_ARCHETYPES.jeep;
   const course: RaceCourse = { ...base, obstacles: new Map([
-    ['slot wall', { minX: edge + 0.205, maxX: edge + 0.8, minZ: -1, maxZ: 0 }],
+    ['slot wall', { minX: edge + width - 0.005, maxX: edge + 0.8, minZ: -1, maxZ: 0 }],
   ]) };
   const start = atGo(createRaceState(course, ['jeep', 'sports']));
-  const jeep = moving(start.cars[0], edge + 0.105, 0.146, 0, 2.23);
-  const following = moving(start.cars[1], jeep.x, 0.443, 0, 1.5);
+  const jeep = moving(start.cars[0], edge + width / 2, length / 2 + 0.001, 0, 2.23);
+  const followerZ = jeep.z + (length + CAR_ARCHETYPES.sports.length) / 2 + 0.002;
+  const following = moving(start.cars[1], jeep.x, followerZ, 0, 1.5);
   const distant = { ...following, x: edge + 2 };
   const coupled = stepRace(course, { ...start, cars: [jeep, following] }, [forwardRight, forward], 1 / 120);
   const independent = stepRace(course, { ...start, cars: [jeep, distant] }, [forwardRight, forward], 1 / 120);

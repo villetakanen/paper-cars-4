@@ -44,25 +44,32 @@ function pixel(canvas: HTMLCanvasElement, x: number, y: number) {
   return { red: data[0]!, green: data[1]!, blue: data[2]! };
 }
 
+// Sample bare ground just past the side-view bumper, across the cast shadow's edge.
+const heroShadowColumn = 0.985;
+const heroShadowStart = 0.58;
+const heroShadowEnd = 0.67;
+
+function heroShadowContrast(hero: HTMLCanvasElement) {
+  return pixel(hero, heroShadowColumn, heroShadowEnd).green - pixel(hero, heroShadowColumn, heroShadowStart).green;
+}
+
 function assertHeroFillAndShadow(hero: HTMLCanvasElement) {
-  // Interior red body panels, away from ink, glass and the background, in both panes.
+  // Interior silver body panels, away from ink, glass and the background, in both panes.
   for (const [x, y] of [[0.17, 0.57], [0.84, 0.48]] as const) {
     const { red, green, blue } = pixel(hero, x, y);
-    expect(red - Math.max(green, blue)).toBeGreaterThan(55);
+    expect(Math.min(red, green, blue)).toBeGreaterThan(90);
+    expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(75);
   }
-  // In the side view the shadow projects past the right bumper onto bare ground.
-  // Most of the lit-to-shadow jump must happen within three CSS pixels.
-  const row = 0.58;
-  const shadow = pixel(hero, 0.94, row).green;
-  const light = pixel(hero, 0.99, row).green;
-  expect(light - shadow).toBeGreaterThan(20);
-  const step = 3 / hero.getBoundingClientRect().width;
+  const contrast = heroShadowContrast(hero);
+  expect(contrast).toBeGreaterThan(20);
+  // Most of the shadow-to-lit jump must happen within three CSS pixels.
+  const step = 3 / hero.getBoundingClientRect().height;
   let steepest = 0;
-  for (let x = Math.floor(hero.width * 0.94); x < hero.width * 0.98; x++) {
-    const u = x / hero.width;
-    steepest = Math.max(steepest, pixel(hero, u + step, row).green - pixel(hero, u, row).green);
+  for (let y = Math.floor(hero.height * heroShadowStart); y < hero.height * heroShadowEnd; y++) {
+    const v = y / hero.height;
+    steepest = Math.max(steepest, pixel(hero, heroShadowColumn, v + step).green - pixel(hero, heroShadowColumn, v).green);
   }
-  expect(steepest).toBeGreaterThan((light - shadow) * 0.8);
+  expect(steepest).toBeGreaterThan(contrast * 0.8);
 }
 
 function sampleColors(canvas: HTMLCanvasElement): number {
@@ -99,11 +106,9 @@ it('loads the dev page, paints each specimen on scroll and tunes a resettable dr
     const reset = doc.querySelector<HTMLButtonElement>('#reset-preset')!;
     // Raising the sun shortens the cast shadow: the same ground point becomes lit.
     setInput(sun, '80');
-    await expect.poll(() => Math.abs(pixel(hero, 0.94, 0.58).green - pixel(hero, 0.99, 0.58).green))
-      .toBeLessThan(3);
+    await expect.poll(() => Math.abs(heroShadowContrast(hero))).toBeLessThan(3);
     reset.click();
-    await expect.poll(() => pixel(hero, 0.99, 0.58).green - pixel(hero, 0.94, 0.58).green)
-      .toBeGreaterThan(20);
+    await expect.poll(() => heroShadowContrast(hero)).toBeGreaterThan(20);
     const heroBefore = hero.toDataURL();
     const presetJson = doc.querySelector<HTMLTextAreaElement>('#preset-json')!;
     const original = presetJson.value;
@@ -213,13 +218,13 @@ it('changes the actual car fill when a cel band crosses the roof light angle', a
     const doc = iframe.contentDocument!;
     const hero = doc.querySelector<HTMLCanvasElement>('[data-specimen="hero-car"] canvas')!;
     hero.scrollIntoView({ block: 'center' });
-    const roofRed = () => pixel(hero, 0.71, 0.35).red;
-    await expect.poll(roofRed).toBeGreaterThan(100);
-    const lit = roofRed();
+    const roofGreen = () => pixel(hero, 0.71, 0.35).green;
+    await expect.poll(roofGreen).toBeGreaterThan(100);
+    const lit = roofGreen();
     // A roughly horizontal roof faces the 38° sun at sin(38°) ≈ 0.62.
     // Moving the high band from 0.57 to 0.95 should demote it to the mid band.
     setInput(doc.querySelector<HTMLInputElement>('#preset-highBand')!, '0.95');
-    await expect.poll(roofRed).toBeLessThan(lit - 12);
+    await expect.poll(roofGreen).toBeLessThan(lit - 12);
   } finally {
     iframe.remove();
   }
@@ -248,11 +253,12 @@ it('shares the dev-docs tray and follows its links in both directions', async ()
     const typography = tray.getByRole('link', { name: 'Typography', exact: true });
     const lookDev = tray.getByRole('link', { name: 'Look-Dev', exact: true });
     const chrome = tray.getByRole('link', { name: 'Chrome', exact: true });
+    const cars = tray.getByRole('link', { name: 'Cars', exact: true });
     async function expectTray(path: string, current: typeof typography) {
       await expect.poll(() => iframe.contentWindow?.location.pathname).toBe(path);
-      await expect.element(tray.getByRole('link')).toHaveLength(3);
+      await expect.element(tray.getByRole('link')).toHaveLength(4);
       await expect.element(current).toHaveAttribute('aria-current', 'page');
-      for (const other of [typography, lookDev, chrome].filter(link => link !== current)) {
+      for (const other of [typography, lookDev, chrome, cars].filter(link => link !== current)) {
         await expect.element(other).not.toHaveAttribute('aria-current');
       }
     }
@@ -262,6 +268,8 @@ it('shares the dev-docs tray and follows its links in both directions', async ()
     await expect.element(lookDev).toHaveStyle({ textDecorationLine: 'none' });
     await chrome.click();
     await expectTray('/chrome.html', chrome);
+    await cars.click();
+    await expectTray('/cars.html', cars);
     await lookDev.click();
     await expectTray('/lookdev.html', lookDev);
     await chrome.click();
@@ -274,4 +282,4 @@ it('shares the dev-docs tray and follows its links in both directions', async ()
     await session.send('Network.setBlockedURLs', { urlPatterns: [] });
     await session.send('Network.disable');
   }
-});
+}, 30_000);

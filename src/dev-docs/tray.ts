@@ -5,6 +5,7 @@ const pages = [
   { label: 'Typography', href: 'typography.html' },
   { label: 'Look-Dev', href: 'lookdev.html' },
   { label: 'Chrome', href: 'chrome.html' },
+  { label: 'Cars', href: 'cars.html' },
 ];
 
 const tray = document.querySelector<HTMLElement>('[data-dev-docs-tray]');

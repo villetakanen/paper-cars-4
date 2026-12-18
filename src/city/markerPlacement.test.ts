@@ -12,6 +12,9 @@ import {
   type CityDefinition,
 } from './index.js';
 import { createCourseGeometry } from '../mode2/courseGeometry.js';
+import { CAR_IDS } from '../mode2/cars.js';
+import { carCorners } from '../mode2/collision.js';
+import { getPlacedRoadSurface, groundContainsPoint } from './footprints.js';
 
 test('places the first Start / Finish on a draft road without requiring a race-ready city', () => {
   const draft: CityDefinition = {
@@ -116,6 +119,23 @@ test('requires every ordered start choice, but accepts narrow roads for the othe
   expect(city.markers.startFinish).toEqual({ x: 0, z: -2 });
   expect(placeRaceMarker(city, 'route-checkpoint', origin)?.markers.routeCheckpoints).toEqual([origin]);
   expect(placeRaceMarker(city, 'repair-slot', origin)?.markers.repairSlots).toEqual([origin]);
+});
+
+test.each([0, 90, 180, 270] as const)('keeps Start / Finish eligible on a pavement corner at %s degrees', (rotation) => {
+  const corner = { ...origin, pieceId: 'pavement-road-corner', rotation } as const;
+  const city = draft([corner]);
+  const resolve = createCourseGeometry(city.blocks, city.cellSize, city.id).startResolver(origin);
+  expect(placeRaceMarker(city, 'start-finish', origin)?.markers.startFinish).toEqual(origin);
+  const { polygons } = getPlacedRoadSurface(corner)!;
+  for (const first of CAR_IDS) {
+    for (const choices of [[first] as const, ...CAR_IDS.map((second) => [first, second] as const)]) {
+      const poses = resolve(choices)!;
+      expect(poses).toHaveLength(choices.length);
+      for (const pose of poses) {
+        expect(carCorners(pose!).every(([x, z]) => groundContainsPoint(polygons, { x, z }))).toBe(true);
+      }
+    }
+  }
 });
 
 test('checks the marker cell, including off-anchor road and cells with only a sliver', () => {

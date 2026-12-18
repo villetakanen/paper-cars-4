@@ -347,8 +347,8 @@ export function createCarContactShadow(bounds?: THREE.Box3): THREE.Mesh {
   return shadow;
 }
 
-/** Tapered warm headlight cone + twin crimson tail-light glow quads (mesh-only, no THREE.Sprite). */
-export function createCarGlowRig(bounds: THREE.Box3): THREE.Group {
+/** Tapered warm headlight cone and optional twin crimson tail-light glow quads. */
+export function createCarGlowRig(bounds: THREE.Box3, { tailHalos = true } = {}): THREE.Group {
   const rig = new THREE.Group();
   rig.name = 'car-anime-glow';
   const size = bounds.getSize(new THREE.Vector3());
@@ -387,6 +387,8 @@ export function createCarGlowRig(bounds: THREE.Box3): THREE.Group {
   beam.name = 'car-headlight-cone';
   beam.position.set(0, 0.005, -(halfLen + beamLen / 2 - 0.02));
   rig.add(beam);
+
+  if (!tailHalos) return rig;
 
   const tailTex = createCanvasGlowTexture(64, 64, (ctx) => {
     const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
@@ -593,6 +595,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       shader.uniforms.uSkyZenith = zenith;
       shader.uniforms.uSurfaceFlags = surfaceFlags;
       shader.uniforms.uGradePavement = gradePavement;
+      shader.uniforms.uCarFinish = { value: new THREE.Vector2(source.userData.carEnamel ? 1 : 0, source.userData.cabinGlass ? 1 : 0) };
 
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', /* glsl */`
@@ -626,6 +629,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           uniform vec3 uSkyZenith;
           uniform vec4 uSurfaceFlags;
           uniform float uGradePavement;
+          uniform vec2 uCarFinish; // enamel skylight, tinted cabin reflection
           ${calibratedDusk ? '#define CALIBRATED_DUSK' : ''}
 
           #ifdef CALIBRATED_DUSK
@@ -730,7 +734,18 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
               outgoingLight += mix(uSkyHorizon, vec3(1.0, 0.96, 0.88), 0.5) * smoothstep(0.62, 0.78, fresnel) * 0.28;
             #endif
           } else {
+            // Painted panels pick up cool skylight; keep directional warmth on the rim.
+            if (uCarFinish.x > 0.0) {
+              float value = dot(lightBand, vec3(0.299, 0.587, 0.114));
+              vec3 skyFill = value * vec3(0.94, 1.0, 1.14);
+              lightBand = mix(lightBand, skyFill, 0.76 * mid);
+            }
             outgoingLight = baseRgb * lightBand;
+            if (uCarFinish.y > 0.0) {
+              float grazing = 1.0 - clamp(dot(normal, viewDir), 0.0, 1.0);
+              vec3 reflection = mix(uSkyZenith, uSkyHorizon, smoothstep(0.2, 0.9, grazing));
+              outgoingLight += reflection * (0.055 + 0.24 * grazing * grazing);
+            }
             float baseLuma = dot(baseRgb, vec3(0.299, 0.587, 0.114));
             float nonRubber = smoothstep(0.05, 0.18, baseLuma);
 

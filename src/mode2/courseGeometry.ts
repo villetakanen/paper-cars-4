@@ -14,7 +14,13 @@ type StartPoses = readonly [CarPose, CarPose?];
 const DIRECTIONS: readonly CardinalDirection[] = ['north', 'east', 'south', 'west'];
 const HEADINGS = [0, Math.PI / 2, Math.PI, -Math.PI / 2] as const;
 const EPSILON = 1e-10;
-const LANE_GAP = 0.04;
+// Established split-screen slots, measured from the grid midpoint in world units.
+// Keep the original numeric offsets; only the current colliders decide whether a slot is safe.
+const START_SLOT_OFFSET: Readonly<Record<CarId, Readonly<Record<CarId, number>>>> = {
+  sports: { sports: 0.11, family: 0.11125, jeep: 0.11750000000000001 },
+  family: { sports: 0.11125, family: 0.1125, jeep: 0.11875000000000001 },
+  jeep: { sports: 0.11750000000000001, family: 0.11875000000000001, jeep: 0.125 },
+};
 
 interface CellRoad {
   readonly block: PlacedRoadBlock;
@@ -147,7 +153,7 @@ function spawnPoses(x: number, z: number, heading: number, choices: CarChoices):
     archetype, heading, x: x + Math.cos(heading) * lane, z: z + Math.sin(heading) * lane,
   });
   if (second === undefined) return [at(first, 0)];
-  const lane = (CAR_ARCHETYPES[first].width + CAR_ARCHETYPES[second].width) / 4 + LANE_GAP / 2;
+  const lane = START_SLOT_OFFSET[first][second];
   return [at(first, -lane), at(second, lane)];
 }
 
@@ -260,7 +266,7 @@ export function createCourseGeometry(
 
 export function supportsEveryStart(resolve: ReturnType<ReturnType<typeof createCourseGeometry>['startResolver']>) {
   // The widest pairing is often the limiting case; check it first, but still
-  // verify all ordered choices (including the longer sports car).
+  // verify all ordered choices.
   if (!resolve(['jeep', 'jeep'])) return false;
   return CAR_IDS.every((first) => resolve([first]) && CAR_IDS.every((second) =>
     (first === 'jeep' && second === 'jeep') || resolve([first, second])));

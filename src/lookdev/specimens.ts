@@ -14,8 +14,8 @@ import {
 import { generateBuildingDescriptor } from '../city/buildings.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import { createCarModel } from '../mode2/carModel.js';
+import { CAR_PAINTS } from '../mode2/carPaint.js';
 import type { CarId } from '../mode2/cars.js';
-import { CAR_COLORS } from '../mode2/scene.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
   createCarContactShadow,
@@ -63,7 +63,6 @@ const NATURE_MODELS = ['tree-oak-fall', 'tree-detailed-fall', 'tree-fat-fall', '
 const RACING_MODELS = ['barrier-red', 'barrier-white', 'pylon', 'overhead-lights', 'grand-stand-covered'] as const;
 // Official Road Block Kit 2.0 comparison assets (see assets/README.md).
 const ROAD_BLOCK_FOLIAGE = { tree: treeUrl, 'tree-pine': treePineUrl, 'rocks-grey': rocksGreyUrl };
-const [RED, BLUE] = CAR_COLORS;
 
 function perspective(fov: number, eye: Point, target: Point): LookDevView {
   const camera = new THREE.PerspectiveCamera(fov, 1, 0.015, 150);
@@ -414,8 +413,8 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     prop(scene, RACING_KIT_CATALOG[id], at, scale, yaw,
       id === 'grand-stand-covered' || id === 'overhead-lights' ? 'structure' : 'prop');
 
-  function car(scene: THREE.Scene, archetype: CarId, color: number, at: Point, yaw = 0, withGlows = true) {
-    const root = createCarModel(color, archetype);
+  function car(scene: THREE.Scene, archetype: CarId, paint: 0 | 1, at: Point, yaw = 0, withHeadlights = true) {
+    const root = createCarModel(CAR_PAINTS[archetype][paint].color, archetype);
     // The production model's legacy ink is replaced only on this new scene instance.
     const legacyInk = root.getObjectsByProperty('name', 'ink-creases');
     disposeObject3DResources(legacyInk);
@@ -428,11 +427,11 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     contact.position.set(at[0], at[1] + 0.002, at[2]);
     contact.rotation.y = yaw;
     scene.add(contact);
-    if (withGlows) {
-      const glows = createCarGlowRig(bounds);
-      glows.position.set(at[0], at[1], at[2]);
-      glows.rotation.y = yaw;
-      scene.add(glows);
+    if (withHeadlights) {
+      const headlights = createCarGlowRig(bounds, { tailHalos: false });
+      headlights.position.set(at[0], at[1], at[2]);
+      headlights.rotation.y = yaw;
+      scene.add(headlights);
     }
   }
 
@@ -492,19 +491,19 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     building(cluster, 0.90, 1, -Math.PI / 2, 1, lawn);
 
     const hero = specimen('hero-car', 'Hero Paper Car',
-      'The same stock paper car from three-quarter rear (left) and side (right). Check the folded panels, dark glass, tape and tire-contact shadow.',
+      `The ${CAR_PAINTS.family[0].name.toLowerCase()} Family Car from three-quarter rear (left) and side (right). Check the folded panels, dark glass and tire-contact shadow.`,
       0.65,
       orthographic(0.44, [0.38, 0.25, 0.48], [0, 0.055, 0]),
       orthographic(0.44, [0.57, 0.26, 0], [0, 0.055, 0]));
-    car(hero, 'family', RED, [0, 0, 0], 0, false);
+    car(hero, 'family', 0, [0, 0, 0], 0, false);
 
     const contrast = specimen('car-on-road', 'Cars on Road: Scale & Contrast',
-      'Stock red and blue paper cars on indigo-slate pavement. The cars, lane and curbs are all at native game scale.',
+      `Sports Cars in ${CAR_PAINTS.sports[0].name.toLowerCase()} and ${CAR_PAINTS.sports[1].name.toLowerCase()} on indigo-slate pavement. The cars, lane and curbs are all at native game scale.`,
       1.8, orthographic(1.32, [0.87, 0.97, 1.41], [0, 0.21, 0]));
     for (let z = -1; z <= 1; z++) tile(contrast, 'pavement-road', 0, z);
     add(contrast, createRoadDashes(-1.3, 1.3), 'ground');
-    car(contrast, 'sports', RED, [0.125, ROAD_SURFACE_Y, 0.24]);
-    car(contrast, 'sports', BLUE, [-0.125, ROAD_SURFACE_Y, -0.25]);
+    car(contrast, 'sports', 0, [0.125, ROAD_SURFACE_Y, 0.24]);
+    car(contrast, 'sports', 1, [-0.125, ROAD_SURFACE_Y, -0.25]);
 
     const canyon = specimen('street-canyon', 'Prototype Façade + Street Canyon',
       'Left: standalone façade and folded architectural details. Right: the same construction at street level, repeated to show window rhythm, cornices and cast shadows.',
@@ -564,8 +563,8 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
         } else nature(overview, z === 0 ? 'tree-oak-fall' : 'tree-fat-fall', [x, lawn, z], 0.69);
       }
     }
-    car(overview, 'sports', RED, [0.12, ROAD_SURFACE_Y, 0.94]);
-    car(overview, 'family', BLUE, [1.88, ROAD_SURFACE_Y, -0.76], Math.PI);
+    car(overview, 'sports', 0, [0.12, ROAD_SURFACE_Y, 0.94]);
+    car(overview, 'family', 1, [1.88, ROAD_SURFACE_Y, -0.76], Math.PI);
 
     const chase = specimen('low-chase', 'Low Chase Reference',
       'Dusk calibration: a low static camera behind the paper car, looking past generated façades toward the layered sunset horizon.',
@@ -587,7 +586,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     add(chase, createRoadDashes(-5.35, -2.65), 'ground');
     add(chase, createRoadDashes(-8.8, -6.65), 'ground');
     add(chase, createRacingCurbs(-8.8, 1.8), 'ground');
-    car(chase, 'sports', RED, [0.065, ROAD_SURFACE_Y, 0.82], 0.09);
+    car(chase, 'sports', 0, [0.065, ROAD_SURFACE_Y, 0.82], 0.09);
     racing(chase, 'overhead-lights', [0, CURB_SURFACE_Y, -4.5], 0.6);
     // Subtle crimson anime glow halo on the start-light gantry facing the racer.
     const gantryGlow = new THREE.Sprite(new THREE.SpriteMaterial({

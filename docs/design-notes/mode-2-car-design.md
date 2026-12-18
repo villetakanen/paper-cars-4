@@ -1,0 +1,38 @@
+---
+generated:
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-18T15:43:42Z"
+verified: []
+---
+
+# Mode 2 car design
+
+These non-normative notes record the human-approved art direction for [issue #33](https://github.com/villetakanen/paper-cars-4/issues/33), alongside [DESIGN.md](../../DESIGN.md). **Ordinary cars doing extraordinary things.** Picture three cars friends could have bought second-hand in the 1980s, worked on over several weekends and taken out to rally together. The fun comes from throwing a familiar car sideways or taking it over a jump. Draw original designs with the precision of a paper scale model and the warmth of a period anime illustration.
+
+**Reference roles.** The existing AE86 side photo is the starting point for the Sports Car’s proportions: wheelbase, overhangs and the line from bonnet to windscreen to roof to hatch. Use [Levin by GagoSahi](https://sketchfab.com/3d-models/levin-free-fc6e422844c343d7adf610ef6328a15a) as a 3D proportional guide to check how those volumes read from other angles. Look to the Hachiroku and Trueno illustrations for how to simplify the forms, and to [Northern Dusk](references/northern-dusk-mood.jpeg) for atmosphere and lighting. These are references only: build original geometry and artwork without importing or copying reference assets.
+
+**How much detail?** A few broad planes and a dark beltline tell most of the story. Keep a fold if it changes the silhouette, explains how a panel fits or catches light where the real body would. Otherwise, try leaving it out.
+
+**Undamaged, a car first.** Start with convincing automotive proportions: wheelbase and overhangs, cabin height, and the relationship between tires and body. Use angular, fitted panels with broad matte faces, crisp folds and sparing ink seams. Thin pillars separate distinct window panes, and wheels sit recessed in cut arches rather than hanging off the body. The folds describe how the car is put together; they aren’t arbitrary facets. Simple low-poly geometry is welcome. Avoid chunky toy proportions and extra corners that break up an otherwise clean surface.
+
+**Paper destruction, later.** Think of panels as pieces that can buckle and take a crease individually, rather than a shell that dents uniformly. In a front-left corner impact, the bumper corner might fold inward, the left fender buckle into a sharp crease above the wheel arch, and the adjacent hood edge lift along its seam while the far side keeps its shape. This is a visual example for future work, not damage to implement in #33 or a change to current impact behaviour.
+
+| Car | Body and folds | Rear light signature |
+| --- | --- | --- |
+| Sports Car | A light AE86-inspired three-door coupé turned into a weekend gravel rally project: a second-hand car friends built up over several weekends, not an expensive factory special. A lower beltline opens up a generous glasshouse with thin pillars beneath the gently sloping roof and along the long glass hatch. The gravel setup pairs chunky tyres and a raised stance with mudflaps and flared, squared arches (a hint of Quattro). Raised pop-up headlamps break the flat bonnet line, with auxiliary rally lamps and an air dam at the nose. A real wing sits above the hatch on two supports, with daylight between the wing and the body. | Two compact rectangular lamp clusters in a dark panel, with a plate between them; keep both clusters visible below the wing in low chase. |
+| Family Car | The family four-door, as at home on a grocery run as on a gravel bend. Neue Klasse restraint with E30 proportions: subtle shark nose, upright glass, a rear side-window kink and a distinct stepped boot. | Two low, wide rectangular crimson clusters with a clear boot-width gap. |
+| Jeep | A practical short-wheelbase off-roader for rough shortcuts. CJ-7/early YJ stance: short overhangs, upright grille with round lamps, square hardtop and a rear-mounted spare that breaks the outline. | Two small upright crimson lamps set low and outboard of the spare. |
+
+**Factory paints.** The showroom opens on porcelain white, silver and ochre. Reserve vermilion and cobalt for player UI. Carry the paint onto rear-facing panels so two examples of the same model read apart in chase.
+
+| Car | Primary | Alternative | Trim |
+| --- | --- | --- | --- |
+| Sports Car | Porcelain white `#E8E5DC` | Graphite black `#292B30` | Black bumpers and lower body, thin beltline, dark alloys and a small club graphic |
+| Family Car | Silver metallic `#A6A9A7` | Deep navy `#293746` | Charcoal bumpers, fine belt trim |
+| Jeep | Ochre yellow `#C39742` | Petrol blue `#365B63` | Warm ivory hardtop, black arches, dark steel wheels and restrained period graphics |
+
+**Two views, one design.** Garage front three-quarter is the magazine hero shot: show the nose, roofline and side folds together. Low chase favours the tail: the sloping glass hatch, elevated wing and visible rear lamps on the coupé, the stepped boot on the sedan, and the hardtop and spare on the Jeep. Keep the lamp shapes distinct without relying on bloom.
+
+**Before modelling: check proportions.** Check wheelbase, overhangs and cabin height against lane and curb scale, framing in the actual chase camera, and how the visible body fits the existing collision footprint. If a convincing body doesn’t fit that envelope, flag the mismatch before committing to a model. These notes don’t decide whether to change the collision footprint or any other physics.
+
+**Review the intended appearance.** Compare all three cars with their intended panels, glazing, wheels, ink and liveries against the [Northern Dusk reference](references/northern-dusk-mood.jpeg). Look at how the illustrated car sits on the road: distinct panes and dark, tucked-in wheels hold up in cool shadows, while warm dusk light picks out the body planes. Use Garage front three-quarter to inspect the construction, then judge the cars on the actual Mode 2 street through the low chase camera, including at split-screen size. Check that they read as convincing cars in that light and that the rear details and factory paints still distinguish them in motion. Silhouettes are a secondary identity check, not a clay-first review gate.

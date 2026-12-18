@@ -8,8 +8,8 @@ import {
   createGraphicStyle,
   type GraphicStyle,
 } from '../render/graphicStyle.js';
+import { CAR_PAINTS } from './carPaint.js';
 import {
-  CAR_COLORS,
   createCarModel,
   drawWithNextCheckpointAccent,
   drawWithRaceBuildingCutaways,
@@ -411,14 +411,15 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       scene = launchScene;
       graphicStyle = createGraphicStyle();
       for (const player of players) {
-        const car = createCarModel(CAR_COLORS[player], choices[player]!);
+        const id = choices[player]!;
+        const car = createCarModel(CAR_PAINTS[id][player].color, id);
         const legacyInk = car.getObjectsByProperty('name', 'ink-creases');
         disposeObject3DResources(legacyInk);
         for (const line of legacyInk) line.removeFromParent();
         const bounds = new THREE.Box3().setFromObject(car);
         graphicStyle.style(car, 'hero');
         car.add(createCarContactShadow(bounds));
-        car.add(createCarGlowRig(bounds));
+        car.add(createCarGlowRig(bounds, { tailHalos: false }));
         cars.push(car);
         launchScene.add(car);
         cameras.push(new THREE.PerspectiveCamera(CAMERA_CLOSE_FOV, 1, 0.1, 80));

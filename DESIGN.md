@@ -1,7 +1,7 @@
 ---
 generated:
   by: google/gemini-4-neon
-  at: "2026-12-18T08:14:00Z"
+  at: "2026-12-18T15:19:24Z"
 verified: []
 ---
 
@@ -30,7 +30,7 @@ Three pillars anchor the look:
 | --- | --- | --- |
 | **60%** | **Neutral structural base** | Sunlit ivory/bone walls (`#e9e5db`–`#fbf8f2`), pale cool architectural stone pavements (linear-RGB neutralized so concrete never reads warm-tan), cool slate asphalt, and deep emerald-pine meadow (`#4b7454`). |
 | **30%** | **Luminous slate-indigo dusk shadows** | Cool twilight shadows that stay **deep and slightly desaturated slate-indigo** rather than electric or cornflower blue, letting lit bone-white walls, vermilion accents, and warm glows lead the frame. |
-| **10%** | **Focused accents & emissive glows** | Punchy vermilion-orange and verdigris-teal architectural accents, fiery autumn oaks against deep evergreen pines, crisp two-tone hero car liveries (vermilion / bone / slate discipline), and warm dusk glows (café windows, wall lanterns, headlights, crimson tail-light bars, mint/amber technical cues). |
+| **10%** | **Focused accents & emissive glows** | Punchy vermilion-orange and verdigris-teal architectural accents, fiery autumn oaks against deep evergreen pines, restrained factory paint with dark trim and small period graphics, and warm dusk glows (café windows, wall lanterns, headlights, crimson tail-light bars, mint/amber technical cues). |
 
 ### Anti-Drift Guardrails
 
@@ -70,7 +70,8 @@ All 3D views share one rendering pipeline ([`src/render/graphicStyle.ts`](src/re
 - **Procedural Buildings** ([`src/render/proceduralBuilding.ts`](src/render/proceduralBuilding.ts), [`src/city/buildings.ts`](src/city/buildings.ts)):
   - Single-piece overhanging gable/hip roofs or coped parapets, recessed doors and framed windows, striped café awnings, warm wall lanterns, punchy vermilion/verdigris accents, and *(planned)* selective fine creases, compact Shirow rooftop/wall craft (angled AC box, twin vent pipes, slim signboard/antenna), and warm sidewalk glow pools.
 - **Cars** ([`src/mode2/carModel.ts`](src/mode2/carModel.ts), Seed 2 in [`docs/backlog.md`](docs/backlog.md)):
-  - Three distinct rear and side silhouettes built from chamfered folded planes with clean panel ink, dark recessed intakes/louvers, punchy two-tone player liveries with subtle graphic stencil numbers/stripes, and emissive tail-light bars that catch selective bloom — **no masking tape or hobby-craft clutter**.
+  - [1980s car design notes](docs/design-notes/mode-2-car-design.md): ordinary cars doing extraordinary things. A weekend rally coupé, a family saloon and a practical off-roader share the believable proportions and simple, broad planes of the Toyota in Northern Dusk. Judge detail at street-level chase distance.
+  - Three distinct rear and side silhouettes built from a few deliberate folds with sparing panel ink, distinct glazing, thin pillars and wheels tucked into cut arches, model-specific factory paints with subtle period stripes (reserve vermilion and cobalt for player UI), and distinct rear lamp shapes that read even without bloom — **no masking tape or hobby-craft clutter**.
 - **Roads, Props & Effects**:
   - CC0 Kenney Road Block Kit (flat roads, curbs, terrain), Nature Kit autumn trees, Road Block Kit pines/rocks, and Racing Kit props (barriers, pylons, start-light gantry, covered grandstand) styled via `createGraphicStyle()`.
   - Upcoming polish: crisp graphic road markings (stop lines, lane arrows, curb polish) and cel-shaded anime puff-cloud drift smoke + dark tire marks.

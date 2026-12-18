@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Car Studio · Paper Cars 4</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Kanit:ital,wght@0,700;1,800&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/car-studio/studio.css" />
+  </head>
+  <body>
+    <aside data-dev-docs-tray></aside>
+    <main class="studio">
+      <header class="masthead">
+        <p class="meta accent">Paper Cars 4 / Design lab</p>
+        <h1>Car Studio</h1>
+        <p>Inspect the live Mode 2 models under the game’s Northern Dusk light and ink.</p>
+      </header>
+      <div class="workbench">
+        <section class="inspection" aria-label="Model inspector">
+          <div class="model-picker" role="group" aria-label="Car model">
+            <button type="button" class="plate" data-car="sports" aria-pressed="true"><span aria-hidden="true">01</span> Sports Car</button>
+            <button type="button" class="plate" data-car="family" aria-pressed="false"><span aria-hidden="true">02</span> Family Car</button>
+            <button type="button" class="plate" data-car="jeep" aria-pressed="false"><span aria-hidden="true">03</span> Jeep</button>
+          </div>
+          <div class="viewport">
+            <canvas aria-label="Live Sports Car model" aria-describedby="view-help" tabindex="0"></canvas>
+            <div class="viewport-label meta" aria-hidden="true"><span id="view-label">Front ¾</span><span> / </span>Dusk pass</div>
+            <p class="viewport-error" role="status" hidden>WebGL is unavailable. The design notes and reference are still available.</p>
+          </div>
+          <div class="controls">
+            <div class="control-set" role="group" aria-label="Camera view">
+              <span class="meta">Camera</span>
+              <button type="button" class="plate" data-view="front" aria-pressed="true">Front ¾</button>
+              <button type="button" class="plate" data-view="rear" aria-pressed="false">Rear ¾</button>
+              <button type="button" class="plate" data-view="side" aria-pressed="false">Side</button>
+              <button type="button" class="plate" data-view="reference" aria-pressed="false" aria-describedby="reference-view-help">Reference</button>
+              <button type="button" class="plate" data-view="orbit" aria-pressed="false">Orbit</button>
+            </div>
+            <div class="control-set" role="group" aria-label="Body paint">
+              <span class="meta">Paint</span>
+              <button type="button" class="plate paint" data-paint="0" aria-pressed="true"><span class="paint-chip" aria-hidden="true"></span><span class="paint-name"></span></button>
+              <button type="button" class="plate paint" data-paint="1" aria-pressed="false"><span class="paint-chip" aria-hidden="true"></span><span class="paint-name"></span></button>
+            </div>
+          </div>
+          <p id="view-help"><span id="reference-view-help">Reference matches the Northern Dusk view from above and behind, with the nose pointing right.</span> Choose Orbit, then drag the model or use the arrow keys with the viewport focused.</p>
+        </section>
+        <aside class="field-notes" aria-label="Design field notes">
+          <section class="brief" aria-labelledby="car-name" aria-live="polite">
+            <p class="meta accent" id="study-status">01 / Weekend rally coupé</p>
+            <h2 id="car-name">Sports Car</h2>
+            <p id="car-intent">A light three-door coupé inspired by the Toyota AE86. A weekend gravel build with raised pop-ups, flared arches and mudflaps. Two simple brackets lift the wing clear of the glass hatch.</p>
+          </section>
+          <figure class="reference">
+            <a aria-label="Open the full Northern Dusk reference">
+              <img src="./docs/design-notes/references/northern-dusk-mood.jpeg" width="2720" height="1530" alt="A white Toyota AE86 drifts around a mountain bend at dusk, seen from above and behind with its nose pointing right" />
+            </a>
+            <figcaption>
+              <p class="meta accent">Mood reference</p>
+              <h2>Northern Dusk</h2>
+              <p>Warm light on broad planes; dark, tucked-in wheels and distinct glass in the cool shadows.</p>
+            </figcaption>
+          </figure>
+        </aside>
+      </div>
+    </main>
+    <script type="module" src="/src/car-studio/studio.ts"></script>
+  </body>
+</html>
