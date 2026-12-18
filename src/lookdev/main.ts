@@ -555,5 +555,4 @@ function start() {
   }
 }
 
-if (import.meta.env.DEV) start();
-else element('lookdev-status').textContent = 'Look-Dev is only available on the Vite development server.';
+start();

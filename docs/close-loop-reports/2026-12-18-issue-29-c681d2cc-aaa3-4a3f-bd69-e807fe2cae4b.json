@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "run_id": "c681d2cc-aaa3-4a3f-bd69-e807fe2cae4b",
+  "recorded_at": "2026-12-18T08:46:23Z",
+  "loop": "GitHub #29: hidden Typography page and shared dev-docs tray, local handoff on port 5174, and Kanit tracking adjustment.",
+  "worked": [
+    "Parallel specialist assignments were able to proceed with a shared mount contract and non-overlapping file ownership.",
+    "Independent review caught the forced-colors active state and unnecessary renderer preload; the follow-up added focused navigation coverage.",
+    "Checking the exact user URL in Chromium exposed the missing styles. After restarting its server I verified computed styles, navigation, and the absence of failed responses.",
+    "Computed tracking and title fit were checked at six viewport widths after loosening bold Kanit."
+  ],
+  "issues": [
+    {
+      "area": "harness",
+      "observation": "The existing Vite server on port 5174 returned 200 for Typography HTML but 500 for its stylesheet, citing a PostCSS package resolution error. A fresh Vite process served the stylesheet; restarting 5174 restored rendering.",
+      "effect": "My first reply checked that HTML was available but missed the unstyled page; the user had to report the mismatch again.",
+      "interpretation": "The failure appeared specific to the running Vite process; the underlying reason for its module-resolution state was not established."
+    },
+    {
+      "area": "project",
+      "observation": "The existing Chromium iframe tests needed a small Vitest dynamic-import shim after the renderer was gated to dev.",
+      "effect": "The preview performance fix added test setup coupling to the Vitest runner.",
+      "interpretation": "The standalone iframe was affected by transforms served by the Vitest Vite instance."
+    }
+  ]
+}

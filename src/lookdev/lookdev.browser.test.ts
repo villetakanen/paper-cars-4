@@ -1,6 +1,24 @@
-import { expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { cdp, page } from 'vitest/browser';
 
 const live = 'Live · 9 specimens · Draft preset';
+let importShimId: string;
+
+beforeAll(async () => {
+  // Vitest wraps imports on its Vite server, but standalone iframe documents have no mock runner.
+  const session = cdp();
+  await session.send('Page.enable');
+  const { identifier } = await session.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: 'globalThis.__vitest_browser_runner__ ??= { wrapDynamicImport: (load, specifier) => load(specifier) };',
+  });
+  importShimId = identifier;
+});
+
+afterAll(async () => {
+  const session = cdp();
+  if (importShimId) await session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: importShimId });
+  await session.send('Page.disable');
+});
 
 function openLookDev() {
   const iframe = document.createElement('iframe');
@@ -169,3 +187,47 @@ it('changes the actual car fill when a cel band crosses the roof light angle', a
     iframe.remove();
   }
 }, 18_000);
+
+it('shares the dev-docs tray and follows its links in both directions', async () => {
+  const session = cdp();
+  const iframe = document.createElement('iframe');
+  iframe.title = 'Dev docs navigation';
+  iframe.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
+
+  try {
+    // Keep the Typography stylesheet from waiting on third-party font servers in CI.
+    await session.send('Network.enable');
+    await session.send('Network.setBlockedURLs', {
+      urlPatterns: ['https://fonts.googleapis.com/*', 'https://fonts.gstatic.com/*']
+        .map(urlPattern => ({ urlPattern, block: true })),
+    });
+    await session.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'forced-colors', value: 'active' }],
+    });
+    iframe.src = '/typography.html';
+    document.body.append(iframe);
+
+    const tray = page.frameLocator(page.elementLocator(iframe)).getByRole('navigation', { name: 'Dev docs' });
+    const typography = tray.getByRole('link', { name: 'Typography', exact: true });
+    const lookDev = tray.getByRole('link', { name: 'Look-Dev', exact: true });
+    async function expectTray(path: string, current: typeof typography, other: typeof typography) {
+      await expect.poll(() => iframe.contentWindow?.location.pathname).toBe(path);
+      await expect.element(tray.getByRole('link')).toHaveLength(2);
+      await expect.element(current).toHaveAttribute('aria-current', 'page');
+      await expect.element(other).not.toHaveAttribute('aria-current');
+    }
+
+    await expectTray('/typography.html', typography, lookDev);
+    await expect.element(typography).toHaveStyle({ textDecorationLine: 'underline' });
+    await expect.element(lookDev).toHaveStyle({ textDecorationLine: 'none' });
+    await lookDev.click();
+    await expectTray('/lookdev.html', lookDev, typography);
+    await typography.click();
+    await expectTray('/typography.html', typography, lookDev);
+  } finally {
+    iframe.remove();
+    await session.send('Emulation.setEmulatedMedia', { features: [] });
+    await session.send('Network.setBlockedURLs', { urlPatterns: [] });
+    await session.send('Network.disable');
+  }
+});

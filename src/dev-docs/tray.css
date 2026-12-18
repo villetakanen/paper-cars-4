@@ -1,0 +1,71 @@
+[data-dev-docs-tray] {
+  background: #111522;
+  color: #f4efe6;
+  padding: 0.75rem 1rem;
+  font: 600 0.875rem/1.35 var(--font-ui, system-ui, sans-serif);
+}
+
+[data-dev-docs-tray] > nav > p {
+  margin: 0 0 0.45rem;
+  color: #a7b2c8;
+  font: 700 0.7rem/1.35 var(--font-hud, ui-monospace, monospace);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+[data-dev-docs-tray] ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.65rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+[data-dev-docs-tray] a {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  padding: 0.5rem 0.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+[data-dev-docs-tray] a::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform: skewX(-8deg);
+  background: #252d43;
+}
+
+[data-dev-docs-tray] a[aria-current='page'] {
+  color: #111522;
+  font-weight: 700;
+}
+
+[data-dev-docs-tray] a[aria-current='page']::before { background: #f4efe6; }
+[data-dev-docs-tray] a:hover { text-decoration: underline; }
+[data-dev-docs-tray] a:focus-visible { outline: 2px solid #f6b96b; outline-offset: 2px; }
+
+@media (forced-colors: active) {
+  [data-dev-docs-tray] a[aria-current='page'] { text-decoration: underline; }
+}
+
+/* Give the tray a column only when there's room for Look-Dev's existing bench and board. */
+@media (min-width: 70rem) {
+  body:has(> [data-dev-docs-tray]) {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 1fr);
+    align-items: start;
+  }
+
+  body > [data-dev-docs-tray] {
+    position: sticky;
+    inset-block-start: 1.5rem;
+    margin-block-start: 1.5rem;
+  }
+
+  [data-dev-docs-tray] ul { flex-direction: column; }
+}
