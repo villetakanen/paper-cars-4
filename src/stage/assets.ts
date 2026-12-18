@@ -14,6 +14,8 @@ export interface TabletopCameraFrame {
   readonly aspect: number;
   readonly near: number;
   readonly far: number;
+  /** Full-canvas projection shift in CSS pixels; positive moves the scene up. */
+  readonly viewOffsetY: number;
   readonly position: WorldPoint3D;
   readonly target: WorldPoint3D;
 }
@@ -25,6 +27,12 @@ export interface StageProjectionContext {
   };
   readonly cameraPosition: WorldPoint3D;
   readonly cameraTarget: WorldPoint3D;
+  readonly viewOffsetY?: number;
+}
+
+export interface TabletopSafeArea {
+  readonly top: number;
+  readonly bottom: number;
 }
 
 export interface TabletopPlinthBounds {
@@ -183,6 +191,9 @@ export function projectWorldPointToViewport(
     context.cameraPosition.z,
   );
   camera.lookAt(context.cameraTarget.x, context.cameraTarget.y, context.cameraTarget.z);
+  if (context.viewOffsetY) {
+    camera.setViewOffset(safeWidth, safeHeight, 0, context.viewOffsetY, safeWidth, safeHeight);
+  }
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
 
@@ -274,17 +285,23 @@ export function resolveAssetUrl(
  * Computes a fixed-angle overhead tabletop camera frame that fits the entire city grid,
  * cardboard plinth rim (accounting for perspective near-edge amplification and azimuthal skew),
  * 3D block/marker height, and projected HTML callout badge margins across desktop, narrow
- * portrait, and short landscape container sizes.
+ * portrait, and short landscape container sizes. Optional overlay insets shift the fit
+ * inside the full canvas without resizing the viewport or changing the camera angle.
  */
 export function computeTabletopCameraFrame(
   bounds: GridBounds | null,
   cellSize: number = GRID_CELL_SIZE,
   viewportWidth: number = 1280,
   viewportHeight: number = 800,
+  safeArea?: TabletopSafeArea,
 ): TabletopCameraFrame {
   const safeWidth = Math.max(1, viewportWidth);
   const safeHeight = Math.max(1, viewportHeight);
   const aspect = safeWidth / safeHeight;
+  const top = Math.min(Math.max(0, safeArea?.top ?? 0), safeHeight - 1);
+  const bottom = Math.min(Math.max(0, safeArea?.bottom ?? 0), safeHeight - top - 1);
+  const visibleHeight = safeHeight - top - bottom;
+  const viewOffsetY = (bottom - top) / 2;
 
   const effectiveBounds = bounds ?? DEFAULT_GRID_BOUNDS;
   const plinth = getTabletopPlinthBounds(effectiveBounds, cellSize);
@@ -334,12 +351,15 @@ export function computeTabletopCameraFrame(
 
   // Safe NDC limits (< 1) providing pixel breathing room for 3D plinth/tiles and HTML marker badges.
   const geomMarginX = Math.max(0.25, Math.min(0.92, 1 - (2 * 16) / safeWidth));
-  const geomMarginTop = Math.max(0.25, Math.min(0.92, 1 - (2 * 18) / safeHeight));
-  const geomMarginBottom = Math.max(0.25, Math.min(0.92, 1 - (2 * 18) / safeHeight));
+  const visibleHeightRatio = visibleHeight / safeHeight;
+  const geomYPadding = top || bottom ? Math.min(18, visibleHeight * 0.085) : 18;
+  const geomMarginY = Math.max(0.25, Math.min(0.92, 1 - (2 * geomYPadding) / visibleHeight)) * visibleHeightRatio;
 
   const labelMarginX = Math.max(0.2, Math.min(0.92, 1 - (2 * 44) / safeWidth));
-  const labelMarginTop = Math.max(0.2, Math.min(0.92, 1 - (2 * 44) / safeHeight));
-  const labelMarginBottom = Math.max(0.2, Math.min(0.92, 1 - (2 * 22) / safeHeight));
+  // Use a tighter callout margin below the Builder header than at the bare canvas edge.
+  const labelTopPadding = top > 0 ? 20 : 44;
+  const labelMarginTop = Math.max(0.2, Math.min(0.92, 1 - (2 * labelTopPadding) / visibleHeight)) * visibleHeightRatio;
+  const labelMarginBottom = Math.max(0.2, Math.min(0.92, 1 - (2 * 22) / visibleHeight)) * visibleHeightRatio;
 
   let distance = cellSize * 4;
 
@@ -372,7 +392,7 @@ export function computeTabletopCameraFrame(
   for (const x of [centerX - halfPlinthX, centerX + halfPlinthX]) {
     for (const y of [plinth.minY - 0.01 * cellSize, 0.68 * cellSize]) {
       for (const z of [centerZ - halfPlinthZ, centerZ + halfPlinthZ]) {
-        requirePointInFrustum(x, y, z, geomMarginX, geomMarginTop, geomMarginBottom);
+        requirePointInFrustum(x, y, z, geomMarginX, geomMarginY, geomMarginY);
       }
     }
   }
@@ -397,6 +417,7 @@ export function computeTabletopCameraFrame(
     aspect,
     near: TABLETOP_CAMERA_NEAR,
     far: Math.max(100, distance * 4),
+    viewOffsetY,
     position,
     target,
   };

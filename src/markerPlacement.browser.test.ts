@@ -10,7 +10,7 @@ import {
 } from './city/index.js';
 import { projectGridCellToViewport, projectWorldPointToViewport } from './stage/index.js';
 
-test('places and moves Start / Finish and adds a pit on the saved starter streets', async () => {
+test('places and moves Start / Finish and adds a pit on the saved starter streets', { timeout: 35_000 }, async () => {
   localStorage.removeItem(CITY_LIBRARY_STORAGE_KEY);
   const root = document.createElement('div');
   document.body.append(root);
@@ -22,8 +22,10 @@ test('places and moves Start / Finish and adds a pit on the saved starter street
     await app.getStage()!.waitForReady();
   };
   const selectCity = async (label: string, id: string) => {
-    await page.getByLabelText('Saved cities').selectOptions(label);
+    await page.getByRole('button', { name: 'Saved cities', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Saved cities' }).getByRole('button', { name: label, exact: true }).click();
     await expect.element(stageLocator).toHaveAttribute('data-city-id', id);
+    await expect.element(stageLocator).toHaveAttribute('data-stage-busy', 'false');
   };
   const selectTool = async (name: string) => {
     const button = page.getByRole('button', { name, exact: true });
@@ -33,6 +35,10 @@ test('places and moves Start / Finish and adds a pit on the saved starter street
   const clickTile = async (cell: GridCoord, y: number) => {
     const snapshot = app.getStage()!.getSnapshot();
     const position = projectWorldPointToViewport(snapshot, { ...cell, y });
+    const element = canvas.element();
+    const rect = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + position.x, rect.top + position.y);
+    expect(hit === element, `Stage target (${cell.x}, ${cell.z}) hit ${hit?.className}`).toBe(true);
     await canvas.click({ position });
   };
   const shownMarkers = () => app.getStage()!.getSnapshot().markers.map(({ marker }) => marker);
@@ -40,6 +46,7 @@ test('places and moves Start / Finish and adds a pit on the saved starter street
 
   try {
     await enter();
+    await page.getByRole('button', { name: 'Saved cities', exact: true }).click();
     await page.getByLabelText('New city name').fill('Other Streets');
     await page.getByRole('button', { name: 'Create city', exact: true }).click();
     await expect.element(stageLocator).toHaveAttribute('data-city-id', 'city-other-streets');
@@ -60,20 +67,21 @@ test('places and moves Start / Finish and adds a pit on the saved starter street
     await selectTool('Start / Finish');
     await clickTile({ x: -2, z: 3 }, ROAD_SURFACE_Y);
     expect(start()).toEqual({ x: -2, z: 3, type: 'start-finish' });
-    await clickTile({ x: 1, z: 3 }, ROAD_SURFACE_Y);
-    expect(start()).toEqual({ x: 1, z: 3, type: 'start-finish' });
+    const movedStart = { x: 1, z: 0 };
+    await clickTile(movedStart, ROAD_SURFACE_Y);
+    expect(start()).toEqual({ ...movedStart, type: 'start-finish' });
     expect(shownMarkers().filter((marker) => marker.type === 'start-finish')).toHaveLength(1);
 
     await selectTool('Repair slot');
     await clickTile({ x: -3, z: 2 }, ROAD_SURFACE_Y);
     const expected = listCityMarkers({
       ...STARTER_CITY.markers,
-      startFinish: { x: 1, z: 3 },
+      startFinish: movedStart,
       repairSlots: [...STARTER_CITY.markers.repairSlots, { x: -3, z: 2 }],
     });
     expect(shownMarkers()).toEqual(expected);
     const payload = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
-    await clickTile({ x: 4, z: 2 }, 0);
+    await clickTile({ x: 4, z: -2 }, 0);
     expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(payload);
     expect(app.getStage()!.getSnapshot().blocks).toEqual(streets);
 

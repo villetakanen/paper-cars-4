@@ -1,23 +1,22 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-17T20:45:21Z"
+  at: "2026-12-18T06:36:38Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-17T21:16:56Z"
+    at: "2026-12-18T06:51:51Z"
 ---
 
 # Saved cities
 
 ## Context
 
-Players should be able to race or start editing immediately on launch without building from scratch, maintain multiple saved cities across browser sessions, and keep edits automatically without manual save steps ([City builder](../spec.md)). Separating persistence from rendering and UI keeps storage behaviour testable in isolation.
+Players should be able to race or start editing immediately on launch without building from scratch, maintain multiple saved cities across browser sessions, and keep edits automatically without manual save steps ([City builder](../spec.md)). Names and current layout thumbnails help players recognize the city they want to reopen. Separating persistence from rendering and UI keeps storage behaviour testable in isolation.
 
 ## Blueprint
 
 - City builder maintains a local library of saved cities across sessions.
 - On first launch, the library includes a race-ready preloaded starter city containing placed road blocks from [Grid](../grid/spec.md) and a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot from [Race markers](../race-markers/spec.md), so players can jump straight into racing or start editing right away.
-- Players can open and edit any saved city in the library (including the starter city) or create a new city.
 - Edits to an open city auto-save in place to that city, replacing its previous saved state rather than creating a copy.
 - Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations and all [Race markers](../race-markers/spec.md) with route-checkpoint order across sessions. A block replacement or erase and its marker changes are saved together.
 - Persistence logic is headless and decoupled from Three.js rendering and browser UI.
@@ -26,6 +25,25 @@ Players should be able to race or start editing immediately on launch without bu
 
 ```gherkin
 Feature: Saved cities
+
+  Scenario: Recognize the current saved layouts when opening the city sheet
+    Given the library has an edited starter city, another non-empty city that has changed since the sheet was last opened, and an empty city
+    When the player opens the saved-city sheet in City Builder
+    Then each entry shows its city name
+    And each non-empty city's thumbnail depicts that entry's own current saved layout, including its latest saved edits
+    And the empty city shows a distinct empty-city placeholder in place of a layout thumbnail
+
+  Scenario: Switch cities through the sheet without changing their identities
+    Given the player has edited a city and the edit has auto-saved
+    When the player selects another city from the saved-city sheet
+    Then that entry's saved layout opens for editing, including when the entry is the starter city
+    When the player reopens the sheet and selects the first city
+    Then the first city opens with its saved edits under the same identity, with no duplicate entry
+
+  Scenario: Create a city from the sheet
+    Given the saved-city sheet is open
+    When the player creates a city with a name
+    Then a distinct empty city with that name is saved and opened for editing without altering existing cities
 
   Scenario: Preloaded starter city is immediately race-ready on first launch
     Given the game is launched for the first time with no prior local save data
@@ -92,5 +110,5 @@ Feature: Saved cities
         | an edited starter | via 1 Player on fresh launch without opening City Builder      |
         | an edited starter | via 2 Player on fresh launch without opening City Builder      |
         | a custom course   | via 1 Player after opening that city and returning to the menu |
-        | a custom course   | via Race this city in City Builder                             |
+        | a custom course   | via Race in City Builder                                       |
 ```

@@ -23,6 +23,14 @@
   --ui-text-muted: #94a3b8;
   --ui-focus: #60a5fa;
   --ui-blur: blur(14px);
+  --shell-accent: #ffd18b;
+  --shell-accent-hover: #ffdea8;
+  --shell-accent-ink: #211609;
+  --shell-accent-edge: #ffebc1;
+  --shell-accent-wash: rgba(255, 209, 139, 0.17);
+  --shell-accent-line: rgba(255, 209, 139, 0.68);
+  --shell-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+  --shell-display: 'Arial Black', var(--ui-font-sans);
 }
 
 *,
@@ -73,18 +81,55 @@ body {
 
 /* Launch Menu — Dark Translucent Shell */
 .entry-screen {
+  position: relative;
+  isolation: isolate;
   flex: 1 1 auto;
+  min-height: 100dvh;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
+  justify-content: flex-start;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(clamp(16px, 6vw, 100px), env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 80% 54%, #584253 0%, #242b3d 46%, var(--ui-canvas-bg) 85%);
+}
+
+.entry-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: flex;
+  overflow: hidden;
+}
+
+.entry-backdrop,
+.entry-backdrop :is(.city-stage, canvas),
+.entry-backdrop::after {
+  pointer-events: none;
+}
+
+.entry-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(12, 16, 23, 0.38), transparent 68%);
+}
+
+.entry-backdrop > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.entry-backdrop .city-stage__legend {
+  display: none;
 }
 
 .entry-card {
-  max-width: 420px;
+  align-self: center;
+  max-width: 390px;
+  min-width: 0;
   width: 100%;
-  padding: 32px 28px;
-  background: var(--ui-shell-elevated);
+  padding: clamp(20px, 4vw, 32px);
+  background: var(--ui-shell-bg);
   backdrop-filter: var(--ui-blur);
   -webkit-backdrop-filter: var(--ui-blur);
   border: 1px solid var(--ui-border-strong);
@@ -92,7 +137,7 @@ body {
   box-shadow:
     0 24px 56px rgba(0, 0, 0, 0.5),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  text-align: center;
+  text-align: left;
 }
 
 .entry-card__eyebrow {
@@ -104,13 +149,37 @@ body {
   color: var(--ui-text-muted);
 }
 
-.entry-card__title {
+/* A folded corner in lieu of a logo asset. Keep the title real text. */
+:is(.shell-logo, .entry-card__title) {
+  display: flex;
+  align-items: center;
+  gap: 0.32em;
   margin: 0 0 10px;
-  font-size: 2rem;
-  line-height: 1.12;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  font-family: var(--shell-display);
+  font-size: clamp(1.7rem, 5vw, 2.45rem);
+  line-height: 1.06;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -0.055em;
   color: #f8fafc;
+}
+
+:is(.shell-logo, .entry-card__title)::before {
+  content: '';
+  flex: 0 0 0.76em;
+  height: 0.75em;
+  background: linear-gradient(145deg, #f8fafc 58%, var(--shell-accent) 59%);
+  clip-path: polygon(16% 12%, 100% 0, 78% 78%, 0 100%, 22% 54%);
+  pointer-events: none;
+}
+
+/* The heading may itself be the logo or wrap the logo text. */
+.entry-card__title:has(.shell-logo)::before {
+  display: none;
+}
+
+.entry-card__title .shell-logo {
+  margin: 0;
 }
 
 .entry-card__summary {
@@ -156,14 +225,14 @@ body {
 }
 
 .entry-card__button--accent {
-  color: #f8fafc;
-  background: rgba(59, 130, 246, 0.24);
-  border-color: rgba(96, 165, 250, 0.46);
+  color: var(--shell-accent-ink);
+  background: var(--shell-accent);
+  border-color: var(--shell-accent-edge);
 }
 
 .entry-card__button--accent:hover:not(:disabled) {
-  background: rgba(59, 130, 246, 0.34);
-  border-color: rgba(147, 197, 253, 0.65);
+  background: var(--shell-accent-hover);
+  border-color: var(--shell-accent-edge);
 }
 
 .entry-card__button:active:not(:disabled) {
@@ -195,27 +264,40 @@ body {
 
 /* City Builder View Shell */
 .city-builder-view {
+  --builder-top: max(8px, env(safe-area-inset-top));
+  --builder-right: max(8px, env(safe-area-inset-right));
+  --builder-bottom: max(8px, env(safe-area-inset-bottom));
+  --builder-left: max(8px, env(safe-area-inset-left));
+  --tray-height: min(33dvh, 284px);
+  position: relative;
+  isolation: isolate;
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   width: 100%;
-  max-width: 100%;
+  height: 100dvh;
   min-width: 0;
+  padding: var(--builder-top) var(--builder-right) var(--builder-bottom) var(--builder-left);
 }
 
 .city-builder-header {
+  z-index: 1;
   flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 8px 16px;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px 6px 10px;
   background: var(--ui-shell-bg);
   backdrop-filter: var(--ui-blur);
   -webkit-backdrop-filter: var(--ui-blur);
-  border-bottom: 1px solid var(--ui-border);
-  min-width: 0;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shell-shadow);
 }
 
 .city-builder-header__identity {
@@ -344,7 +426,7 @@ body {
 
 .city-create-input::placeholder {
   font-weight: 400;
-  color: #64748b;
+  color: var(--ui-text-muted);
 }
 
 .city-create-button,
@@ -353,8 +435,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 32px;
-  padding: 0 12px;
+  min-height: 36px;
+  padding: 5px 12px;
   font: inherit;
   font-size: 0.81rem;
   font-weight: 600;
@@ -370,25 +452,24 @@ body {
 }
 
 .city-create-button {
-  color: #f8fafc;
-  background: rgba(59, 130, 246, 0.26);
-  border-color: rgba(96, 165, 250, 0.48);
+  color: var(--ui-text);
+  background: var(--ui-control-bg);
 }
 
 .city-create-button:hover:not(:disabled) {
-  background: rgba(59, 130, 246, 0.38);
-  border-color: rgba(147, 197, 253, 0.65);
+  background: var(--ui-control-bg-hover);
+  border-color: var(--ui-border-strong);
 }
 
 .city-race-button {
-  color: #ecfdf5;
-  background: rgba(16, 185, 129, 0.24);
-  border-color: rgba(52, 211, 153, 0.48);
+  color: var(--shell-accent-ink);
+  background: var(--shell-accent);
+  border-color: var(--shell-accent-edge);
 }
 
 .city-race-button:hover:not(:disabled) {
-  background: rgba(16, 185, 129, 0.36);
-  border-color: rgba(110, 231, 183, 0.65);
+  background: var(--shell-accent-hover);
+  border-color: var(--shell-accent-edge);
 }
 
 .city-builder-navigation {
@@ -415,6 +496,8 @@ body {
 .city-library-select:disabled,
 .city-create-input:disabled,
 .city-create-button:disabled,
+.city-builder-action-button:disabled,
+.saved-city-sheet button:disabled,
 .road-toolbar__action:disabled,
 .road-toolbar__category-chip:disabled,
 .road-piece-button:disabled {
@@ -434,40 +517,182 @@ body {
   outline-offset: 2px;
 }
 
-/* Workspace Split: 3D Stage + Docked Material-Style Side Sheet */
+/* Only the controls are laid out in flow; the Stage fills their parent. */
 .city-builder-workspace {
   flex: 1 1 auto;
   display: flex;
-  flex-direction: row;
+  justify-content: flex-end;
+  align-items: flex-end;
   width: 100%;
-  max-width: 100%;
   min-width: 0;
   min-height: 0;
+  pointer-events: none;
 }
 
 .city-builder-stage-host {
-  flex: 1 1 auto;
+  position: absolute;
+  z-index: 0;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  width: 100%;
-  min-width: 0;
+  pointer-events: auto;
+}
+
+:is(.city-builder-stage-host, .entry-backdrop) .city-stage__viewport {
+  flex: 1 1 0;
   min-height: 0;
 }
 
-/* Docked Material 3 Standard Side Sheet */
 .city-builder-workbench {
-  flex: 0 0 344px;
-  width: 344px;
-  max-width: 38vw;
+  position: relative;
+  z-index: 1;
+  width: min(100%, 46rem);
+  max-height: min(100%, var(--tray-height));
   min-width: 0;
-  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: rgba(18, 23, 33, 0.84);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  pointer-events: auto;
+  background: rgba(18, 23, 33, 0.87);
   backdrop-filter: var(--ui-blur);
   -webkit-backdrop-filter: var(--ui-blur);
-  border-left: 1px solid var(--ui-border-strong);
-  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shell-shadow);
+}
+
+/* Sheets are positioned at the Builder root; the Stage behind them stays full size. */
+:is(.saved-city-sheet, .race-mode-chooser) {
+  position: absolute;
+  z-index: 3;
+  inset: var(--builder-top) var(--builder-right) auto auto;
+  width: min(32rem, calc(100% - var(--builder-left) - var(--builder-right)));
+  max-height: calc(100% - var(--builder-top) - var(--builder-bottom));
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  color: var(--ui-text);
+  background: rgba(20, 25, 35, 0.92);
+  backdrop-filter: var(--ui-blur);
+  -webkit-backdrop-filter: var(--ui-blur);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shell-shadow);
+  pointer-events: auto;
+}
+
+:is(dialog.saved-city-sheet, dialog.race-mode-chooser) {
+  max-height: calc(100dvh - var(--builder-top) - var(--builder-bottom));
+}
+
+:is(.saved-city-sheet, .race-mode-chooser)::backdrop {
+  background: rgba(12, 16, 23, 0.36);
+}
+
+.race-mode-chooser {
+  width: min(21rem, calc(100% - var(--builder-left) - var(--builder-right)));
+}
+
+:is(.saved-city-sheet, .race-mode-chooser) :is(h2, h3) {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+.saved-city-sheet :is(ul, ol, .saved-city-sheet__list) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+  gap: 8px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.saved-city-sheet li {
+  display: grid;
+  min-width: 0;
+}
+
+.saved-city-sheet .city-create-form {
+  margin-block: 12px;
+}
+
+.saved-city-sheet .city-builder-alert {
+  margin-block: 8px;
+}
+
+:is(.saved-city-sheet, .race-mode-chooser) button:where(:not(.entry-card__button)) {
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 8px;
+  background: var(--ui-control-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+:is(.saved-city-sheet, .race-mode-chooser) button:where(:not(.entry-card__button)):hover:not(:disabled) {
+  background: var(--ui-control-bg-hover);
+}
+
+.saved-city-sheet :is(button:has(.saved-city-sheet__preview), .saved-city-sheet__item) {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.saved-city-sheet button:is([aria-current='true'], [aria-current='page'], [aria-pressed='true']) {
+  border-color: var(--shell-accent-line);
+  background: var(--shell-accent-wash);
+}
+
+.saved-city-sheet__preview {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  color: var(--ui-text-secondary);
+  background: #232d3a;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.saved-city-sheet__preview > :is(img, canvas, svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.saved-city-sheet__preview:is([data-state='empty'], [data-empty='true'], .saved-city-sheet__preview--empty) {
+  background:
+    linear-gradient(var(--ui-border) 1px, transparent 1px) center / 12px 12px,
+    linear-gradient(90deg, var(--ui-border) 1px, transparent 1px) center / 12px 12px,
+    var(--ui-canvas-bg);
+  border-style: dashed;
+  text-shadow: 0 1px 5px #000;
+}
+
+.race-mode-chooser__actions {
+  display: grid;
+  gap: 6px;
+}
+
+:is(.saved-city-sheet, .race-mode-chooser) :is(button, input, select, a):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
 }
 
 .road-toolbar {
@@ -475,17 +700,17 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
   max-width: 100%;
 }
 
 .road-toolbar__top {
   flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px 10px;
-  background: rgba(20, 26, 38, 0.72);
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 8px;
+  background: rgba(20, 26, 38, 0.48);
   border-bottom: 1px solid var(--ui-border);
 }
 
@@ -515,16 +740,16 @@ body {
   font-size: 0.72rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: #dbeafe;
-  background: rgba(59, 130, 246, 0.18);
-  border: 1px solid rgba(96, 165, 250, 0.36);
+  color: var(--shell-accent);
+  background: var(--shell-accent-wash);
+  border: 1px solid var(--shell-accent-line);
   border-radius: 999px;
 }
 
 /* Tool Action Row: Rotate (R), Erase, Deselect */
 .road-toolbar__actions {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.95fr);
+  grid-template-columns: repeat(3, minmax(0, auto));
   gap: 6px;
   min-width: 0;
 }
@@ -626,8 +851,8 @@ body {
   color: var(--ui-text-muted);
 }
 
-/* Material 3 Filter Chips */
 .road-toolbar__categories {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -664,18 +889,14 @@ body {
 }
 
 .road-toolbar__category-chip[aria-pressed='true'] {
-  color: #eff6ff;
-  background: rgba(59, 130, 246, 0.3);
-  border-color: rgba(96, 165, 250, 0.68);
+  color: var(--shell-accent);
+  background: var(--shell-accent-wash);
+  border-color: var(--shell-accent-line);
 }
 
-/* Scrollable Palette Body */
 .road-toolbar__body {
   flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 12px 14px 16px;
+  padding: 8px 10px 10px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -684,10 +905,29 @@ body {
 }
 
 .road-toolbar__section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  gap: 6px;
   min-width: 0;
+}
+
+.road-toolbar__section:has(.road-toolbar__shapes:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.road-toolbar__section > .road-toolbar__road-group {
+  grid-column: 1 / -1;
+}
+
+.road-toolbar__shapes {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.road-toolbar__shapes .city-library-select {
+  width: auto;
+  max-width: 48vw;
 }
 
 .road-toolbar__section-header {
@@ -729,8 +969,21 @@ body {
   min-width: 0;
 }
 
-.road-toolbar__road-group + .road-toolbar__road-group {
+.road-toolbar__section > .road-toolbar__road-group + .road-toolbar__road-group {
   margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ui-border);
+}
+
+@media (min-width: 641px) {
+  .road-toolbar__section > .road-toolbar__road-group:has(> .road-toolbar__road-group) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .road-toolbar__section > .road-toolbar__road-group > :is(h3, .road-toolbar__list) {
+    grid-column: 1 / -1;
+  }
 }
 
 .road-toolbar__road-group-title {
@@ -758,14 +1011,10 @@ h4.road-toolbar__road-group-title {
 
 .road-toolbar__list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
   gap: 6px;
   width: 100%;
   min-width: 0;
-}
-
-.road-toolbar__markers {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .road-toolbar__marker-icon {
@@ -825,17 +1074,15 @@ h4.road-toolbar__road-group-title {
 .road-piece-button[aria-pressed='true'] {
   color: #ffffff;
   font-weight: 600;
-  background: rgba(59, 130, 246, 0.32);
-  border-color: rgba(96, 165, 250, 0.78);
-  box-shadow:
-    inset 0 0 0 1px rgba(147, 197, 253, 0.22),
-    0 2px 8px rgba(37, 99, 235, 0.22);
+  background: var(--shell-accent-wash);
+  border-color: var(--shell-accent-line);
+  box-shadow: inset 0 0 0 1px var(--shell-accent-line);
 }
 
 .road-piece-button[aria-pressed='true']:hover:not(:disabled) {
   color: #ffffff;
-  background: rgba(59, 130, 246, 0.42);
-  border-color: rgba(147, 197, 253, 0.88);
+  background: rgba(255, 209, 139, 0.24);
+  border-color: var(--shell-accent);
 }
 
 .road-piece-button__icon {
@@ -843,6 +1090,25 @@ h4.road-toolbar__road-group-title {
   width: 22px;
   height: 22px;
   display: block;
+}
+
+.tool-thumbnail {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 42px;
+  height: 34px;
+  object-fit: contain;
+  border-radius: 5px;
+  background: var(--ui-shell-subtle);
+  pointer-events: none;
+}
+
+.tool-thumbnail > :is(img, canvas, svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .road-piece-button__icon--rotatable {
@@ -856,16 +1122,24 @@ h4.road-toolbar__road-group-title {
   overflow-wrap: anywhere;
 }
 
-/* Status, Save Error Alert, & Recovery Actions inside Side Sheet */
+/* Save / Stage feedback stays first in the tray, above the palette. */
 .city-builder-feedback {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 9px 14px;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
   background: var(--ui-shell-subtle);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   min-width: 0;
+}
+
+.city-builder-feedback:has(.city-builder-alert:not([hidden])) {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: #171c27;
 }
 
 .city-builder-status {
@@ -898,8 +1172,7 @@ h4.road-toolbar__road-group-title {
 }
 
 .city-builder-action-button {
-  height: 28px;
-  padding: 0 10px;
+  padding-inline: 10px;
   font-size: 0.76rem;
   color: #fecaca;
   background: rgba(220, 38, 38, 0.25);
@@ -908,31 +1181,6 @@ h4.road-toolbar__road-group-title {
 
 .city-builder-action-button:hover {
   background: rgba(220, 38, 38, 0.36);
-}
-
-@media (min-width: 840px) and (min-height: 520px) {
-  .city-builder-view {
-    height: 100dvh;
-    overflow: hidden;
-  }
-}
-
-@media (min-width: 840px) and (max-width: 1060px) {
-  .city-builder-workbench {
-    flex-basis: 300px;
-    width: 300px;
-  }
-}
-
-@media (min-width: 840px) and (max-height: 519px) {
-  .city-builder-workbench {
-    flex-basis: 300px;
-    width: 300px;
-  }
-
-  .road-toolbar__body {
-    max-height: 260px;
-  }
 }
 
 /* Stage Component */
@@ -1082,6 +1330,7 @@ h4.road-toolbar__road-group-title {
   backdrop-filter: var(--ui-blur);
   -webkit-backdrop-filter: var(--ui-blur);
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
 }
 
 .city-stage__status {
@@ -1176,69 +1425,180 @@ h4.road-toolbar__road-group-title {
   border-radius: 5px;
 }
 
-@media (max-width: 839px) {
-  .city-builder-workspace {
-    flex-direction: column;
-  }
+.city-builder-view .city-stage__legend {
+  position: absolute;
+  bottom: var(--builder-bottom);
+  left: var(--builder-left);
+  max-width: calc(100% - 46rem - var(--builder-left) - var(--builder-right) - 8px);
+  justify-content: flex-start;
+  gap: 4px 10px;
+  padding: 6px 9px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  pointer-events: none;
+}
 
-  .city-builder-workbench {
-    flex: 0 0 auto;
-    width: 100%;
-    max-width: 100%;
-    border-left: none;
-    border-top: 1px solid var(--ui-border-strong);
-    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.28);
-  }
+.city-builder-view .city-stage__placement-overlay {
+  inset: auto var(--builder-right) calc(var(--stage-tray-inset, 0px) + 6px) var(--builder-left);
+  justify-content: flex-end;
+}
 
-  .road-toolbar__markers {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+/* Match the launch shell in car selection only; race and chase HUD rules are untouched. */
+.paper-cars-app .mode2__garage {
+  background:
+    linear-gradient(155deg, rgba(214, 140, 125, 0.18), transparent 44%),
+    linear-gradient(164deg, #30394f 0%, #171e2b 44%, var(--ui-canvas-bg) 85%);
+  overscroll-behavior: contain;
+}
+
+.mode2__garage .mode2__bay {
+  padding: clamp(14px, 3vw, 26px);
+  background: var(--ui-shell-bg);
+  backdrop-filter: var(--ui-blur);
+  -webkit-backdrop-filter: var(--ui-blur);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shell-shadow);
+}
+
+.mode2__garage .mode2__garage-intro h2 {
+  font-family: var(--shell-display);
+  font-weight: 900;
+}
+
+.mode2__garage .shell-logo {
+  font-size: 1rem;
+}
+
+.mode2__garage .mode2__garage-group {
+  background: var(--ui-shell-subtle);
+}
+
+.mode2__garage .mode2__garage-card {
+  background: var(--ui-control-bg);
+  border-color: var(--ui-border-strong);
+}
+
+.mode2__garage .mode2__garage-option:hover .mode2__garage-card {
+  background: var(--ui-control-bg-hover);
+}
+
+.mode2__garage .mode2__garage-option input:checked + .mode2__garage-card {
+  background: var(--shell-accent-wash);
+  border-color: var(--shell-accent-line);
+  box-shadow: inset 0 0 0 1px var(--shell-accent-line);
+}
+
+.mode2__garage .mode2__garage-option input:checked + .mode2__garage-card::after {
+  border-color: var(--shell-accent);
+  background: var(--shell-accent);
+  box-shadow: inset 0 0 0 2px var(--ui-canvas-bg);
+}
+
+.mode2__garage .mode2__start {
+  background: var(--shell-accent);
+  border-color: var(--shell-accent-edge);
+  color: var(--shell-accent-ink);
+}
+
+.mode2__garage .mode2__start:hover {
+  background: var(--shell-accent-hover);
+}
+
+.mode2__garage .mode2__start:focus-visible,
+.mode2__garage .mode2__garage-option input:focus-visible + .mode2__garage-card {
+  outline-color: var(--ui-focus);
+}
+
+@media (max-width: 1040px) {
+  .city-builder-view .city-stage__legend {
+    display: none;
   }
 }
 
 @media (max-width: 640px) {
-  .city-builder-header {
-    padding: 8px 10px;
-    gap: 8px 12px;
+  .entry-screen {
+    justify-content: center;
+    padding-left: max(16px, env(safe-area-inset-left));
   }
 
-  .city-library-controls {
-    width: 100%;
-    flex-direction: column;
-    align-items: stretch;
+  .entry-card {
+    align-self: flex-end;
   }
 
-  .city-library-select {
-    width: 100%;
+  .entry-backdrop > canvas {
+    transform: translateY(-17%);
+    mask-image: linear-gradient(#000 75%, transparent 98%);
   }
 
-  .city-create-input {
-    width: auto;
+  .city-builder-view {
+    --tray-height: 38dvh;
+  }
+
+  .city-create-input,
+  .city-library-select,
+  .road-toolbar__search-input {
+    font-size: 1rem;
   }
 
   .road-toolbar__top {
-    padding: 10px 10px 8px;
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .road-toolbar__body {
-    padding: 10px 10px 14px;
-  }
-
-  .road-toolbar__list,
-  .road-toolbar__markers {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .city-builder-feedback {
-    padding: 7px 10px;
-  }
-
-  .city-stage__legend {
+  .road-toolbar__header {
     justify-content: flex-start;
-    padding: 8px 12px;
-    gap: 6px 14px;
+    gap: 4px;
   }
 
-  .city-stage__legend-list {
-    gap: 6px 12px;
+  .road-toolbar__actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .road-toolbar__actions .road-toolbar__action {
+    padding-inline: 4px;
+    font-size: 0.73rem;
+  }
+
+  .road-toolbar__search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 350px) {
+  .road-toolbar__top {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 520px) {
+  .city-builder-view {
+    --tray-height: 42dvh;
+  }
+}
+
+@media (min-width: 560px) and (max-height: 420px) {
+  .city-builder-header__identity {
+    flex: 1 1 15rem;
+  }
+
+  .city-builder-header__game {
+    display: none;
+  }
+
+  .city-builder-view .stage-marker {
+    transform: translate(-50%, -100%) scale(0.8);
+    transform-origin: center bottom;
+  }
+
+  .city-builder-view .city-stage__placement-pill {
+    max-width: 33%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.entry-card__button, .city-create-button, .city-builder-action-button,
+    .road-toolbar__action, .road-toolbar__category-chip, .road-piece-button, .road-piece-button__icon--rotatable) {
+    transition: none;
   }
 }

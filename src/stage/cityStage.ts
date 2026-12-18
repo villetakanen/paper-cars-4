@@ -30,6 +30,7 @@ import {
   computeWorkingGridBounds,
   resolveAssetUrl,
   snapWorldPointToGridCell,
+  type TabletopSafeArea,
 } from './assets.js';
 import {
   PERIMETER_AUTUMN_TREE_IDS,
@@ -100,6 +101,7 @@ export interface CityStageSnapshot {
   };
   readonly cameraPosition: WorldPoint3D;
   readonly cameraTarget: WorldPoint3D;
+  readonly viewOffsetY: number;
   readonly renderedBlockCount: number;
   readonly renderedMarkerCount: number;
   readonly blocks: readonly RenderedBlockSummary[];
@@ -492,6 +494,12 @@ export function mountCityStage(
   stageEl.append(viewportEl, legendEl);
   container.replaceChildren(stageEl);
 
+  // Only the Builder host opts in. Measure its actual overlays so wrapping text,
+  // responsive tray sizing and safe-area CSS all feed the same camera fit.
+  const builder = container.matches('.city-builder-stage-host') ? container.closest('.city-builder-view') : null;
+  const builderHeader = builder?.querySelector('.city-builder-header');
+  const builderTray = builder?.querySelector('.city-builder-workbench');
+
   let state: CityStageState = 'loading';
   let errorMessage: string | null = null;
   let disposed = false;
@@ -791,21 +799,33 @@ export function mountCityStage(
     placementTextEl.textContent = 'Snap grid active · Tap an open cell to place road';
   }
 
-  function measureViewport(): { width: number; height: number } {
+  function measureViewport(): { width: number; height: number; safeArea: TabletopSafeArea } {
     const rect = viewportEl.getBoundingClientRect();
     const width = Math.max(Math.round(rect.width || viewportEl.clientWidth || 640), 1);
     const height = Math.max(Math.round(rect.height || viewportEl.clientHeight || 360), 1);
-    return { width, height };
+    const header = builderHeader?.getBoundingClientRect();
+    const tray = builderTray?.getBoundingClientRect();
+    return {
+      width,
+      height,
+      safeArea: {
+        top: header?.height ? Math.max(0, header.bottom - rect.top) : 0,
+        bottom: tray?.height ? Math.max(0, rect.bottom - tray.top) : 0,
+      },
+    };
   }
 
   const initialViewport = measureViewport();
   let viewportWidth = initialViewport.width;
   let viewportHeight = initialViewport.height;
+  let safeArea = initialViewport.safeArea;
+  let builderFog: { near: number; far: number; referenceDistance: number } | undefined;
   let currentFrame = computeTabletopCameraFrame(
     getFramingBounds(),
     activeCity.cellSize,
     viewportWidth,
     viewportHeight,
+    safeArea,
   );
 
   const camera = new THREE.PerspectiveCamera(
@@ -850,16 +870,18 @@ export function mountCityStage(
     canvas.height = 1;
   }
 
-  function applyCameraAndProjection(): void {
-    const measured = measureViewport();
+  function applyCameraAndProjection(measured = measureViewport()): void {
     viewportWidth = measured.width;
     viewportHeight = measured.height;
+    safeArea = measured.safeArea;
+    if (builder) stageEl.style.setProperty('--stage-tray-inset', `${safeArea.bottom}px`);
 
     currentFrame = computeTabletopCameraFrame(
       getFramingBounds(),
       activeCity.cellSize,
       viewportWidth,
       viewportHeight,
+      safeArea,
     );
 
     camera.fov = currentFrame.fovDegrees;
@@ -872,8 +894,20 @@ export function mountCityStage(
       currentFrame.position.z,
     );
     camera.lookAt(currentFrame.target.x, currentFrame.target.y, currentFrame.target.z);
-    camera.updateProjectionMatrix();
+    if (currentFrame.viewOffsetY !== 0) {
+      camera.setViewOffset(viewportWidth, viewportHeight, 0, currentFrame.viewOffsetY, viewportWidth, viewportHeight);
+    } else {
+      camera.clearViewOffset();
+    }
     camera.updateMatrixWorld(true);
+
+    if (builderFog && scene.fog instanceof THREE.Fog) {
+      // Fog uses camera-space depth. Compensate for responsive dolly-out so the
+      // city keeps its normal contrast while the parkland still fades into dusk.
+      const shift = Math.max(0, distanceToFrameTarget(currentFrame) - builderFog.referenceDistance);
+      scene.fog.near = builderFog.near + shift;
+      scene.fog.far = builderFog.far + shift;
+    }
 
     if (renderer) {
       const pixelRatio =
@@ -942,6 +976,7 @@ export function mountCityStage(
       },
       cameraPosition: { ...currentFrame.position },
       cameraTarget: { ...currentFrame.target },
+      viewOffsetY: currentFrame.viewOffsetY,
       renderedBlockCount: renderedBlocks.length,
       renderedMarkerCount: markerBadges.length,
       blocks: renderedBlocks.map((block) => ({
@@ -960,10 +995,22 @@ export function mountCityStage(
     };
   }
 
+  function distanceToFrameTarget({ position, target }: ReturnType<typeof computeTabletopCameraFrame>): number {
+    return Math.hypot(position.x - target.x, position.y - target.y, position.z - target.z);
+  }
+
   function syncTabletopAndLighting(): void {
     const framingBounds = getFramingBounds();
     const { center, radius } = computeGridSceneBounds(framingBounds, activeCity.cellSize);
     graphicStyle.syncSceneBounds(scene, center, radius);
+    if (builder && scene.fog instanceof THREE.Fog) {
+      const referenceFrame = computeTabletopCameraFrame(framingBounds, activeCity.cellSize);
+      builderFog = {
+        near: scene.fog.near,
+        far: scene.fog.far,
+        referenceDistance: distanceToFrameTarget(referenceFrame),
+      };
+    }
 
     const nextScenerySignature = serializeAutumnBoundsSignature(
       framingBounds,
@@ -1880,14 +1927,17 @@ export function mountCityStage(
     }
   }
 
-  function resize(): void {
-    if (disposed) {
-      return;
-    }
-    applyCameraAndProjection();
+  function resizeTo(measured?: ReturnType<typeof measureViewport>): void {
+    if (disposed) return;
+    applyCameraAndProjection(measured);
     if (state === 'ready') {
+      if (builder) refreshHoverTarget();
       renderFrame(false);
     }
+  }
+
+  function resize(): void {
+    resizeTo();
   }
 
   let resizeObserver: ResizeObserver | null = null;
@@ -1897,12 +1947,15 @@ export function mountCityStage(
         return;
       }
       const measured = measureViewport();
-      if (measured.width === viewportWidth && measured.height === viewportHeight) {
+      if (measured.width === viewportWidth && measured.height === viewportHeight &&
+          measured.safeArea.top === safeArea.top && measured.safeArea.bottom === safeArea.bottom) {
         return;
       }
-      resize();
+      resizeTo(measured);
     });
     resizeObserver.observe(viewportEl);
+    if (builderHeader) resizeObserver.observe(builderHeader);
+    if (builderTray) resizeObserver.observe(builderTray);
   }
 
   const onWindowResize = (): void => {

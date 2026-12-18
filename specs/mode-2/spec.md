@@ -1,17 +1,17 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-17T21:10:40Z"
+  at: "2026-12-18T06:45:02Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-17T21:16:56Z"
+    at: "2026-12-18T06:51:51Z"
 ---
 
 # Mode 2 racing
 
 ## Context
 
-[City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open.
+[City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open. The [shared shell rule](../city-builder/spec.md#scenarios) in City Builder defines the visual style for both the launch menu and car selection.
 
 Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
 
@@ -78,9 +78,23 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 ```gherkin
 Feature: Mode 2 racing
 
-  Scenario: Start Time Trial on the active city
-    Given the active city is race-ready and differs from the starter layout
-    When the player chooses 1 Player and selects the Jeep
+  Scenario Outline: Present car selection in the launch shell's visual style
+    Given a race-ready city has been supplied for <mode>
+    When car selection opens
+    Then it uses the shared shell style defined in City Builder
+    And the heading, player choices, and Start race action have a clear visual hierarchy
+    And each participating player can independently choose a Sports Car, Family Car, or Jeep
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | Split-screen |
+
+  Scenario: Start Time Trial on the supplied city with the selected Jeep
+    Given Mode 2 has received a race-ready city for Time Trial
+    And the supplied layout differs from the starter layout
+    And the player has selected the Jeep
+    When the player starts the race
     Then one full-screen follow view shows the Jeep at the supplied Start / Finish
     And the chase camera starts low and close behind the Jeep, aligned with its starting heading
     And the minimal dark translucent HUD shows elapsed run time and progress through the supplied checkpoint sequence without obscuring the road ahead

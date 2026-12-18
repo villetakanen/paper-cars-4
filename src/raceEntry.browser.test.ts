@@ -7,14 +7,22 @@ import {
   CITY_LIBRARY_FORMAT_VERSION,
   CITY_LIBRARY_STORAGE_KEY,
   GRID_CELL_SIZE,
+  ROAD_SURFACE_Y,
   STARTER_CITY,
   STARTER_CITY_ID,
+  getRoadBlockPiece,
   listCityMarkers,
   openCityLibrary,
   type CityDefinition,
   type CityLibraryStorage,
 } from './city/index.js';
-import { projectGridCellToViewport } from './stage/index.js';
+import { mountMode2 } from './mode2/mountMode2.js';
+import { createRoadPiecesToolbar } from './roadToolbar.js';
+import { projectGridCellToViewport, projectWorldPointToViewport } from './stage/index.js';
+import { createShellThumbnailRenderer } from './stage/shellPreviews.js';
+
+// Observe the exact handoff while still running the real garage and race renderer.
+vi.mock('./mode2/mountMode2.js', { spy: true });
 
 let root: HTMLElement;
 let app: AppController | undefined;
@@ -33,6 +41,7 @@ afterEach(() => {
   root.remove();
   localStorage.removeItem(CITY_LIBRARY_STORAGE_KEY);
   localStorage.removeItem(starterBestKey);
+  vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
@@ -116,9 +125,21 @@ async function openBuilder(): Promise<void> {
   await app!.getStage()!.waitForReady();
 }
 
-async function openCustom(): Promise<void> {
-  await page.getByLabelText('Saved cities').selectOptions('Canal Course');
-  await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-city-id', 'custom');
+const savedCities = () => page.getByRole('button', { name: 'Saved cities', exact: true });
+const citySheet = () => page.getByRole('dialog', { name: 'Saved cities' });
+const raceCity = () => page.getByRole('button', { name: 'Race', exact: true });
+const modeChooser = () => page.getByRole('dialog', { name: 'Choose race mode' });
+
+async function openCustom(name = 'Canal Course', id = 'custom'): Promise<void> {
+  await savedCities().click();
+  await citySheet().getByRole('button', { name, exact: true }).click();
+  const stage = page.getByTestId('city-stage');
+  await expect.element(stage).toHaveAttribute('data-city-id', id);
+  await expect.element(stage).toHaveAttribute('data-stage-busy', 'false');
+}
+
+async function chooseMode(mode: 'Time Trial' | 'Split-screen'): Promise<void> {
+  await modeChooser().getByRole('button', { name: mode, exact: true }).click();
 }
 
 function menuButton(name: '1 Player' | '2 Player' | 'City Builder') {
@@ -139,7 +160,7 @@ async function backToMenu(): Promise<void> {
   await page.getByRole('button', { name: 'Back to menu', exact: true }).click();
   await expect.element(menuButton('City Builder')).toHaveFocus();
   expect(app!.getStage()).toBeNull();
-  expect(root.querySelector('canvas')).toBeNull();
+  expect(root.querySelector('[data-testid="city-stage-canvas"], .mode2 canvas')).toBeNull();
 }
 
 test('stacks exact 1 Player, 2 Player, and City Builder actions on a clean profile and starts starter racing and editing without saves', async () => {
@@ -227,12 +248,50 @@ test.each(['1 Player', '2 Player'] as const)('held Enter on Leave race does not 
   await expect.element(startButton()).toBeVisible();
 });
 
-test('1 Player uses the latest saved snapshot of the last city opened in this session', { timeout: 20_000 }, async () => {
+test('launch renders the current starter independently of the latest saved solo course', { timeout: 45_000 }, async () => {
   seedCourse(true);
+  const seed = openCityLibrary(localStorage);
+  seed.create('first-course', 'First Course');
+  for (const block of seed.get('custom')!.blocks) seed.placeBlock('first-course', block.pieceId, block, block.rotation);
+  const { startFinish, routeCheckpoints, repairSlots } = seed.get('custom')!.markers;
+  seed.placeMarker('first-course', 'start-finish', startFinish!);
+  seed.placeMarker('first-course', 'route-checkpoint', routeCheckpoints[0]!);
+  seed.placeMarker('first-course', 'repair-slot', repairSlots[0]!);
+  seed.placeBlock('custom', 'empty-road-corner-large', { x: 16, z: 5 }, 90);
+  seed.placeBlock(STARTER_CITY_ID, 'tunnel-open', { x: -4, z: 0 }, 90);
+  const starter = seed.get(STARTER_CITY_ID)!;
   app = mountApp(root);
   await openBuilder();
+  await openCustom('First Course', 'first-course');
   await openCustom();
+  const savedBeforeMenu = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
+  const loads = vi.spyOn(GLTFLoader.prototype, 'loadAsync');
   await backToMenu();
+
+  const backdrop = root.querySelector('.entry-backdrop')!;
+  await expect.poll(() => backdrop.querySelector('canvas'), { timeout: 10_000 }).not.toBeNull();
+  expect(backdrop.querySelector('canvas')!.getBoundingClientRect().width).toBe(innerWidth);
+  const modelUrls = loads.mock.calls.map(([url]) => url);
+  expect(modelUrls.some((url) => url.endsWith('/tunnel-open.glb'))).toBe(true);
+  expect(modelUrls.some((url) => url.endsWith('/empty-road-corner-large.glb'))).toBe(false);
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(savedBeforeMenu);
+
+  // Compare rendered pixels away from the launch controls, not just canvas existence.
+  const frame = async () => {
+    const png = await page.screenshot({ save: false });
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, img.width * 0.45, img.height * 0.2, img.width * 0.55, img.height * 0.6, 0, 0, 64, 64);
+    return ctx.getImageData(0, 0, 64, 64).data;
+  };
+  const still = await frame();
+  expect(new Set(still.filter((_, i) => i % 4 === 0)).size).toBeGreaterThan(30);
+  await expect.poll(async () => (await frame()).filter((value, i) => Math.abs(value - still[i]!) > 12).length,
+    { timeout: 5000 }).toBeGreaterThan(50);
 
   // Saved edits made while the menu is open must be part of the course, not a cached Builder snapshot.
   const library = openCityLibrary(localStorage);
@@ -243,6 +302,7 @@ test('1 Player uses the latest saved snapshot of the last city opened in this se
   await menuButton('2 Player').click();
   await expect.element(page.getByRole('heading', { name: STARTER_CITY.name })).toBeVisible();
   await expect.element(startButton()).toBeVisible();
+  expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(starter);
   await leaveButton().click();
   await expect.element(menuButton('2 Player')).toHaveFocus();
 
@@ -250,6 +310,7 @@ test('1 Player uses the latest saved snapshot of the last city opened in this se
   await expect.element(page.getByRole('heading', { name: 'Canal Course' })).toBeVisible();
   await startFromGarage();
   await expect.element(page.getByText('Next: checkpoint 1 of 3', { exact: true })).toBeVisible();
+  expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(library.get('custom'));
   await leaveButton().click();
   await expect.element(menuButton('1 Player')).toHaveFocus();
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
@@ -260,6 +321,98 @@ test('1 Player uses the latest saved snapshot of the last city opened in this se
   await expect.element(page.getByRole('heading', { name: STARTER_CITY.name })).toBeVisible();
   await leaveButton().click();
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
+});
+
+test('keeps the live backdrop for unrelated saves and starter renames, but refreshes starter layout edits', async () => {
+  seedLegacyStarter();
+  app = mountApp(root);
+  const canvas = () => root.querySelector('.entry-backdrop canvas');
+  await expect.poll(canvas, { timeout: 10_000 }).not.toBeNull();
+  const original = canvas();
+  const library = openCityLibrary(localStorage);
+  const publishSave = (edit: () => void) => {
+    const oldValue = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
+    edit();
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: CITY_LIBRARY_STORAGE_KEY, oldValue, newValue: localStorage.getItem(CITY_LIBRARY_STORAGE_KEY), storageArea: localStorage,
+    }));
+  };
+  publishSave(() => { library.create('unrelated', 'Unrelated City'); });
+  expect(canvas()).toBe(original);
+  publishSave(() => {
+    const stored = JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!);
+    stored.cities.find((city: CityDefinition) => city.id === STARTER_CITY_ID).name = 'Renamed Starter';
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify(stored));
+  });
+  expect(canvas()).toBe(original);
+  publishSave(() => { library.placeBlock(STARTER_CITY_ID, 'building-cottage', { x: 11, z: 4 }); });
+  await expect.poll(canvas, { timeout: 10_000 }).not.toBeNull();
+  expect(canvas()).not.toBe(original);
+});
+
+test('serial thumbnails favor visible city jobs, drop stale work, and still service visible pieces', async () => {
+  const renderer = createShellThumbnailRenderer();
+  const yes = () => true;
+  const no = () => false;
+  const finished: string[] = [];
+  const city = (id: string, isVisible: () => boolean, isCurrent = yes) => renderer.city({
+    id, name: id, cellSize: GRID_CELL_SIZE,
+    blocks: [{ x: 0, z: 0, rotation: 0, pieceId: 'building-rowhouse' }],
+    markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
+  }, isCurrent, isVisible).then((src) => { if (src) finished.push(id); return src; });
+  try {
+    let inView = true;
+    const scrolledOut = renderer.piece('building-cottage', () => inView);
+    const visiblePiece = renderer.piece('building-shopfront', yes).then((src) => { if (src) finished.push('piece'); });
+    const offscreen = city('offscreen', no);
+    const stale = city('stale', yes, () => inView);
+    const visible = ['one', 'two', 'three'].map((id) => city(id, yes));
+    inView = false;
+    await expect(scrolledOut).resolves.toBeUndefined();
+    await expect(stale).resolves.toBeUndefined();
+    await Promise.all([visiblePiece, offscreen, ...visible]);
+    expect(finished).toEqual(['one', 'two', 'piece', 'three', 'offscreen']);
+    await expect(renderer.piece('building-cottage', yes)).resolves.toMatch(/^data:image\/png/);
+  } finally {
+    renderer.dispose();
+  }
+});
+
+test('decodes a palette thumbnail after moving it from edge contact into view', { timeout: 10_000 }, async () => {
+  const renderer = createShellThumbnailRenderer();
+  const renderThumbnail = vi.fn(renderer.piece);
+  const toolbar = createRoadPiecesToolbar({
+    idSuffix: 'thumbnail-edge',
+    pieces: [getRoadBlockPiece('building-cottage')!],
+    onSelectTool() {},
+    onFocusStage() {},
+    renderThumbnail,
+  });
+  const preview = toolbar.element.querySelector<HTMLElement>('.tool-thumbnail')!;
+  // Pin the thumbnail to the viewport edge before the first observer delivery,
+  // without depending on the palette layout or loaded fonts.
+  const edge = window.innerHeight;
+  Object.assign(root.style, { position: 'fixed', inset: '0 auto auto 0', width: '320px', height: `${edge + 40}px` });
+  Object.assign(preview.style, { position: 'absolute', top: `${edge}px`, left: '8px' });
+  root.append(toolbar.element);
+  let firstEntry: IntersectionObserverEntry | undefined;
+  const probe = new IntersectionObserver(([entry]) => { firstEntry ??= entry; });
+  probe.observe(preview);
+  try {
+    await expect.poll(() => firstEntry?.isIntersecting).toBe(true);
+    expect(firstEntry?.intersectionRatio).toBe(0);
+    expect(renderThumbnail).not.toHaveBeenCalled();
+
+    preview.style.top = `${edge - 48}px`;
+    await expect.poll(() => preview.querySelector('img') !== null, { timeout: 5_000 }).toBe(true);
+    const image = preview.querySelector('img')!;
+    await image.decode();
+    expect(image.naturalWidth).toBeGreaterThan(0);
+  } finally {
+    probe.disconnect();
+    toolbar.dispose();
+    renderer.dispose();
+  }
 });
 
 test('1 Player reports unreadable storage without starting a race or writing data', async () => {
@@ -393,7 +546,7 @@ test('reopens the legacy starter and autosaves a searched building at its chosen
   await expect.element(buildings).toHaveAttribute('aria-pressed', 'true');
   await expect.element(shop).toHaveAttribute('aria-pressed', 'true');
 
-  const painted = { x: 12, z: 8, pieceId: 'building-shopfront', rotation: 90 } as const;
+  const painted = { x: 11, z: 4, pieceId: 'building-shopfront', rotation: 90 } as const;
   const stage = app.getStage()!;
   await page.getByTestId('city-stage-canvas').click({
     position: projectGridCellToViewport(stage.getSnapshot(), painted),
@@ -411,6 +564,89 @@ test('reopens the legacy starter and autosaves a searched building at its chosen
   assertCity(edited);
 });
 
+test('locks Builder interactions during the race handoff and restores the active tool after refusal', async () => {
+  const { city } = seedLegacyStarter();
+  app = mountApp(root);
+  await openBuilder();
+  await page.getByRole('button', { name: 'Repair slot', exact: true }).click();
+  const toolbar = page.getByTestId('road-pieces-toolbar').element() as HTMLElement;
+  const workspace = page.getByTestId('city-builder-workspace').element() as HTMLElement;
+  const stage = app.getStage()!;
+  const tool = toolbar.dataset.selectedTool;
+  const category = toolbar.dataset.activeCategory;
+  expect(tool).toBe('repair-slot');
+  expect(stage.element.dataset.placementMode).toBe('marker');
+  await raceCity().click();
+  const modeButton = modeChooser().getByRole('button', { name: 'Time Trial', exact: true }).element() as HTMLButtonElement;
+  const launch = raceCity();
+  modeButton.click(); // Stay in this turn, before the async receiver load resumes.
+  expect(workspace.inert).toBe(true);
+  expect(stage.element.dataset.placementMode).toBe('none');
+  toolbar.querySelector<HTMLButtonElement>('[data-testid="deselect-road-piece"]')!.click();
+  toolbar.querySelector<HTMLButtonElement>('[data-testid="category-chip-building"]')!.click();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }));
+  expect(toolbar.dataset.selectedTool).toBe(tool);
+  expect(toolbar.dataset.activeCategory).toBe(category);
+  expect(toolbar.dataset.rotation).toBe('0');
+
+  const refusedSave = JSON.stringify({
+    version: CITY_LIBRARY_FORMAT_VERSION, cities: [{ ...city, markers: { ...city.markers, repairSlots: [] } }],
+  });
+  localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, refusedSave);
+  await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/not race-ready.*Repair slot/);
+  await expect.element(launch).toHaveFocus();
+  expect(workspace.inert).toBe(false);
+  expect(app.getStage()).toBe(stage);
+  expect(toolbar.dataset.selectedTool).toBe(tool);
+  expect(stage.element.dataset.placementMode).toBe('marker');
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(refusedSave);
+  expect(mountMode2).not.toHaveBeenCalled();
+  await page.getByTestId('deselect-road-piece').click();
+  expect(stage.element.dataset.placementMode).toBe('none');
+});
+
+test.each(['Time Trial', 'Split-screen'] as const)('starts %s directly from the selected city with its just-saved road and checkpoint', { timeout: 30_000 }, async (mode) => {
+  seedCourse(true);
+  app = mountApp(root);
+  await openBuilder();
+  await openCustom();
+  const before = app.getActiveCity()!;
+  const added = { x: 12, z: 3, pieceId: 'pavement-road', rotation: 90 } as const;
+  const canvas = page.getByTestId('city-stage-canvas');
+  const stage = app.getStage()!;
+  await page.getByRole('button', { name: 'Urban Straight Road', exact: true }).click();
+  await userEvent.keyboard('r');
+  await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), added) });
+  await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', '5');
+  await page.getByRole('button', { name: 'Route checkpoint', exact: true }).click();
+  await canvas.click({ position: projectWorldPointToViewport(stage.getSnapshot(), { x: added.x, z: added.z, y: ROAD_SURFACE_Y }) });
+
+  const expected = {
+    ...before,
+    blocks: [...before.blocks, added],
+    markers: { ...before.markers, routeCheckpoints: [...before.markers.routeCheckpoints, { x: added.x, z: added.z }] },
+  };
+  expect(openCityLibrary(localStorage).get(before.id)).toEqual(expected);
+  const saved = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
+  await raceCity().click();
+  expect(app.getView()).toBe('city-builder');
+  await expect.element(modeChooser()).toBeVisible();
+  await chooseMode(mode);
+  const solo = mode === 'Time Trial';
+  const p2 = page.getByRole('region', { name: 'Player 2 view' });
+  await startFromGarage();
+  expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(expected);
+  expect(vi.mocked(mountMode2).mock.lastCall?.[2]?.mode).toBe(solo ? 'time-trial' : 'split-screen');
+  await expect.element(page.getByRole('region', { name: 'Player 1 view' }).getByText('Next: checkpoint 1 of 3')).toBeVisible();
+  if (solo) await expect.element(p2).not.toBeInTheDocument();
+  else await expect.element(p2.getByText('Next: checkpoint 1 of 3')).toBeVisible();
+
+  await leaveButton().click();
+  await expect.element(raceCity()).toHaveFocus();
+  expect(app.getActiveCity()).toEqual(expected);
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
+});
+
 test('races the reopened custom layout in its authored checkpoint order and returns to it', { timeout: 20_000 }, async () => {
   seedCourse(true);
   const saved = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
@@ -419,12 +655,13 @@ test('races the reopened custom layout in its authored checkpoint order and retu
   await openCustom();
   const board = app.getActiveCity();
   expect(board?.blocks.map(({ x, z }) => [x, z])).toEqual([[12, 4], [12, 5], [12, 6], [12, 7]]);
-  const raceCity = page.getByRole('button', { name: 'Race this city', exact: true });
-  await raceCity.click();
+  const race = raceCity();
+  await race.click();
+  await chooseMode('Split-screen');
   await expect.element(startButton()).toBeVisible();
   (leaveButton().element() as HTMLButtonElement).focus();
   await userEvent.keyboard('{Enter>4/}');
-  await expect.element(raceCity).toHaveFocus();
+  await expect.element(race).toHaveFocus();
   await expect.element(startButton()).not.toBeInTheDocument();
   expect(app.getActiveCity()).toEqual(board);
   await app.getStage()!.waitForReady();
@@ -432,6 +669,9 @@ test('races the reopened custom layout in its authored checkpoint order and retu
 
   const loads = vi.spyOn(GLTFLoader.prototype, 'loadAsync');
   await userEvent.keyboard('{Enter}');
+  await chooseMode('Split-screen');
+  await expect.element(startButton()).toBeVisible();
+  loads.mockClear(); // Exclude the Builder's in-flight palette previews.
   await startFromGarage();
   await expect.element(page.getByRole('heading', { name: 'Canal Course' })).toBeVisible();
   expect(loads.mock.calls.map(([url]) => url)).toEqual([expect.stringMatching(/\/grass-road\.glb$/)]);
@@ -445,7 +685,7 @@ test('races the reopened custom layout in its authored checkpoint order and retu
   await expect.element(page.getByRole('status'), { timeout: 5000 }).toHaveTextContent('Player 1 wins');
   await userEvent.keyboard('{/s}');
   await leaveButton().click();
-  await expect.element(raceCity).toHaveFocus();
+  await expect.element(race).toHaveFocus();
   await expect.element(page.getByTestId('city-name')).toHaveTextContent('Canal Course');
   await app.getStage()!.waitForReady();
   expect(app.getActiveCity()).toEqual(board);
@@ -457,7 +697,8 @@ test.each(['garage', 'race'] as const)('returns to a saved city when the origina
   app = mountApp(root);
   await openBuilder();
   await openCustom();
-  await page.getByRole('button', { name: 'Race this city', exact: true }).click();
+  await raceCity().click();
+  await chooseMode('Split-screen');
   await expect.element(startButton()).toBeVisible();
   if (phase === 'race') await startFromGarage();
 
@@ -476,8 +717,11 @@ test.each(['garage', 'race'] as const)('returns to a saved city when the origina
   expect(app.getView()).toBe('city-builder');
   await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/Canal Course.*no longer available/);
   await expect.element(page.getByTestId('city-name')).toHaveFocus();
-  await expect.element(page.getByLabelText('Saved cities')).toHaveValue(STARTER_CITY_ID);
-  await expect.element(page.getByRole('option', { name: 'Canal Course' })).not.toBeInTheDocument();
+  await savedCities().click();
+  await expect.element(citySheet().getByRole('button', { name: STARTER_CITY.name, exact: true }))
+    .toHaveAttribute('aria-current', 'true');
+  await expect.element(citySheet().getByRole('button', { name: 'Canal Course', exact: true })).not.toBeInTheDocument();
+  await citySheet().getByRole('button', { name: 'Close', exact: true }).click();
   await app.getStage()!.waitForReady();
   expect(app.getActiveCity()).toEqual(STARTER_CITY);
   await expect.element(page.getByRole('button', { name: 'Start / Finish', exact: true })).toBeEnabled();
@@ -501,7 +745,8 @@ test('a draft and an edited unready starter cannot start or fall back to another
   await openBuilder();
   await openCustom();
   const draft = app.getActiveCity();
-  await page.getByRole('button', { name: 'Race this city' }).click();
+  await raceCity().click();
+  await expect.element(modeChooser()).not.toBeInTheDocument();
   expect(page.getByTestId('builder-error').element().textContent).toMatch(/Canal Course.*Repair slot/);
   expect(app.getView()).toBe('city-builder');
   expect(app.getActiveCity()).toEqual(draft);

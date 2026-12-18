@@ -40,9 +40,41 @@ function toRenderedBlocks(blocks: readonly PlacedRoadBlock[]): RenderedBlockSumm
   });
 }
 
-function listSavedCityOptionLabels(): string[] {
-  const selectEl = page.getByLabelText('Saved cities').element() as HTMLSelectElement;
-  return Array.from(selectEl.options, (option) => option.textContent ?? '');
+type Scope = typeof page | ReturnType<typeof page.elementLocator>;
+const sheetFor = (scope: Scope) => scope.getByRole('dialog', { name: 'Saved cities' });
+
+async function openSheet(scope: Scope = page): Promise<void> {
+  if (sheetFor(scope).elements().length === 0) {
+    await scope.getByRole('button', { name: 'Saved cities', exact: true }).click();
+  }
+}
+
+async function closeSheet(scope: Scope = page): Promise<void> {
+  await sheetFor(scope).getByRole('button', { name: 'Close', exact: true }).click();
+}
+
+async function selectSavedCity(name: string, scope: Scope = page): Promise<void> {
+  await openSheet(scope);
+  await sheetFor(scope).getByRole('button', { name, exact: true }).click();
+}
+
+function sheetCityNames(scope: Scope): string[] {
+  return sheetFor(scope).getByRole('listitem').elements().map((item) =>
+    item.querySelector('button')!.getAttribute('aria-label')!,
+  );
+}
+
+async function listSavedCities(scope: Scope = page): Promise<string[]> {
+  await openSheet(scope);
+  const names = sheetCityNames(scope);
+  await closeSheet(scope);
+  return names;
+}
+
+async function createSavedCity(name: string, scope: Scope = page): Promise<void> {
+  await openSheet(scope);
+  await sheetFor(scope).getByRole('textbox', { name: 'New city name' }).fill(name);
+  await sheetFor(scope).getByRole('button', { name: 'Create city', exact: true }).click();
 }
 
 async function waitForStageIdle(
@@ -129,7 +161,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     library.placeBlock(city.id, road.pieceId, road, road.rotation);
     const currentApp = remountFreshApp();
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
-    await page.getByLabelText('Saved cities').selectOptions(city.id);
+    await selectSavedCity(city.name);
     const stage = await waitForStageIdle(currentApp, 1);
     await page.getByRole('textbox', { name: 'Search palette' }).fill('Start-Light Gantry');
     await page.getByRole('button', { name: 'Start-Light Gantry', exact: true }).click();
@@ -150,7 +182,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     expect(openCityLibrary(window.localStorage).get(city.id)?.blocks).toEqual([road]);
   });
 
-  it('creates distinct cities A and B, auto-saves edits to A and starter city in place across fresh localStorage mounts without duplicates, cross-city drift, or marker reorder', { timeout: 30_000 }, async () => {
+  it('creates distinct cities A and B, auto-saves edits to A and starter city in place across fresh localStorage mounts without duplicates, cross-city drift, or marker reorder', { timeout: 60_000 }, async () => {
     const expectedStarterMarkers = listCityMarkers(STARTER_CITY.markers);
 
     // Session 1: enter via real entry button, create cities A & B, and build distinct layouts on Stage.
@@ -158,13 +190,12 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     let stage = await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
-    expect(listSavedCityOptionLabels()).toEqual([STARTER_CITY.name]);
+    expect(await listSavedCities()).toEqual([STARTER_CITY.name]);
     expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(STARTER_CITY.blocks));
     expect(stage.getSnapshot().markers.map((m) => m.marker)).toEqual(expectedStarterMarkers);
 
     // Create City A ("Harbor Loop") via real form controls and place 3 blocks.
-    await page.getByLabelText('New city name').fill('Harbor Loop');
-    await page.getByRole('button', { name: 'Create city' }).click();
+    await createSavedCity('Harbor Loop');
     stage = await waitForStageIdle(currentApp, 0);
     await expect.element(page.getByRole('heading', { name: 'Harbor Loop' })).toBeVisible();
 
@@ -186,8 +217,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     expect(stage.getSnapshot().markers).toEqual([]);
 
     // Create City B ("Summit Pass") and place a distinct 2-block layout.
-    await page.getByLabelText('New city name').fill('Summit Pass');
-    await page.getByRole('button', { name: 'Create city' }).click();
+    await createSavedCity('Summit Pass');
     stage = await waitForStageIdle(currentApp, 0);
     await expect.element(page.getByRole('heading', { name: 'Summit Pass' })).toBeVisible();
 
@@ -205,7 +235,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       );
     }
     expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(cityBBlocks));
-    expect(listSavedCityOptionLabels()).toEqual([
+    expect(await listSavedCities()).toEqual([
       STARTER_CITY.name,
       'Harbor Loop',
       'Summit Pass',
@@ -217,7 +247,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
-    await page.getByLabelText('Saved cities').selectOptions('Harbor Loop');
+    await selectSavedCity('Harbor Loop');
     stage = await waitForStageIdle(currentApp, cityAInitialBlocks.length);
     expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(cityAInitialBlocks));
 
@@ -236,22 +266,22 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
-    expect(listSavedCityOptionLabels()).toEqual([
+    expect(await listSavedCities()).toEqual([
       STARTER_CITY.name,
       'Harbor Loop',
       'Summit Pass',
     ]);
 
-    await page.getByLabelText('Saved cities').selectOptions('Harbor Loop');
+    await selectSavedCity('Harbor Loop');
     stage = await waitForStageIdle(currentApp, cityAUpdatedBlocks.length);
     expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(cityAUpdatedBlocks));
 
-    await page.getByLabelText('Saved cities').selectOptions('Summit Pass');
+    await selectSavedCity('Summit Pass');
     stage = await waitForStageIdle(currentApp, cityBBlocks.length);
     expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(cityBBlocks));
 
     // Switch back to Starter City and place a new perimeter road block at (4, 0).
-    await page.getByLabelText('Saved cities').selectOptions(STARTER_CITY.name);
+    await selectSavedCity(STARTER_CITY.name);
     stage = await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
     const addedToStarter: PlacedRoadBlock = {
@@ -275,7 +305,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     stage = await waitForStageIdle(currentApp, starterUpdatedBlocks.length);
 
-    expect(listSavedCityOptionLabels()).toEqual([
+    expect(await listSavedCities()).toEqual([
       STARTER_CITY.name,
       'Harbor Loop',
       'Summit Pass',
@@ -301,13 +331,65 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       })),
     );
 
-    await page.getByLabelText('Saved cities').selectOptions('Harbor Loop');
+    await selectSavedCity('Harbor Loop');
     stage = await waitForStageIdle(currentApp, cityAUpdatedBlocks.length);
     expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(cityAUpdatedBlocks));
 
-    await page.getByLabelText('Saved cities').selectOptions('Summit Pass');
+    await selectSavedCity('Summit Pass');
     stage = await waitForStageIdle(currentApp, cityBBlocks.length);
     expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(cityBBlocks));
+  });
+
+  it('shows distinct decoded thumbnails for current saved layouts and a placeholder for an empty city', { timeout: 35_000 }, async () => {
+    const library = openCityLibrary(localStorage);
+    const editedStarter = { x: -4, z: 0, pieceId: 'tunnel-open', rotation: 90 } as const;
+    library.placeBlock(STARTER_CITY_ID, editedStarter.pieceId, editedStarter, editedStarter.rotation);
+    library.create('thumbnail-city', 'Thumbnail City');
+    library.placeBlock('thumbnail-city', 'pavement-road', { x: 0, z: 0 }, 0);
+    library.create('empty-city', 'Empty Streets');
+
+    const thumb = async (name: string) => {
+      const entry = sheetFor(page).getByRole('button', { name, exact: true });
+      const getImage = () => entry.element().querySelector('img');
+      await expect.poll(() => getImage()?.naturalWidth ?? 0, { timeout: 10_000 }).toBeGreaterThan(32);
+      const image = getImage()!;
+      expect(image.checkVisibility()).toBe(true);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0, 64, 64);
+      const pixels = ctx.getImageData(0, 0, 64, 64).data;
+      expect(new Set(pixels.filter((_, i) => i % 4 === 0)).size).toBeGreaterThan(20);
+      return pixels;
+    };
+    const changed = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
+      a.filter((value, i) => Math.abs(value - b[i]!) > 12).length;
+
+    const currentApp = remountFreshApp();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await waitForStageIdle(currentApp, STARTER_CITY.blocks.length + 1);
+    await openSheet();
+    expect(sheetCityNames(page)).toEqual([STARTER_CITY.name, 'Thumbnail City', 'Empty Streets']);
+    const starterBefore = await thumb(STARTER_CITY.name);
+    const customBefore = await thumb('Thumbnail City');
+    expect(changed(starterBefore, customBefore)).toBeGreaterThan(100);
+    const empty = sheetFor(page).getByRole('button', { name: 'Empty Streets', exact: true });
+    await expect.element(empty).toHaveAccessibleDescription('Empty city');
+    await expect.element(empty.getByText('Empty city', { exact: true })).toBeVisible();
+    expect(empty.element().querySelector('img, canvas')).toBeNull();
+
+    await selectSavedCity('Thumbnail City');
+    await waitForStageIdle(currentApp, 1);
+    await placePieceOnStage(currentApp, 'pavement-road-corner', { x: 0, z: -1 }, 2);
+    expect(openCityLibrary(localStorage).get('thumbnail-city')?.blocks).toHaveLength(2);
+    await openSheet();
+    expect(changed(customBefore, await thumb('Thumbnail City'))).toBeGreaterThan(100);
+    expect(changed(starterBefore, await thumb(STARTER_CITY.name))).toBeLessThan(30);
+    await expect.element(sheetFor(page).getByRole('button', { name: 'Thumbnail City', exact: true }))
+      .toHaveAttribute('aria-current', 'true');
+    await selectSavedCity(STARTER_CITY.name);
+    await waitForStageIdle(currentApp, STARTER_CITY.blocks.length + 1);
+    expect(currentApp.getActiveCity()?.blocks).toContainEqual(editedStarter);
   });
 
   it('surfaces an alert and keeps Stage and stored layout consistent when storage writes fail during placement', async () => {
@@ -329,8 +411,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
-    await page.getByLabelText('New city name').fill('Quota Ridge');
-    await page.getByRole('button', { name: 'Create city' }).click();
+    await createSavedCity('Quota Ridge');
     const stage = await waitForStageIdle(currentApp, 0);
 
     const firstBlock: PlacedRoadBlock = {
@@ -370,10 +451,18 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks([firstBlock, secondBlock]));
   });
 
-  it('reconciles two simultaneously open City Builder tabs sharing real localStorage without clobbering cities and syncs cross-tab storage events', async () => {
+  it('reconciles two simultaneously open City Builder tabs sharing real localStorage without clobbering cities and syncs cross-tab storage events', { timeout: 40_000 }, async () => {
     const tab2Root = document.createElement('div');
     tab2Root.id = 'app-tab-2';
+    Object.assign(tab2Root.style, { position: 'fixed', inset: '0' });
     document.body.append(tab2Root);
+
+    // Both apps stay mounted for storage events; only the foreground tab can receive pointers.
+    const foreground = (tab: 1 | 2) => {
+      mountRoot.style.visibility = tab === 1 ? 'visible' : 'hidden';
+      tab2Root.style.visibility = tab === 2 ? 'visible' : 'hidden';
+    };
+    foreground(1);
 
     let tab2App: AppController | null = null;
     try {
@@ -382,11 +471,6 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
       const tab1 = page.elementLocator(tab1App.element);
       const tab2 = page.elementLocator(tab2App.element);
-
-      const listOptionsFor = (scope: ReturnType<typeof page.elementLocator>): string[] => {
-        const selectEl = scope.getByLabelText('Saved cities').element() as HTMLSelectElement;
-        return Array.from(selectEl.options, (option) => option.textContent ?? '');
-      };
 
       const dispatchCrossTabLocalStorageEvent = (
         oldValue: string | null,
@@ -404,6 +488,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
       // Both tabs open City Builder while localStorage is still empty.
       await tab1.getByRole('button', { name: 'City Builder', exact: true }).click();
+      foreground(2);
       await tab2.getByRole('button', { name: 'City Builder', exact: true }).click();
       await tab1App.getStage()!.waitForReady();
       await tab2App.getStage()!.waitForReady();
@@ -411,13 +496,14 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       await expect.element(tab2.getByTestId('city-stage')).toHaveAttribute('data-stage-busy', 'false');
 
       // Trigger a validation error in Tab 2 to verify an unrelated cross-tab storage update guards current errors.
-      await tab2.getByRole('button', { name: 'Create city' }).click();
-      await expect.element(tab2.getByTestId('builder-error')).toBeVisible();
+      await openSheet(tab2);
+      await sheetFor(tab2).getByRole('button', { name: 'Create city' }).click();
+      await expect.element(sheetFor(tab2).getByRole('alert')).toMatchTextContent(/Enter a city name/);
 
       // Tab 1 creates "Harbor Loop" and places a road block.
+      foreground(1);
       const beforeTab1Write = window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
-      await tab1.getByLabelText('New city name').fill('Harbor Loop');
-      await tab1.getByRole('button', { name: 'Create city' }).click();
+      await createSavedCity('Harbor Loop', tab1);
       await expect.element(tab1.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', '0');
 
       const urbanRoadLabel = getRoadBlockPiece('pavement-road')!.label;
@@ -437,14 +523,14 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       const afterTab1Write = window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
       dispatchCrossTabLocalStorageEvent(beforeTab1Write, afterTab1Write);
 
-      // Tab 2 syncs its Saved cities selector, keeps Starter City open, and preserves its current validation alert.
-      expect(listOptionsFor(tab2)).toEqual([STARTER_CITY.name, 'Harbor Loop']);
+      // The open sheet refreshes without dismissing its validation alert or switching cities.
+      foreground(2);
+      expect(sheetCityNames(tab2)).toEqual([STARTER_CITY.name, 'Harbor Loop']);
       expect(tab2App.getActiveCity()?.id).toBe(STARTER_CITY_ID);
-      await expect.element(tab2.getByTestId('builder-error')).toBeVisible();
+      await expect.element(sheetFor(tab2).getByRole('alert')).toMatchTextContent(/Enter a city name/);
 
       // Tab 2 creates "Summit Pass" and places a block — must NOT overwrite Tab 1's "Harbor Loop".
-      await tab2.getByLabelText('New city name').fill('Summit Pass');
-      await tab2.getByRole('button', { name: 'Create city' }).click();
+      await createSavedCity('Summit Pass', tab2);
       await expect
         .element(tab2.getByTestId('city-stage'))
         .toHaveAttribute('data-rendered-blocks', '0');
@@ -467,17 +553,19 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       const afterTab2Create = window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
       dispatchCrossTabLocalStorageEvent(afterTab1Write, afterTab2Create);
 
-      expect(listOptionsFor(tab1)).toEqual([STARTER_CITY.name, 'Harbor Loop', 'Summit Pass']);
-      expect(listOptionsFor(tab2)).toEqual([STARTER_CITY.name, 'Harbor Loop', 'Summit Pass']);
+      expect(await listSavedCities(tab2)).toEqual([STARTER_CITY.name, 'Harbor Loop', 'Summit Pass']);
+      foreground(1);
+      expect(await listSavedCities(tab1)).toEqual([STARTER_CITY.name, 'Harbor Loop', 'Summit Pass']);
 
       // Tab 1 switches to "Summit Pass" so both tabs now have the same city open.
-      await tab1.getByLabelText('Saved cities').selectOptions('Summit Pass');
+      await selectSavedCity('Summit Pass', tab1);
       await expect
         .element(tab1.getByTestId('city-stage'))
         .toHaveAttribute('data-rendered-blocks', '1');
       await expect.element(tab1.getByTestId('city-stage')).toHaveAttribute('data-stage-busy', 'false');
 
       // Tab 2 places a second block on "Summit Pass"; cross-tab storage event updates Tab 1's active city & Stage.
+      foreground(2);
       const beforeTab2SecondBlock = window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
       const tab2Target1 = projectGridCellToViewport(tab2App.getStage()!.getSnapshot(), {
         x: 3,
@@ -505,6 +593,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       );
 
       // Tab 1 places a third block on "Summit Pass" -> all edits across both tabs and all cities remain intact.
+      foreground(1);
       const tab1Target2 = projectGridCellToViewport(tab1App.getStage()!.getSnapshot(), {
         x: 4,
         z: -1,
@@ -537,9 +626,11 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
       await expect.element(tab1.getByTestId('builder-error')).toBeVisible();
       await expect.element(tab1.getByTestId('retry-storage-button')).toBeVisible();
-      expect((tab1.getByLabelText('Saved cities').element() as HTMLSelectElement).disabled).toBe(
-        true,
-      );
+      await expect.element(tab1.getByTestId('city-summary-badge')).toMatchTextContent(/Read-only/);
+      await openSheet(tab1);
+      await expect.element(sheetFor(tab1).getByRole('alert')).toMatchTextContent(/Saved cities are unavailable/);
+      await expect.element(sheetFor(tab1).getByRole('button', { name: 'Summit Pass' })).not.toBeInTheDocument();
+      await closeSheet(tab1);
       expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(corruptPayload);
 
       // Restoring valid storage in another tab reconciles Tab 1 back to active editing.
@@ -547,7 +638,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       dispatchCrossTabLocalStorageEvent(corruptPayload, validPayload);
       await expect.element(tab1.getByTestId('city-stage')).toHaveAttribute('data-stage-state', 'ready');
       expect((tab1.getByTestId('builder-error').element() as HTMLElement).hidden).toBe(true);
-      expect(listOptionsFor(tab1)).toEqual([STARTER_CITY.name, 'Harbor Loop', 'Summit Pass']);
+      expect(await listSavedCities(tab1)).toEqual([STARTER_CITY.name, 'Harbor Loop', 'Summit Pass']);
     } finally {
       tab2App?.dispose();
       tab2Root.remove();
@@ -620,7 +711,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
     // 1. Switch failure: block 'pavement-road-crossing' GLB and switch to "Crossing Bay".
     blockedModelSubstring = 'pavement-road-crossing';
-    await page.getByLabelText('Saved cities').selectOptions('Crossing Bay');
+    await selectSavedCity('Crossing Bay');
 
     const alertLocator = page.getByTestId('builder-error');
     const statusLocator = page.getByTestId('builder-status');
