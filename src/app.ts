@@ -1,4 +1,5 @@
 import './styles.css';
+import { version } from '../package.json';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
   CITY_LIBRARY_STORAGE_KEY,
@@ -210,7 +211,7 @@ type StageUpdateFailureMode = 'placement' | 'create' | 'switch';
 function createShellLogo(tag: 'h1' | 'p'): HTMLElement {
   const logo = document.createElement(tag);
   logo.className = 'shell-logo';
-  logo.textContent = 'Paper Cars 4';
+  logo.textContent = 'Paper Cars';
   return logo;
 }
 
@@ -249,15 +250,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
   const eyebrowEl = document.createElement('p');
   eyebrowEl.className = 'entry-card__eyebrow';
-  eyebrowEl.textContent = 'Miniature City Arcade';
+  eyebrowEl.textContent = `Slicks & Stunts over three.js · v${version}`;
 
   const titleEl = createShellLogo('h1');
   titleEl.classList.add('entry-card__title', 'shell-heading');
 
   const summaryEl = document.createElement('p');
   summaryEl.className = 'entry-card__summary';
-  summaryEl.textContent =
-    'Build open-grid miniature streets and race across checkpoints by any route.';
+  summaryEl.textContent = 'Build open-grid streets and race across the tracks.';
 
   const onePlayerButtonEl = document.createElement('button');
   onePlayerButtonEl.type = 'button';
@@ -405,7 +405,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     const gameLabelEl = document.createElement('span');
     gameLabelEl.className = 'city-builder-header__game';
-    gameLabelEl.textContent = 'Paper Cars 4 · City Builder';
+    gameLabelEl.textContent = 'Paper Cars · City Builder';
 
     const titleRowEl = document.createElement('div');
     titleRowEl.className = 'city-builder-header__title-row';
