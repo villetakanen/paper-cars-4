@@ -6,6 +6,11 @@ import { CAR_COLORS, createCarModel } from './scene.js';
 import { createGraphicStyle } from '../render/graphicStyle.js';
 
 const boundsOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object, true);
+const tiresOf = (object: THREE.Object3D) => {
+  const tires: THREE.Object3D[] = [];
+  object.traverse(child => { if (child.name === 'tire') tires.push(child); });
+  return tires;
+};
 
 function pointsOf(mesh: THREE.Mesh): THREE.Vector3[] {
   const positions = mesh.geometry.getAttribute('position');
@@ -62,7 +67,7 @@ describe('Mode 2 folded car models', () => {
     expect(bounds.min.z).toBeCloseTo(-length / 2, 6);
     expect(bounds.max.z).toBeCloseTo(length / 2, 6);
     expect(bounds.min.y).toBeCloseTo(-0.001, 6);
-    const tires = model.children.filter(({ name }) => name === 'tire');
+    const tires = tiresOf(model);
     expect(tires).toHaveLength(4);
     for (const tire of tires) expect(boundsOf(tire).min.y).toBeCloseTo(bounds.min.y, 6);
   });
@@ -115,7 +120,7 @@ describe('Mode 2 folded car models', () => {
     expect(Math.max(...eave.map(p => p.x))).toBeLessThan(width * .38);
     const body = car.getObjectByName('folded-chassis')!;
     expect(boundsOf(body).min.y / length).toBeCloseTo(.049, 3);
-    const wheels = car.children.filter(({ name }) => name === 'tire').map(wheel => boundsOf(wheel));
+    const wheels = tiresOf(car).map(wheel => boundsOf(wheel));
     wheels.sort((a, b) => a.min.z - b.min.z).forEach(({ min, max }, i) => {
       expect(fromFront((min.z + max.z) / 2)).toBeCloseTo(i < 2 ? .18 : .77, 3);
       expect((max.y - min.y) / length).toBeCloseTo(.154, 3);
@@ -125,7 +130,7 @@ describe('Mode 2 folded car models', () => {
   it('leaves real wheel openings below the sports fenders on both axles and sides', () => {
     const car = createCarModel(CAR_COLORS[0], 'sports');
     const body = car.getObjectByName('folded-chassis')!;
-    for (const tire of car.children.filter(({ name }) => name === 'tire')) {
+    for (const tire of tiresOf(car)) {
       const { min, max } = boundsOf(tire);
       const side = Math.sign(max.x + min.x);
       const axleZ = (max.z + min.z) / 2;

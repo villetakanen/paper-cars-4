@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T14:35:47Z"
-verified: []
+  at: "2026-12-18T16:36:06Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-18T16:36:06Z"
 ---
 
 # Mode 2 racing
@@ -32,7 +34,7 @@ A standalone Chrome specimen lets reviewers compare Garage controls and Rally HU
 | Family Car | Balanced speed, acceleration, and grip, with predictable handling |
 | Jeep | Sturdy, heavier feel, higher grip and slightly lower top speed than the Family Car, with stronger control through tight corners |
 
-Each archetype has a distinct low-poly silhouette with clean graphic cel shading, crisp slate-indigo outlines, grounded contact shadows, and near-sunset headlight and crimson tail-light glows. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Meshes allow for future vertex crumpling; impacts do not cause damage in this version. Repair slots remain visible but do not repair cars.
+Each archetype is visually distinct; see the [Mode 2 car design notes](../../docs/design-notes/mode-2-car-design.md) for art direction. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
 
 ### Driving and contact
 
@@ -89,12 +91,15 @@ Feature: Mode 2 racing
     And each participating player can independently choose a Sports Car, Family Car, or Jeep by keyboard or pointer, with visible keyboard focus
     And each player's selected car is identifiable without relying on colour and exposed to assistive technology
     And the Garage lets players compare the cars' existing speed, drift, and grip characteristics
+    And each card shows a 3D preview of the model and factory paint that player would race if they chose it
+    And the model and paint are recognizable from the preview in each supported layout
     And the Garage shows each participating player's driving and drift bindings
     When a player changes their choice
     Then only that player's selection changes and no race starts
     And the separate Start race action shows visible focus when reached by keyboard
     When the player activates Start race by keyboard or pointer
     Then race setup uses each player's current choice
+    And each player's car on the starting grid matches their selected card's model and paint, even if both players chose the same model
 
     Examples:
       | mode         |
@@ -466,6 +471,23 @@ Feature: Mode 2 racing
     When a same-tick collision retry rejects its proposed heading change
     Then the car keeps its previous heading for that tick
     And its steering level is the result of exactly one advance toward the held input
+
+  Scenario Outline: Show the car's actual travel and steering at the wheels
+    Given a race is underway in <view>
+    When a car travels forward or backward along its heading
+    Then its road wheels roll in the direction of that travel and roll faster as that speed increases
+    When the car stops or slides purely sideways
+    Then its road wheels do not roll
+    When that car's steering builds toward lock, returns to centre, or crosses centre
+    Then its front wheels visibly follow that car's existing steering when the wheels are in view, even at a standstill
+    And the road wheels stay grounded and clear of the body on level ground through steering lock
+    And the wheel animation does not change driving response or collisions
+
+    Examples:
+      | view                      |
+      | Time Trial                |
+      | side-by-side split-screen |
+      | stacked split-screen      |
 
   Rule: Results let players replay, change cars, or return to the originating view
 

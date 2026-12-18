@@ -245,16 +245,21 @@
 }
 
 .mode2__garage-media {
-  display: grid;
-  place-items: center;
-  block-size: 54px;
-  background: linear-gradient(112deg, #151b2a, var(--rally-ink));
-  color: var(--rally-amber);
+  position: relative;
+  display: block;
+  flex: none;
+  min-inline-size: 0;
+  block-size: 68px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 45%, #33405a, #20283b 52%, #151a28);
 }
 
-.mode2__silhouette {
+.mode2__garage-preview {
+  position: absolute;
+  inset: 0;
+  display: block;
   block-size: 100%;
-  inline-size: min(100%, 140px);
+  inline-size: 100%;
 }
 
 .mode2__garage-description {
@@ -357,8 +362,7 @@
   }
 
   .mode2__garage-card-header strong { font-size: 1.1rem; }
-  .mode2__garage-media { grid-area: 1 / 2 / span 2; align-self: stretch; block-size: auto; }
-  .mode2__silhouette { block-size: 48px; }
+  .mode2__garage-media { grid-area: 1 / 2 / span 2; align-self: start; block-size: 58px; }
   .mode2__garage-stats { grid-column: 1 / -1; gap: 1px; }
   .mode2__garage-stat { line-height: 1.15; }
 }

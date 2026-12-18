@@ -84,6 +84,7 @@ function observeCheckpointPaint(onDraw?: () => void) {
   const point = new THREE.Vector3();
   const pixel = new Uint8Array(4);
   const spy = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene, camera) => {
+    if (!renderer.domElement.matches('.mode2__canvas')) return;
     drawnScene = scene;
     onDraw?.();
     renderer.getCurrentViewport(viewport);
@@ -156,7 +157,7 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     await p2Jeep.click();
     await expect.element(p1Jeep).toBeChecked();
     await expect.element(p2Jeep).toBeChecked();
-    expect(root.querySelector('canvas')).toBeNull();
+    expect(root.querySelector('.mode2__canvas')).toBeNull();
     const garageKey = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
     window.addEventListener('keydown', garageKey, { once: true });
     await sendThrottle('keyDown');
@@ -412,6 +413,7 @@ test('covers the framebuffer with both split-screen panes at DPR 1.4 after the s
   let bufferWidth = 0;
   let bufferHeight = 0;
   const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer) => {
+    if (!renderer.domElement.matches('.mode2__canvas')) return;
     if (panes.length === 2) return;
     // Observe the actual GL state after Three.js has restored the canvas render target.
     const gl = renderer.getContext();
@@ -458,6 +460,7 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
   let canvasSize: number[] = [];
   const viewport = new THREE.Vector4();
   const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene, camera) => {
+    if (!renderer.domElement.matches('.mode2__canvas')) return;
     renderer.getCurrentViewport(viewport);
     const pane = (stacked ? viewport.y === 0 : viewport.x > 0) ? 1 : 0;
     building = scene.getObjectByName('city-blocks')?.children.find((block) => block.position.z === 1);
@@ -532,7 +535,8 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
   }
 });
 
-test('finishes a Time Trial with the keyboard and restores the city best on remount', { timeout: 20_000 }, async () => {
+// This journey creates three race renderers and now also renders Garage previews between visits.
+test('finishes a Time Trial with the keyboard and restores the city best on remount', { timeout: 25_000 }, async () => {
   const soloCity = { ...city, id: 'receiver-solo-browser-fixture' };
   const bestKey = `paper-cars-4.time-trial-best:${soloCity.id}`;
   const libraryBefore = localStorage.getItem('paper-cars-4.saved-cities');
@@ -556,7 +560,7 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     await expect.element(jeep).toHaveFocus();
     await expect.element(page.elementLocator(card).getByText('✓ Selected')).toBeVisible();
     expect(getComputedStyle(card).outlineStyle).toBe('solid');
-    expect(root.querySelector('canvas')).toBeNull();
+    expect(root.querySelector('.mode2__canvas')).toBeNull();
     await userEvent.keyboard('{Tab}');
     const start = page.getByRole('button', { name: 'Start Stage', exact: true });
     await expect.element(start).toHaveFocus();
@@ -607,7 +611,7 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     await userEvent.keyboard('{Tab}{ArrowLeft}');
     await expect.element(page.getByRole('radio', { name: 'Family Car' })).toBeChecked();
     expect(root.firstElementChild).toHaveAttribute('data-mode2-state', 'garage');
-    expect(root.querySelector('canvas')).toBeNull();
+    expect(root.querySelector('.mode2__canvas')).toBeNull();
     await expect.element(results).not.toBeInTheDocument();
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
     const leave = page.getByRole('button', { name: 'Leave race', exact: true });
@@ -634,6 +638,31 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     mode.dispose();
     root.remove();
     localStorage.removeItem(bestKey);
+  }
+});
+
+test('renders all six Garage previews without covering the cards', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const mode = mountMode2(root, city, { onLeave: () => {} });
+  try {
+    const slots = [...root.querySelectorAll<HTMLElement>('.mode2__garage-media')];
+    expect(slots).toHaveLength(6);
+    await expect.poll(() => slots.map(media => media.dataset.previewState)).toEqual(Array(6).fill('ready'));
+    for (const media of slots) {
+      const canvas = media.querySelector('canvas')!;
+      const { width, height } = canvas;
+      expect(media.clientHeight).toBeGreaterThan(0);
+      expect(canvas.getBoundingClientRect().height).toBeCloseTo(media.getBoundingClientRect().height, 0);
+      expect(canvas.getBoundingClientRect().width).toBeCloseTo(media.getBoundingClientRect().width, 0);
+      expect(getComputedStyle(media).overflow).toBe('hidden');
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height);
+      expect(data[3]).toBe(0);
+      expect(data.some((value, i) => i % 4 === 3 && value === 255)).toBe(true);
+    }
+  } finally {
+    mode.dispose();
+    root.remove();
   }
 });
 
@@ -955,7 +984,8 @@ test('shows a sustained handbrake slide in the rendered Time Trial view, then re
   let consecutiveSlideFrames = 0;
   let showedSlide = false;
   let aligned = false;
-  const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((_renderer, _scene, camera) => {
+  const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, _scene, camera) => {
+    if (!renderer.domElement.matches('.mode2__canvas')) return;
     const car = mode.getRaceState().cars[0];
     camera.getWorldDirection(direction);
     const viewYaw = Math.atan2(direction.x, -direction.z);

@@ -9,6 +9,7 @@ import {
   type GraphicStyle,
 } from '../render/graphicStyle.js';
 import { CAR_PAINTS } from './carPaint.js';
+import { resetCarMotion, updateCarMotion } from './carMotion.js';
 import {
   createCarModel,
   drawWithNextCheckpointAccent,
@@ -38,6 +39,7 @@ import {
   type RaceState,
 } from './race.js';
 import { createGarage, type CarChoices } from './garage.js';
+import { mountGaragePreviews } from './garagePreview.js';
 import { CONTROLS, createRallyHud, element } from './rallyHud.js';
 import { createRaceResults } from './raceResults.js';
 import { createLocalBest, formatRaceTime, type BestStorage } from './timeTrial.js';
@@ -118,6 +120,11 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   view.append(header, garage.garage);
   root.replaceChildren(view);
   garage.heading.focus({ preventScroll: true });
+  let disposePreviews: (() => void) | undefined = mountGaragePreviews(garage.previews);
+  function releasePreviews(): void {
+    disposePreviews?.();
+    disposePreviews = undefined;
+  }
 
   let scene: THREE.Scene | undefined;
   const cars: THREE.Group[] = [];
@@ -272,7 +279,9 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     lastTime = time;
     if (elapsed > 0) {
       const cameraElapsed = Math.min(elapsed - race.prestartRemainingSeconds, MAX_FRAME_SECONDS);
+      const previousCars = race.cars;
       race = stepRace(course, race, players.map(readInput), elapsed);
+      for (const player of players) updateCarMotion(cars[player]!, previousCars[player]!, race.cars[player]!);
       if (cameraElapsed > 0) {
         const first = stepFollowCamera(cameraStates[0], race.cars[0], cameraElapsed);
         cameraStates = race.cars[1] && cameraStates[1]
@@ -319,6 +328,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     if (disposed) return;
     disposed = true;
     settleReady(false);
+    releasePreviews();
     releaseRendering();
     clearInput();
     window.removeEventListener('keydown', onKeyDown);
@@ -361,6 +371,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     // The existing street, renderer and car models already represent these exact choices.
     race = createRaceState(course, choices);
     cameraStates = initialCameras(race);
+    for (const car of cars) resetCarMotion(car);
     showRaceLeave();
     results?.overlay.remove();
     results = undefined;
@@ -386,12 +397,14 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     if (solo) garage.updateBest(bestText());
     // Reattach the same Garage (including caller-provided shell branding and selections).
     view.replaceChildren(header, garage.garage);
+    disposePreviews = mountGaragePreviews(garage.previews);
     garage.heading.focus({ preventScroll: true });
   }
 
   async function startRace(): Promise<void> {
     if (disposed || view.dataset.mode2State !== 'garage') return;
     choices = garage.choices();
+    releasePreviews();
     view.dataset.mode2State = 'loading';
     view.setAttribute('aria-label', `${course.city.name} · ${solo ? 'Time Trial' : 'Split-screen race'}`);
     showRaceLeave();
@@ -413,6 +426,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       for (const player of players) {
         const id = choices[player]!;
         const car = createCarModel(CAR_PAINTS[id][player].color, id);
+        resetCarMotion(car);
         const legacyInk = car.getObjectsByProperty('name', 'ink-creases');
         disposeObject3DResources(legacyInk);
         for (const line of legacyInk) line.removeFromParent();

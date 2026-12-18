@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { createCarModel } from './carModel.js';
+import { getCarRig } from './carRig.js';
+import { resetCarMotion, updateCarMotion } from './carMotion.js';
+import { CAR_IDS } from './cars.js';
+import type { RaceCar } from './race.js';
+
+const car: RaceCar = { x: 0, z: 0, heading: 0, steeringLevel: 0, corneringLoad: 0,
+  speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0, archetype: 'family' };
+
+describe('accepted wheel motion', () => {
+  it('rolls from signed longitudinal displacement, not lateral movement or intent', () => {
+    const model = createCarModel(0, 'family');
+    const wheels = getCarRig(model)!.wheels;
+    updateCarMotion(model, car, { ...car, z: -1 });
+    for (const wheel of wheels) expect(wheel.spin.rotation.x).toBeCloseTo(-1 / wheel.radius);
+    updateCarMotion(model, car, { ...car, z: 1 });
+    updateCarMotion(model, car, { ...car, x: 2, speed: 10 });
+    updateCarMotion(model, car, car);
+    for (const wheel of wheels) expect(wheel.spin.rotation.x).toBeCloseTo(0);
+  });
+  it('uses the short midpoint across heading wrap', () => {
+    const model = createCarModel(0, 'family');
+    updateCarMotion(model, { ...car, heading: Math.PI - 0.1 }, { ...car, heading: -Math.PI + 0.1, z: 1 });
+    const wheel = getCarRig(model)!.wheels[0]!;
+    expect(wheel.spin.rotation.x).toBeCloseTo(-1 / wheel.radius);
+  });
+  it.each(CAR_IDS)('steers only front wheels independently and resets %s', archetype => {
+    const model = createCarModel(0, archetype);
+    const other = createCarModel(0, archetype);
+    const wheels = getCarRig(model)!.wheels;
+    const lock = { sports: 9, family: 20, jeep: 11 }[archetype] * Math.PI / 180;
+    updateCarMotion(model, car, { ...car, archetype, steeringLevel: 1, z: -1 });
+    for (const wheel of wheels) {
+      if (wheel.steering) expect(wheel.steering.rotation.y).toBeCloseTo(-lock);
+      else expect(wheel.spin.parent).toBe(model);
+    }
+    expect(getCarRig(other)!.wheels.every(w => w.spin.rotation.x === 0 && (!w.steering || w.steering.rotation.y === 0))).toBe(true);
+    updateCarMotion(model, car, { ...car, archetype, steeringLevel: -0.5 });
+    for (const wheel of wheels) if (wheel.steering) expect(wheel.steering.rotation.y).toBeCloseTo(lock / 2);
+    resetCarMotion(model);
+    for (const wheel of wheels) {
+      expect(wheel.spin.rotation.x).toBe(0);
+      if (wheel.steering) expect(wheel.steering.rotation.y).toBe(0);
+    }
+  });
+});

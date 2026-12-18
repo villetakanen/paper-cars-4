@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "run_id": "5c4624b1-bb06-44a9-b47e-f291e7d9ab94",
+  "recorded_at": "2026-12-18T18:08:42Z",
+  "loop": "Paper Cars 4 GitHub #33: first-mate Spec-flow, Assemble implementation, and integrated verification",
+  "worked": [
+    "A focused Spec-flow checkpoint resolved the rule for purely sideways travel and approved the Garage-to-grid model and paint match without reopening vehicle art direction.",
+    "Recording six neutral model signatures before implementation let me check all approved factory variants for unchanged geometry and materials after rigging. Triangle samples established conservative visual steering limits for the three different arches.",
+    "Native-size Chromium screenshots exposed an actual preview overlap and an unintended sky behind the cards. I checked the corrected desktop, short, and narrow layouts, repeated race and Garage transitions, and observed real wheel transforms during keyboard steering and forward and reverse travel. Independent reviewers checked the spec, the rig, and the integrated change."
+  ],
+  "issues": [
+    {
+      "area": "harness",
+      "observation": "Assemble dispatches stopped at different stages, sometimes after leaving partial writes. A concurrent motion dispatch explicitly rejected a Garage file change as unauthorized.",
+      "effect": "I had to inspect the shared checkout after each stop, split implementation into narrower sequential dispatches, and obtain independent Pi review when the native review path did not complete.",
+      "interpretation": "The concurrent failure is consistent with the checkout snapshot guard seeing another writer. The other runner failures did not provide enough information to identify a single cause."
+    },
+    {
+      "area": "project",
+      "observation": "The first Garage render let an intrinsically sized canvas overlap the telemetry and showed a bright shared sky mesh in the dark preview slot.",
+      "effect": "The first functional handoff was not visually usable; a corrective pass made the slot own the dimensions and hid the sky in the preview scene.",
+      "interpretation": "A real-size screenshot and a test requiring nonempty rendered pixels guard different failure modes; checking that a canvas exists does not prove either layout or rendering works."
+    },
+    {
+      "area": "project",
+      "observation": "The browser journey that creates three Time Trial renderers and now revisits live Garage previews reached its 20-second test timeout at the final Leave action. After the test-only budget increased to 25 seconds, the focused rerun passed.",
+      "effect": "The first focused results were not a pass and required a separate rerun before handoff.",
+      "interpretation": "The observed failure was exhaustion of the whole test budget, not evidence that Leave was broken. I did not isolate the rendering cost attributable to each visit."
+    }
+  ]
+}
