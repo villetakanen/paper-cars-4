@@ -247,20 +247,27 @@ it('shares the dev-docs tray and follows its links in both directions', async ()
     const tray = page.frameLocator(page.elementLocator(iframe)).getByRole('navigation', { name: 'Dev docs' });
     const typography = tray.getByRole('link', { name: 'Typography', exact: true });
     const lookDev = tray.getByRole('link', { name: 'Look-Dev', exact: true });
-    async function expectTray(path: string, current: typeof typography, other: typeof typography) {
+    const chrome = tray.getByRole('link', { name: 'Chrome', exact: true });
+    async function expectTray(path: string, current: typeof typography) {
       await expect.poll(() => iframe.contentWindow?.location.pathname).toBe(path);
-      await expect.element(tray.getByRole('link')).toHaveLength(2);
+      await expect.element(tray.getByRole('link')).toHaveLength(3);
       await expect.element(current).toHaveAttribute('aria-current', 'page');
-      await expect.element(other).not.toHaveAttribute('aria-current');
+      for (const other of [typography, lookDev, chrome].filter(link => link !== current)) {
+        await expect.element(other).not.toHaveAttribute('aria-current');
+      }
     }
 
-    await expectTray('/typography.html', typography, lookDev);
+    await expectTray('/typography.html', typography);
     await expect.element(typography).toHaveStyle({ textDecorationLine: 'underline' });
     await expect.element(lookDev).toHaveStyle({ textDecorationLine: 'none' });
+    await chrome.click();
+    await expectTray('/chrome.html', chrome);
     await lookDev.click();
-    await expectTray('/lookdev.html', lookDev, typography);
+    await expectTray('/lookdev.html', lookDev);
+    await chrome.click();
+    await expectTray('/chrome.html', chrome);
     await typography.click();
-    await expectTray('/typography.html', typography, lookDev);
+    await expectTray('/typography.html', typography);
   } finally {
     iframe.remove();
     await session.send('Emulation.setEmulatedMedia', { features: [] });

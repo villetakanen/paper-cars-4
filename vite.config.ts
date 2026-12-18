@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   build: {
     rolldownOptions: {
-      input: ['index.html', 'lookdev.html', 'typography.html'].map((page) =>
+      input: ['index.html', 'lookdev.html', 'typography.html', 'chrome.html'].map((page) =>
         fileURLToPath(new URL(page, import.meta.url)),
       ),
     },

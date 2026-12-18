@@ -4,6 +4,7 @@ import './tray.css';
 const pages = [
   { label: 'Typography', href: 'typography.html' },
   { label: 'Look-Dev', href: 'lookdev.html' },
+  { label: 'Chrome', href: 'chrome.html' },
 ];
 
 const tray = document.querySelector<HTMLElement>('[data-dev-docs-tray]');

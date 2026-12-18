@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Rally Chrome · Paper Cars 4</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Kanit:ital,wght@0,700;0,800;1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/chrome/specimen.css" />
+  </head>
+  <body>
+    <aside data-dev-docs-tray></aside>
+    <main class="chrome-sheet">
+      <header class="masthead">
+        <p class="meta kicker">Paper Cars 4 / Design lab / Gate 0</p>
+        <h1>Rally Chrome</h1>
+        <p>Compare motorsport plates, Garage cards, and HUD legibility against one Northern Dusk street frame. Nothing here starts a race or sets a game default.</p>
+        <nav class="section-index" aria-label="Specimen sections">
+          <a href="#plates">01 Plate tests</a>
+          <a href="#garage">02 Garage</a>
+          <a href="#hud">03 Rally HUD</a>
+        </nav>
+      </header>
+
+      <section aria-labelledby="plates">
+        <p class="meta kicker">01 / A–B–C tests</p>
+        <h2 id="plates" tabindex="-1">Shape &amp; surface</h2>
+        <p class="section-note">Each row changes one variable over the same crop. Toggle the button to compare passive and solid fills. Use arrow keys within a category strip to switch its selection.</p>
+        <h3>Plate slant <span class="meta">/ Flat backing</span></h3>
+        <div class="comparison-grid" id="slant-samples"></div>
+        <h3>Backing treatment <span class="meta">/ 8° plates</span></h3>
+        <div class="comparison-grid" id="backing-samples"></div>
+      </section>
+
+      <section aria-labelledby="garage">
+        <p class="meta kicker">02 / Control study</p>
+        <h2 id="garage" tabindex="-1">Garage</h2>
+        <p class="section-note">Select a homologation card to try the focus and selected states. Silhouettes and handling bars are illustrative, not live car previews or tuning data.</p>
+        <div class="street garage-scene">
+          <fieldset class="garage-options">
+            <legend class="plate meta"><span>Choose a demo car</span></legend>
+            <div class="garage-grid" id="car-samples"></div>
+          </fieldset>
+          <div class="garage-action">
+            <button type="button" class="plate stage-action" id="stage-sample"><span>Start stage <small>Demo</small></span></button>
+            <p class="meta" role="status" id="stage-status"></p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="hud">
+        <p class="meta kicker">03 / Telemetry study</p>
+        <h2 id="hud" tabindex="-1">Rally HUD</h2>
+        <p class="section-note">Frozen overlays with sample checkpoint counts and bearings. The solid contrast scrim keeps foreground text and numbers in normal blending.</p>
+        <h3>Solo <span class="meta">/ Time Trial</span></h3>
+        <div id="solo-sample"></div>
+        <h3>Split-screen <span class="meta">/ Two players</span></h3>
+        <div class="split-grid" id="split-samples"></div>
+      </section>
+
+      <footer>
+        <p class="meta">Capture / Look-Dev 09 · Low Chase Reference</p>
+        <p>Current in-engine Northern Dusk frame from <a href="lookdev.html">Look-Dev</a>, captured with its default draft preset at <code>bbebbf3</code>. All studies reuse that canvas frame.</p>
+      </footer>
+    </main>
+    <script type="module" src="/src/chrome/specimen.ts"></script>
+  </body>
+</html>

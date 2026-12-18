@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { ROAD_SURFACE_Y, type CityDefinition } from '../city/index.js';
@@ -30,8 +31,23 @@ function keyboard(type: 'keydown' | 'keyup', ...codes: string[]): Promise<void> 
 }
 
 async function startRace(mode: Mode2Handle): Promise<void> {
-  await page.getByRole('button', { name: 'Start race' }).click();
+  await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
   expect(await mode.ready).toBe(true);
+}
+
+function expectFullViewport(root: HTMLElement): void {
+  expect(root.querySelector('.mode2__header')).toBeNull();
+  const canvas = root.querySelector('canvas')!;
+  expect(canvas.getBoundingClientRect()).toMatchObject({ x: 0, y: 0, width: innerWidth, height: innerHeight });
+}
+
+async function leaveByKeyboard(key: 'Space' | 'Enter'): Promise<void> {
+  const leave = page.getByRole('button', { name: 'Leave race', exact: true });
+  await expect.element(leave).toHaveLength(1);
+  await userEvent.keyboard('{Tab}');
+  await expect.element(leave).toHaveFocus();
+  expect(getComputedStyle(leave.element()).outlineStyle).toBe('solid');
+  await userEvent.keyboard(`[${key}]`);
 }
 
 // Read the real framebuffer during each draw, before Chromium discards it. Project onto
@@ -91,16 +107,35 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
   const paint = observeCheckpointPaint();
   try {
     await expect.element(page.getByRole('heading', { name: city.name })).toBeVisible();
-    const p1 = page.getByRole('group', { name: 'Player 1', exact: true });
-    const p2 = page.getByRole('group', { name: 'Player 2', exact: true });
+    const p1 = page.getByRole('radiogroup', { name: 'Player 1', exact: true });
+    const p2 = page.getByRole('radiogroup', { name: 'Player 2', exact: true });
+    const p1Jeep = p1.getByRole('radio', { name: 'Jeep', exact: true });
+    const p2Jeep = p2.getByRole('radio', { name: 'Jeep', exact: true });
     await expect.element(p1.getByRole('radio')).toHaveLength(3);
     await expect.element(p2.getByRole('radio')).toHaveLength(3);
-    await p1.getByRole('radio', { name: 'Jeep' }).click();
-    await p2.getByRole('radio', { name: 'Jeep' }).click();
-    await expect.element(p1.getByRole('radio', { name: 'Jeep' })).toBeChecked();
-    await expect.element(p2.getByRole('radio', { name: 'Jeep' })).toBeChecked();
+    await expect.element(p1).toHaveAccessibleDescription('WASD · Left Shift or Space to drift');
+    await expect.element(p2).toHaveAccessibleDescription('Arrow keys · Right Shift or Enter to drift');
+    await expect.element(p1Jeep).toHaveAccessibleDescription(/speed\s*1\/3.*drift\s*1\/3.*grip\s*3\/3/i);
+    await userEvent.keyboard('{Tab}{ArrowLeft}');
+    await expect.element(p1Jeep).toHaveFocus();
+    await expect.element(p1Jeep).toBeChecked();
+    await expect.element(p2.getByRole('radio', { name: 'Family Car' })).toBeChecked();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(p2.getByRole('radio', { name: 'Family Car' })).toHaveFocus();
+    await p2Jeep.click();
+    await expect.element(p1Jeep).toBeChecked();
+    await expect.element(p2Jeep).toBeChecked();
     expect(root.querySelector('canvas')).toBeNull();
     await startRace(mode);
+    expectFullViewport(root);
+    const p1View = page.getByRole('region', { name: 'Player 1 view' });
+    const p2View = page.getByRole('region', { name: 'Player 2 view' });
+    await expect.element(p1View.getByText('P1', { exact: true })).toBeVisible();
+    await expect.element(p2View.getByText('P2', { exact: true })).toBeVisible();
+    await expect.element(p1View.getByText('0 / 2', { exact: true })).toBeVisible();
+    await expect.element(p2View.getByText('0 / 2', { exact: true })).toBeVisible();
+    expect(root.querySelector('.mode2__clock')).toBeNull();
+    expect(root.querySelector('.mode2__best')).toBeNull();
     await expect.element(page.getByRole('region', { name: 'Player 1 view' })).toBeVisible();
     await expect.element(page.getByRole('region', { name: 'Player 2 view' })).toBeVisible();
     expect(mode.getRaceState().cars.map((car) => [car?.archetype, Math.round(car?.x ?? 0), car?.z]))
@@ -118,19 +153,22 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     expect(Math.abs(readArrowRadians(root, 1))).toBeGreaterThan(2.9);
     expect(Math.abs(readArrowRadians(root, 2))).toBeLessThan(0.15);
 
-    await keyboard('keydown', 'ArrowUp');
+    await expect.element(p1View.getByText('2 / 2', { exact: true })).toBeVisible();
+    await expect.element(p2View.getByText('0 / 2', { exact: true })).toBeVisible();
+    // Enter is a driving key with the field focused, not activation of the corner exit.
+    await keyboard('keydown', 'ArrowUp', 'Enter');
     await expect.poll(() => mode.getRaceState().cars.map((car) => car?.checkpointsCleared), { timeout: 5000 })
       .toEqual([2, 2]);
-    await keyboard('keyup', 'KeyW', 'ArrowUp');
+    await keyboard('keyup', 'KeyW', 'ArrowUp', 'Enter');
     await keyboard('keydown', 'KeyS');
     await expect.element(page.getByRole('status'), { timeout: 5000 }).toHaveTextContent('Player 1 wins');
     expect(mode.getRaceState().winner).toBe(0);
 
-    await page.getByRole('button', { name: 'Leave race' }).click();
+    await leaveByKeyboard('Space');
     expect(left).toBe(true);
     expect(root.children).toHaveLength(0);
   } finally {
-    await keyboard('keyup', 'KeyW', 'ArrowUp', 'KeyS');
+    await keyboard('keyup', 'KeyW', 'ArrowUp', 'Enter', 'KeyS');
     paint.restore();
     mode.dispose();
     root.remove();
@@ -164,6 +202,7 @@ test('shows the next checkpoint through the building directly ahead of the north
   const paint = observeCheckpointPaint();
   try {
     await startRace(mode);
+    expectFullViewport(root);
     expect(paint.limeCenters).toEqual([[true]]);
   } finally {
     paint.restore();
@@ -181,6 +220,7 @@ test('shows an occluded next checkpoint only in the stacked pane that needs it',
   const paint = observeCheckpointPaint();
   try {
     await startRace(mode);
+    expectFullViewport(root);
     expect(root.querySelector('.mode2__field--stacked')).not.toBeNull();
     expect(paint.panes.map((pane) => pane[1])).toEqual(['hidden', 'hidden']);
     expect(paint.limeCenters).toEqual([[null, false], [null, false]]);
@@ -201,6 +241,56 @@ test('shows an occluded next checkpoint only in the stacked pane that needs it',
   } finally {
     await keyboard('keyup', 'KeyS', 'KeyW');
     paint.restore();
+    mode.dispose();
+    root.remove();
+    await page.viewport(1280, 800);
+  }
+});
+
+test('keeps both keyboard guides readable in short split panes across the responsive breakpoint', async () => {
+  await page.viewport(390, 200);
+  const root = document.createElement('div');
+  document.body.append(root);
+  const mode = mountMode2(root, city, { onLeave: () => {} });
+  try {
+    await startRace(mode);
+    await document.fonts.ready;
+    const field = root.querySelector('.mode2__field')!;
+    const panels = [...root.querySelectorAll('.mode2__panel')];
+    const leave = root.querySelector('.mode2__race-leave')!;
+    const keys = [['W', 'A', 'S', 'D', 'L Shift', 'Space'], ['↑', '←', '↓', '→', 'R Shift', 'Enter']];
+    expect(panels).toHaveLength(2);
+    for (const width of [390, 720, 719, 390]) {
+      await page.viewport(width, 200);
+      const stacked = width < 720;
+      await expect.poll(() => field.classList.contains('mode2__field--stacked')).toBe(stacked);
+      expectFullViewport(root);
+      expect(root.firstElementChild).toHaveAttribute('data-mode2-state', 'playing');
+      for (const [index, panel] of panels.entries()) {
+        const pane = panel.getBoundingClientRect();
+        expect(pane).toMatchObject(stacked
+          ? { x: 0, y: index * 100, width, height: 100 }
+          : { x: index * 360, y: 0, width: 360, height: 200 });
+        const guide = panel.querySelector('.mode2__controls')!;
+        const caps = [...guide.querySelectorAll('kbd')];
+        expect(caps.map((cap) => cap.textContent)).toEqual(keys[index]);
+        const hudTop = panel.querySelector('.mode2__hud-top')!.getBoundingClientRect();
+        const exit = leave.getBoundingClientRect();
+        for (const item of [guide, ...guide.querySelectorAll('.mode2__key-group'), ...caps]) {
+          const label = `${width}×200 / P${index + 1} / ${item.textContent}`;
+          expect(item.checkVisibility({ opacityProperty: true, visibilityProperty: true }), label).toBe(true);
+          const bounds = item.getBoundingClientRect();
+          expect(bounds.width, label).toBeGreaterThan(0);
+          expect(bounds.height, label).toBeGreaterThan(0);
+          expect(bounds.left, label).toBeGreaterThanOrEqual(pane.left);
+          expect(bounds.right, label).toBeLessThanOrEqual(pane.right);
+          expect(bounds.top, label).toBeGreaterThanOrEqual(hudTop.bottom);
+          expect(bounds.bottom, label).toBeLessThanOrEqual(pane.bottom);
+          expect(bounds.right <= exit.left || bounds.bottom <= exit.top || bounds.top >= exit.bottom, label).toBe(true);
+        }
+      }
+    }
+  } finally {
     mode.dispose();
     root.remove();
     await page.viewport(1280, 800);
@@ -348,14 +438,26 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
   const paint = observeCheckpointPaint();
   try {
     await expect.element(page.getByText('Local best: —')).toBeVisible();
-    await expect.element(page.getByRole('group', { name: 'Player 2', exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByRole('radiogroup', { name: 'Player 2', exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByRole('heading', { name: 'Choose your car' })).toHaveFocus();
+    const jeep = page.getByRole('radio', { name: 'Jeep' });
+    const card = jeep.element().nextElementSibling!;
+    await expect.element(page.elementLocator(card).getByText('✓ Selected')).not.toBeVisible();
     // Native radio keyboard navigation must not accidentally start the race.
     await userEvent.keyboard('{Tab}{ArrowRight}');
-    await expect.element(page.getByRole('radio', { name: 'Jeep' })).toBeChecked();
+    await expect.element(jeep).toBeChecked();
+    await expect.element(jeep).toHaveFocus();
+    await expect.element(page.elementLocator(card).getByText('✓ Selected')).toBeVisible();
+    expect(getComputedStyle(card).outlineStyle).toBe('solid');
     expect(root.querySelector('canvas')).toBeNull();
-    await userEvent.keyboard('{Tab}{Enter}');
+    await userEvent.keyboard('{Tab}');
+    const start = page.getByRole('button', { name: 'Start Stage', exact: true });
+    await expect.element(start).toHaveFocus();
+    expect(getComputedStyle(start.element()).outlineStyle).toBe('solid');
+    await userEvent.keyboard('{Enter}');
     expect(await mode.ready).toBe(true);
     expect(root.querySelector('.mode2__field--solo')).not.toBeNull();
+    await expect.element(page.elementLocator(root.querySelector('.mode2__best')!)).toHaveTextContent('Local Best: —');
     expect(mode.getRaceState().cars.map((car) => car?.archetype)).toEqual(['jeep']);
     expect(mode.getCameraStates()).toHaveLength(1);
     expect(mode.getCameraPoses()).toHaveLength(1);
@@ -379,15 +481,17 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     await keyboard('keyup', 'KeyS');
     const final = mode.getRaceState().finishSeconds!;
     await expect.element(page.getByRole('status')).toHaveTextContent(`Time Trial complete · ${formatRaceTime(final)} · New local best`);
-    await expect.element(page.getByText(`Final time: ${formatRaceTime(final)}`)).toBeVisible();
+    const clock = page.elementLocator(root.querySelector('.mode2__clock')!);
+    await expect.element(clock).toHaveTextContent(`Final time: ${formatRaceTime(final)}`);
+    await expect.element(page.elementLocator(root.querySelector('.mode2__best')!)).toHaveTextContent(`Local Best: ${formatRaceTime(final)}`);
     expect(JSON.parse(localStorage.getItem(bestKey)!)).toBe(final);
-    mode.dispose();
+    await leaveByKeyboard('Enter');
 
     mode = mountMode2(root, { ...soloCity, name: 'Same saved city, edited' }, options);
     await expect.element(page.getByText(`Local best: ${formatRaceTime(final)}`)).toBeVisible();
     await startRace(mode);
     expect(paint.panes[0]?.[0]).toBe('active');
-    await expect.element(page.getByText(`Local best: ${formatRaceTime(final)}`)).toBeVisible();
+    await expect.element(page.elementLocator(root.querySelector('.mode2__best')!)).toHaveTextContent(`Local Best: ${formatRaceTime(final)}`);
     await page.getByRole('button', { name: 'Leave race' }).click();
     expect(JSON.parse(localStorage.getItem(bestKey)!)).toBe(final);
     expect(localStorage.getItem('paper-cars-4.saved-cities')).toBe(libraryBefore);
@@ -408,7 +512,12 @@ test('leaving or disposing the garage settles readiness without loading a race',
   const mode = mountMode2(root, city, options);
   let remount: Mode2Handle | undefined;
   try {
-    await page.getByRole('button', { name: 'Leave race' }).click();
+    // From the Garage heading, Shift+Tab goes to the only exit above the car choices.
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    const leave = page.getByRole('button', { name: 'Leave race', exact: true });
+    await expect.element(leave).toHaveFocus();
+    expect(getComputedStyle(leave.element()).outlineStyle).toBe('solid');
+    await userEvent.keyboard('[Space]');
     expect(await mode.ready).toBe(false);
     expect(leaves).toBe(1);
     expect(root.children).toHaveLength(0);
@@ -439,15 +548,82 @@ test('disposal during asset loading cancels readiness and an asset error remains
     expect(root.children).toHaveLength(0);
 
     mode = mountMode2(root, city, options);
-    await page.getByRole('button', { name: 'Start race' }).click();
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
     expect(await mode.ready).toBe(false);
-    await expect.element(page.getByText(/^Could not load road piece/)).toBeVisible();
-    await page.getByRole('button', { name: 'Leave race' }).click();
+    await expect.element(page.getByRole('alert')).toMatchTextContent(/^Could not load road piece/);
+    expectFullViewport(root);
+    await leaveByKeyboard('Enter');
     expect(leaves).toBe(1);
     expect(root.children).toHaveLength(0);
   } finally {
     mode.dispose();
     root.remove();
+  }
+});
+
+test('can leave by keyboard while race setup is waiting for its road assets', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  let rejectLoad!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { rejectLoad = reject; });
+  const load = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockReturnValue(pending);
+  const left = vi.fn();
+  // Use a distinct model so a cached load from another run cannot bypass this gate.
+  const mode = mountMode2(root, city, { assetBaseUrl: '/loading-race-fixture/', onLeave: left });
+  try {
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    expect(load).toHaveBeenCalled();
+    await expect.element(page.getByRole('status')).toHaveTextContent('Setting up the tabletop…');
+    expectFullViewport(root);
+    await leaveByKeyboard('Space');
+    expect(await mode.ready).toBe(false);
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(root.children).toHaveLength(0);
+  } finally {
+    rejectLoad(new Error('Cancelled test asset load'));
+    load.mockRestore();
+    mode.dispose();
+    root.remove();
+  }
+});
+
+test('shows exact cleared and total counts with bounded pips on a long route through the return cue', { timeout: 25_000 }, async () => {
+  await page.viewport(1024, 600);
+  const root = document.createElement('div');
+  document.body.append(root);
+  const route = Array.from({ length: 20 }, (_, i) => ({ x: 8, z: -i - 1 })).filter(({ z }) => ![-1, -6, -12].includes(z));
+  const left = vi.fn();
+  const mode = mountMode2(root, {
+    ...city,
+    blocks: [{ x: 8, z: 0 }, { x: 8, z: 1 }, ...route].map((cell) => ({ ...cell, pieceId: 'pavement-road', rotation: 0 })),
+    markers: { ...city.markers, routeCheckpoints: route },
+  }, { mode: 'time-trial', onLeave: left });
+  const lit = () => root.querySelectorAll('.mode2__pip--lit').length;
+  try {
+    await startRace(mode);
+    expectFullViewport(root);
+    const count = page.elementLocator(root.querySelector('.mode2__count')!);
+    await expect.element(count).toHaveTextContent('0 / 17');
+    expect(root.querySelectorAll('.mode2__pip')).toHaveLength(12);
+    expect(lit()).toBe(0);
+    await keyboard('keydown', 'KeyW');
+    await expect.poll(() => mode.getRaceState().cars[0].checkpointsCleared, { timeout: 8000 }).toBeGreaterThanOrEqual(5);
+    const cleared = mode.getRaceState().cars[0].checkpointsCleared;
+    expect(cleared).toBeLessThan(17);
+    expect(count.element().textContent).toBe(`${cleared} / 17`);
+    expect(lit()).toBe(Math.floor(cleared * 12 / 17));
+    await expect.element(page.getByText('Next: Start / Finish'), { timeout: 15000 }).toBeVisible();
+    await keyboard('keyup', 'KeyW');
+    await expect.element(count).toHaveTextContent('17 / 17');
+    expect(lit()).toBe(12);
+    expect(Math.abs(readArrowRadians(root, 1))).toBeGreaterThan(2.9);
+    await leaveByKeyboard('Enter');
+    expect(left).toHaveBeenCalledTimes(1);
+  } finally {
+    await keyboard('keyup', 'KeyW');
+    mode.dispose();
+    root.remove();
+    await page.viewport(1280, 800);
   }
 });
 

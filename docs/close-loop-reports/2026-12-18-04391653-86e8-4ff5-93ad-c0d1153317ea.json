@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "run_id": "04391653-86e8-4ff5-93ad-c0d1153317ea",
+  "recorded_at": "2026-12-18T12:03:22Z",
+  "loop": "First-mate delivery of #31: Chrome specimen, live Rally HUD and Garage, and design/spec separation",
+  "worked": [
+    "The standalone specimen let the user choose the live treatment before production changes. The accepted 11 degree and decorative hard-light decision moved to a feature design note, leaving the live spec focused on observable behavior.",
+    "Bounded Garage and HUD assignments, followed by independent review, surfaced a short stacked-viewport clipping defect. The follow-up added a regression and fixed it; I observed all 16 Mode 2 Chromium tests passing and inspected the compact HUD and focused Garage captures."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "The first production spec proposal treated fonts, geometry and blending choices as living spec requirements. The user questioned that boundary.",
+      "effect": "The proposed amendment was reworked and re-reviewed before implementation, adding a review round.",
+      "interpretation": "I had conflated a screen-specific visual decision with a durable player-facing guarantee."
+    },
+    {
+      "area": "project",
+      "observation": "My broader race-entry run hit a City Builder flow timeout and did not finish within the command budget. Workers reported the same flow timing out in earlier runs, then passing in isolation and in a later race-entry run.",
+      "effect": "I could verify the focused Mode 2 suite but could not report the combined browser check as green.",
+      "interpretation": "The worker\u2019s isolated pass was close to the test timeout, suggesting little timing margin. The underlying cause was not established."
+    }
+  ]
+}

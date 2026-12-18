@@ -146,7 +146,7 @@ function menuButton(name: '1 Player' | '2 Player' | 'City Builder') {
   return page.getByRole('button', { name, exact: true });
 }
 
-const startButton = () => page.getByRole('button', { name: 'Start race', exact: true });
+const startButton = () => page.getByRole('button', { name: 'Start Stage', exact: true });
 const leaveButton = () => page.getByRole('button', { name: 'Leave race', exact: true });
 
 async function startFromGarage(): Promise<void> {
@@ -192,10 +192,15 @@ test('stacks exact 1 Player, 2 Player, and City Builder actions on a clean profi
   expect(app.getView()).toBe('race');
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
 
-  expectDarkTranslucentSurface(root.querySelector('.mode2__header')!, 'mode2 header');
-  expectDarkTranslucentSurface(root.querySelector('.mode2__hud')!, 'mode2 player HUD');
+  expect(root.querySelector('.mode2__header')).toBeNull();
+  expect(root.querySelector('.mode2__canvas')!.getBoundingClientRect()).toMatchObject({
+    x: 0, y: 0, width: window.innerWidth, height: window.innerHeight,
+  });
 
-  await page.getByRole('button', { name: 'Leave race' }).click();
+  await userEvent.keyboard('{Tab}');
+  await expect.element(leaveButton()).toHaveFocus();
+  expect(getComputedStyle(leaveButton().element()).outlineStyle).toBe('solid');
+  await userEvent.keyboard('{Enter>4/}');
   expect(app.getView()).toBe('entry');
   expect(document.activeElement).toBe(page.getByRole('button', { name: '2 Player', exact: true }).element());
 
@@ -673,7 +678,7 @@ test('races the reopened custom layout in its authored checkpoint order and retu
   await expect.element(startButton()).toBeVisible();
   loads.mockClear(); // Exclude the Builder's in-flight palette previews.
   await startFromGarage();
-  await expect.element(page.getByRole('heading', { name: 'Canal Course' })).toBeVisible();
+  await expect.element(page.getByRole('main', { name: 'Canal Course · Split-screen race' })).toBeVisible();
   expect(loads.mock.calls.map(([url]) => url)).toEqual([expect.stringMatching(/\/grass-road\.glb$/)]);
   const p1 = page.getByRole('region', { name: 'Player 1 view' });
   const p2 = page.getByRole('region', { name: 'Player 2 view' });
@@ -683,8 +688,9 @@ test('races the reopened custom layout in its authored checkpoint order and retu
   await expect.element(p2.getByText('Next: checkpoint 1 of 2', { exact: true })).toBeVisible();
   await userEvent.keyboard('{/w}{s>}');
   await expect.element(page.getByRole('status'), { timeout: 5000 }).toHaveTextContent('Player 1 wins');
-  await userEvent.keyboard('{/s}');
-  await leaveButton().click();
+  await userEvent.keyboard('{/s}{Tab}');
+  await expect.element(leaveButton()).toHaveFocus();
+  await userEvent.keyboard('[Space]');
   await expect.element(race).toHaveFocus();
   await expect.element(page.getByTestId('city-name')).toHaveTextContent('Canal Course');
   await app.getStage()!.waitForReady();

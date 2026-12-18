@@ -37,6 +37,7 @@ import {
   type RaceState,
 } from './race.js';
 import { createGarage, type CarChoices } from './garage.js';
+import { CONTROLS, createRallyHud, element } from './rallyHud.js';
 import { createLocalBest, formatRaceTime, type BestStorage } from './timeTrial.js';
 import './mode2.css';
 
@@ -57,11 +58,6 @@ export interface Mode2Handle {
   dispose(): void;
 }
 
-const CONTROLS = [
-  { keys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], brakeKeys: ['ShiftLeft', 'Space'], hint: 'WASD · Left Shift or Space to drift' },
-  { keys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], brakeKeys: ['ShiftRight', 'Enter'], hint: 'Arrow keys · Right Shift or Enter to drift' },
-] as const;
-
 function guardRepeatedActivation(event: KeyboardEvent): void {
   if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 }
@@ -69,13 +65,6 @@ function guardRepeatedActivation(event: KeyboardEvent): void {
 function initialCameras(race: RaceState): PlayerViews<FollowCameraState> {
   const first = createFollowCameraState(race.cars[0]);
   return race.cars[1] ? [first, createFollowCameraState(race.cars[1])] : [first];
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
 }
 
 export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mode2Options): Mode2Handle {
@@ -100,7 +89,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     element('p', 'mode2__eyebrow', `Paper Cars · ${solo ? 'Time Trial' : 'Split-screen race'}`),
     element('h1', 'mode2__city', course.city.name),
   );
-  const leave = element('button', 'mode2__leave', 'Leave race');
+  const leave = element('button', 'mode2__leave mode2__garage-plate', 'Leave race');
   leave.type = 'button';
   header.append(title, leave);
 
@@ -111,30 +100,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const canvas = element('canvas', 'mode2__canvas');
   canvas.setAttribute('aria-label', solo ? 'Follow view of the tabletop race' : 'Two split-screen views of the tabletop race');
   const panels = element('div', 'mode2__panels');
-  const clock = element('p', 'mode2__clock', 'Time: 0:00.00');
-  const record = element('p', 'mode2__best', bestText());
-  const progress = players.map((player) => {
-    const panel = element('section', 'mode2__panel');
-    panel.dataset.player = String(player + 1);
-    panel.setAttribute('aria-label', `Player ${player + 1} view`);
-    const hud = element('div', 'mode2__hud');
-    const objective = element('div', 'mode2__objective');
-    const nextLabel = element('p', 'mode2__next', 'Next: checkpoint 1');
-    const arrow = element('span', 'mode2__direction');
-    arrow.setAttribute('aria-hidden', 'true');
-    if (!solo) objective.append(element('h2', 'mode2__player', `P${player + 1}`));
-    objective.append(arrow, nextLabel);
-    hud.append(objective);
-    if (solo) {
-      const times = element('div', 'mode2__times');
-      times.append(clock, record);
-      hud.append(times);
-    }
-    hud.append(element('p', 'mode2__controls', CONTROLS[player].hint));
-    panel.append(hud);
-    panels.append(panel);
-    return { nextLabel, arrow };
-  });
+  const huds = players.map((player) => createRallyHud(player, course.checkpoints.length, best?.seconds));
+  panels.append(...huds.map(({ panel }) => panel));
   const message = element('p', 'mode2__message', 'Setting up the tabletop…');
   message.setAttribute('role', 'status');
   field.append(canvas, panels, message);
@@ -235,25 +202,17 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       drawWithRaceBuildingCutaways(buildings, camera, cars[player]!, () => {
         drawWithNextCheckpointAccent(drawScenery, car.checkpointsCleared, () => drawRenderer.render(scene, camera));
       });
-      const next = car.checkpointsCleared + 1;
-      const nextText = solo && race.finishSeconds !== null ? `Checkpoints: ${course.checkpoints.length} / ${course.checkpoints.length}`
-        : next <= course.checkpoints.length ? `Next: checkpoint ${next} of ${course.checkpoints.length}` : 'Next: Start / Finish';
-      const { nextLabel, arrow } = progress[player]!;
-      if (nextLabel.textContent !== nextText) nextLabel.textContent = nextText;
+      const hud = huds[player]!;
+      hud.updateProgress(car.checkpointsCleared);
       // Use a horizontal bearing, independent of pitch, projection, and scene occlusion.
-      if (!arrow.hidden) {
+      if (view.dataset.mode2State !== 'finished') {
         const target = course.checkpoints[car.checkpointsCleared] ?? course.start;
         const dx = target.x * course.city.cellSize - car.x;
         const dz = target.z * course.city.cellSize - car.z;
-        const turn = shortestAngleDelta(cameraState.yaw, Math.atan2(dx, -dz));
-        arrow.style.transform = `rotate(${turn}rad)`;
+        hud.aim(shortestAngleDelta(cameraState.yaw, Math.atan2(dx, -dz)));
       }
     }
-    if (solo) {
-      const timeText = race.finishSeconds === null ? `Time: ${formatRaceTime(race.elapsedSeconds)}`
-        : `Final time: ${formatRaceTime(race.finishSeconds)}`;
-      if (clock.textContent !== timeText) clock.textContent = timeText;
-    }
+    if (solo) huds[0]!.updateTime(race.finishSeconds ?? race.elapsedSeconds);
   }
 
   function tick(): void {
@@ -274,12 +233,11 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       view.dataset.mode2State = 'finished';
       if (solo && race.finishSeconds !== null) {
         const newRecord = best?.complete(race.finishSeconds);
-        record.textContent = bestText();
         message.textContent = `Time Trial complete · ${formatRaceTime(race.finishSeconds)}${newRecord ? ' · New local best' : ''}`;
       } else if (race.winner !== null) {
         message.textContent = `Player ${race.winner + 1} wins`;
       }
-      for (const { arrow } of progress) arrow.hidden = true;
+      for (const hud of huds) hud.finish(best?.seconds);
       clearInput();
     }
     render();
@@ -326,7 +284,11 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     if (disposed) return;
     const choices = garage.choices();
     view.dataset.mode2State = 'loading';
-    garage.garage.replaceWith(field);
+    view.setAttribute('aria-label', `${course.city.name} · ${solo ? 'Time Trial' : 'Split-screen race'}`);
+    leave.classList.remove('mode2__garage-plate');
+    leave.classList.add('mode2__race-leave', 'mode2__rally-plate');
+    field.append(leave);
+    view.replaceChildren(field);
     field.focus({ preventScroll: true });
     try {
       race = createRaceState(course, choices);

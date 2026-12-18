@@ -1692,12 +1692,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           }
         },
       });
-      // Mode 2 owns the garage markup; apply the shared shell styling at the handoff.
-      const garage = appEl.querySelector('.mode2__garage');
-      garage?.classList.add('shell-screen', 'shell-panel');
-      garage?.querySelector('.mode2__garage-intro')?.prepend(createShellLogo('p'));
-      garage?.querySelector('h2')?.classList.add('shell-heading');
-      garage?.querySelector('.mode2__start')?.classList.add('shell-action', 'shell-action--primary');
+      // Keep the shared shell logo; the Garage owns its Chrome styling.
+      appEl.querySelector('.mode2__garage-intro')?.prepend(createShellLogo('p'));
       appEl.querySelector('.mode2__leave')?.classList.add('shell-action');
       if (origin === 'city-builder') teardownBuilder();
       else stopEntryBackdrop();

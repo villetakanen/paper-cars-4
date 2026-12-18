@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T06:45:02Z"
+  at: "2026-12-18T11:22:20Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-18T06:51:51Z"
+    at: "2026-12-18T11:24:04Z"
 ---
 
 # Mode 2 racing
@@ -16,6 +16,8 @@ verified:
 Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
 
 A low chase view brings drivers closer to the street. Following forward travel rather than locking to the car’s nose lets drivers read the street ahead and see the body rotate in a slide. Dense corners can hide the car or the next target, so the view keeps the car readable while giving each player enough direction to find their own way through the city.
+
+A standalone Chrome specimen lets reviewers compare Garage controls and Rally HUD legibility over a dusk street capture without starting a race or altering the player-facing screens. [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system) guides the specimens.
 
 ## Blueprint
 
@@ -72,6 +74,7 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 - The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, placed pieces with coordinates and rotations, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
 - The receiver uses the existing [grid and marker prerequisites](../city-builder/race-markers/spec.md), without adding a connectivity requirement. An unready snapshot does not start a race.
 - Driving and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
+- `/chrome.html` is a standalone dev-docs entry registered in [Vite's multi-page build](../../vite.config.ts). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
 
 ## Scenarios
 
@@ -83,7 +86,15 @@ Feature: Mode 2 racing
     When car selection opens
     Then it uses the shared shell style defined in City Builder
     And the heading, player choices, and Start race action have a clear visual hierarchy
-    And each participating player can independently choose a Sports Car, Family Car, or Jeep
+    And each participating player can independently choose a Sports Car, Family Car, or Jeep by keyboard or pointer, with visible keyboard focus
+    And each player's selected car is identifiable without relying on colour and exposed to assistive technology
+    And the Garage lets players compare the cars' existing speed, drift, and grip characteristics
+    And the Garage shows each participating player's driving and drift bindings
+    When a player changes their choice
+    Then only that player's selection changes and no race starts
+    And the separate Start race action shows visible focus when reached by keyboard
+    When the player activates Start race by keyboard or pointer
+    Then race setup uses each player's current choice
 
     Examples:
       | mode         |
@@ -97,7 +108,7 @@ Feature: Mode 2 racing
     When the player starts the race
     Then one full-screen follow view shows the Jeep at the supplied Start / Finish
     And the chase camera starts low and close behind the Jeep, aligned with its starting heading
-    And the minimal dark translucent HUD shows elapsed run time and progress through the supplied checkpoint sequence without obscuring the road ahead
+    And the HUD shows elapsed run time and any local best for the supplied city
 
   Scenario: Run the supplied city instead of a default course
     Given a race-ready city snapshot whose streets and marker locations differ from the starter
@@ -373,12 +384,36 @@ Feature: Mode 2 racing
     When the buildings no longer obstruct the car from that camera
     Then those buildings return to their ordinary appearance in that view
 
-  Scenario: Present a minimal chase HUD without altering race rules
-    Given a race-ready city snapshot is loaded into split-screen Mode 2
-    When the race starts and players drive toward their required checkpoints
-    Then both views render the miniature city scenery defined in Stage
-    And each pane shows its player's progress and guidance in a minimal dark translucent HUD that leaves the street readable
+  Scenario Outline: Keep the street and race HUD readable during a run
+    Given a race-ready city snapshot is loaded for <view>
+    When the players gain control
+    Then the race view fills the viewport, with the leave control overlaid rather than taking up space above the view
+    And each pane renders the miniature city scenery defined in Stage
+    And each pane's HUD keeps the street ahead readable and, in split-screen, identifies the player for that pane
+    And each pane shows its player's exact cleared checkpoint count and the route total throughout the active run, including on long routes and on the return to Start / Finish
+    And each pane shows its player's target guidance and driving and drift bindings
     And decorative scene dressing does not alter collisions, gap traversal, or checkpoint progression
+
+    Examples:
+      | view                      |
+      | Time Trial                |
+      | side-by-side split-screen |
+      | stacked split-screen      |
+
+  Scenario Outline: Leave Mode 2 before, during, or after a race
+    Given Mode 2 is showing <state>
+    When the player reaches the exit control by keyboard
+    Then the control shows visible focus
+    When the player activates the exit control by keyboard or pointer
+    Then the player returns under City Builder's originating-view rules
+
+    Examples:
+      | state                                     |
+      | the Garage                                |
+      | race setup after Start race               |
+      | a race setup failure after Start race     |
+      | an active race                            |
+      | a finished race                           |
 
   Scenario: Tap, release, hold, and reverse steering
     Given a car is moving forward without contact and its steering is centred
@@ -402,4 +437,29 @@ Feature: Mode 2 racing
     When a same-tick collision retry rejects its proposed heading change
     Then the car keeps its previous heading for that tick
     And its steering level is the result of exactly one advance toward the held input
+
+  Rule: Rally Chrome is available for comparison outside the player-facing game
+
+    Scenario: Find the Chrome specimen through dev docs
+      Given a reviewer has opened Typography or Look-Dev
+      When they follow Chrome in the shared Dev docs tray
+      Then /chrome.html opens with Chrome marked as the current page
+      And the same tray links back to Typography and Look-Dev
+
+    Scenario: Keep the specimen out of player navigation
+      Given a player enters the game through index.html
+      When they view any player-facing screen reached from that entry point
+      Then the screen presents neither a Dev docs tray nor a link to /chrome.html
+
+    Scenario: Compare Rally Chrome on a dusk street
+      Given a reviewer opens /chrome.html directly
+      When they inspect the specimen
+      Then borderless, shadowless parallelogram buttons and tabs show 4°, 8°, and 11° slant samples with unskewed text
+      And the specimen shows flat fills, frosted-dusk translucency, and a subtle hard-light backing treatment for comparison
+      And each slant and backing variant is labelled and shown over the same dusk street capture
+      And hard-light is applied only to the decorative backing, while foreground text and telemetry use normal blending
+      And the specimen shows hardware keycaps, Garage spec cards, and both solo and two-player Rally HUD overlays over that same capture
+      And the timer, checkpoint progress, and bearing to the next required target are readable in the solo HUD and in each split-screen pane
+      And interactive samples are keyboard-operable with visible focus and expose their selection state where applicable
+      And using the samples does not start a race, change a saved city, or update a Time Trial best
 ```
