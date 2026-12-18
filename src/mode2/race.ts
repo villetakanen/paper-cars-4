@@ -40,9 +40,12 @@ export interface RaceCar {
 export interface RaceState {
   readonly cars: readonly [RaceCar, RaceCar?];
   readonly winner: PlayerIndex | null;
+  /** Wall time until GO; zero once driving is enabled. */
+  readonly prestartRemainingSeconds: number;
+  /** Wall time since GO, frozen at the finishing tick in either mode. */
   readonly elapsedSeconds: number;
   readonly finishSeconds: number | null;
-  /** Unsimulated remainder of a fixed tick, not part of the Time Trial clock. */
+  /** Unsimulated active time carried forward for the next fixed tick. */
   readonly stepRemainderSeconds: number;
 }
 
@@ -55,6 +58,10 @@ export interface RaceCourse extends CollisionField {
 }
 
 export const MAX_FRAME_SECONDS = 0.1;
+const PRESTART_SECONDS = 3;
+const GO_CUE_SECONDS = 0.6;
+// Absorb floating-point residue at time boundaries without quantizing frame deltas.
+const TIME_EPSILON = 1e-12;
 // Even the fastest two cars closing head-on move < 0.048 world units relative to one
 // another per tick, well below a car's half-width and the thinnest catalog collider.
 const STEP_SECONDS = 1 / 120;
@@ -92,8 +99,19 @@ export function createRaceState(course: RaceCourse, choices: CarChoices = ['fami
   }
   return {
     cars: second === undefined ? [spawn(first)] : [spawn(first), spawn(second)],
-    winner: null, elapsedSeconds: 0, finishSeconds: null, stepRemainderSeconds: 0,
+    winner: null, prestartRemainingSeconds: PRESTART_SECONDS,
+    elapsedSeconds: 0, finishSeconds: null, stepRemainderSeconds: 0,
   };
+}
+
+/** Current presentation cue, sampled after stepping; missed cues are not replayed. */
+export function getRaceStartCue(state: RaceState): 3 | 2 | 1 | 'GO!' | null {
+  if (state.finishSeconds !== null) return null;
+  const remaining = state.prestartRemainingSeconds;
+  if (remaining > 2 + TIME_EPSILON) return 3;
+  if (remaining > 1 + TIME_EPSILON) return 2;
+  if (remaining > 0) return 1;
+  return state.elapsedSeconds < GO_CUE_SECONDS - TIME_EPSILON ? 'GO!' : null;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -165,12 +183,21 @@ export function stepRace(
 ): RaceState {
   if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0
     || state.winner !== null || state.finishSeconds !== null) return state;
-  const elapsed = Math.min(elapsedSeconds, MAX_FRAME_SECONDS);
+  const untilGo = state.prestartRemainingSeconds;
+  if (untilGo > elapsedSeconds + TIME_EPSILON) {
+    return { ...state, prestartRemainingSeconds: untilGo - elapsedSeconds };
+  }
+  // Split on wall time first, then cap only the active part for physics. A hitch
+  // can skip a cue but cannot spend any of its physics budget before GO.
+  const activeSeconds = elapsedSeconds - untilGo;
+  if (untilGo > 0 && activeSeconds <= TIME_EPSILON) {
+    return { ...state, prestartRemainingSeconds: 0 };
+  }
   const solo = state.cars[1] === undefined;
-  const clock = solo ? state.elapsedSeconds + elapsedSeconds : 0;
-  let remaining = state.stepRemainderSeconds + elapsed;
+  const clock = state.elapsedSeconds + activeSeconds;
+  let remaining = state.stepRemainderSeconds + Math.min(activeSeconds, MAX_FRAME_SECONDS);
   let cars = state.cars;
-  while (remaining + 1e-12 >= STEP_SECONDS) {
+  while (remaining + TIME_EPSILON >= STEP_SECONDS) {
     remaining = Math.max(0, remaining - STEP_SECONDS);
     const next: [ReturnType<typeof proposeDrive>, ReturnType<typeof proposeDrive>?] = cars[1]
       ? [proposeDrive(cars[0], inputs[0] ?? IDLE), proposeDrive(cars[1], inputs[1] ?? IDLE)]
@@ -192,10 +219,10 @@ export function stepRace(
     if (winner !== null) {
       // Charge hitch time even when movement is capped, and stop the wall clock at the
       // finishing tick rather than at the end of the animation frame.
-      const finishSeconds = solo ? clock - remaining : null;
-      return { cars, winner: solo ? null : winner, elapsedSeconds: finishSeconds ?? 0,
-        finishSeconds, stepRemainderSeconds: 0 };
+      const finishSeconds = clock - remaining;
+      return { cars, winner: solo ? null : winner, prestartRemainingSeconds: 0,
+        elapsedSeconds: finishSeconds, finishSeconds, stepRemainderSeconds: 0 };
     }
   }
-  return { ...state, cars, elapsedSeconds: clock, stepRemainderSeconds: remaining };
+  return { ...state, cars, prestartRemainingSeconds: 0, elapsedSeconds: clock, stepRemainderSeconds: remaining };
 }

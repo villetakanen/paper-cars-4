@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { ROAD_SURFACE_Y, type CityDefinition } from '../city/index.js';
 import {
   CAMERA_BACK_DISTANCE,
@@ -10,6 +10,7 @@ import {
   shortestAngleDelta,
 } from './camera.js';
 import { mountMode2, type Mode2Handle } from './mountMode2.js';
+import { getRaceStartCue } from './race.js';
 import { formatRaceTime } from './timeTrial.js';
 
 const city: CityDefinition = {
@@ -35,6 +36,28 @@ async function startRace(mode: Mode2Handle): Promise<void> {
   expect(await mode.ready).toBe(true);
 }
 
+async function waitForGo(mode: Mode2Handle): Promise<void> {
+  await expect.poll(() => mode.getRaceState().prestartRemainingSeconds, { timeout: 5000 }).toBe(0);
+}
+
+// Vitest's keyboard shorthand re-presses an already held key between calls.
+// Send trusted Chromium key events without that implicit keyup across focus changes.
+async function sendEnter(type: 'keyDown' | 'keyUp', autoRepeat = false): Promise<void> {
+  await cdp().send('Input.dispatchKeyEvent', {
+    type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, autoRepeat,
+    ...(type === 'keyDown' ? { text: '\r' } : {}),
+  });
+}
+
+async function sendThrottle(type: 'keyDown' | 'keyUp', autoRepeat = false): Promise<void> {
+  await cdp().send('Input.dispatchKeyEvent', {
+    type, key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87, autoRepeat,
+    ...(type === 'keyDown' ? { text: 'w' } : {}),
+  });
+}
+
+const raceResults = () => page.getByRole('region', { name: 'Race results', exact: true });
+
 function expectFullViewport(root: HTMLElement): void {
   expect(root.querySelector('.mode2__header')).toBeNull();
   const canvas = root.querySelector('canvas')!;
@@ -52,7 +75,8 @@ async function leaveByKeyboard(key: 'Space' | 'Enter'): Promise<void> {
 
 // Read the real framebuffer during each draw, before Chromium discards it. Project onto
 // the road diamond (or the roof diamond under cover), not the HUD or an arbitrary pane pixel.
-function observeCheckpointPaint() {
+function observeCheckpointPaint(onDraw?: () => void) {
+  let drawnScene: THREE.Scene | undefined;
   const panes: string[][] = [];
   const limeCenters: (boolean | null)[][] = [];
   const activeCues: boolean[][] = [];
@@ -60,6 +84,8 @@ function observeCheckpointPaint() {
   const point = new THREE.Vector3();
   const pixel = new Uint8Array(4);
   const spy = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene, camera) => {
+    drawnScene = scene;
+    onDraw?.();
     renderer.getCurrentViewport(viewport);
     const gl = renderer.getContext();
     const paint: string[] = [];
@@ -96,15 +122,20 @@ function observeCheckpointPaint() {
     limeCenters[pane] = centers;
     activeCues[pane] = cues;
   });
-  return { panes, limeCenters, activeCues, restore: () => spy.mockRestore() };
+  return { panes, limeCenters, activeCues, get scene() { return drawnScene; }, restore: () => spy.mockRestore() };
 }
 
-test('drives both split-screen cars with independent checkpoint paint, finishes, and leaves', { timeout: 15_000 }, async () => {
+test('drives both split-screen cars with independent checkpoint paint, finishes, and leaves', { timeout: 20_000 }, async () => {
   const root = document.createElement('div');
   document.body.append(root);
   let left = false;
   const mode = mountMode2(root, city, { onLeave: () => { left = true; } });
-  const paint = observeCheckpointPaint();
+  let firstActiveSpeed: number | undefined;
+  const paint = observeCheckpointPaint(() => {
+    const { cars, elapsedSeconds, stepRemainderSeconds } = mode.getRaceState();
+    // The first GO frame can have only a fractional tick accumulated.
+    if (elapsedSeconds - stepRemainderSeconds > 1e-12) firstActiveSpeed ??= cars[0].speed;
+  });
   try {
     await expect.element(page.getByRole('heading', { name: city.name })).toBeVisible();
     const p1 = page.getByRole('radiogroup', { name: 'Player 1', exact: true });
@@ -126,6 +157,11 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     await expect.element(p1Jeep).toBeChecked();
     await expect.element(p2Jeep).toBeChecked();
     expect(root.querySelector('canvas')).toBeNull();
+    const garageKey = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
+    window.addEventListener('keydown', garageKey, { once: true });
+    await sendThrottle('keyDown');
+    expect(garageKey).toHaveReturnedWith(false);
+    expect(root.firstElementChild).toHaveAttribute('data-mode2-state', 'garage');
     await startRace(mode);
     expectFullViewport(root);
     const p1View = page.getByRole('region', { name: 'Player 1 view' });
@@ -143,11 +179,32 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
 
     expect(paint.panes.map((pane) => pane[0])).toEqual(['active', 'active']);
     expect(paint.limeCenters.map((pane) => pane[0])).toEqual([false, false]);
-    await keyboard('keydown', 'KeyW');
+    const grid = mode.getRaceState();
+    const cue = page.getByRole('status').element();
+    expect(getRaceStartCue(grid)).toBe(3);
+    expect(cue.textContent).toBe('3');
+    expect(root.firstElementChild).toHaveAttribute('data-mode2-state', 'prestart');
+    await sendThrottle('keyDown', true);
+    await keyboard('keydown', 'KeyA', 'ArrowRight');
+    for (const number of [2, 1]) {
+      await expect.poll(() => getRaceStartCue(mode.getRaceState()), { timeout: 2500 }).toBe(number);
+      expect(cue.textContent).toBe(String(number));
+      expect(mode.getRaceState()).toMatchObject({ cars: grid.cars, elapsedSeconds: 0, finishSeconds: null });
+    }
+    await keyboard('keyup', 'KeyA', 'ArrowRight');
+    // No fresh throttle press since Garage. P2 stays at the grid so the
+    // independent-checkpoint journey can still distinguish the panes.
+    await waitForGo(mode);
+    expect(root.firstElementChild).toHaveAttribute('data-mode2-state', 'playing');
+    // Rendering may skip the short GO! window, but must show the current cue, not replay it.
+    expect(cue.textContent).toBe(getRaceStartCue(mode.getRaceState()) ?? '');
+    await expect.poll(() => firstActiveSpeed ?? 0).toBeGreaterThan(0);
+    expect(mode.getRaceState().cars[1]).toEqual(grid.cars[1]);
     await expect.poll(() => paint.activeCues, { interval: 16, timeout: 5000 })
       .toEqual([[false, true], [true, false]]);
     await expect.poll(() => mode.getRaceState().cars.map((car) => car?.checkpointsCleared), { timeout: 5000 })
       .toEqual([2, 0]);
+    expect(cue.textContent).toBe('');
     expect(paint.activeCues).toEqual([[false, false], [true, false]]);
     await expect.element(page.getByRole('region', { name: 'Player 1 view' }).getByText('Next: Start / Finish')).toBeVisible();
     expect(Math.abs(readArrowRadians(root, 1))).toBeGreaterThan(2.9);
@@ -156,19 +213,65 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     await expect.element(p1View.getByText('2 / 2', { exact: true })).toBeVisible();
     await expect.element(p2View.getByText('0 / 2', { exact: true })).toBeVisible();
     // Enter is a driving key with the field focused, not activation of the corner exit.
-    await keyboard('keydown', 'ArrowUp', 'Enter');
+    await keyboard('keydown', 'ArrowUp');
+    await sendEnter('keyDown');
     await expect.poll(() => mode.getRaceState().cars.map((car) => car?.checkpointsCleared), { timeout: 5000 })
       .toEqual([2, 2]);
-    await keyboard('keyup', 'KeyW', 'ArrowUp', 'Enter');
+    await sendThrottle('keyUp');
+    await keyboard('keyup', 'ArrowUp');
     await keyboard('keydown', 'KeyS');
-    await expect.element(page.getByRole('status'), { timeout: 5000 }).toHaveTextContent('Player 1 wins');
-    expect(mode.getRaceState().winner).toBe(0);
+    const results = raceResults();
+    const heading = results.getByRole('heading', { name: 'Player 1 wins', exact: true });
+    await expect.element(heading, { timeout: 5000 }).toHaveFocus();
+    const finished = mode.getRaceState();
+    expect(finished.winner).toBe(0);
+    expect(results.element()).toHaveAttribute('data-winner', '1');
+    expect(results.element().querySelector('.mode2__result-time')).toHaveTextContent(
+      `Winning time${formatRaceTime(finished.finishSeconds!)}`,
+    );
+    expect([...results.element().querySelectorAll('.mode2__result-progress')].map((metric) => metric.textContent))
+      .toEqual(['Player 1 checkpoints2 / 2', 'Player 2 checkpoints2 / 2']);
+    expectFullViewport(root);
+    await keyboard('keyup', 'KeyS');
 
+    // Enter was held as P2's handbrake. Repeat it first on the results heading,
+    // then on REMATCH itself, without releasing the original press.
+    await sendEnter('keyDown', true);
+    await expect.element(heading).toHaveFocus();
+    const rematch = results.getByRole('button', { name: 'Rematch', exact: true });
+    await userEvent.keyboard('{Tab}');
+    await expect.element(rematch).toHaveFocus();
+    expect(getComputedStyle(rematch.element()).outlineStyle).toBe('solid');
+    const repeats: boolean[] = [];
+    rematch.element().addEventListener('keydown', (event) => {
+      const key = event as KeyboardEvent;
+      if (key.code === 'Enter' && key.isTrusted) repeats.push(key.repeat);
+    });
+    await sendEnter('keyDown', true);
+    expect(repeats).toEqual([true]);
+    await expect.element(rematch).toHaveFocus();
+    expect(mode.getRaceState()).toEqual(finished);
+
+    const canvas = root.querySelector('canvas');
+    const scene = paint.scene;
+    await sendEnter('keyUp');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(results).not.toBeInTheDocument();
+    expect(root.querySelector('canvas')).toBe(canvas);
+    expect(paint.scene).toBe(scene);
+    expect(root.firstElementChild).toHaveAttribute('data-mode2-state', 'prestart');
+    expect(getRaceStartCue(mode.getRaceState())).toBe(3);
+    expect(mode.getRaceState()).toMatchObject({ cars: grid.cars, elapsedSeconds: 0, finishSeconds: null, winner: null });
+    expect(cue.textContent).toBe('3');
+    expect(p1View.getByText('0 / 2', { exact: true }).element()).toBeVisible();
+    expect(p2View.getByText('0 / 2', { exact: true }).element()).toBeVisible();
     await leaveByKeyboard('Space');
     expect(left).toBe(true);
     expect(root.children).toHaveLength(0);
   } finally {
-    await keyboard('keyup', 'KeyW', 'ArrowUp', 'Enter', 'KeyS');
+    await sendEnter('keyUp');
+    await sendThrottle('keyUp');
+    await keyboard('keyup', 'ArrowUp', 'KeyA', 'ArrowRight', 'KeyS');
     paint.restore();
     mode.dispose();
     root.remove();
@@ -228,6 +331,7 @@ test('shows an occluded next checkpoint only in the stacked pane that needs it',
     expect(Math.abs(readArrowRadians(root, 2))).toBeGreaterThan(2.9);
 
     // Player 1 reverses south across checkpoint 1 without turning the camera away from the building.
+    await waitForGo(mode);
     await keyboard('keydown', 'KeyS');
     await expect.poll(() => mode.getRaceState().cars.map((car) => car?.checkpointsCleared))
       .toEqual([1, 0]);
@@ -260,6 +364,7 @@ test('keeps both keyboard guides readable in short split panes across the respon
     const leave = root.querySelector('.mode2__race-leave')!;
     const keys = [['W', 'A', 'S', 'D', 'L Shift', 'Space'], ['↑', '←', '↓', '→', 'R Shift', 'Enter']];
     expect(panels).toHaveLength(2);
+    await waitForGo(mode);
     for (const width of [390, 720, 719, 390]) {
       await page.viewport(width, 200);
       const stacked = width < 720;
@@ -395,6 +500,7 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
     expect(panes.map((pane) => pane.buildingVisible)).toEqual([false, false]);
     expect(building?.visible).toBe(true); // The shared root (including its ink) is restored after the draws.
 
+    await waitForGo(mode);
     await keyboard('keydown', 'KeyW');
     await expect.poll(() => panes.map((pane) => pane.buildingVisible)).toEqual([true, false]);
     await expect.poll(() => panes[0]!.fov).toBeGreaterThan(CAMERA_CLOSE_FOV + 1);
@@ -426,14 +532,15 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
   }
 });
 
-test('finishes a Time Trial with the keyboard and restores the city best on remount', { timeout: 15_000 }, async () => {
+test('finishes a Time Trial with the keyboard and restores the city best on remount', { timeout: 20_000 }, async () => {
   const soloCity = { ...city, id: 'receiver-solo-browser-fixture' };
   const bestKey = `paper-cars-4.time-trial-best:${soloCity.id}`;
   const libraryBefore = localStorage.getItem('paper-cars-4.saved-cities');
   localStorage.removeItem(bestKey);
   const root = document.createElement('div');
   document.body.append(root);
-  const options = { mode: 'time-trial' as const, onLeave: () => {} };
+  const left = vi.fn();
+  const options = { mode: 'time-trial' as const, onLeave: left };
   let mode = mountMode2(root, soloCity, options);
   const paint = observeCheckpointPaint();
   try {
@@ -464,6 +571,7 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     expect(mode.getRaceState().cars[0]).toMatchObject({ x: 8, z: 0 });
     expect(paint.panes[0]?.[0]).toBe('active');
 
+    await waitForGo(mode);
     await keyboard('keydown', 'ArrowUp');
     await expect.poll(() => mode.getRaceState().elapsedSeconds).toBeGreaterThan(0.25);
     await keyboard('keyup', 'ArrowUp');
@@ -480,12 +588,37 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     await expect.poll(() => mode.getRaceState().finishSeconds, { timeout: 5000 }).not.toBeNull();
     await keyboard('keyup', 'KeyS');
     const final = mode.getRaceState().finishSeconds!;
-    await expect.element(page.getByRole('status')).toHaveTextContent(`Time Trial complete · ${formatRaceTime(final)} · New local best`);
+    const results = raceResults();
+    await expect.element(results.getByRole('heading', { name: 'Time Trial complete', exact: true })).toBeVisible();
+    expect(results.element()).toHaveAttribute('data-new-best', 'true');
+    expect(results.element().querySelector('.mode2__result-time')).toHaveTextContent(`Final time${formatRaceTime(final)}`);
+    expect(results.element().querySelector('.mode2__result-best')).toHaveTextContent(`Best${formatRaceTime(final)}New personal best`);
     const clock = page.elementLocator(root.querySelector('.mode2__clock')!);
     await expect.element(clock).toHaveTextContent(`Final time: ${formatRaceTime(final)}`);
     await expect.element(page.elementLocator(root.querySelector('.mode2__best')!)).toHaveTextContent(`Local Best: ${formatRaceTime(final)}`);
     expect(JSON.parse(localStorage.getItem(bestKey)!)).toBe(final);
+    const finishedScene = paint.scene!;
+    await results.getByRole('button', { name: 'Garage', exact: true }).click();
+    expect(finishedScene.children).toHaveLength(0);
+    await expect.element(page.getByRole('heading', { name: 'Choose your car' })).toHaveFocus();
+    await expect.element(page.getByRole('heading', { name: soloCity.name })).toBeVisible();
+    await expect.element(jeep).toBeChecked();
+    await expect.element(page.getByRole('radiogroup', { name: 'Player 2', exact: true })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Tab}{ArrowLeft}');
+    await expect.element(page.getByRole('radio', { name: 'Family Car' })).toBeChecked();
+    expect(root.firstElementChild).toHaveAttribute('data-mode2-state', 'garage');
+    expect(root.querySelector('canvas')).toBeNull();
+    await expect.element(results).not.toBeInTheDocument();
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    const leave = page.getByRole('button', { name: 'Leave race', exact: true });
+    await expect.element(leave).toHaveFocus();
+    expect(getComputedStyle(leave.element()).outlineStyle).toBe('solid');
+    await startRace(mode);
+    expect(paint.scene).not.toBe(finishedScene);
+    expect(mode.getRaceState().cars[0].archetype).toBe('family');
+    expect(paint.panes[0]?.[0]).toBe('active');
     await leaveByKeyboard('Enter');
+    expect(left).toHaveBeenCalledOnce();
 
     mode = mountMode2(root, { ...soloCity, name: 'Same saved city, edited' }, options);
     await expect.element(page.getByText(`Local best: ${formatRaceTime(final)}`)).toBeVisible();
@@ -564,9 +697,19 @@ test('disposal during asset loading cancels readiness and an asset error remains
 test('can leave by keyboard while race setup is waiting for its road assets', async () => {
   const root = document.createElement('div');
   document.body.append(root);
-  let rejectLoad!: (error: Error) => void;
-  const pending = new Promise<never>((_, reject) => { rejectLoad = reject; });
-  const load = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockReturnValue(pending);
+  let finishLoad!: () => void;
+  const pending = new Promise<void>((resolve) => { finishLoad = resolve; });
+  const lateGeometries: THREE.BufferGeometry[] = [];
+  const load = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(async () => {
+    await pending;
+    const gltf = await new GLTFLoader().parseAsync(JSON.stringify({
+      asset: { version: '2.0' }, scenes: [{}], scene: 0,
+    }), '');
+    const geometry = new THREE.BoxGeometry();
+    lateGeometries.push(geometry);
+    gltf.scene.add(new THREE.Mesh(geometry));
+    return gltf;
+  });
   const left = vi.fn();
   // Use a distinct model so a cached load from another run cannot bypass this gate.
   const mode = mountMode2(root, city, { assetBaseUrl: '/loading-race-fixture/', onLeave: left });
@@ -579,8 +722,18 @@ test('can leave by keyboard while race setup is waiting for its road assets', as
     expect(await mode.ready).toBe(false);
     expect(left).toHaveBeenCalledTimes(1);
     expect(root.children).toHaveLength(0);
+    const disposedGeometry = vi.spyOn(THREE.BufferGeometry.prototype, 'dispose');
+    try {
+      finishLoad();
+      await expect.poll(() => lateGeometries.filter((geo) => disposedGeometry.mock.contexts.includes(geo)).length)
+        .toBe(load.mock.calls.length);
+      expect(await mode.ready).toBe(false);
+      expect(root.children).toHaveLength(0);
+    } finally {
+      disposedGeometry.mockRestore();
+    }
   } finally {
-    rejectLoad(new Error('Cancelled test asset load'));
+    finishLoad();
     load.mockRestore();
     mode.dispose();
     root.remove();
@@ -606,6 +759,7 @@ test('shows exact cleared and total counts with bounded pips on a long route thr
     await expect.element(count).toHaveTextContent('0 / 17');
     expect(root.querySelectorAll('.mode2__pip')).toHaveLength(12);
     expect(lit()).toBe(0);
+    await waitForGo(mode);
     await keyboard('keydown', 'KeyW');
     await expect.poll(() => mode.getRaceState().cars[0].checkpointsCleared, { timeout: 8000 }).toBeGreaterThanOrEqual(5);
     const cleared = mode.getRaceState().cars[0].checkpointsCleared;
@@ -706,6 +860,7 @@ test('follows Player 1 across heading wraparound independently of Player 2 and u
     expect(Math.abs(readArrowRadians(root, 2))).toBeLessThan(0.05);
 
     // Steer Player 1 clearly East of South (positive yaw well below +pi) while Player 2 drives straight South.
+    await waitForGo(mode);
     await keyboard('keydown', 'KeyW', 'KeyA', 'ArrowUp');
     await expect.poll(() => {
       const [cam0] = mode.getCameraStates();
@@ -819,6 +974,7 @@ test('shows a sustained handbrake slide in the rendered Time Trial view, then re
   try {
     await page.getByRole('radio', { name: 'Sports Car' }).click();
     await startRace(mode);
+    await waitForGo(mode);
     await keyboard('keydown', 'KeyW');
     await expect.poll(() => mode.getRaceState().cars[0].speed, { timeout: 4000 }).toBeGreaterThan(2.35);
     await keyboard('keydown', 'KeyD', 'Space');
@@ -856,6 +1012,7 @@ test('shifts camera aim ahead with forward speed, settles without flipping in re
     expect(mode.getCameraStates()[0].lookAhead).toBe(0);
 
     // Accelerate Player 1 forward (North = -Z).
+    await waitForGo(mode);
     await keyboard('keydown', 'KeyW');
     await expect.poll(() => mode.getCameraStates()[0].lookAhead, { timeout: 4000 }).toBeGreaterThan(0.3);
     const forwardPose = mode.getCameraPoses()[0];

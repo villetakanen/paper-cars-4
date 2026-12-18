@@ -81,19 +81,33 @@ export function createRallyHud(player: 0 | 1, total: number, bestSeconds?: numbe
   }
   updateProgress(0);
 
+  function updateTime(seconds: number): void {
+    const text = formatRaceTime(seconds);
+    if (clockValue.textContent !== text) clockValue.textContent = text;
+  }
+  function updateBest(bestTime?: number | null): void {
+    bestValue.textContent = bestTime != null ? formatRaceTime(bestTime) : '—';
+  }
+
   return {
     panel,
     updateProgress,
     aim(turn: number) { arrow.style.transform = `rotate(${turn}rad)`; },
-    updateTime(seconds: number) {
-      const text = formatRaceTime(seconds);
-      if (clockValue.textContent !== text) clockValue.textContent = text;
+    updateTime,
+    reset(bestTime?: number | null) {
+      updateProgress(0);
+      objective.hidden = false;
+      if (solo) {
+        clockLabel.textContent = 'Time:';
+        updateTime(0);
+        updateBest(bestTime);
+      }
     },
     finish(bestTime?: number | null) {
       objective.hidden = true;
       if (solo) {
         clockLabel.textContent = 'Final time:';
-        bestValue.textContent = bestTime != null ? formatRaceTime(bestTime) : '—';
+        updateBest(bestTime);
       }
     },
   };

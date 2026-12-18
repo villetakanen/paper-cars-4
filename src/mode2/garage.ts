@@ -159,8 +159,9 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
 
   const footer = document.createElement('div');
   footer.className = 'mode2__garage-footer';
+  let best: HTMLParagraphElement | undefined;
   if (bestLabel !== undefined) {
-    const best = document.createElement('p');
+    best = document.createElement('p');
     best.textContent = bestLabel;
     footer.append(best);
   }
@@ -171,6 +172,9 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
   footer.append(start);
   bay.append(footer);
   garage.append(bay);
-  return { garage, heading, start, choices: (): CarChoices => selected[1] === undefined
-    ? [selected[0]!] : [selected[0]!, selected[1]] };
+  return {
+    garage, heading, start,
+    updateBest(label: string) { if (best) best.textContent = label; },
+    choices: (): CarChoices => selected[1] === undefined ? [selected[0]!] : [selected[0]!, selected[1]],
+  };
 }

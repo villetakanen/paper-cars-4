@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "run_id": "48759e95-b647-4122-bda5-5c6b242f2601",
+  "recorded_at": "2026-12-18T13:05:17Z",
+  "loop": "Paper Cars #32: first-mate spec approval and delivery for Mode 2 countdown, results and rematch",
+  "worked": [
+    "The draft was independently reviewed and approved before implementation; keeping it outside the checkout during review protected the already-dirty worktree.",
+    "Landing the headless timing contract first let the presentation and headless fixture follow-ups proceed with clear boundaries.",
+    "Independent implementation review caught held-before-Start throttle, scene lifetime and a weakened first-active-tick assertion. Focused checks after correction exercised those paths.",
+    "I directly verified the integrated fast checks, browser smoke and build, and accounted for all affected Chromium cases across separate invocations. Workers reported visual playtests in both modes."
+  ],
+  "issues": [
+    {
+      "area": "project",
+      "observation": "The countdown changed the assumptions of older tests that measured from race setup or drove for a fixed total budget.",
+      "effect": "Some existing regressions failed or stopped exercising the active tick until their setup advanced to GO or waited for playing.",
+      "interpretation": "Those fixtures were coupled to immediate launch; preserving the active-driving budget or waiting for the phase kept their original intent."
+    },
+    {
+      "area": "harness",
+      "observation": "The combined invocation for the two affected Chromium files was cut off at 230 seconds after logging 21 passing entry tests.",
+      "effect": "I ran the two remaining entry cases and the 16 Mode 2 cases separately; the combined invocation could not be reported as a pass.",
+      "interpretation": "The logged entry durations are consistent with reaching the command deadline, but I did not establish the cause of earlier worker-reported individual timeouts."
+    },
+    {
+      "area": "context",
+      "observation": "The checkout already contained unrelated staged removals and edits, some in the same browser test files needed for #32.",
+      "effect": "Worker briefs had to call out preservation of the existing edits and distinguish completed checks from the state of the entire checkout.",
+      "interpretation": null
+    }
+  ]
+}

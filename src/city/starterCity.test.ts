@@ -306,6 +306,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       } else {
         expect(first.z).toBe(3);
       }
+      state = stepRace(course, state, [], state.prestartRemainingSeconds);
       for (let frame = 0; frame < 5; frame += 1) {
         state = stepRace(course, state, [throttle, throttle], 0.1);
       }

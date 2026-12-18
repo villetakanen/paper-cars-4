@@ -148,6 +148,7 @@ function menuButton(name: '1 Player' | '2 Player' | 'City Builder') {
 
 const startButton = () => page.getByRole('button', { name: 'Start Stage', exact: true });
 const leaveButton = () => page.getByRole('button', { name: 'Leave race', exact: true });
+const raceResults = () => page.getByRole('region', { name: 'Race results', exact: true });
 
 async function startFromGarage(): Promise<void> {
   await expect.element(startButton()).toBeVisible();
@@ -163,7 +164,7 @@ async function backToMenu(): Promise<void> {
   expect(root.querySelector('[data-testid="city-stage-canvas"], .mode2 canvas')).toBeNull();
 }
 
-test('stacks exact 1 Player, 2 Player, and City Builder actions on a clean profile and starts starter racing and editing without saves', async () => {
+test('stacks exact 1 Player, 2 Player, and City Builder actions on a clean profile and starts starter racing and editing without saves', { timeout: 30_000 }, async () => {
   app = mountApp(root);
 
   const entryButtons = [...root.querySelectorAll<HTMLButtonElement>('.entry-card__actions button')];
@@ -461,7 +462,7 @@ test('passes the supplied storage to Time Trial without writing during car selec
   expect(storage.setItem).not.toHaveBeenCalled();
 });
 
-test('2 Player and City Builder preserve saved edits to the starter city', async () => {
+test('2 Player and City Builder preserve saved edits to the starter city', { timeout: 30_000 }, async () => {
   const library = openCityLibrary(localStorage);
   library.placeRoadBlock(STARTER_CITY_ID, 'pavement-road', { x: 4, z: 0 });
   library.placeMarker(STARTER_CITY_ID, 'route-checkpoint', { x: 4, z: 0 });
@@ -481,8 +482,10 @@ test('2 Player and City Builder preserve saved edits to the starter city', async
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(savedPayload);
 });
 
-test.each(['1 Player', '2 Player'] as const)('%s drives the legacy edited starter directly from launch', { timeout: 25_000 }, async (name) => {
+test.each(['1 Player', '2 Player'] as const)('%s drives the legacy edited starter and exits results to the menu', { timeout: 25_000 }, async (name) => {
   const { city, raw } = seedLegacyStarter();
+  // Deliberately faster than this fixture's route: a slower finish must not replace it.
+  localStorage.setItem(starterBestKey, '0.5');
   const loads = vi.spyOn(GLTFLoader.prototype, 'loadAsync');
   app = mountApp(root);
   await menuButton(name).click();
@@ -507,14 +510,33 @@ test.each(['1 Player', '2 Player'] as const)('%s drives the legacy edited starte
     await expect.element(next('Next: checkpoint 2 of 2'), { timeout: 5000 }).toBeVisible();
     if (!solo) await expect.element(p2.getByText('Next: checkpoint 1 of 2', { exact: true })).toBeVisible();
     await userEvent.keyboard('{/w}{s>}');
-    await expect.element(page.getByRole('status'), { timeout: 7500 }).toMatchTextContent(
-      solo ? /^Time Trial complete/ : /^Player 1 wins$/,
-    );
+    const results = raceResults();
+    await expect.element(results.getByRole('heading', {
+      name: solo ? 'Time Trial complete' : 'Player 1 wins', exact: true,
+    }), { timeout: 7500 }).toBeVisible();
+    if (solo) {
+      expect(results.element()).toHaveAttribute('data-new-best', 'false');
+      await expect.element(results.getByText('0:00.50', { exact: true })).toBeVisible();
+      await expect.element(results.getByText('New personal best')).not.toBeInTheDocument();
+    } else {
+      expect(results.element()).toHaveAttribute('data-winner', '1');
+    }
   } finally {
     await userEvent.keyboard('{/w}{/s}');
   }
-  await leaveButton().click();
+  const menu = raceResults().getByRole('button', { name: 'Menu', exact: true });
+  if (solo) {
+    await userEvent.keyboard('{Tab}{Tab}{Tab}');
+    await expect.element(menu).toHaveFocus();
+    expect(getComputedStyle(menu.element()).outlineStyle).toBe('solid');
+    await userEvent.keyboard('{Enter}');
+  } else {
+    await menu.click();
+  }
   await expect.element(menuButton(name)).toHaveFocus();
+  expect(app.getView()).toBe('entry');
+  await expect.element(raceResults()).not.toBeInTheDocument();
+  expect(localStorage.getItem(starterBestKey)).toBe('0.5');
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
 });
 
@@ -652,7 +674,7 @@ test.each(['Time Trial', 'Split-screen'] as const)('starts %s directly from the 
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
 });
 
-test('races the reopened custom layout in its authored checkpoint order and returns to it', { timeout: 20_000 }, async () => {
+test('races the reopened custom layout in its authored checkpoint order and returns to it', { timeout: 45_000 }, async () => {
   seedCourse(true);
   const saved = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
   app = mountApp(root);
@@ -683,14 +705,24 @@ test('races the reopened custom layout in its authored checkpoint order and retu
   const p1 = page.getByRole('region', { name: 'Player 1 view' });
   const p2 = page.getByRole('region', { name: 'Player 2 view' });
   await expect.element(p1.getByText('Next: checkpoint 1 of 2', { exact: true })).toBeVisible();
-  await userEvent.keyboard('{w>}');
-  await expect.element(p1.getByText('Next: checkpoint 2 of 2', { exact: true }), { timeout: 5000 }).toBeVisible();
-  await expect.element(p2.getByText('Next: checkpoint 1 of 2', { exact: true })).toBeVisible();
-  await userEvent.keyboard('{/w}{s>}');
-  await expect.element(page.getByRole('status'), { timeout: 5000 }).toHaveTextContent('Player 1 wins');
-  await userEvent.keyboard('{/s}{Tab}');
-  await expect.element(leaveButton()).toHaveFocus();
+  const results = raceResults();
+  try {
+    await userEvent.keyboard('{w>}');
+    await expect.element(p1.getByText('Next: checkpoint 2 of 2', { exact: true }), { timeout: 5000 }).toBeVisible();
+    await expect.element(p2.getByText('Next: checkpoint 1 of 2', { exact: true })).toBeVisible();
+    await userEvent.keyboard('{/w}{s>}');
+    await expect.element(results.getByRole('heading', { name: 'Player 1 wins', exact: true }), { timeout: 5000 }).toBeVisible();
+    expect(results.element()).toHaveAttribute('data-winner', '1');
+    expect(results.element().querySelector('[data-player="2"] dd')?.textContent).toBe('0 / 2');
+  } finally {
+    await userEvent.keyboard('{/w}{/s}');
+  }
+  await userEvent.keyboard('{Tab}{Tab}{Tab}');
+  const builder = results.getByRole('button', { name: 'Builder', exact: true });
+  await expect.element(builder).toHaveFocus();
+  expect(getComputedStyle(builder.element()).outlineStyle).toBe('solid');
   await userEvent.keyboard('[Space]');
+  expect(app.getView()).toBe('city-builder');
   await expect.element(race).toHaveFocus();
   await expect.element(page.getByTestId('city-name')).toHaveTextContent('Canal Course');
   await app.getStage()!.waitForReady();

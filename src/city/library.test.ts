@@ -138,6 +138,7 @@ describe('Headless editable grid & saved-city library', () => {
     let run = createRaceState(course, ['sports']);
     const forward: DriveInput = { accelerate: true, brake: false, left: false, right: false };
     const reverse = { ...forward, accelerate: false, brake: true };
+    run = stepRace(course, run, [], run.prestartRemainingSeconds);
     for (let tick = 0; tick < 600 && run.finishSeconds === null; tick += 1) {
       run = stepRace(course, run, [run.cars[0].checkpointsCleared === 0 ? forward : reverse], 1 / 120);
     }

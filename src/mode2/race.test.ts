@@ -14,7 +14,7 @@ import {
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { createCourseGeometry } from './courseGeometry.js';
 import {
-  createRaceState, MAX_FRAME_SECONDS, prepareRaceCourse, stepRace,
+  createRaceState, getRaceStartCue, MAX_FRAME_SECONDS, prepareRaceCourse, stepRace,
   type DriveInput, type RaceCar, type RaceCourse, type RaceState,
 } from './race.js';
 
@@ -78,7 +78,7 @@ test('cars can cross gaps between road tiles without adding a readiness restrict
     blocks: [...city.blocks.filter(({ z }) => z >= 0), { ...gap, pieceId: 'pavement-road', rotation: 0 }],
     markers: { ...city.markers, routeCheckpoints: [gap] },
   });
-  let race: RaceState = createRaceState(course);
+  let race: RaceState = atGo(createRaceState(course));
   for (let i = 0; i < 120; i += 1) {
     race = stepRace(course, race, [forward, forward], 1 / 60);
   }
@@ -142,7 +142,7 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
     const blockedCourse = prepareRaceCourse(blockedCity);
     expect(blockedCourse.obstacles.has('8,-1')).toBe(true);
 
-    let blockedRace: RaceState = createRaceState(blockedCourse);
+    let blockedRace: RaceState = atGo(createRaceState(blockedCourse));
     for (let i = 0; i < 120; i += 1) {
       blockedRace = stepRace(blockedCourse, blockedRace, [forward, forward], 1 / 60);
     }
@@ -155,7 +155,7 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
   const lawnCity = placeCityBlock(baseCourseCity, 'terrain-grass', { x: 8, z: -1 }, 90)!;
   const lawnCourse = prepareRaceCourse(lawnCity);
   expect(lawnCourse.obstacles.has('8,-1')).toBe(false);
-  let lawnRace: RaceState = createRaceState(lawnCourse);
+  let lawnRace: RaceState = atGo(createRaceState(lawnCourse));
   for (let i = 0; i < 120; i += 1) {
     lawnRace = stepRace(lawnCourse, lawnRace, [forward, forward], 1 / 60);
   }
@@ -189,6 +189,80 @@ function run(course: RaceCourse, state: RaceState, inputs: readonly DriveInput[]
   for (let frame = 0; frame < frames; frame += 1) state = stepRace(course, state, inputs, dt);
   return state;
 }
+
+// Set up an active driving fixture without adding a countdown bypass to the production API.
+function atGo<T extends RaceState>(grid: T): T {
+  return { ...grid, prestartRemainingSeconds: 0 };
+}
+
+test.each([
+  ['Time Trial', ['sports']],
+  ['split-screen', ['sports', 'jeep']],
+] as const)('%s keeps the grid frozen through 3/2/1, then takes held input and clears GO', (_mode, choices) => {
+  const course = prepareRaceCourse(openCity);
+  const grid = createRaceState(course, choices);
+  const held = [forwardLeft, { ...forwardRight, handbrake: true }];
+  let race = grid;
+  for (const cue of [3, 2, 1] as const) {
+    expect(getRaceStartCue(race)).toBe(cue);
+    // Use real frame-sized updates, with the last sample just before the cue changes.
+    race = run(course, race, held, 143, 1 / 144);
+    expect(getRaceStartCue(race)).toBe(cue);
+    expect(race).toMatchObject({ cars: grid.cars, elapsedSeconds: 0, stepRemainderSeconds: 0,
+      winner: null, finishSeconds: null });
+    race = stepRace(course, race, held, 1 / 144);
+  }
+  expect(race).toMatchObject({ cars: grid.cars, elapsedSeconds: 0, stepRemainderSeconds: 0,
+    prestartRemainingSeconds: 0, winner: null, finishSeconds: null });
+  expect(getRaceStartCue(race)).toBe('GO!');
+  const firstTick = stepRace(course, race, held, 1 / 120);
+  expect(firstTick.cars[0]).toMatchObject({ steeringLevel: -1 / 12, checkpointsCleared: 0 });
+  expect(firstTick.cars[0].speed).toBeGreaterThan(0);
+  if (choices.length === 2) {
+    expect(firstTick.cars[1]).toMatchObject({ steeringLevel: 1 / 12, checkpointsCleared: 0 });
+    expect(firstTick.cars[1]!.speed).toBeGreaterThan(0);
+  }
+
+  const idleDuringGo = run(course, race, [], 71);
+  expect(idleDuringGo.elapsedSeconds).toBeCloseTo(71 / 120, 10);
+  expect(idleDuringGo.cars).toEqual(grid.cars);
+  expect(getRaceStartCue(idleDuringGo)).toBe('GO!');
+  expect(getRaceStartCue(stepRace(course, idleDuringGo, [], 1 / 120))).toBeNull();
+  const late = stepRace(course, grid, held, 3.75);
+  expect(late.elapsedSeconds).toBe(0.75);
+  expect(getRaceStartCue(late)).toBeNull();
+  expect(late.cars).toEqual(stepRace(course, race, held, MAX_FRAME_SECONDS).cars);
+});
+
+test.each([
+  ['Time Trial', ['sports']],
+  ['split-screen', ['sports', 'jeep']],
+] as const)('%s runs the same active ticks when a frame straddles GO', (_mode, choices) => {
+  const course = prepareRaceCourse(openCity);
+  const grid = createRaceState(course, choices);
+  const held = [forwardLeft, forwardRight];
+  const tick = 1 / 120;
+  const before = run(course, grid, held, 89, 1 / 30);
+  expect(getRaceStartCue(before)).toBe(1);
+  const onGo = stepRace(course, before, held, 1 / 30);
+  expect(onGo.elapsedSeconds).toBeCloseTo(0, 12);
+  expect(onGo.cars).toEqual(grid.cars);
+  const across = stepRace(course, before, held, 1 / 30 + 2.5 * tick);
+  const split = stepRace(course, onGo, held, 2.5 * tick);
+  expect(getRaceStartCue(onGo)).toBe('GO!');
+  expect(getRaceStartCue(across)).toBe(getRaceStartCue(split));
+  expect(across.elapsedSeconds).toBeCloseTo(2.5 * tick, 12);
+  expect(across.elapsedSeconds).toBeCloseTo(split.elapsedSeconds, 12);
+  expect(across.cars).toEqual(run(course, onGo, held, 2).cars);
+  expect(across.cars).toEqual(split.cars);
+  expect(across.stepRemainderSeconds).toBeCloseTo(tick / 2, 12);
+  expect(stepRace(course, across, held, tick / 2).cars).toEqual(run(course, onGo, held, 3).cars);
+
+  // Even a capped wall-time interval runs every tick when its active tail fits the cap.
+  const hitch = stepRace(course, grid, held, 3 + 6 * tick);
+  expect(hitch.elapsedSeconds).toBeCloseTo(6 * tick, 12);
+  expect(hitch.cars).toEqual(run(course, onGo, held, 6).cars);
+});
 
 function moving(car: RaceCar, x: number, z: number, heading: number, speed: number): RaceCar {
   return { ...car, x, z, heading, speed, velocityX: speed * Math.sin(heading), velocityZ: -speed * Math.cos(heading) };
@@ -244,8 +318,10 @@ test('newly supported starts launch with the same deterministic poses used for v
       const expected = validated(choices);
       expect(spawned()).toEqual(expected);
       expect(createRaceState(prepareRaceCourse(source), choices)).toEqual(createRaceState(course, choices));
-      const race = createRaceState(course, choices);
-      for (const [index, car] of stepRace(course, race, [], 1 / 120).cars.entries()) {
+      const race = atGo(createRaceState(course, choices));
+      const firstTick = stepRace(course, race, [], 1 / 120);
+      expect(firstTick.elapsedSeconds).toBe(1 / 120);
+      for (const [index, car] of firstTick.cars.entries()) {
         expect(car).toMatchObject(expected![index]!);
       }
     }
@@ -278,7 +354,7 @@ test.each([0, 90] as const)('drives through a gantry and contacts either isolate
   expect(withGantry.markers).toEqual(source.markers);
   expect(withGantry.blocks).toHaveLength(blocks.length + 1);
   const course = prepareRaceCourse(withGantry);
-  const original = createRaceState(course, ['sports']);
+  const original = atGo(createRaceState(course, ['sports']));
   const heading = turned ? Math.PI / 2 : 0;
   const through = run(course, original, [forward], 120).cars[0];
   expect(through.checkpointsCleared).toBe(1);
@@ -294,7 +370,7 @@ test.each([0, 90] as const)('drives through a gantry and contacts either isolate
 test('sports, family and jeep differ in acceleration, speed and handbrake slip', () => {
   const course = prepareRaceCourse(openCity);
   function speeds(id: CarId) {
-    const start = createRaceState(course, [id]);
+    const start = atGo(createRaceState(course, [id]));
     const early = run(course, start, [forward], 30);
     const settled = run(course, early, [forward], 115);
     return [early.cars[0].speed, settled.cars[0].speed] as const;
@@ -310,7 +386,7 @@ test('sports, family and jeep differ in acceleration, speed and handbrake slip',
   expect(sports[0] / 0.25).toBeLessThan(3.8);
 
   function corner(id: CarId, handbrake: boolean) {
-    const straight = run(course, createRaceState(course, [id]), [forward], 84);
+    const straight = run(course, atGo(createRaceState(course, [id])), [forward], 84);
     const { heading, velocityX, velocityZ } = run(course, straight,
       [{ ...forward, right: true, handbrake }], 42).cars[0];
     return { heading, slip: Math.abs(velocityX * Math.cos(heading) + velocityZ * Math.sin(heading)) };
@@ -329,7 +405,7 @@ const fastEntrySpeed = 2.1;
 const noticeableSlip = 10 * Math.PI / 180;
 
 function fastEntry(course: RaceCourse, id: CarId): RaceState {
-  const start = createRaceState(course, [id]);
+  const start = atGo(createRaceState(course, [id]));
   return { ...start, cars: [moving(start.cars[0], 7, 0, 0, fastEntrySpeed)] };
 }
 
@@ -445,7 +521,7 @@ test.each(CAR_IDS)('%s preserves the planar cap and the separate reverse limit i
 
 test.each(CAR_IDS)('%s carries more momentum off throttle without weakening braking', (id) => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, [id]);
+  const start = atGo(createRaceState(course, [id]));
   // Use a clear lane away from the board edges and route markers.
   const car = moving(start.cars[0], 7, 0, 0, CAR_ARCHETYPES[id].topSpeed);
   const initial: RaceState = { ...start, cars: [car] };
@@ -483,7 +559,7 @@ test.each(CAR_IDS)('%s carries more momentum off throttle without weakening brak
 
 test('reverse release, opposing pedals and handbrake-only retain their previous damping', () => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, ['family']);
+  const start = atGo(createRaceState(course, ['family']));
   const opposing = { ...forward, brake: true };
   function speedAfter(speed: number, input: DriveInput) {
     const car = moving(start.cars[0], 7, 0, 0, speed);
@@ -498,7 +574,7 @@ test('reverse release, opposing pedals and handbrake-only retain their previous 
 
 test.each([false, true])('fixed ticks produce the same driving and progress at 30 Hz and 144 Hz (handbrake: %s)', (handbrake) => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, ['sports']);
+  const start = atGo(createRaceState(course, ['sports']));
   const inputs = [{ ...forwardRight, handbrake }];
   const low = run(course, start, inputs, 60, 1 / 30);
   const high = run(course, start, inputs, 288, 1 / 144);
@@ -508,7 +584,7 @@ test.each([false, true])('fixed ticks produce the same driving and progress at 3
 
 test('a steering tap turns less than immediate lock, and release centres steering without restoring heading', () => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, ['family']);
+  const start = atGo(createRaceState(course, ['family']));
   const car = moving(start.cars[0], 8, 0, 0, 1.25);
   expect(car.steeringLevel).toBe(0);
   const tapped = run(course, { ...start, cars: [car] }, [forwardLeft], 3);
@@ -527,7 +603,7 @@ test('a steering tap turns less than immediate lock, and release centres steerin
 
 test('holding steering reaches lock in 100 ms and reversing crosses centre before the opposite lock', () => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, ['family']);
+  const start = atGo(createRaceState(course, ['family']));
   const building = run(course, start, [forwardLeft], 11);
   expect(building.cars[0].steeringLevel).toBeGreaterThan(-1);
   expect(building.cars[0].steeringLevel).toBeLessThan(0);
@@ -546,7 +622,7 @@ test('holding steering reaches lock in 100 ms and reversing crosses centre befor
 
 test.each(CAR_IDS)('%s turns less per tick at high forward speed than at mid speed with settled steering', (id) => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, [id]);
+  const start = atGo(createRaceState(course, [id]));
   const locked = run(course, start, [{ ...idle, right: true }], 12);
   const top = CAR_ARCHETYPES[id].topSpeed;
   function turnAt(speed: number) {
@@ -564,7 +640,7 @@ test.each(CAR_IDS)('%s turns less per tick at high forward speed than at mid spe
 
 test('steering alone does not pivot at rest, but can turn when pulling away or reversing', () => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, ['family']);
+  const start = atGo(createRaceState(course, ['family']));
   const right = { ...idle, right: true };
   const still = run(course, start, [right], 12);
   expect(still.cars[0]).toMatchObject({ ...start.cars[0], steeringLevel: 1 });
@@ -590,7 +666,7 @@ test('steering alone does not pivot at rest, but can turn when pulling away or r
 
 test('tick-aligned taps, holds, reversals and releases yield identical poses at 30, 60 and 120 Hz', () => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, ['sports']);
+  const start = atGo(createRaceState(course, ['sports']));
   const initial: RaceState = { ...start, cars: [moving(start.cars[0], 8, 0, 0, 1.5)] };
   const schedule = [forwardLeft, forward, ...Array<DriveInput>(5).fill(forwardRight),
     ...Array<DriveInput>(6).fill(forwardLeft), ...Array<DriveInput>(4).fill(forward)];
@@ -611,7 +687,7 @@ test('tick-aligned taps, holds, reversals and releases yield identical poses at 
 
 test('Player 2 steering and pose are independent of Player 1 steering without contact', () => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course);
+  const start = atGo(createRaceState(course));
   const [a, b] = start.cars;
   let left: RaceState = { ...start, cars: [moving(a, 5, 0, 0, 1), moving(b, 11, 0, 0, 1)] };
   let right = left;
@@ -644,7 +720,7 @@ test('drives inside an obstacle cell outside its footprint, but hits when rotati
     const course = prepareRaceCourse({ ...openCity, blocks: [...openCity.blocks.filter(({ x, z }) => x !== 8 || z !== -1),
       { x: 8, z: -1, pieceId: 'tree-simple-fall', rotation }],
       markers: { ...openCity.markers, routeCheckpoints: [{ x: 8, z: -2 }] } });
-    const start = createRaceState(course, ['sports']);
+    const start = atGo(createRaceState(course, ['sports']));
     const car = moving(start.cars[0], 8.27, 0, 0, CAR_ARCHETYPES.sports.topSpeed);
     return run(course, { ...start, cars: [car] }, [forward], 100).cars[0];
   }
@@ -676,7 +752,7 @@ test('generated wall footprint rotates exactly and blocks only the turned drivin
   expect(x - halfWidth).toBeGreaterThan(8 + maxX);
   expect(x - halfWidth).toBeLessThan(8 - minZ);
   function drive(course: RaceCourse) {
-    const start = createRaceState(course, ['sports']);
+    const start = atGo(createRaceState(course, ['sports']));
     const car = moving(start.cars[0], x, 0, 0, CAR_ARCHETYPES.sports.topSpeed);
     return run(course, { ...start, cars: [car] }, [forward], 100).cars[0];
   }
@@ -689,7 +765,7 @@ test('generated wall footprint rotates exactly and blocks only the turned drivin
 test('the covered underpass does not block travel through its cell', () => {
   const course = prepareRaceCourse({ ...city, blocks: city.blocks.map((block) =>
     block.z === -1 ? { ...block, pieceId: 'tunnel-open', rotation: 90 } : block) });
-  const result = run(course, createRaceState(course, ['jeep']), [forward], 160);
+  const result = run(course, atGo(createRaceState(course, ['jeep'])), [forward], 160);
   expect(result.cars[0].checkpointsCleared).toBe(1);
 });
 
@@ -697,7 +773,7 @@ test('glancing contact slides along a building and does not pin the car to its f
   const course = prepareRaceCourse({ ...openCity, blocks: [...openCity.blocks,
     { x: 9, z: 0, pieceId: 'building-shopfront', rotation: 0 }] });
   const wall = course.obstacles.get('9,0')!;
-  let race = createRaceState(course, ['sports']);
+  let race = atGo(createRaceState(course, ['sports']));
   const approach = moving(race.cars[0], wall.minX - 0.28, wall.minZ + 0.08, 3 * Math.PI / 4, CAR_ARCHETYPES.sports.topSpeed);
   race = { ...race, cars: [approach] };
   let slid = false;
@@ -719,7 +795,7 @@ test('glancing contact slides along a building and does not pin the car to its f
 
 test('a fast direct board-edge impact rebounds lightly, stays contained, and can steer away', () => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, ['sports']);
+  const start = atGo(createRaceState(course, ['sports']));
   const car = moving(start.cars[0], 8, course.board.minZ + 0.34, 0, CAR_ARCHETYPES.sports.topSpeed);
   let race: RaceState = { ...start, cars: [car] };
   let rebound = 0;
@@ -737,7 +813,7 @@ test('a fast direct board-edge impact rebounds lightly, stays contained, and can
 
 test('two cars closing head-on collide without crossing each other even on a capped frame', () => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course, ['sports', 'jeep']);
+  const start = atGo(createRaceState(course, ['sports', 'jeep']));
   let race: RaceState = { ...start, cars: [
     moving(start.cars[0], 8.7, 0.36, 0, CAR_ARCHETYPES.sports.topSpeed),
     moving(start.cars[1], 8.7, -0.36, Math.PI, CAR_ARCHETYPES.jeep.topSpeed),
@@ -754,7 +830,7 @@ test('two cars closing head-on collide without crossing each other even on a cap
 
 test('a car pressed against the board by another car can drive away along the edge', () => {
   const course = prepareRaceCourse(openCity);
-  const start = createRaceState(course);
+  const start = atGo(createRaceState(course));
   const edge = course.board.maxZ;
   let race: RaceState = { ...start, cars: [
     moving(start.cars[0], 8.7, edge - 0.6, Math.PI, 2.5),
@@ -785,7 +861,7 @@ test('a Jeep pinched between two trees can retry driving without stopping an uni
     ],
     markers: { startFinish, routeCheckpoints: [checkpoint], repairSlots: [repair] },
   });
-  const start = createRaceState(course, ['jeep', 'sports']);
+  const start = atGo(createRaceState(course, ['jeep', 'sports']));
   // At this heading the Jeep fits between the trees, but turning farther right doesn't.
   const jeep = { ...moving(start.cars[0], 0.5, 1, 0.12, 2.23), steeringLevel: 0.5, corneringLoad: 0.6 };
   const sports = moving(start.cars[1], 2, 0, 0, 1);
@@ -841,7 +917,7 @@ test('partial rollback keeps only motion that clears the stalled car’s restore
   const course: RaceCourse = { ...base, obstacles: new Map([
     ['slot wall', { minX: edge + 0.205, maxX: edge + 0.8, minZ: -1, maxZ: 0 }],
   ]) };
-  const start = createRaceState(course, ['jeep', 'sports']);
+  const start = atGo(createRaceState(course, ['jeep', 'sports']));
   const jeep = moving(start.cars[0], edge + 0.105, 0.146, 0, 2.23);
   const following = moving(start.cars[1], jeep.x, 0.443, 0, 1.5);
   const distant = { ...following, x: edge + 2 };
@@ -859,20 +935,22 @@ test('partial rollback keeps only motion that clears the stalled car’s restore
 
 test('split-screen keeps Player 1 priority for a same-tick finish, otherwise the first finisher wins', () => {
   const course = prepareRaceCourse(city);
-  const start = createRaceState(course);
+  const start = atGo(createRaceState(course));
   const [a, b] = start.cars.map((car) => ({
     ...moving(car, car.x, -0.506, 0, -1.2), checkpointsCleared: course.checkpoints.length,
   }));
   const tied = stepRace(course, { ...start, cars: [a!, b!] }, [reverse, reverse], 1 / 120);
   expect(tied.winner).toBe(0);
-  const secondFirst = stepRace(course, { ...start, cars: [start.cars[0], b!] }, [idle, reverse], 1 / 120);
+  const secondFirst = stepRace(course, { ...start, cars: [start.cars[0], b!] }, [idle, reverse], 1 / 60);
   expect(secondFirst.winner).toBe(1);
-  expect(secondFirst.finishSeconds).toBeNull();
+  expect(secondFirst.finishSeconds).toBeCloseTo(1 / 120, 12);
+  expect(secondFirst.elapsedSeconds).toBe(secondFirst.finishSeconds);
+  expect(stepRace(course, secondFirst, [idle, reverse], 2)).toBe(secondFirst);
 });
 
 test('marker entry uses the center, not the nose of the vehicle', () => {
   const course = prepareRaceCourse(city);
-  const start = createRaceState(course, ['sports']);
+  const start = atGo(createRaceState(course, ['sports']));
   const approaching = moving(start.cars[0], 8, -1.42, 0, 1);
   const race = stepRace(course, { ...start, cars: [approaching] }, [forward], 1 / 120);
   expect(race.cars[0].z - extent(race.cars[0], 'z')).toBeLessThan(-1.5);
@@ -887,7 +965,7 @@ test('Time Trial counts raw idle and hitch time, clears ordered checkpoints, and
   for (const dt of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
     expect(stepRace(course, start, [], dt)).toBe(start);
   }
-  const wait = stepRace(course, start, [], 0.001);
+  const wait = stepRace(course, stepRace(course, start, [], 3), [], 0.001);
   expect(wait.elapsedSeconds).toBe(0.001);
   expect(wait.finishSeconds).toBeNull();
   expect(wait.cars).toEqual(start.cars);

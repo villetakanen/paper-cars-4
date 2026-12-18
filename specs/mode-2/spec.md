@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T11:22:20Z"
+  at: "2026-12-18T12:12:28Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-18T11:24:04Z"
+    at: "2026-12-18T12:14:22Z"
 ---
 
 # Mode 2 racing
@@ -17,6 +17,8 @@ Distinct paper cars let players trade speed and drift for grip and control. Corn
 
 A low chase view brings drivers closer to the street. Following forward travel rather than locking to the car’s nose lets drivers read the street ahead and see the body rotate in a slide. Dense corners can hide the car or the next target, so the view keeps the car readable while giving each player enough direction to find their own way through the city.
 
+The countdown gives drivers time to read the grid and a common signal for when control and timing begin. Results close the replay loop over the street they just raced: players can retry the same run directly or go to Garage to change cars. The countdown and results use the Rally Chrome guidance in [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system).
+
 A standalone Chrome specimen lets reviewers compare Garage controls and Rally HUD legibility over a dusk street capture without starting a race or altering the player-facing screens. [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system) guides the specimens.
 
 ## Blueprint
@@ -24,7 +26,7 @@ A standalone Chrome specimen lets reviewers compare Garage controls and Rally HU
 ### Race modes and car choice
 
 - **Time Trial** is a solo race in a single full-screen viewport. **Split-screen** is a shared-keyboard race: two players drive simultaneously in separate views of the same city. [City Builder and the launch menu](../city-builder/spec.md) select which city's snapshot to supply.
-- Before either kind of race starts, each participating player independently chooses their car from these three options:
+- In the Garage for either race mode, each participating player independently chooses their car from these three options:
 
 | Car | Handling |
 | --- | --- |
@@ -45,11 +47,11 @@ In both race modes, grounded lateral grip eases away progressively under sustain
 
 Before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
 
-Each car starts with centred steering. On each fixed simulation tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
+Each car starts with centred steering. On each active driving tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
 
 At settled full lock, the steering-induced heading change per tick is smaller at high forward speed than at mid forward speed for the same car under otherwise matching conditions. The same steering direction turns the body in the opposite direction when reversing. Steering alone does not pivot a stationary car, but the car can turn as it pulls away.
 
-Each car advances its steering exactly once per fixed tick. A same-tick collision retry may reject the proposed heading change, but does not advance steering again, undo that tick's steering advance, or treat a held input as released. With the same starting race state and inputs on the same ticks, car poses match at equal tick counts regardless of how frames group those ticks.
+Each car advances its steering exactly once per active fixed simulation tick. A same-tick collision retry may reject the proposed heading change, but does not advance steering again, undo that tick's steering advance, or treat a held input as released. With the same starting race state and inputs on the same ticks, car poses match at equal tick counts regardless of how frames group those ticks.
 
 Steering input does not directly change longitudinal drag or follow-camera settings.
 
@@ -65,7 +67,7 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 
 - Every car starts on the city's Start / Finish cell. [Start / Finish validation](../city-builder/race-markers/spec.md) and actual race launch use the same deterministic, road-aligned starting poses (positions and headings) for the same city snapshot, race mode, and ordered car choices. Already supported layouts keep their existing starting positions (centred in Time Trial and laterally offset in split-screen) and headings. The implementation may choose how to resolve poses for newly supported road geometry.
 - Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
-- The Time Trial clock starts when the player gains control, whether they drive immediately or wait. The HUD shows checkpoint progress and elapsed time, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
+- The Time Trial HUD shows checkpoint progress and elapsed time during the run, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
 - Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation).
 - The race presentation targets 60 FPS on a standard laptop with integrated graphics in Time Trial and split-screen.
 
@@ -73,7 +75,7 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 
 - The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, placed pieces with coordinates and rotations, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
 - The receiver uses the existing [grid and marker prerequisites](../city-builder/race-markers/spec.md), without adding a connectivity requirement. An unready snapshot does not start a race.
-- Driving and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
+- Driving, countdown, race timing, and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
 - `/chrome.html` is a standalone dev-docs entry registered in [Vite's multi-page build](../../vite.config.ts). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
 
 ## Scenarios
@@ -118,6 +120,32 @@ Feature: Mode 2 racing
     And each chase camera starts low and close behind its own car, aligned with that car's starting heading
     And each player must clear the supplied route checkpoint sequence
 
+  Scenario Outline: Start driving and timing together on GO!
+    Given race setup for <mode> has finished and the cars are on the starting grid
+    When the prestart begins
+    Then the live street and each participating player's chase view remain visible behind the skewed Rally Chrome countdown cue
+    And the cue shows 3, 2, and 1 in order, for one second each
+    And even if players use driving controls during those three seconds, every car's driving state stays at its grid values until GO!, including position, heading, centred steering, and zero velocity
+    And no checkpoint progress or race time accrues during those three seconds
+    When the cue changes to GO!
+    Then all participating players gain driving control at the same instant the run clock starts from zero
+    And time starts accruing even if no player drives immediately
+    And throttle already held at GO! takes effect on the first active driving tick without a fresh press
+    And the GO! cue clears promptly without interrupting the run; if rendering skips its display window it is not replayed
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | Split-screen |
+
+  Scenario: Keep the GO! transition independent of rendering frames
+    Given two launches start from the same grid state with matching inputs on the same active driving ticks
+    When one rendering frame interval spans the three-second prestart boundary in one launch and two intervals meet at that boundary in the other
+    Then the logical countdown phase matches at equal elapsed times in both launches
+    And the logical transition to GO!, driving control, and run timing occurs three seconds after prestart begins in both launches
+    And neither launch counts any prestart time as race time
+    And both process the same active driving ticks due for the same elapsed time after GO!, including ticks due from the post-GO! portion of the interval that spans the boundary
+
   Scenario: Launch with the poses used to validate Start / Finish on newly supported geometry
     Given a race-ready snapshot has Start / Finish on newly supported road geometry
     When the player starts the same snapshot twice in the same mode with the same car choices in player order
@@ -140,9 +168,10 @@ Feature: Mode 2 racing
   Scenario: Keep a Time Trial best for the city across sessions
     Given the local best for this city is 40 seconds
     When the player clears every checkpoint in order and re-enters Start / Finish in 38 seconds
-    Then the finish result clearly shows 38 seconds as both the final time and the new local best
+    Then the results show 38 seconds as both the final time and the supplied city's local BEST
+    And the result distinctly highlights the new personal best using the Rally Chrome personal-best accent
     When the player returns in a later browser session and finishes the same city in 42 seconds
-    Then the finish time shows 42 seconds and the local best remains 38 seconds
+    Then the results show 42 seconds as the final time and 38 seconds as the local BEST without the new-best highlight
     And the result has not changed any other city's best or saved layout
 
   Scenario: Track a gentle bend and slide under sustained steering
@@ -326,7 +355,8 @@ Feature: Mode 2 racing
     And Player 2 has cleared every route checkpoint in order
     When Player 2 re-enters Start / Finish
     Then Player 2 wins the run
-    And the race result clearly identifies the winner
+    And the results banner identifies the winning player by their player label and Rally Chrome player identity styling
+    And the results show the winning time from GO! to the finish and show each player's cleared checkpoint count out of the route total, without per-checkpoint split times
 
   Scenario Outline: Make a forward slide visible
     Given a player is approaching their next checkpoint in <mode>
@@ -411,6 +441,7 @@ Feature: Mode 2 racing
       | state                                     |
       | the Garage                                |
       | race setup after Start race               |
+      | the prestart countdown                    |
       | a race setup failure after Start race     |
       | an active race                            |
       | a finished race                           |
@@ -437,6 +468,57 @@ Feature: Mode 2 racing
     When a same-tick collision retry rejects its proposed heading change
     Then the car keeps its previous heading for that tick
     And its steering level is the result of exactly one advance toward the held input
+
+  Rule: Results let players replay, change cars, or return to the originating view
+
+    Scenario Outline: Present results over the finished street
+      Given a <mode> run was launched from <origin>
+      When the run finishes
+      Then a borderless, shadowless Rally Chrome results card appears over the finished street view
+      And it offers REMATCH and GARAGE, with <exit> as the exit action
+      When the player activates <exit> by keyboard or pointer
+      Then the player returns under City Builder's originating-view rules, without writing city saves
+
+      Examples:
+        | mode         | origin          | exit    |
+        | Time Trial   | City Builder    | BUILDER |
+        | Time Trial   | the launch menu | MENU    |
+        | Split-screen | City Builder    | BUILDER |
+        | Split-screen | the launch menu | MENU    |
+
+    Scenario: Show the final time and city best on Time Trial results
+      Given a Time Trial is underway on a supplied city snapshot
+      When the player finishes the run
+      Then the results card shows the final time and the supplied city's local BEST
+      And it distinctly highlights a new personal best using the Rally Chrome personal-best accent
+      And a slower finish does not receive the new-best highlight
+
+    Scenario Outline: Rematch directly on the same starting grid
+      Given a <mode> run has finished on a supplied city snapshot
+      When the player activates REMATCH by keyboard or pointer
+      Then the cars return directly to the starting grid with the same snapshot, mode, and car choices in player order, without opening Garage
+      And a fresh countdown begins with no checkpoint progress or run time carried over
+      And no city save is written
+
+      Examples:
+        | mode         |
+        | Time Trial   |
+        | Split-screen |
+
+    Scenario: Require fresh keyboard activation to rematch after finishing
+      Given a player holds a keyboard activation key during the active run
+      When the run finishes and the results appear while the key is still held
+      Then repeats of the held key do not start a rematch
+      And a repeated activation key does not start a rematch even when REMATCH has keyboard focus
+      When the player releases the key and activates REMATCH with a fresh keyboard press while it has focus
+      Then a rematch starts
+
+    Scenario: Return to Garage to change cars
+      Given the results are visible
+      When the player activates GARAGE by keyboard or pointer
+      Then car selection opens on the same city snapshot and mode with each player's last car preselected
+      And each participating player can change their car
+      And no new run starts until Start race is activated
 
   Rule: Rally Chrome is available for comparison outside the player-facing game
 
