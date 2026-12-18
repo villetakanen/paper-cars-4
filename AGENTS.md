@@ -1,8 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T15:31:40Z"
-verified: []
+  by: google/gemini-4-neon
+  at: "2026-12-18T06:35:00Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-18T06:36:19Z"
 ---
 
 # Paper Cars 4
@@ -11,6 +13,7 @@ verified: []
 
 ```yaml
 vision.md: Long-term game direction, not current requirements.
+DESIGN.md: Living art direction, visual guardrails, and UI design-system guidance; not requirements.
 specs/:
   city-builder/: City authoring and saved cities; race-markers/ owns marker rules shared with racing.
   mode-2/: Time Trial and split-screen driving, race progression, and race presentation.
@@ -60,6 +63,25 @@ to revise.
 - Keep spec changes in the same commit as the behaviour they describe.
 - Use OKF v0.3 `generated` and `verified` frontmatter on maintained Markdown,
   with `verified: []` until a human reviews the text.
+
+## Factory
+
+First mates and agents seeking subagents: prefer [Assemble](factory.yaml)
+for delegated builds. Use a Pi project worker for a single specialist task.
+Delegation alone does not authorize a factory run. Propose Assemble first
+unless the user explicitly requests factory execution. All approval and
+spec checks above still apply before dispatch.
+
+From the checkout root, `fab-run plan` previews the workflow. Only when
+requested, use `fab-run run --task "<task>" --scope "<path>"` with the
+narrowest checkout-relative scope. This starts the whole workflow, not
+the similarly named Pi worker or saved blueprint.
+
+Assemble plans and implements subtasks sequentially, reviews each, then
+checks integration and critiques the result against the original request.
+Findings return to implementation (three build visits total). Factory
+workers must never dispatch recursively, commit, push, deploy or approve.
+Final acceptance belongs to the human.
 
 ## Pi Project Workers
 
