@@ -1,10 +1,8 @@
 ---
 generated:
-  by: google/gemini-4-neon
-  at: "2026-12-18T06:35:00Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-18T06:36:19Z"
+  by: openai-codex/gpt-6.1-terra
+  at: "2026-12-18T12:51:05Z"
+verified: []
 ---
 
 # Paper Cars 4
@@ -18,9 +16,10 @@ specs/:
   city-builder/: City authoring and saved cities; race-markers/ owns marker rules shared with racing.
   mode-2/: Time Trial and split-screen driving, race progression, and race presentation.
 docs/:
-  design-notes/: Design rationale, candidate treatments, and open questions; not requirements.
+  backlog.md: All unscheduled work, as issue seeds and a wishlist; not requirements.
+  plans/: One plan per committed iteration, named by version (0-4.md, 0-4-1.md); not requirements.
+  design-notes/: Design rationale, reference material, and past decisions; not requirements.
   close-loop-reports/: Agent retrospectives for workflow improvement, not product decisions.
-proposals/: Earlier proposals and decisions; use living specs for current requirements.
 src/:
   app.ts: Launch menu and City Builder-to-race handoff.
   city/: Headless city data, placement and marker rules, starter layout, and saved-city library.
@@ -43,6 +42,39 @@ Specs in `specs/` describe expected behaviour; implementation and observation
 establish actual behaviour. Discrepancies require a human decision about which
 to revise.
 
+## Planning
+
+A piece of work lives in one place at a time: `docs/backlog.md`, then an
+iteration plan in `docs/plans/`, then a GitHub issue, then specs and code.
+
+- A plan exists only for an iteration a human has committed to. It holds the
+  goal, the issue table, the delivery order, and decisions needing a human.
+- Issues are seeded from a plan and carry that iteration's GitHub milestone,
+  not a version in the title. An issue without a milestone is backlog.
+- Pulling an item into a plan deletes it from the backlog. Closing an
+  iteration marks its plan closed and returns unshipped items to the backlog.
+- An issue closes when its work lands on `dev`.
+
+## Verification
+
+- Docs/planning only: check changed text and links; no game run.
+- During edits run focused tests. At developer handoff run `pnpm check`
+  (typecheck + fast headless) and affected Chromium cases for UI, input,
+  rendering or race changes: `pnpm test:browser <file> -t '<name>'`.
+  Playtest changed interactions/visuals where applicable. Add
+  `pnpm test:geometry` for road assets, catalog, placement or marker geometry.
+- Reviewers inspect the diff and evidence. Reuse passing results for unchanged
+  inputs; reproduce specific concerns and rerun affected checks after fixes.
+- At integrated handoff verify `pnpm check` and `pnpm test:smoke` on the combined
+  change. Run `pnpm build` for bundle or asset changes.
+- Run `pnpm test:full` (both projects) for broad cross-system risk, iteration
+  closure and release. Honour explicit gates; never report focused results as
+  a full pass. Report commands, failures and gaps.
+- At iteration closure [review test value](.agents/skills/test-konmari/SKILL.md)
+  before final verification. No automatic pruning.
+
+See [verification commands and budgets](README.md#verification--build-commands).
+
 ## Judgment Boundaries
 
 **NEVER**
@@ -55,12 +87,16 @@ to revise.
 **ASK**
 
 - Before adding a dependency or build tool.
+- Before opening a new iteration plan, or creating, closing, or re-scoping
+  GitHub issues and milestones.
 - Before implementing or delegating a product change when its governing spec is
   missing, unverified, or stale.
 
 **ALWAYS**
 
 - Keep spec changes in the same commit as the behaviour they describe.
+- Move an item between the backlog and a plan in one commit, so it is never
+  in both or neither.
 - Use OKF v0.3 `generated` and `verified` frontmatter on maintained Markdown,
   with `verified: []` until a human reviews the text.
 
@@ -74,8 +110,8 @@ spec checks above still apply before dispatch.
 
 From the checkout root, `fab-run plan` previews the workflow. Only when
 requested, use `fab-run run --task "<task>" --scope "<path>"` with the
-narrowest checkout-relative scope. This starts the whole workflow, not
-the similarly named Pi worker or saved blueprint.
+narrowest checkout-relative scope. This starts the root native OFS workflow
+in `factory.yaml`.
 
 Assemble plans and implements subtasks sequentially, reviews each, then
 checks integration and critiques the result against the original request.
@@ -96,15 +132,4 @@ When delegation is authorized, dispatch workers in `.pi/agents/` through Pi's
 - `scout` (`openai-codex/gpt-6-luna:low`): fast read-only codebase reconnaissance.
 - `spec-writer` (`openai-codex/gpt-6.2-sol:medium`): living-spec authoring and revision using `write-spec`.
 - `spec-reviewer` (`openai-codex/gpt-6.2-sol:medium`): independent read-only living-spec review using `spec-review`.
-- `assemble` (`openai-codex/gpt-6-luna:low`): per-task assembly runner invoking the local `assemble_task` extension (max 3 dev ↔ review rounds in an isolated clean worktree).
-- `assemble-developer` (`openai-codex/gpt-6.1-terra:low`): lightweight bounded task implementer for the inner assembly loop.
-- `assemble-reviewer` (`openai-codex/gpt-6.2-sol:medium`): robust independent read-only task reviewer returning a strict JSON verdict.
 - `critic` (`openai-codex/gpt-6.2-astra:high`): single high-thinking adversarial critic verifying an entire integrated multi-step assembly batch against `./specs`.
-
-## Blueprints
-
-Saved workflows live in [fab.blueprints.json](fab.blueprints.json):
-
-- `Spec-flow`: takes a speccable matter (brief, vision section, feature idea, or change request) and drafts, reviews, and writes additions or amendments to `./specs` behind a human approval gate.
-- `Assemble-task`: FAB 2-stage `Implement → Review` blueprint (`assemble-developer` → `assemble-reviewer`, `reviewLimit: 3`) for one isolatable task.
-- `Assemble`: multi-step batch assembly workflow running isolatable tasks (parallel or serial, max 3 dev ↔ review rounds via `.pi/extensions/assemble/index.ts`) followed by a single `critic` verification across the integrated delivery.

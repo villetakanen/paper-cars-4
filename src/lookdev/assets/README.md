@@ -10,7 +10,7 @@ verified: []
 Kenney [Road Block Kit 2.0](https://kenney.nl/assets/road-block-kit),
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The official
 Kenney download on 2026-12-17 contained 317 GLBs, matching the
-[iteration 03 inventory](../../../docs/iterations/03.md#road-block-kit-20-inventory).
+[kit inventory](../../../docs/design-notes/road-block-kit-inventory.md).
 Archive SHA-256: `b71a26facc25ca5477dce40acd4091a9c98da16a11ab524ee1dd8418b9c58a79`.
 The original [License.txt](License.txt) is included unchanged.
 

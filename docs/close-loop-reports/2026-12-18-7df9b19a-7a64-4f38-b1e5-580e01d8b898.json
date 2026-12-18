@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "run_id": "7df9b19a-7a64-4f38-b1e5-580e01d8b898",
+  "recorded_at": "2026-12-18T16:29:52Z",
+  "loop": "Paper Cars 4 #33: production car art, physical proportions, Car Studio and push to dev through f8498b4",
+  "worked": [
+    "Comparing the side photo and model at the same scale made wheel centres, glass height and overhangs concrete design decisions.",
+    "Using shared production models in the developer tray and checking both liveries in a moving split-screen race made visual corrections easier to evaluate.",
+    "Saving the rally design before polishing and isolating the car commits preserved unrelated staged work."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I scoped the initial work to isolated clay blockouts and did not use the car in Northern Dusk as the visual benchmark.",
+      "effect": "The unlinked study could not demonstrate the intended car identity. The user had to redirect the work before we rebuilt it around real production models.",
+      "interpretation": "I think I treated a secondary silhouette check as the deliverable and overemphasised the paper construction metaphor."
+    },
+    {
+      "area": "harness",
+      "observation": "The Assemble build runner failed after writing study files. I presented the recovered study without replacing the missing visual review.",
+      "effect": "The first review reached the user before I had established that the models matched the reference.",
+      "interpretation": null
+    },
+    {
+      "area": "context",
+      "observation": "I assigned a design-note edit to a spec writer even though the user had explicitly separated art direction from product requirements.",
+      "effect": "The user interrupted to clarify the boundary, and I resumed directly from partial edits.",
+      "interpretation": "I suspect choosing a role by document format rather than the design decision made the workflow unnecessarily confusing."
+    },
+    {
+      "area": "project",
+      "observation": "The old model dimensions also determined spawn offsets and collision clearance. Some fallback starts put corners of the revised cars off the road.",
+      "effect": "I separated established start slots from car widths and had to check safe alternate placement as well as the appearance of the cars.",
+      "interpretation": "I underestimated the gameplay implications of the proportion change when I first proposed a purely visual redesign."
+    },
+    {
+      "area": "project",
+      "observation": "The Look-Dev image checks sampled fixed points and originally assumed silver paint.",
+      "effect": "The changed saloon put a sample on trim and later invalidated the colour threshold, requiring new panel samples and a blue-channel check.",
+      "interpretation": "I think the samples were more dependent on the original art than the lighting behaviour being checked."
+    }
+  ]
+}

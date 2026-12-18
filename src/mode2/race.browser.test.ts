@@ -126,7 +126,7 @@ function observeCheckpointPaint(onDraw?: () => void) {
   return { panes, limeCenters, activeCues, get scene() { return drawnScene; }, restore: () => spy.mockRestore() };
 }
 
-test('drives both split-screen cars with independent checkpoint paint, finishes, and leaves', { timeout: 20_000 }, async () => {
+test('drives both split-screen cars with independent checkpoint paint, finishes, and leaves', { tags: ['smoke'], timeout: 20_000 }, async () => {
   const root = document.createElement('div');
   document.body.append(root);
   let left = false;

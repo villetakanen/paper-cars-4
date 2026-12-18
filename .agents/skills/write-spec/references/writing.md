@@ -1,52 +1,76 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-11-30T18:53:15Z"
+  by: antigravity/gemini-4-neon
+  at: "2026-12-16T14:37:00Z"
 verified: []
 ---
 
-# Rationale and form
+# Shaping Context, Blueprint and Scenarios
 
-Context should help a reader judge a future change. Ask what reasoning would be lost if it disappeared. “Readers need selected-row export” names a capability but does not explain its purpose. Do not expand it with a guessed business benefit. If sources only establish the capability, say that briefly and report the missing rationale in the handover.
+## Context: preserve the why
 
-The bundled [template](../template.md) demonstrates a supplied trade-off: persistent controls support continuous adjustment, while an overlay preserves preview space. Those reasons explain the choice; Blueprint owns its precise rules. Keep project history and rejected alternatives elsewhere unless a durable reason is needed to understand the contract.
+Context should help a reader judge a future change. Ask what reasoning would be lost if it disappeared. “Readers need selected-row export” names a capability without explaining its purpose. Do not invent a business benefit to pad it: if sources only establish the capability, state that briefly and report the missing rationale in the handover.
 
-| Information | Prefer | Make explicit |
+Keep feature history, migration notes and rejected alternatives out of the spec unless a durable reason is needed to understand why the feature exists today.
+
+## Blueprint: only the technological box
+
+Ask before writing `## Blueprint`: **does a specific technological landscape, architectural boundary or non-functional requirement bind this feature?**
+
+- If **yes**, include `## Blueprint` and keep it strictly technical: binding architecture, external/system boundaries, non-functional requirements (security, privacy, performance, concurrency, accessibility, storage, hard technical limits), diagrams, pseudocode or short code blocks that clarify technical structure, and links to authoritative schemas or key source files when the code layout is complex and not implicitly clear.
+- If **no**, omit `## Blueprint` altogether.
+
+Do **not** use `## Blueprint` for:
+- User workflows or interaction prose (*“when the user clicks X, the panel stays open”* → `## Scenarios`).
+- Visual styling prose (*“the button is green with 16px padding”* → link to design-system tokens or component contracts).
+- Exhaustive inventories of every file that touches the feature.
+- Legacy transition notes, rollout slices or ticket instructions (*“in the first slice…”*, *“do not redesign Y”*).
+
+The bundled [template](../template.md) shows a feature that **needs** a Blueprint: synchronous streaming over a read replica, a shared CSV encoder, a hard 20-row limit and a no-disk/no-log privacy constraint. Everything about what the user gets back lives in `## Scenarios`.
+
+## Scenarios: own the behaviour
+
+Use `## Scenarios` for all functional behaviour, not just a token sample of edge cases. When several scenarios share a general rule, group them under a Gherkin `Rule:` instead of writing prose paragraphs in `Blueprint`. Use `Scenario Outline:` and `Examples:` for parameterized cases.
+
+| Information | Where | Prefer |
 | --- | --- | --- |
-| Purpose, causes and trade-offs | Short prose | The problem and why a choice addresses it |
-| Comparable rules, limits and responsibilities | Table | Parallel columns with precise meanings |
-| Dependencies, ownership and state transitions | Mermaid | Named nodes and edges labelled with relationships or events |
-| Behaviour under conditions | Gherkin | Starting state, trigger and observable result |
-| A simple rule or sequence | Sentence or list | The obligation or order |
-| Code-owned fields and exact values | Link | The authoritative schema or configuration |
+| Purpose, problem and trade-offs | `## Context` | Clear prose |
+| Binding architecture, dependencies and boundaries | `## Blueprint` | Mermaid, short prose, or targeted links |
+| Technical structure, wire format or algorithm sketch | `## Blueprint` | Pseudocode, code block, or linked schema |
+| Cross-cutting NFRs and technical limits | `## Blueprint` | Bullet list or comparison table |
+| User/caller actions, business rules and outcomes | `## Scenarios` | Gherkin `Rule:`, `Scenario:`, `Scenario Outline:` |
+| Code-owned schemas, config values and design tokens | Link from relevant section | Authoritative file link |
 
-A diagram can establish dependency direction while a table assigns responsibilities and a scenario illustrates a boundary. Do not narrate the diagram or repeat every table row in a scenario. Avoid tables filled with unrelated paragraphs and diagrams that merely decorate lists. Density means less work to understand the meaning, not fewer words.
+Each representation should contribute distinct information. Do not narrate a diagram in prose or restate scenarios as paragraphs in `Blueprint`. Before removing repeated text, verify that its surviving home preserves scope, trigger, obligation, exceptions and failure outcome.
 
-Before removing repeated text, check that its surviving home preserves scope, trigger, obligation, exceptions and failure outcome. Link there when readers would otherwise miss it. Surface disagreements instead of silently choosing a version.
+## A narrow feature without Blueprint
 
-## A narrow feature
-
-This fictional example needs no diagram, table or extra paragraph. Its supplied brief establishes that callers use the predicate to disable export before a request exceeds the supported batch size; it supplies no reason for the numerical limit.
+When no binding architecture or NFR constrains a feature, go straight from `## Context` to `## Scenarios`:
 
 ```markdown
 # Export eligibility
 
 ## Context
 
-Callers check export eligibility to disable export before a selection exceeds the supported batch size.
-
-## Blueprint
-
-The eligibility predicate returns true for selections of 1–20 rows and false otherwise.
+Callers check export eligibility before starting a request so they can disable export when a selection exceeds the supported batch size.
 
 ## Scenarios
 
     Feature: Export eligibility
 
-      Scenario: Exceed the batch size
-        Given a selection contains 21 rows
-        When the caller checks export eligibility
-        Then the predicate returns false
+      Rule: Selections of 1 to 20 rows are eligible
+
+        Scenario Outline: Check selection size
+          Given a selection contains <rows> rows
+          When the caller checks export eligibility
+          Then the predicate returns <eligible>
+
+          Examples:
+            | rows | eligible |
+            | 0    | false    |
+            | 1    | true     |
+            | 20   | true     |
+            | 21   | false    |
 ```
 
-The scenario is indented here to nest the example; use the template's fenced Gherkin syntax in an actual spec. Do not infer a performance, security or regulatory reason for the limit.
+The scenario block is indented here only to nest the example; use the template’s fenced `gherkin` block in an actual spec. Because the brief supplied no reason for the number 20, do not invent a performance or security justification—surface the missing rationale in the handover.

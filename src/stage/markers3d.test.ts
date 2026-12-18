@@ -126,7 +126,16 @@ function expectMarkerGeometry(entry: RaceMarker3DEntry, road: THREE.Object3D, pa
 }
 
 describe('shared race marker geometry', () => {
-  it.each(DRIVABLE_ROAD_BLOCK_PIECES)('grounds eligible markers on $id in every quarter turn', async (piece) => {
+  // Keep a covered road, a junction and a multi-cell curve in the edit loop.
+  const sample = new Set(['tunnel-open', 'grass-road-junction', 'empty-road-corner-large']);
+  for (const piece of DRIVABLE_ROAD_BLOCK_PIECES) {
+    const tags = sample.has(piece.id) ? ['geometry'] : ['geometry', 'exhaustive'];
+    it(`grounds eligible markers on ${piece.id} in every quarter turn`, { tags, timeout: 20_000 }, async () => {
+      await checkRoad(piece);
+    });
+  }
+
+  async function checkRoad(piece: (typeof DRIVABLE_ROAD_BLOCK_PIECES)[number]) {
     const road = await loadRoadGeometry(piece.modelUrl);
     road.name = piece.id;
     const covered = piece.id === 'tunnel-open';
@@ -168,7 +177,7 @@ describe('shared race marker geometry', () => {
     } finally {
       disposeObject3DResources([road]);
     }
-  }, 20_000);
+  }
 
   it('turns the painted start line and gantry across the road, preserving cell and clearance', () => {
     const [marker] = cases[0]!;

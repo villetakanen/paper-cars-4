@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-16T15:31:40Z"
+  by: openai-codex/gpt-6.3-astra
+  at: "2026-12-18T11:50:00Z"
 verified: []
 ---
 
@@ -82,30 +82,28 @@ The `*-road-roundabout-assembled.glb` files are unmodified upstream references, 
 
 ## Verification & Build Commands
 
-Vitest is configured with separate `headless` and `browser` projects in `vite.config.ts`:
+Start with `pnpm check`. Choose additional checks by what could break, not
+by how many agents review the change. See [AGENTS.md](AGENTS.md#verification)
+for handoff and release requirements.
 
-- **Run all test projects** (`headless` + `browser`):
+| Command | Scope |
+| --- | --- |
+| `pnpm check` | Typecheck, then `pnpm test:fast`. |
+| `pnpm test:fast` | Headless tests except the exhaustive catalog tail. Includes a tunnel, junction and multi-cell curve in all rotations. |
+| `pnpm test:geometry` | Complete road × marker matrix, including the fast sample. |
+| `pnpm test:headless` | All Node tests, including the matrix. |
+| `pnpm test:browser src/raceEntry.browser.test.ts -t 'held Enter'` | Example focused Chromium regression. Omit the name to run the file; omit both filters for all browser tests. |
+| `pnpm test:smoke` | Real Chromium: solo launch and return, Builder gantry autosave and erase, split-screen drive and finish. |
+| `pnpm test:full` or `pnpm test` | All headless and browser tests, verbose or standard output respectively. |
+| `pnpm build` | Typecheck and production bundle. Inspect with `pnpm preview`. |
 
-  ```bash
-  pnpm test
-  ```
+Aim for <3 s fast tests, <20 s ordinary focused verification and <60 s
+integration smoke. These are wall-time targets, not test timeouts. Measure
+before adding expensive work. Keep WebGL serial; don't run competing browser
+suites. Generated attachments under `.vitest/` are local, not visual baselines.
 
-- **Headless domain & helper tests** (`src/**/*.test.ts`, excluding `src/**/*.browser.test.ts`):
-
-  ```bash
-  pnpm run test:headless
-  ```
-
-- **Browser tests** (`src/**/*.browser.test.ts`, executed in headless Playwright Chromium via Vitest Browser Mode):
-
-  ```bash
-  pnpm run test:browser
-  ```
-
-- **Typecheck & production build**:
-
-  ```bash
-  pnpm run typecheck
-  pnpm run build
-  pnpm run preview
-  ```
+Vitest tags in `vite.config.ts` select subsets without changing full coverage:
+`geometry` marks the entire matrix, `exhaustive` its non-sample cases, and
+`smoke` the integrated journeys. Untagged headless tests run in the fast lane.
+Review cost and unique regression protection at iteration closure with
+[test-konmari](.agents/skills/test-konmari/SKILL.md).

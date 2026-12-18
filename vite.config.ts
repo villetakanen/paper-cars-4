@@ -12,6 +12,11 @@ export default defineConfig({
     },
   },
   test: {
+    tags: [
+      { name: 'geometry', description: 'Road and race marker geometry matrix' },
+      { name: 'exhaustive', description: 'Catalog cases beyond the fast sample' },
+      { name: 'smoke', description: 'Core Chromium integration journeys' },
+    ],
     projects: [
       {
         extends: true,

@@ -12,7 +12,12 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "check": "pnpm typecheck && pnpm test:fast",
     "test": "vitest run",
+    "test:full": "vitest run --reporter=verbose",
+    "test:fast": "vitest run --project headless --tagsFilter=!exhaustive",
+    "test:geometry": "vitest run --project headless --tagsFilter=geometry",
+    "test:smoke": "vitest run --project browser --tagsFilter=smoke --reporter=verbose --hideSkippedTests",
     "test:headless": "vitest run --project headless",
     "test:browser": "vitest run --project browser --reporter=verbose"
   },

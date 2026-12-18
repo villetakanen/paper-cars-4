@@ -1,13 +1,13 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-11-26T10:07:50Z"
+  by: antigravity/gemini-4-neon
+  at: "2026-12-16T14:37:00Z"
 verified: []
 ---
 
 # Customizing write-spec
 
-The writer reads [template.md](template.md). The bundled template uses Context, Blueprint and Scenarios. To use your project's format, edit that file or replace it with your own template.
+The writer reads [template.md](template.md). The bundled template uses `Context`, an optional `Blueprint` for the technological box, and `Scenarios`. To use your project's format, edit that file or replace it with your own template.
 
 For example, to use the OpenSpec capability format, run this in the `write-spec` directory of the copy your project maintains.
 

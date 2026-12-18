@@ -220,7 +220,7 @@ test('stacks exact 1 Player, 2 Player, and City Builder actions on a clean profi
   );
 });
 
-test('1 Player starts a solo Time Trial on the clean starter and returns without creating a save', async () => {
+test('1 Player starts a solo Time Trial on the clean starter and returns without creating a save', { tags: ['smoke'] }, async () => {
   app = mountApp(root);
   await menuButton('1 Player').click();
   await expect.element(page.getByRole('heading', { name: STARTER_CITY.name })).toBeVisible();
