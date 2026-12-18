@@ -53,7 +53,7 @@ it('opens the Cars inspector directly and switches production studies, views, an
     for (const [model, status, primary, secondary, primaryRgb, secondaryRgb] of [
       ['Sports Car', '01 / Weekend rally coupé', 'Porcelain white', 'Graphite black', '232, 229, 220', '41, 43, 48'],
       ['Family Car', '02 / German saloon', 'Alpina Blue', 'Alpina Green', '33, 73, 139', '20, 96, 75'],
-      ['Jeep', '03 / American off-roader', 'Ochre yellow', 'Petrol blue', '195, 151, 66', '54, 91, 99'],
+      ['Jeep', '03 / Short-wheelbase 4×4', 'Olive green', 'Ochre yellow', '117, 128, 75', '195, 151, 66'],
     ] as const) {
       if (model !== 'Sports Car') await button(model).click();
       await expect.element(studio.getByRole('heading', { name: model })).toBeVisible();

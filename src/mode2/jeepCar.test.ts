@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createGraphicStyle } from '../render/graphicStyle.js';
 import { createJeepCar } from './jeepCar.js';
+import { CAR_PAINTS } from './carPaint.js';
 
 const width = .180, length = .380;
-const liveries = [0xc39742, 0x365b63];
+const liveries = CAR_PAINTS.jeep.map(paint => paint.color);
 type Shell = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
 const shell = (car: THREE.Group, name: string) => car.getObjectByName(name) as Shell;
 const bounds = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object, true);
@@ -63,30 +64,63 @@ describe('folded Jeep card model', () => {
       const side = Math.sign(max.x + min.x), z = (min.z + max.z) / 2;
       const tireEdge = side > 0 ? max.x : -min.x;
       const at = (y: number) => probe(body, new THREE.Vector3(side * width, y, z), new THREE.Vector3(-side, 0, 0));
-      expect(at(.040).point.x * side).toBeLessThan(tireEdge - .025);
-      expect(at(.087).point.x * side).toBeGreaterThan(tireEdge);
+      expect(max.y - min.y).toBeCloseTo(.086, 5);
+      expect(at(max.y + .008).point.x * side).toBeLessThan(tireEdge - .025);
+      expect(at(max.y + .013).point.x * side).toBeGreaterThan(tireEdge);
     }
   });
 
-  it.each(liveries)('retains the ivory hardtop, painted collar and rear livery with shared ink and cel (%d)', color => {
+  it('lifts the tub and bonnet without stretching the wheelbase', () => {
+    const car = createJeepCar(liveries[0]!, width, length);
+    const centres = car.children.filter(t => t.name === 'tire').map(t => bounds(t).getCenter(new THREE.Vector3()));
+    const z = centres.map(p => p.z);
+    expect(Math.max(...z) - Math.min(...z)).toBeCloseTo(.221, 5);
+    expect(bounds(shell(car, 'folded-chassis')).min.y).toBeGreaterThan(.035);
+    const axles = bounds(shell(car, 'live-axles'));
+    for (const centre of centres) expect(axles.getCenter(new THREE.Vector3()).y).toBeCloseTo(centre.y, 5);
+    const bonnet = shell(car, 'raised-bonnet');
+    const height = (x: number) => probe(bonnet, new THREE.Vector3(x, .25, -.13), new THREE.Vector3(0, -1, 0)).point.y;
+    expect(height(0)).toBeCloseTo(height(.02), 5);
+    for (const side of [-1, 1]) expect(height(0) - height(side * .048)).toBeGreaterThan(.006);
+  });
+
+  it('sets the amber indicators on the fenders above the paired round lamps', () => {
+    const car = createJeepCar(liveries[0]!, width, length);
+    const fittings = shell(car, 'jeep-fittings');
+    for (const side of [-1, 1]) {
+      const x = side * .056;
+      const marker = probe(fittings, new THREE.Vector3(x, .2, -.172), new THREE.Vector3(0, -1, 0));
+      expect(marker.material.name).toBe('amber fender beacon');
+      expect(marker.point.y).toBeGreaterThan(bounds(shell(car, 'folded-chassis')).max.y);
+      const lamp = probe(fittings, new THREE.Vector3(x, .093, -.3), new THREE.Vector3(0, 0, 1));
+      expect(lamp.material.name).toBe('warm round headlamp');
+    }
+  });
+
+  it.each(liveries)('matches the hardtop, painted collar and rear livery with shared ink and cel (%d)', color => {
     const car = createJeepCar(color, width, length);
     const cabin = shell(car, 'folded-cabin'), body = shell(car, 'folded-chassis');
     const at = (mesh: Shell, x: number, y: number) => probe(mesh, new THREE.Vector3(x, y, .3), new THREE.Vector3(0, 0, -1)).material;
-    expect(probe(cabin, new THREE.Vector3(0, .3, 0), new THREE.Vector3(0, -1, 0)).material.color.getHex()).toBe(0xeee1c8);
-    expect(at(cabin, .040, .106).color.getHex()).toBe(color);
+    expect(probe(cabin, new THREE.Vector3(0, .3, 0), new THREE.Vector3(0, -1, 0)).material.color.getHex()).toBe(color);
+    expect(at(cabin, .040, .118).color.getHex()).toBe(color);
     expect(at(body, .044, .079).color.getHex()).toBe(color);
-    expect(at(cabin, 0, .140).userData.celSurface).toBe('glass');
-    for (const x of [-.063, .063]) expect(at(shell(car, 'jeep-fittings'), x, .065).userData.celSurface).toBe('glow');
+    const window = at(cabin, 0, .140);
+    expect(window.userData.cabinGlass).toBe(true);
+    expect(window.transparent).toBe(true);
+    expect(at(cabin, .068, .14).color.getHex()).toBe(color);
+    for (const x of [-.063, .063]) expect(at(shell(car, 'jeep-fittings'), x, .076).userData.celSurface).toBe('glow');
     expect(bounds(car.getObjectByName('tailgate-spare')!).max.z).toBeCloseTo(length / 2, 6);
     const style = createGraphicStyle();
     try {
       for (const ink of car.getObjectsByProperty('name', 'ink-creases')) ink.removeFromParent();
       style.style(car, 'hero');
-      for (const mesh of [cabin, body]) {
-        expect(mesh.getObjectByName('graphic-hull')).toBeDefined();
-        expect(mesh.getObjectByName('graphic-creases')).toBeDefined();
-      }
-      expect(cabin.material.find(mat => mat.name === 'smoked glazing')?.customProgramCacheKey()).toContain('-glass-');
+      expect(body.getObjectByName('graphic-hull')).toBeDefined();
+      expect(body.getObjectByName('graphic-creases')).toBeDefined();
+      expect(cabin.getObjectByName('graphic-creases')).toBeDefined();
+      const pane = cabin.material.find(mat => mat.name === 'smoked glazing')!;
+      expect(pane).toBeInstanceOf(THREE.MeshLambertMaterial);
+      expect(pane.transparent).toBe(true);
+      expect(pane.depthWrite).toBe(false);
       expect(shell(car, 'jeep-fittings').material.find(mat => mat.name === 'upright crimson lens')?.customProgramCacheKey()).toContain('-glow-');
     } finally {
       style.dispose();

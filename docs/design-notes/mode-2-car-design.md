@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T16:14:25Z"
+  at: "2026-12-18T16:26:51Z"
 verified: []
 ---
 
@@ -23,15 +23,15 @@ These non-normative notes record the human-approved art direction for [issue #33
 | --- | --- | --- |
 | Sports Car | A light AE86-inspired three-door coupé turned into a weekend gravel rally project: a second-hand car friends built up over several weekends, not an expensive factory special. A lower beltline opens up a generous glasshouse with thin pillars beneath the gently sloping roof and along the long glass hatch. The gravel setup pairs chunky tyres and a raised stance with mudflaps and flared, squared arches (a hint of Quattro). Raised pop-up headlamps break the flat bonnet line, with auxiliary rally lamps and an air dam at the nose. A real wing sits above the hatch on two supports, with daylight between the wing and the body. | Two compact rectangular lamp clusters in a dark panel, with a plate between them; keep both clusters visible below the wing in low chase. |
 | Family Car | A discreet executive sports saloon. Think E30 325i with a little E28 M5 authority: the doctor who takes the long way home after dropping the kids off. Use the sunset illustration’s four doors, paired round lamps and divided grille. A long bonnet, straight flanks and slim, rolled arches replace the M3 box flares. The upright cabin ends in a window kink above a stepped boot with a small rubber lip. Twin exhausts hint at the performance. | Two low, wide rectangular crimson clusters with a clear boot-width gap. |
-| Jeep | A practical short-wheelbase off-roader for rough shortcuts. CJ-7/early YJ stance: short overhangs, upright grille with round lamps, square hardtop and a rear-mounted spare that breaks the outline. | Two small upright crimson lamps set low and outboard of the spare. |
+| Jeep | A short-wheelbase three-door inspired by the early Mercedes-Benz G-Class (W460). Two folds converge towards the nose of a separate raised bonnet. Its shoulders slope down to flat fender shelves with amber indicators. A tubular guard carries twin driving lights above the horizontal grille. Lift the body over tall tyres without lengthening the wheelbase: leave daylight inside the trapezoidal arches and show the axles beneath. A side-hinged rear door carries the full-size spare. | Two small upright crimson lamps set low and outboard of the spare. |
 
-**Factory paints.** The showroom opens on porcelain white, Alpina Blue and ochre. Reserve vermilion and cobalt for player UI. Carry the paint onto rear-facing panels so two examples of the same model read apart in chase.
+**Factory paints.** The showroom opens on porcelain white, Alpina Blue and olive green. Reserve vermilion and cobalt for player UI. Carry the paint onto rear-facing panels so two examples of the same model read apart in chase.
 
 | Car | Primary | Alternative | Trim |
 | --- | --- | --- | --- |
 | Sports Car | Porcelain white `#E8E5DC` | Graphite black `#292B30` | Black bumpers and lower body, thin beltline, dark alloys and a small club graphic |
 | Family Car | Alpina Blue `#21498B` | Alpina Green `#14604B` | Understated Alpina-inspired kit: deep front valance, slim sills, twenty-spoke alloys and paired champagne-gold shoulder stripes (`#D7B675`) tapering into short segments at the rear quarters |
-| Jeep | Ochre yellow `#C39742` | Petrol blue `#365B63` | Warm ivory hardtop, black arches, dark steel wheels and restrained period graphics |
+| Jeep | Olive green `#75804B` | Ochre yellow `#C39742` | Body-colour roof, black flares and rub strips, dark steel wheels and tubular steps |
 
 **Two views, one design.** Garage front three-quarter is the magazine hero shot: show the nose, roofline and side folds together. Low chase favours the tail: the sloping glass hatch, elevated wing and visible rear lamps on the coupé, the stepped boot on the sedan, and the hardtop and spare on the Jeep. Keep the lamp shapes distinct without relying on bloom.
 

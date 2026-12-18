@@ -16,8 +16,8 @@ const briefs: Record<CarId, { status: string; intent: string }> = {
     intent: 'A discreet sports saloon in the spirit of the E30 325i and E28 M5. Alpina Blue or Green, with champagne-gold pinstripes, a deep chin spoiler and twenty-spoke alloys.',
   },
   jeep: {
-    status: '03 / American off-roader',
-    intent: 'CJ-7 / early YJ stance: short overhangs, an upright grille with round lamps and a square hardtop. A rear spare breaks the outline between small, upright tail lights.',
+    status: '03 / Short-wheelbase 4×4',
+    intent: 'An early G-Class-inspired three-door. A raised, tapered bonnet sits between amber fender lights. Tall all-terrain tyres, open arches and a tubular lamp guard give it a trail stance.',
   },
 };
 
