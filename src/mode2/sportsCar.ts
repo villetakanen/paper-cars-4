@@ -87,7 +87,10 @@ function bonnet(z: number) {
   const fold = z < COWL ? 3.2 * Math.min(1, (COWL - z) / 34) : 0;
   const crease = v(edge.x - 2.8 * (deckY(z) - edge.y) / 8, deckY(z), z);
   const crown = v(edge.x - 12, deckY(z) + fold, z);
-  return { edge, crease, crown };
+  // Two shallow press lines fan out from the pop-ups towards the windscreen.
+  const t = THREE.MathUtils.clamp((z - NOSE) / (COWL - NOSE), 0, 1);
+  const rib = v(mix(24, 39, t), crown.y + 1.4 * Math.sin(Math.PI * t), z);
+  return { edge, crease, crown, rib };
 }
 
 // Paired arcs share segment angles. The outer arc cuts the sheet; the inner
@@ -133,7 +136,7 @@ export function createSportsCar(color: number, width: number, length: number): T
   const trim = stock('black bumpers and belt trim', 0x17181c);
   const cavity = stock('rubber seals and recesses', 0x101219);
   const seams = stock('panel gaps', 0x3c3940);
-  const glass = stock('smoked indigo glazing', 0x32456f);
+  const glass = stock('smoked indigo glazing', 0x343b53);
   glass.userData.cabinGlass = true;
   glass.transparent = true;
   glass.opacity = .65;
@@ -141,6 +144,7 @@ export function createSportsCar(color: number, width: number, length: number): T
   const lining = stock('indigo cabin lining', 0x242b43);
   const upholstery = stock('slate upholstery', 0x424858);
   const lamp = stock('crimson lens', 0xc61423, 'glow');
+  const reflector = stock('reflector core', 0xff5232, 'glow');
   const lensEdge = stock('red lens surround', 0x791b2a);
   const headlamp = stock('ivory pop-up lens', 0xffe6be, 'glow');
   const auxiliary = stock('warm auxiliary lens', 0xffd69a, 'glow');
@@ -164,7 +168,12 @@ export function createSportsCar(color: number, width: number, length: number): T
     const ya = openingY(a), yb = openingY(b);
     const A = bonnet(a), B = bonnet(b);
     const underCabin = a >= COWL && b <= HATCH;
-    if (!underCabin) chassis.face(body, up, mirror(A.crown), A.crown, B.crown, mirror(B.crown));
+    if (b <= COWL) {
+      chassis.face(body, up, mirror(A.rib), A.rib, B.rib, mirror(B.rib));
+      for (const side of [-1, 1]) {
+        chassis.face(body, up, mirror(A.rib, side), mirror(A.crown, side), mirror(B.crown, side), mirror(B.rib, side));
+      }
+    } else if (!underCabin) chassis.face(body, up, mirror(A.crown), A.crown, B.crown, mirror(B.crown));
     chassis.face(trim, down, v(-WELL, SILL, a), v(WELL, SILL, a), v(WELL, SILL, b), v(-WELL, SILL, b));
     const foldsA = levels(a), foldsB = levels(b);
     const segment = archSegment((a + b) / 2);
@@ -254,14 +263,15 @@ export function createSportsCar(color: number, width: number, length: number): T
     chassis.face(body, out, mirror(edge), edge, crown, mirror(crown));
     chassis.face(trim, out, ...rect(-inner, inner, bottom, top));
     for (const [left, right] of [[-outer, -inner], [inner, outer]] as const) {
-      const inset = rect(left + 1.3, right - 1.3, bottom + 1.35, top - 1.35, 1.3);
+      const inset = rect(left + 1.3, right - 1.3, bottom + 1.35, top - 1.35, isRear ? 1.8 : 1.3);
       ring(chassis, cavity, out, rect(left, right, bottom, top), inset);
       if (isRear) {
         // A dark red bezel and a narrow divider frame two separate bulbs.
         chassis.face(lensEdge, out, ...inset);
         const mid = (left + right) / 2;
         for (const [a, b] of [[left + 3, mid - 1], [mid + 1, right - 3]] as const) {
-          chassis.face(lamp, out, ...rect(a, b, bottom + 3.5, top - 4, 1.1));
+          chassis.face(lamp, out, ...rect(a, b, bottom + 3.5, top - 4, 1.5));
+          details.face(reflector, out, ...rect(a + 2.4, b - 2.4, bottom + 6, top - 7, 1.2));
         }
       } else {
         const split = left < 0 ? left + 6 : right - 6;
@@ -271,6 +281,7 @@ export function createSportsCar(color: number, width: number, length: number): T
     }
     if (isRear) {
       details.face(plate, out, ...rect(-13, 13, 50, 59, -.35));
+      for (const x of [-10, 10]) details.face(seams, out, ...rect(x - .7, x + .7, 56, 57.4, -.6));
       details.face(trim, out, ...rect(-9, 9, 67, 68.5, -.35));
     }
   }
@@ -289,7 +300,7 @@ export function createSportsCar(color: number, width: number, length: number): T
 
   function window(shell: Quad, sash: Quad, out: THREE.Vector3) {
     const center = sash.reduce((p, q) => p.add(q), v(0, 0, 0)).divideScalar(4);
-    const inset = (p: THREE.Vector3) => p.clone().lerp(center, .065);
+    const inset = (p: THREE.Vector3) => p.clone().lerp(center, .052);
     const seal: Quad = [inset(sash[0]), inset(sash[1]), inset(sash[2]), inset(sash[3])];
     const recess = (p: THREE.Vector3) => p.clone().addScaledVector(out, -.48);
     const pane: Quad = [recess(seal[0]), recess(seal[1]), recess(seal[2]), recess(seal[3])];
@@ -421,6 +432,17 @@ export function createSportsCar(color: number, width: number, length: number): T
   }
   fold(trim, -68, 68, [[166, 99], [187, 101], [187, 104], [166, 102]]);
 
+  // Short rolled exhaust tip under the bumper, visible at low chase height.
+  const pipe = (i: number, radius: number, z: number) => {
+    const angle = i * Math.PI / 5;
+    return v(-38 + radius * Math.cos(angle), 16 + radius * Math.sin(angle), z);
+  };
+  for (let i = 0; i < 10; i++) {
+    const a = pipe(i, 5, 189), b = pipe(i + 1, 5, 189);
+    details.face(alloy, a.clone().sub(v(-38, 16, 189)), a, b, pipe(i + 1, 5, 160), pipe(i, 5, 160));
+    details.face(machined, rear, a, b, pipe(i + 1, 3.8, 189), pipe(i, 3.8, 189));
+    details.face(cavity, rear, pipe(i, 3.8, 189), pipe(i + 1, 3.8, 189), v(-38, 16, 187));
+  }
   const dress = finish(details, 'sports-panel-details');
   dress.userData.noHull = true;
   dress.userData.noCreases = true;
@@ -451,6 +473,7 @@ export function createSportsCar(color: number, width: number, length: number): T
         wheel.face(material, normal, p(da, ra, a), p(da, ra, b), p(db, rb, b), p(db, rb, a));
       }
       wheel.face(alloy, out, p(1.7, 0, a), p(1.7, .18, a), p(1.7, .18, b));
+      wheel.face(trim, out, p(1.5, 0, a), p(1.5, .10, a), p(1.5, .10, b));
     }
     for (let i = 0; i < 5; i++) {
       const a = i * Math.PI * .4;

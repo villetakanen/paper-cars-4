@@ -743,8 +743,14 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
             outgoingLight = baseRgb * lightBand;
             if (uCarFinish.y > 0.0) {
               float grazing = 1.0 - clamp(dot(normal, viewDir), 0.0, 1.0);
-              vec3 reflection = mix(uSkyZenith, uSkyHorizon, smoothstep(0.2, 0.9, grazing));
-              outgoingLight += reflection * (0.055 + 0.24 * grazing * grazing);
+              // Track the reflected horizon as the car turns, rather than painting
+              // a highlight onto the window. Keep the seats visible face-on.
+              vec3 reflected = reflect(normalize(vCelWorldPos - cameraPosition), normalize(vCelWorldNormal));
+              float horizon = 1.0 - smoothstep(0.02, 0.24, abs(reflected.y));
+              float sky = smoothstep(-0.06, 0.18, reflected.y);
+              vec3 reflection = mix(uSkyZenith * 0.42, uSkyZenith, sky);
+              reflection = mix(reflection, uSkyHorizon, horizon * 0.52);
+              outgoingLight = baseRgb * (0.26 + sky * 0.25) + reflection * (0.13 + 0.34 * grazing * grazing);
             }
             float baseLuma = dot(baseRgb, vec3(0.299, 0.587, 0.114));
             float nonRubber = smoothstep(0.05, 0.18, baseLuma);
