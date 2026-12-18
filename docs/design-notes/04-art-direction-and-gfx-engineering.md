@@ -1,13 +1,16 @@
 ---
 generated:
   by: google/gemini-4-neon
-  at: "2026-12-17T12:35:00Z"
+  at: "2026-12-18T06:35:00Z"
 verified: []
 ---
 
 # 0.4.0 Art Direction & Graphics Engineering Brief
 
 Non-normative art direction and graphics engineering brief for the 0.4.0 visual release ([GitHub #24](https://github.com/villetakanen/paper-cars-4/issues/24) through [#28](https://github.com/villetakanen/paper-cars-4/issues/28)). Expected behaviour is mirrored into `specs/` alongside implementation.
+
+> [!NOTE]
+> For the current living art direction, post-0.4.0 colour/craft updates, and UI design-system tokens, see [DESIGN.md](../../DESIGN.md). This document preserves the 0.4.0 Gate 0 preset, asset disposition record, and `#24`–`#28` contracts.
 
 This brief locks the **Gate 0 approved visual direction**, the exact `defaultGraphicPreset` JSON, the Three.js shader/ink/shadow/glow architecture, the recorded Gate 0 asset decisions, and the cross-epic contracts for `#24`–`#28`.
 
@@ -131,3 +134,13 @@ Recorded from live Look-Dev inspection of Tiles `01–07`:
 | **#26** | Deterministic procedural buildings + saved-house migration | Match Look-Dev Tile `05`/`09` cozy Ghibli × Shirow blueprint: single-piece overhanging pitched roofs, ivory-white walls, vermilion/verdigris accents, striped awnings, recessed doorways & framed windows (`noHull` on trim), warm wall lanterns, minimal Shirow rooftop tech | Stacked multi-level cells (`0.5.0`) |
 | **#27** | Flat Road Block Kit expansion + dirt + terrain + approved foliage & Racing Kit props + rebuilt starter city | Follow Gate 0 asset disposition (Nature Kit autumn + Road Block Kit pines + all 4 Racing Kit props); route all new GLBs through `createGraphicStyle()` | Height pieces / bridges / tunnels / dirt grip physics (`0.5.0`) |
 | **#28** | Full-screen Builder canvas, slim translucent tray, saved-city sheet, dark translucent shell & live-city menu backdrop | Render tray piece thumbnails through `createGraphicStyle()`; align dark translucent shell accents with twilight-indigo + warm-amber palette | New 3D car models & 3D garage previews (`0.5.0`) |
+
+---
+
+## 7. Post-0.4.0 Visual Direction Notes (Classic-Anime Cel Craft & Live Post-Processing)
+
+Follow-up visual review against the Northern Dusk, Shirow-Ghibli street, and classic 80s/90s anime industrial craft direction identified four targeted post-0.4.0 refinements to pursue in small Look-Dev-first iterations (tracked in [backlog.md](../backlog.md) and codified in [DESIGN.md](../../DESIGN.md)):
+
+- **Live WebGL selective bloom & depth of field**: Move beyond Look-Dev's 2D-canvas `applyAnimePost` prototype (`src/lookdev/main.ts`) into a shared WebGL pass for Builder and Mode 2 — using luminance-threshold selective bloom so emissives (`glow` surfaces, car lamps, sun disc) halo softly without softening ivory walls or ink, paired with Builder tilt-shift DoF and subtle distant roll-off in Mode 2.
+- **Deeper slate-indigo dusk shadows & punchier accents**: Rein in over-saturated cornflower-blue drift on shaded ivory walls by shifting dusk shadows toward deeper, slightly desaturated slate-indigo, brighten muted procedural building accents (`src/city/buildings.ts`) toward crisp vermilion and verdigris, and add subtle base/eave crevice darkening.
+- **Classic-anime mechanical & architectural craft**: Add selective fine creases on awnings/parapets/rooftop hardware, 2–3 compact Shirow-style rooftop/wall details (AC box, vent pipes, slim signboard/antenna), warm sidewalk glow pools outside lit storefronts, chamfered folded-plane anime car craft (no masking tape), layered misty sunset hills in the sky shader, and graphic road markings.
