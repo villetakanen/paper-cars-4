@@ -6,9 +6,9 @@ import { CAR_ARCHETYPES } from './cars.js';
 import { createFamilyCar } from './familyCar.js';
 
 const { width, length } = CAR_ARCHETYPES.family;
-const [silver, navy] = CAR_PAINTS.family;
+const [blue, green] = CAR_PAINTS.family;
 const boundsOf = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object, true);
-const build = (color = silver.color) => createFamilyCar(color, width, length);
+const build = (color = blue.color) => createFamilyCar(color, width, length);
 type Shell = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
 const shell = (car: THREE.Group, part: string) => car.getObjectByName(`folded-${part}`) as Shell;
 
@@ -60,6 +60,24 @@ describe('Family Car card pattern', () => {
       .toBeGreaterThan(0);
   });
 
+  it('keeps the saloon profile, straight flanks and a low boot lip', () => {
+    const car = build();
+    const roof = boundsOf(shell(car, 'cabin')).max.y;
+    const wheels = car.children.filter(part => part.name === 'tire');
+    const centres = wheels.map(wheel => boundsOf(wheel).getCenter(new THREE.Vector3()).z / length + .5);
+    expect(Math.min(...centres)).toBeCloseTo(.16, 2);
+    expect(Math.max(...centres)).toBeCloseTo(.78, 2);
+    expect(roof / length).toBeCloseTo(.32, 2);
+    const down = new THREE.Raycaster(new THREE.Vector3(0, .2, .178), new THREE.Vector3(0, -1, 0));
+    const lip = down.intersectObject(car.getObjectByName('family-hardware')!, false)[0]!.point.y;
+    const boot = down.intersectObject(shell(car, 'chassis'), false)[0]!.point.y;
+    expect(lip - boot).toBeGreaterThan(0);
+    expect(lip - boot).toBeLessThan(.005);
+    const flank = (z: number) => new THREE.Raycaster(new THREE.Vector3(width, .061, z), new THREE.Vector3(-1, 0, 0))
+      .intersectObject(shell(car, 'chassis'), false)[0]!.point.x;
+    for (const z of [-.127, .104]) expect(Math.abs(flank(z) - flank(0))).toBeLessThan(.0015);
+  });
+
   it('keeps the boot and twin rear light clusters distinct from a low chase view', () => {
     const car = build();
     const hardware = car.getObjectByName('family-hardware') as Shell;
@@ -102,24 +120,36 @@ describe('Family Car card pattern', () => {
     }
   });
 
-  it.each([{ ...silver, side: -1 }, { ...navy, side: 1 }])('offsets the $name boot stripe to side $side', ({ color, side }) => {
-    const lines = build(color).getObjectByName('family-panel-lines') as Shell;
-    const deck = new THREE.Raycaster(new THREE.Vector3(side * 28 * width / 150, .24, 148 * length / 375), new THREE.Vector3(0, -1, 0));
-    const stripe = deck.intersectObject(lines, false)[0]!;
-    expect(lines.material[stripe.face!.materialIndex]!.name).toBe('bone coach stripe');
-    deck.ray.origin.x *= -1;
-    expect(deck.intersectObject(lines, false)).toHaveLength(0);
+  it.each(CAR_PAINTS.family)('carries paired coachlines on both sides of the $name saloon', ({ color }) => {
+    const car = build(color);
+    const lines = car.getObjectByName('family-panel-lines') as Shell;
+    for (const side of [-1, 1]) {
+      const probe = (y: number) => {
+        const ray = new THREE.Raycaster(new THREE.Vector3(side * width, y, 0), new THREE.Vector3(-side, 0, 0));
+        const hit = ray.intersectObjects([shell(car, 'chassis'), lines], false)[0]!;
+        return (hit.object as Shell).material[hit.face!.materialIndex]!;
+      };
+      const upper = probe(.0699);
+      expect(upper.name).toBe('coachline');
+      expect(upper.color.getHex()).toBe(0xd7b675);
+      expect(probe(.0689).name).toBe('player paint');
+      expect(probe(.0676)).toBe(upper);
+    }
   });
 
   it('uses shared cel/ink for the shell, glazing and tail lights', () => {
-    const car = build(navy.color);
+    const car = build(green.color);
     const style = createGraphicStyle();
     try {
       style.style(car, 'hero');
       const body = shell(car, 'chassis'), cabin = shell(car, 'cabin');
       expect(body.getObjectByName('graphic-hull')).toBeDefined();
       expect(body.getObjectByName('graphic-creases')).toBeDefined();
-      expect(cabin.material.find(mat => mat.name === 'smoked glazing')?.customProgramCacheKey()).toContain('-glass-');
+      const glass = cabin.material.find(mat => mat.name === 'smoked glazing')!;
+      expect(glass).toBeInstanceOf(THREE.MeshLambertMaterial);
+      expect(glass.transparent).toBe(true);
+      expect(glass.depthWrite).toBe(false);
+      expect(glass.opacity).toBeLessThan(1);
       const hardware = car.getObjectByName('family-hardware') as Shell;
       expect(hardware.material.find(mat => mat.name === 'crimson lens')?.customProgramCacheKey()).toContain('-glow-');
     } finally {

@@ -13,7 +13,7 @@ const briefs: Record<CarId, { status: string; intent: string }> = {
   },
   family: {
     status: '02 / German saloon',
-    intent: 'Neue Klasse restraint with E30 proportions: an upright cabin, rear window kink and a stepped boot between two low, wide tail-light clusters.',
+    intent: 'A discreet sports saloon in the spirit of the E30 325i and E28 M5. Alpina Blue or Green, with champagne-gold pinstripes, a deep chin spoiler and twenty-spoke alloys.',
   },
   jeep: {
     status: '03 / American off-roader',

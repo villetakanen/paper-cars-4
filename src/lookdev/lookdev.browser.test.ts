@@ -54,11 +54,12 @@ function heroShadowContrast(hero: HTMLCanvasElement) {
 }
 
 function assertHeroFillAndShadow(hero: HTMLCanvasElement) {
-  // Interior silver body panels, away from ink, glass and the background, in both panes.
-  for (const [x, y] of [[0.17, 0.57], [0.84, 0.48]] as const) {
+  // Blue body panels, away from the chrome strip, glass and ink in both panes.
+  for (const [x, y] of [[0.19, 0.60], [0.77, 0.55]] as const) {
     const { red, green, blue } = pixel(hero, x, y);
-    expect(Math.min(red, green, blue)).toBeGreaterThan(90);
-    expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(75);
+    expect(blue).toBeGreaterThan(100);
+    expect(blue - green).toBeGreaterThan(35);
+    expect(green - red).toBeGreaterThan(15);
   }
   const contrast = heroShadowContrast(hero);
   expect(contrast).toBeGreaterThan(20);
@@ -218,13 +219,13 @@ it('changes the actual car fill when a cel band crosses the roof light angle', a
     const doc = iframe.contentDocument!;
     const hero = doc.querySelector<HTMLCanvasElement>('[data-specimen="hero-car"] canvas')!;
     hero.scrollIntoView({ block: 'center' });
-    const roofGreen = () => pixel(hero, 0.71, 0.35).green;
-    await expect.poll(roofGreen).toBeGreaterThan(100);
-    const lit = roofGreen();
+    const roofBlue = () => pixel(hero, 0.71, 0.35).blue;
+    await expect.poll(roofBlue).toBeGreaterThan(100);
+    const lit = roofBlue();
     // A roughly horizontal roof faces the 38° sun at sin(38°) ≈ 0.62.
     // Moving the high band from 0.57 to 0.95 should demote it to the mid band.
     setInput(doc.querySelector<HTMLInputElement>('#preset-highBand')!, '0.95');
-    await expect.poll(roofGreen).toBeLessThan(lit - 12);
+    await expect.poll(roofBlue).toBeLessThan(lit - 12);
   } finally {
     iframe.remove();
   }

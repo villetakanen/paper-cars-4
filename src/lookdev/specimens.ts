@@ -491,7 +491,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     building(cluster, 0.90, 1, -Math.PI / 2, 1, lawn);
 
     const hero = specimen('hero-car', 'Hero Paper Car',
-      `The ${CAR_PAINTS.family[0].name.toLowerCase()} Family Car from three-quarter rear (left) and side (right). Check the folded panels, dark glass and tire-contact shadow.`,
+      `The ${CAR_PAINTS.family[0].name} Family Car from three-quarter rear (left) and side (right). Check the folded panels, dark glass and tire-contact shadow.`,
       0.65,
       orthographic(0.44, [0.38, 0.25, 0.48], [0, 0.055, 0]),
       orthographic(0.44, [0.57, 0.26, 0], [0, 0.055, 0]));

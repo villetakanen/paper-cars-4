@@ -12,8 +12,8 @@ export const CAR_PAINTS: Readonly<Record<CarId, readonly [CarPaint, CarPaint]>> 
     { name: 'Graphite black', color: 0x292b30 },
   ],
   family: [
-    { name: 'Silver metallic', color: 0xa6a9a7 },
-    { name: 'Deep navy', color: 0x293746 },
+    { name: 'Alpina Blue', color: 0x21498b },
+    { name: 'Alpina Green', color: 0x14604b },
   ],
   jeep: [
     { name: 'Ochre yellow', color: 0xc39742 },

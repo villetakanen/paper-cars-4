@@ -52,7 +52,7 @@ it('opens the Cars inspector directly and switches production studies, views, an
 
     for (const [model, status, primary, secondary, primaryRgb, secondaryRgb] of [
       ['Sports Car', '01 / Weekend rally coupé', 'Porcelain white', 'Graphite black', '232, 229, 220', '41, 43, 48'],
-      ['Family Car', '02 / German saloon', 'Silver metallic', 'Deep navy', '166, 169, 167', '41, 55, 70'],
+      ['Family Car', '02 / German saloon', 'Alpina Blue', 'Alpina Green', '33, 73, 139', '20, 96, 75'],
       ['Jeep', '03 / American off-roader', 'Ochre yellow', 'Petrol blue', '195, 151, 66', '54, 91, 99'],
     ] as const) {
       if (model !== 'Sports Car') await button(model).click();
