@@ -12,6 +12,7 @@ import {
   type CityDefinition,
 } from '../city/index.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
+import { createCourseGeometry } from './courseGeometry.js';
 import {
   createRaceState, MAX_FRAME_SECONDS, prepareRaceCourse, stepRace,
   type DriveInput, type RaceCar, type RaceCourse, type RaceState,
@@ -87,7 +88,7 @@ test('cars can cross gaps between road tiles without adding a readiness restrict
 
 test('classifies buildings, autumn trees, and raised terrain as obstacles while keeping roads, tunnels, and lawn passable', () => {
   const placedCatalogBlocks = ROAD_BLOCK_PIECES.map((piece, index) => ({
-    x: 20 + index,
+    x: 20 + 4 * index,
     z: 0,
     pieceId: piece.id,
     rotation: 90 as const,
@@ -104,8 +105,13 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
 
   for (const piece of SCENERY_BLOCK_PIECES) {
     const coord = placedCatalogBlocks.find((b) => b.pieceId === piece.id)!;
-    const expectedObstacle = piece.id !== 'terrain-grass';
-    expect(catalogCourse.obstacles.has(gridCoordKey(coord)), piece.id).toBe(expectedObstacle);
+    const key = gridCoordKey(coord);
+    if (piece.id === 'overhead-lights') {
+      expect(catalogCourse.obstacles.has(key)).toBe(false);
+      expect([...catalogCourse.obstacles.keys()].filter((id) => id.startsWith(`${key}:`))).toHaveLength(2);
+    } else {
+      expect(catalogCourse.obstacles.has(key), piece.id).toBe(piece.id !== 'terrain-grass');
+    }
   }
 
   for (const piece of DRIVABLE_ROAD_BLOCK_PIECES) {
@@ -212,6 +218,76 @@ test('shares distinct world dimensions and spawns every archetype pairing clear 
       expect(b.x + extent(b, 'x')).toBeLessThan(course.board.maxX);
       expect([a.archetype, b.archetype]).toEqual([first, second]);
     }
+  }
+});
+
+test('newly supported starts launch with the same deterministic poses used for validation', () => {
+  const start = { x: 1, z: 1 };
+  const sweeping = { x: 0, z: 0, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const source: CityDefinition = {
+    ...city,
+    blocks: [sweeping,
+      { x: -1, z: 0, pieceId: 'empty-road', rotation: 0 },
+      { x: 1, z: 2, pieceId: 'pavement-road', rotation: 0 },
+    ],
+    markers: { startFinish: start, routeCheckpoints: [{ x: -1, z: 0 }], repairSlots: [{ x: 1, z: 2 }] },
+  };
+  const validated = createCourseGeometry(source.blocks, source.cellSize, source.id).startResolver(start);
+  const course = prepareRaceCourse(source);
+  for (const first of CAR_IDS) {
+    for (const choices of [[first] as const, ...CAR_IDS.map((second) => [first, second] as const)]) {
+      const spawned = () => createRaceState(course, choices).cars.map((car) => {
+        const { x, z, heading, archetype } = car!;
+        expect({ x: Math.floor(x + 0.5), z: Math.floor(z + 0.5) }).toEqual(start);
+        return { x, z, heading, archetype };
+      });
+      const expected = validated(choices);
+      expect(spawned()).toEqual(expected);
+      expect(createRaceState(prepareRaceCourse(source), choices)).toEqual(createRaceState(course, choices));
+      const race = createRaceState(course, choices);
+      for (const [index, car] of stepRace(course, race, [], 1 / 120).cars.entries()) {
+        expect(car).toMatchObject(expected![index]!);
+      }
+    }
+  }
+});
+
+test('keeps exact legacy start positions and heading on a quarter-turned road', () => {
+  const turned = placeCityBlock(city, 'pavement-road', city.markers.startFinish!, 90)!;
+  const course = prepareRaceCourse(turned);
+  const heading = Math.PI / 2;
+  expect(createRaceState(course, ['jeep']).cars[0]).toMatchObject({ x: 8, z: 0, heading });
+  const lane = (CAR_ARCHETYPES.sports.width + CAR_ARCHETYPES.jeep.width) / 4 + 0.02;
+  expect(createRaceState(course, ['sports', 'jeep']).cars.map(({ x, z, heading }) => ({ x, z, heading })))
+    .toEqual([-lane, lane].map((offset) => ({
+      x: 8 + Math.cos(heading) * offset, z: 0 + Math.sin(heading) * offset, heading,
+    })));
+});
+
+test.each([0, 90] as const)('drives through a gantry and contacts either isolated post at %s degrees', (rotation) => {
+  const turned = rotation === 90;
+  const transform = (x: number, z: number) => turned ? { x: -z, z: x } : { x, z };
+  const blocks = [-1, 0, 1, 2].map((z) => ({ ...transform(0, z), pieceId: 'empty-road' as const,
+    rotation: (turned ? 0 : 90) as 0 | 90 }));
+  const source: CityDefinition = {
+    ...city,
+    blocks,
+    markers: { startFinish: transform(0, 1), routeCheckpoints: [transform(0, -1)], repairSlots: [transform(0, 2)] },
+  };
+  const withGantry = placeCityBlock(source, 'overhead-lights', { x: 0, z: 0 }, rotation, null)!;
+  expect(withGantry.markers).toEqual(source.markers);
+  expect(withGantry.blocks).toHaveLength(blocks.length + 1);
+  const course = prepareRaceCourse(withGantry);
+  const original = createRaceState(course, ['sports']);
+  const heading = turned ? Math.PI / 2 : 0;
+  const through = run(course, original, [forward], 120).cars[0];
+  expect(through.checkpointsCleared).toBe(1);
+  for (const offset of [-0.565, 0.565]) {
+    const from = transform(offset, 0.7);
+    const car = moving(original.cars[0], from.x, from.z, heading, CAR_ARCHETYPES.sports.topSpeed);
+    const stopped = run(course, { ...original, cars: [car] }, [forward], 90).cars[0];
+    expect(turned ? -stopped.x : stopped.z).toBeGreaterThanOrEqual(0.095 + 0.15 - 1e-8);
+    expect(stopped.checkpointsCleared).toBe(0);
   }
 });
 

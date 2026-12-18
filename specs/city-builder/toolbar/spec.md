@@ -1,17 +1,17 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-17T15:39:50Z"
+  at: "2026-12-17T21:06:41Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-17T16:30:14Z"
+    at: "2026-12-17T21:16:56Z"
 ---
 
 # Toolbar
 
 ## Context
 
-Building a raceable city in [City builder](../spec.md) requires switching between roads, buildings, scenery, and race markers. A docked palette groups those choices while leaving room to work on the 3D city. Searching by name lets builders find a piece without scrolling through every group.
+Building a raceable city in [City builder](../spec.md) requires switching between roads, buildings, scenery, and race markers. A docked palette groups those choices while leaving room to work on the 3D city. Searching by name lets builders find a piece without scrolling through every group. The [Gate 0 asset disposition](../../../docs/design-notes/04-art-direction-and-gfx-engineering.md#5-gate-0-asset-disposition-record-approved) defines the approved scenery for the flat kit.
 
 ## Blueprint
 
@@ -38,6 +38,24 @@ Feature: Toolbar
     Given a road corner is selected at 270°
     When the player presses R outside a text entry control
     Then the active placement angle is 0°
+
+  Scenario: Find flat road variants by shape and verge
+    Given a city is open for editing
+    When the player browses the road choices
+    Then the tray groups flat Road Block Kit variants by shape and verge family, offering pavement, grass, and no-verge variants where the kit provides them
+    And the shape set includes straights, corners including sweeping corners, junctions, crossings, parking pieces, narrow roads, transitions, ends, and open edges
+    And the tray offers both the roundabout parts and the assembled roundabout
+    And flat dirt roads are identified separately within the road choices
+    And the existing covered underpass remains available, without adding elevated road pieces to the kit
+
+  Scenario: Find approved scenery and racing props
+    Given a city is open for editing
+    When the player browses the tray
+    Then it offers the Gate 0-approved Road Block Kit turf, native pine and broadleaf trees, and grey rocks
+    And it offers the approved Nature Kit autumn oaks, detailed and fat fall trees, and boulder
+    And it offers the approved Racing Kit red and white barriers, pylons, start-light gantry, and covered grandstand as placeable scenery distinct from race markers
+    And turf is the only flat terrain choice
+    And the existing raised grass and raised sand remain available as raised terrain choices
 
   Scenario: Switch from a road block to a race marker
     Given a road block piece is selected in the toolbar

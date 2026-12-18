@@ -1,6 +1,5 @@
 import {
   BLOCK_ROTATIONS,
-  CARDINAL_DIRECTIONS,
   DEFAULT_BLOCK_ROTATION,
   GRID_CELL_SIZE,
   getRoadBlockPiece,
@@ -10,6 +9,25 @@ import {
   type CardinalDirection,
   type RoadBlockPieceId,
 } from './catalog.js';
+import {
+  getPlacedGroundPolygons,
+  getPlacedRoadOpenings,
+  groundContainsPoint,
+  groundPolygonsOverlap,
+  isSingleCellFootprint,
+  rotateCardinalDirection,
+  sameOpeningSegment,
+} from './footprints.js';
+
+export {
+  getPlacedGroundPolygons,
+  getPlacedRoadOpenings,
+  getPlacedRoadSurface,
+  rotateCardinalDirection,
+  rotateLocalPointXZ,
+} from './footprints.js';
+
+const GANTRY_PIECE_ID: RoadBlockPieceId = 'overhead-lights';
 
 export interface GridCoord {
   readonly x: number;
@@ -101,29 +119,6 @@ export function rotationToYawRadians(rotation: BlockRotation): number {
   return rotation === 0 ? 0 : -(rotation * Math.PI) / 180;
 }
 
-export function rotateLocalPointXZ(
-  point: { readonly x: number; readonly z: number },
-  rotation: BlockRotation,
-): { readonly x: number; readonly z: number } {
-  const { x, z } = point;
-  // Use exact axis swaps/sign flips to keep quarter-turned bounds exact.
-  switch (rotation) {
-    case 0: return normalizeGridCoord({ x, z });
-    case 90: return normalizeGridCoord({ x: -z, z: x });
-    case 180: return normalizeGridCoord({ x: -x, z: -z });
-    case 270: return normalizeGridCoord({ x: z, z: -x });
-  }
-}
-
-export function rotateCardinalDirection(
-  direction: CardinalDirection,
-  rotation: BlockRotation,
-): CardinalDirection {
-  const index = CARDINAL_DIRECTIONS.indexOf(direction);
-  const steps = rotation / 90;
-  return CARDINAL_DIRECTIONS[(index + steps) % 4]!;
-}
-
 export function oppositeCardinalDirection(direction: CardinalDirection): CardinalDirection {
   switch (direction) {
     case 'north':
@@ -172,6 +167,7 @@ export function gridCoordToWorldPosition(
   };
 }
 
+/** Grid anchor and yaw only. Rendering applies any raw-model seating offsets separately. */
 export function getBlockWorldTransform(
   block: Pick<PlacedRoadBlock, 'x' | 'z' | 'rotation'>,
   cellSize: number = GRID_CELL_SIZE,
@@ -187,7 +183,31 @@ export function getBlockAt(
   blocks: readonly PlacedRoadBlock[],
   coord: GridCoord,
 ): PlacedRoadBlock | undefined {
-  return blocks.find((block) => block.x === coord.x && block.z === coord.z);
+  // This is an anchor lookup, not a hit test. Prefer the piece beneath a co-anchored gantry.
+  let gantry: PlacedRoadBlock | undefined;
+  for (const block of blocks) {
+    if (!sameGridCoord(block, coord)) continue;
+    if (block.pieceId !== GANTRY_PIECE_ID) return block;
+    gantry ??= block;
+  }
+  return gantry;
+}
+
+/** Finds the owner of occupied ground at a (possibly fractional) world grid point. */
+export function getGroundBlockAt(
+  blocks: readonly PlacedRoadBlock[],
+  point: GridCoord,
+): PlacedRoadBlock | undefined {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return undefined;
+  const snapped = { x: Math.round(point.x), z: Math.round(point.z) };
+  let owner: PlacedRoadBlock | undefined;
+  for (const block of blocks) {
+    if (!groundContainsPoint(getPlacedGroundPolygons(block), point)) continue;
+    // At a shared boundary prefer the block anchored at the snapped cell.
+    if (sameGridCoord(block, snapped)) return block;
+    owner ??= block;
+  }
+  return owner;
 }
 
 export function isDrivableBlock(block: PlacedRoadBlock | undefined): boolean {
@@ -210,13 +230,8 @@ export function canPlaceRoadBlockAt(
   pieceId: string,
   coord: GridCoord,
 ): boolean {
-  if (!isIntegerGridCoord(coord)) {
-    return false;
-  }
-  if (!isDrivableRoadBlockPieceId(pieceId)) {
-    return false;
-  }
-  return getBlockAt(blocks, coord) === undefined;
+  return isDrivableRoadBlockPieceId(pieceId) &&
+    planBlockPlacement(blocks, pieceId, coord, DEFAULT_BLOCK_ROTATION, null) !== null;
 }
 
 export function placeRoadBlockAt(
@@ -224,29 +239,9 @@ export function placeRoadBlockAt(
   pieceId: RoadBlockPieceId,
   coord: GridCoord,
 ): readonly PlacedRoadBlock[] | undefined {
-  if (!isIntegerGridCoord(coord)) {
-    return undefined;
-  }
-  if (!isDrivableRoadBlockPieceId(pieceId)) {
-    return undefined;
-  }
-  if (getBlockAt(blocks, coord) !== undefined) {
-    return undefined;
-  }
-  const normalized = normalizeGridCoord(coord);
-  const nextBlocks = blocks.map((block) => ({
-    x: Object.is(block.x, -0) ? 0 : block.x,
-    z: Object.is(block.z, -0) ? 0 : block.z,
-    pieceId: block.pieceId,
-    rotation: block.rotation,
-  }));
-  nextBlocks.push({
-    x: normalized.x,
-    z: normalized.z,
-    pieceId,
-    rotation: DEFAULT_BLOCK_ROTATION,
-  });
-  return nextBlocks;
+  return isDrivableRoadBlockPieceId(pieceId)
+    ? placeBlockAt(blocks, pieceId, coord, DEFAULT_BLOCK_ROTATION, null)
+    : undefined;
 }
 
 export function canPlaceBlockAt(
@@ -263,80 +258,76 @@ export function canPlaceBlockAt(
   );
 }
 
+export interface BlockPlacementPlan {
+  readonly candidate: PlacedRoadBlock;
+  readonly target?: PlacedRoadBlock;
+}
+
+function findMatchingBlock(blocks: readonly PlacedRoadBlock[], target: PlacedRoadBlock): PlacedRoadBlock | undefined {
+  return blocks.find((block) => sameGridCoord(block, target) &&
+    block.pieceId === target.pieceId && block.rotation === target.rotation);
+}
+
 /**
- * Inserts or replaces any catalog piece (road, building, or scenery) at an integer grid coordinate
- * with the requested quarter-turn clockwise `rotation` (`0 | 90 | 180 | 270`).
+ * Validates against all occupied ground except the one piece targeted for removal.
+ * `null` is add-only; `undefined` infers an ordinary single-cell replacement only.
+ * A gantry placement is always add-only, regardless of what lies beneath its beam.
  */
+export function planBlockPlacement(
+  blocks: readonly PlacedRoadBlock[],
+  pieceId: RoadBlockPieceId,
+  coord: GridCoord,
+  rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
+  replace?: PlacedRoadBlock | null,
+): BlockPlacementPlan | null {
+  if (!canPlaceBlockAt(pieceId, coord, rotation)) return null;
+  const candidate: PlacedRoadBlock = { ...normalizeGridCoord(coord), pieceId, rotation };
+
+  let target: PlacedRoadBlock | undefined;
+  if (replace) {
+    if (pieceId === GANTRY_PIECE_ID) return null;
+    target = findMatchingBlock(blocks, replace);
+    if (!target) return null;
+  } else if (replace === undefined && pieceId !== GANTRY_PIECE_ID && isSingleCellFootprint(candidate)) {
+    const owner = getGroundBlockAt(blocks, coord);
+    if (owner && sameGridCoord(owner, coord) && isSingleCellFootprint(owner)) target = owner;
+  }
+
+  const footprint = getPlacedGroundPolygons(candidate);
+  if (blocks.some((block) => block !== target && groundPolygonsOverlap(footprint, getPlacedGroundPolygons(block)))) {
+    return null;
+  }
+  return target ? { candidate, target } : { candidate };
+}
+
+function copyNormalizedBlock(block: PlacedRoadBlock): PlacedRoadBlock {
+  return { ...normalizeGridCoord(block), pieceId: block.pieceId, rotation: block.rotation };
+}
+
+/** Commits the same edit validated by {@link planBlockPlacement}, without mutating the input. */
 export function placeBlockAt(
   blocks: readonly PlacedRoadBlock[],
   pieceId: RoadBlockPieceId,
   coord: GridCoord,
   rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
+  replace?: PlacedRoadBlock | null,
 ): readonly PlacedRoadBlock[] | undefined {
-  if (!canPlaceBlockAt(pieceId, coord, rotation)) {
-    return undefined;
-  }
-  const normalized = normalizeGridCoord(coord);
-  const placed: PlacedRoadBlock = {
-    x: normalized.x,
-    z: normalized.z,
-    pieceId,
-    rotation,
-  };
-
-  let replaced = false;
-  const nextBlocks: PlacedRoadBlock[] = [];
-  for (const block of blocks) {
-    if (block.x === normalized.x && block.z === normalized.z) {
-      if (!replaced) {
-        nextBlocks.push(placed);
-        replaced = true;
-      }
-      continue;
-    }
-    nextBlocks.push({
-      x: Object.is(block.x, -0) ? 0 : block.x,
-      z: Object.is(block.z, -0) ? 0 : block.z,
-      pieceId: block.pieceId,
-      rotation: block.rotation,
-    });
-  }
-
-  if (!replaced) {
-    nextBlocks.push(placed);
-  }
+  const plan = planBlockPlacement(blocks, pieceId, coord, rotation, replace);
+  if (!plan) return undefined;
+  const { candidate, target } = plan;
+  const nextBlocks = blocks.map((block) => block === target ? candidate : copyNormalizedBlock(block));
+  if (!target) nextBlocks.push(candidate);
   return nextBlocks;
 }
 
-/**
- * Removes an existing block at `coord`, returning `undefined` when `coord` is invalid or empty.
- */
+/** Removes a resolved piece, or the ground owner at a legacy integer cell centre. */
 export function eraseBlockAt(
   blocks: readonly PlacedRoadBlock[],
-  coord: GridCoord,
+  target: GridCoord | PlacedRoadBlock,
 ): readonly PlacedRoadBlock[] | undefined {
-  if (!isIntegerGridCoord(coord)) {
-    return undefined;
-  }
-  const existingIndex = blocks.findIndex((block) => block.x === coord.x && block.z === coord.z);
-  if (existingIndex === -1) {
-    return undefined;
-  }
-
-  const nextBlocks: PlacedRoadBlock[] = [];
-  for (let i = 0; i < blocks.length; i += 1) {
-    const block = blocks[i]!;
-    if (i === existingIndex || (block.x === coord.x && block.z === coord.z)) {
-      continue;
-    }
-    nextBlocks.push({
-      x: Object.is(block.x, -0) ? 0 : block.x,
-      z: Object.is(block.z, -0) ? 0 : block.z,
-      pieceId: block.pieceId,
-      rotation: block.rotation,
-    });
-  }
-  return nextBlocks;
+  if (!isIntegerGridCoord(target)) return undefined;
+  const block = 'pieceId' in target ? findMatchingBlock(blocks, target) : getGroundBlockAt(blocks, target);
+  return block ? blocks.filter((other) => other !== block).map(copyNormalizedBlock) : undefined;
 }
 
 export function getGridBounds(blocks: readonly PlacedRoadBlock[]): GridBounds | null {
@@ -364,70 +355,56 @@ export function getGridBounds(blocks: readonly PlacedRoadBlock[]): GridBounds | 
 }
 
 /**
- * Verifies that every open road edge on every drivable block reciprocally meets
- * an open road edge on the adjacent cell, and counts connected road components.
+ * Reports unmatched road mouths and counts components by matching transformed segments.
+ * This is a network diagnostic, not a requirement for placing a piece or a race marker.
  */
 export function validateRoadNetworkConnectivity(
   blocks: readonly PlacedRoadBlock[],
 ): RoadNetworkConnectivityResult {
-  const byKey = new Map<string, PlacedRoadBlock>();
-  const drivableBlocks: PlacedRoadBlock[] = [];
-  for (const block of blocks) {
-    byKey.set(gridCoordKey(block), block);
-    if (isDrivableBlock(block)) {
-      drivableBlocks.push(block);
-    }
-  }
-
+  const roads = blocks.filter(isDrivableBlock).map((block) => ({
+    block,
+    openings: getPlacedRoadOpenings(block),
+    neighbors: new Set<number>(),
+  }));
   const disconnectedOpenings: DisconnectedRoadOpening[] = [];
-  const adjacency = new Map<string, string[]>();
 
-  for (const block of drivableBlocks) {
-    const key = gridCoordKey(block);
-    const neighbors: string[] = [];
-    const openings = getPlacedBlockConnections(block);
-    for (const direction of openings) {
-      const targetCoord = stepGridCoord(block, direction);
-      const targetKey = gridCoordKey(targetCoord);
-      const neighbor = byKey.get(targetKey);
-      if (!neighbor || !isDrivableBlock(neighbor)) {
-        disconnectedOpenings.push({ coord: { x: block.x, z: block.z }, direction });
-        continue;
+  for (const [index, { block, openings, neighbors }] of roads.entries()) {
+    for (const opening of openings) {
+      const opposite = oppositeCardinalDirection(opening.direction);
+      let matched = false;
+      for (const [otherIndex, other] of roads.entries()) {
+        if (index === otherIndex) continue;
+        if (other.openings.some((mouth) => mouth.direction === opposite && sameOpeningSegment(opening, mouth))) {
+          neighbors.add(otherIndex);
+          matched = true;
+        }
       }
-      const neighborOpenings = getPlacedBlockConnections(neighbor);
-      if (!neighborOpenings.includes(oppositeCardinalDirection(direction))) {
-        disconnectedOpenings.push({ coord: { x: block.x, z: block.z }, direction });
-        continue;
+      if (!matched) {
+        disconnectedOpenings.push({ coord: { x: block.x, z: block.z }, direction: opening.direction });
       }
-      neighbors.push(targetKey);
     }
-    adjacency.set(key, neighbors);
   }
 
-  const visited = new Set<string>();
+  const visited = new Set<number>();
   let componentCount = 0;
-  for (const block of drivableBlocks) {
-    const startKey = gridCoordKey(block);
-    if (visited.has(startKey)) {
-      continue;
-    }
+  for (const start of roads.keys()) {
+    if (visited.has(start)) continue;
     componentCount += 1;
-    const queue: string[] = [startKey];
-    visited.add(startKey);
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      for (const next of adjacency.get(current) ?? []) {
+    const pending = [start];
+    visited.add(start);
+    while (pending.length > 0) {
+      for (const next of roads[pending.pop()!]!.neighbors) {
         if (!visited.has(next)) {
           visited.add(next);
-          queue.push(next);
+          pending.push(next);
         }
       }
     }
   }
 
   return {
-    valid: drivableBlocks.length > 0 && disconnectedOpenings.length === 0 && componentCount === 1,
-    drivableCellCount: drivableBlocks.length,
+    valid: roads.length > 0 && disconnectedOpenings.length === 0 && componentCount === 1,
+    drivableCellCount: roads.length,
     componentCount,
     disconnectedOpenings,
   };

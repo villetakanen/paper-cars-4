@@ -249,7 +249,7 @@ function resolveMaterialSurface(material: SourceMaterial, fallback: CelSurface):
   const tagged = material.userData?.celSurface;
   if (tagged === 'glass' || tagged === 'glow') return tagged;
   // Auto-detect stock paper car glazing (0x405e6e) and rear lamps (0xa22534) / headlamps (0xffefc9).
-  if (!material.map) {
+  if (fallback === 'hero' && !material.map) {
     const hex = material.color.getHex();
     if (hex === 0x405e6e) return 'glass';
     if (hex === 0xffefc9 || hex === 0xa22534) return 'glow';
@@ -278,6 +278,7 @@ export function computeGridSceneBounds(
 
 /** Maps a catalog piece definition to its shared graphic style role. */
 export function getPieceGraphicRole(piece: RoadBlockPieceDefinition): GraphicRole {
+  if (piece.graphicRole) return piece.graphicRole;
   const isNatureTree =
     (piece.category === 'scenery' &&
       (piece.modelUrl.includes('tree') || piece.modelUrl.includes('foliage') || piece.modelUrl.includes('nature-kit')) &&
@@ -562,7 +563,7 @@ export function createGraphicStyle() {
         isFoliage ? 0.28 : isStructure ? 0.18 : 0.0,                 // w: vertical depth gradient
       ),
     };
-    const isGroundFlag = { value: isGround ? 1.0 : 0.0 };
+    const gradePavement = { value: isGround && !source.userData.preserveGroundColor ? 1.0 : 0.0 };
 
     material.onBeforeCompile = shader => {
       const shadowAnchor = '#include <shadowmap_pars_fragment>';
@@ -582,7 +583,7 @@ export function createGraphicStyle() {
       shader.uniforms.uSkyHorizon = horizon;
       shader.uniforms.uSkyZenith = zenith;
       shader.uniforms.uSurfaceFlags = surfaceFlags;
-      shader.uniforms.uIsGround = isGroundFlag;
+      shader.uniforms.uGradePavement = gradePavement;
 
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', /* glsl */`
@@ -615,7 +616,7 @@ export function createGraphicStyle() {
           uniform vec3 uSkyHorizon;
           uniform vec3 uSkyZenith;
           uniform vec4 uSurfaceFlags;
-          uniform float uIsGround;
+          uniform float uGradePavement;
         `)
         .replace(lightingBlock, /* glsl */`
           float incidence = 1.0;
@@ -661,7 +662,7 @@ export function createGraphicStyle() {
           // Ground neutralizer: convert Kenney's warm tan concrete (linear r > g > b) into crisp pale
           // architectural stone that stays clean stone even under warm golden sunlight, without touching green turf.
           vec3 baseRgb = diffuseColor.rgb;
-          if (uIsGround > 0.5) {
+          if (uGradePavement > 0.5) {
             float luma = dot(baseRgb, vec3(0.299, 0.587, 0.114));
             float isWarmTan = smoothstep(0.01, 0.06, baseRgb.r - baseRgb.g)
               * smoothstep(0.02, 0.10, baseRgb.g - baseRgb.b)

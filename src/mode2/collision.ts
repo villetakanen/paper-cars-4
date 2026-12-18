@@ -1,11 +1,13 @@
+import { generateBuildingDescriptor } from '../city/buildings.js';
+import { getRoadBlockPiece, type GroundPoint, type RoadBlockPieceDefinition } from '../city/catalog.js';
+import { getPlacedGroundPolygons } from '../city/footprints.js';
 import {
-  generateBuildingDescriptor,
   getBlockWorldTransform,
+  gridCoordKey,
   rotateLocalPointXZ,
   type GridBounds,
   type PlacedRoadBlock,
-  type RoadBlockPieceDefinition,
-} from '../city/index.js';
+} from '../city/grid.js';
 import { CAR_ARCHETYPES, type CarId } from './cars.js';
 
 export interface Footprint {
@@ -20,8 +22,14 @@ export interface CollisionField {
   readonly obstacles: ReadonlyMap<string, Footprint>;
 }
 
-export interface CarBody {
+export interface CarPose {
   readonly archetype: CarId;
+  readonly x: number;
+  readonly z: number;
+  readonly heading: number;
+}
+
+export interface CarBody extends CarPose {
   x: number;
   z: number;
   heading: number;
@@ -58,9 +66,10 @@ export function placedFootprint(
   // Generated walls use normalized cell units; the model envelope and roof never drive contact.
   const { position, scale } = getBlockWorldTransform(block, cellSize);
   const style = piece.generatedBuildingStyle;
+  const [offsetX, offsetZ] = piece.modelOffsetXZ ?? [0, 0];
   const local = style ? generateBuildingDescriptor(cityId, block, style).footprint : {
-    minX: piece.bounds.min[0], maxX: piece.bounds.max[0],
-    minZ: piece.bounds.min[2], maxZ: piece.bounds.max[2],
+    minX: piece.bounds.min[0] + offsetX, maxX: piece.bounds.max[0] + offsetX,
+    minZ: piece.bounds.min[2] + offsetZ, maxZ: piece.bounds.max[2] + offsetZ,
   };
   const footprintScale = style ? cellSize : scale;
   // A quarter-turn preserves axis alignment, including with an off-center pivot.
@@ -75,7 +84,33 @@ export function placedFootprint(
   };
 }
 
-function carBox(car: CarBody): Box {
+export function createCollisionField(
+  blocks: readonly PlacedRoadBlock[], bounds: GridBounds, cellSize: number, cityId: string,
+): CollisionField {
+  const obstacles = new Map<string, Footprint>();
+  for (const block of blocks) {
+    const piece = getRoadBlockPiece(block.pieceId);
+    // Placement footprints of flat roads and lawn are not solid. Underpasses stay passable.
+    if (!piece || piece.drivable || piece.graphicRole === 'ground') continue;
+    const key = gridCoordKey(block);
+    if (piece.id === 'overhead-lights') {
+      // Each catalog ground polygon is one rectangular post, not the span under the beam.
+      getPlacedGroundPolygons(block).forEach((post, index) => {
+        obstacles.set(`${key}:post-${index}`, {
+          minX: Math.min(...post.map(([x]) => x)) * cellSize,
+          maxX: Math.max(...post.map(([x]) => x)) * cellSize,
+          minZ: Math.min(...post.map(([, z]) => z)) * cellSize,
+          maxZ: Math.max(...post.map(([, z]) => z)) * cellSize,
+        });
+      });
+    } else {
+      obstacles.set(key, placedFootprint(block, piece, cellSize, cityId));
+    }
+  }
+  return { board: boardFootprint(bounds, cellSize), obstacles };
+}
+
+function carBox(car: CarPose): Box {
   const cos = Math.cos(car.heading);
   const sin = Math.sin(car.heading);
   const { width, length } = CAR_ARCHETYPES[car.archetype];
@@ -107,7 +142,20 @@ function boxContact(a: Box, b: Box): Contact | undefined {
   return result;
 }
 
-function* staticContacts(field: CollisionField, car: CarBody): Generator<Contact> {
+export function carCorners(pose: CarPose): readonly GroundPoint[] {
+  const { x, z, across, along, halfWidth, halfLength } = carBox(pose);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([side, end]) => [
+    x + side! * across.x * halfWidth + end! * along.x * halfLength,
+    z + side! * across.z * halfWidth + end! * along.z * halfLength,
+  ]);
+}
+
+export function isCarPoseClear(field: CollisionField, pose: CarPose, other?: CarPose): boolean {
+  return staticContacts(field, pose).next().done === true
+    && (!other || !boxContact(carBox(pose), carBox(other)));
+}
+
+function* staticContacts(field: CollisionField, car: CarPose): Generator<Contact> {
   let box = carBox(car);
   const rx = radiusOn(box, X);
   const rz = radiusOn(box, Z);

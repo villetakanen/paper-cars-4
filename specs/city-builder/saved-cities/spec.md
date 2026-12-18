@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-17T15:39:50Z"
+  at: "2026-12-17T20:45:21Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-17T16:30:14Z"
+    at: "2026-12-17T21:16:56Z"
 ---
 
 # Saved cities
@@ -31,13 +31,31 @@ Feature: Saved cities
     Given the game is launched for the first time with no prior local save data
     When the saved cities library is initialized
     Then the library contains a race-ready preloaded starter city with placed road blocks, a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot
-    And the starter layout contains generated buildings rather than suburban houses
+    And the starter layout showcases the expanded flat roads and approved scenery alongside generated buildings rather than suburban houses
+
+  Scenario: Keep older saved cities when the preloaded layout changes
+    Given the library already contains saved cities, including an edited starter with the existing underpass or raised terrain
+    When the player reopens the library with the expanded kit available
+    Then the saved layouts remain editable in place, without substituting the new preloaded layout for the edited starter
+    And their identities, road and scenery placements and rotations, and race markers with checkpoint order are preserved
 
   Scenario: Auto-save edits in place to an existing city across sessions
     Given a player opens an existing saved city from the library
     When the player modifies its blocks or race markers and reloads the library in a later session
     Then that saved city reflects the updated blocks with their rotations and race markers with route-checkpoint order preserved
     And the edit did not create a duplicate city entry
+
+  Scenario: Reload a single-cell replacement from the expanded kit
+    Given a saved city has an expanded-kit flat road or scenery piece at a single-cell placement
+    When the player makes a valid single-cell replacement with another expanded-kit piece at a different rotation and later reopens the city
+    Then the replacement returns at the saved placement and rotation with its corresponding ground footprint
+    And the former piece does not return
+
+  Scenario: Reload a rotated assembled roundabout with its joins intact
+    Given a saved city has road approaches that line up with the assembled roundabout at a non-zero rotation
+    When the player places the assembled roundabout at that rotation so it joins those approaches and later reopens the city
+    Then the roundabout returns at the same position and orientation as committed
+    And its footprint covers the same ground and the same road openings still join the same approaches
 
   Scenario: Persist a newly created city across sessions
     Given a player creates a new city in the library and places road blocks, a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot

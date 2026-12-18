@@ -179,7 +179,7 @@ test('stacks exact 1 Player, 2 Player, and City Builder actions on a clean profi
   expect(document.activeElement).toBe(page.getByRole('button', { name: '2 Player', exact: true }).element());
 
   await openBuilder();
-  expect(app.getStage()!.getSnapshot().blocks).toHaveLength(49);
+  expect(app.getStage()!.getSnapshot().blocks).toHaveLength(STARTER_CITY.blocks.length);
   expect(app.getActiveCity()).toEqual(STARTER_CITY);
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
 
@@ -319,7 +319,7 @@ test('2 Player and City Builder preserve saved edits to the starter city', async
   await page.getByRole('button', { name: 'Leave race' }).click();
   await openBuilder();
   expect(app.getActiveCity()).toEqual(savedStarter);
-  expect(app.getStage()!.getSnapshot().blocks).toHaveLength(50);
+  expect(app.getStage()!.getSnapshot().blocks).toHaveLength(STARTER_CITY.blocks.length + 1);
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(savedPayload);
 });
 

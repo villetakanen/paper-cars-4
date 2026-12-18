@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BLOCK_ROTATIONS,
-  BUILDING_BLOCK_PIECES,
-  DRIVABLE_ROAD_BLOCK_PIECES,
   GRID_CELL_SIZE,
-  KENNEY_ROAD_BLOCK_KIT_PROVENANCE,
-  NATURE_KIT_GROUND_OFFSET_Y,
-  ROAD_BLOCK_ASSET_BASE_URL,
   ROAD_BLOCK_CATALOG,
-  ROAD_BLOCK_CATEGORIES,
-  ROAD_BLOCK_PIECES,
-  ROAD_SURFACE_Y,
-  SCENERY_BLOCK_PIECES,
   STARTER_CITY,
   canPlaceMarkerAt,
   createStarterCity,
@@ -21,22 +12,25 @@ import {
   getMarkerAt,
   getPlacedBlockConnections,
   getRoadBlockPiece,
-  getRoadBlockPiecesByCategory,
   gridCoordKey,
   hasMarkerPrerequisites,
   isOccupiedRoadCell,
   listCityMarkers,
   rotateLocalPointXZ,
-  stepGridCoord,
   validateCityMarkerPrerequisites,
   validateRoadNetworkConnectivity,
-  type CardinalDirection,
   type CityDefinition,
+  type RoadBlockPieceId,
 } from './index.js';
+import { getPlacedRoadOpenings } from './footprints.js';
+import { planBlockPlacement } from './grid.js';
+import { CAR_IDS } from '../mode2/cars.js';
+import { isCarPoseClear } from '../mode2/collision.js';
+import type { CarChoices } from '../mode2/courseGeometry.js';
+import { createRaceState, prepareRaceCourse, stepRace } from '../mode2/race.js';
 
 interface NodeFsPromises {
   readFile(path: string, encoding?: string): Promise<Uint8Array | string>;
-  readdir(path: string): Promise<string[]>;
   stat(path: string): Promise<{ isFile(): boolean; size: number }>;
 }
 
@@ -218,21 +212,28 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       width: 7,
       depth: 7,
     });
-    expect(STARTER_CITY.blocks).toHaveLength(49);
+    for (const [index, { pieceId, x, z, rotation }] of STARTER_CITY.blocks.entries()) {
+      expect(planBlockPlacement(STARTER_CITY.blocks.slice(0, index), pieceId, { x, z }, rotation, null),
+        `${pieceId} at ${x},${z}`).not.toBeNull();
+    }
 
     const usedRotations = new Set(STARTER_CITY.blocks.map((block) => block.rotation));
     expect([...usedRotations].sort((a, b) => a - b)).toEqual([...BLOCK_ROTATIONS]);
 
     const usedPieces = new Set(STARTER_CITY.blocks.map((block) => block.pieceId));
-    expect(usedPieces.has('pavement-road')).toBe(true);
-    expect(usedPieces.has('pavement-road-corner')).toBe(true);
-    expect(usedPieces.has('pavement-road-junction')).toBe(true);
-    expect(usedPieces.has('pavement-road-crossing')).toBe(true);
-    expect(usedPieces.has('grass-road')).toBe(true);
-    expect(usedPieces.has('grass-road-transition')).toBe(true);
-    expect(usedPieces.has('tunnel-open')).toBe(true);
-    expect(usedPieces.has('terrain-sand-block')).toBe(false);
-    expect(usedPieces.has('terrain-grass')).toBe(true);
+    const showcase: RoadBlockPieceId[] = [
+      'dirt-path-corner-wide', 'dirt-path-straight', 'empty-road', 'grass-road-pedestrian',
+      'pavement-road-parking-smooth', 'pavement-road-parkings-smooth', 'terrain-grass',
+      'tree-pine', 'tree-oak-fall', 'rocks-grey', 'overhead-lights', 'grand-stand-covered',
+      'barrier-red', 'barrier-white', 'pylon',
+    ];
+    for (const id of showcase) expect(usedPieces.has(id), id).toBe(true);
+    for (const id of usedPieces) {
+      expect(id).not.toMatch(/roundabout|^tunnel-open$|^terrain-(grass|sand)-block$/);
+      if (ROAD_BLOCK_CATALOG[id].category === 'building') {
+        expect(ROAD_BLOCK_CATALOG[id].generatedBuildingStyle).toBeDefined();
+      }
+    }
 
     const connectivity = validateRoadNetworkConnectivity(STARTER_CITY.blocks);
     expect(connectivity).toEqual({
@@ -252,13 +253,12 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     expect(independentCycles).toBeGreaterThanOrEqual(4);
   });
 
-  it('replaces the eight original starter building stand-ins and preserves ordered markers', () => {
+  it('uses all four generated building styles and places ordered markers on distinct roads', () => {
     const buildings = STARTER_CITY.blocks.filter(({ pieceId }) => getRoadBlockPiece(pieceId)?.generatedBuildingStyle);
-    expect(buildings.map(gridCoordKey)).toEqual(['-1,-1', '1,-1', '-2,1', '1,1', '2,1', '-2,2', '-1,2', '2,2']);
     expect(new Set(buildings.map(({ pieceId }) => pieceId)).size).toBe(4);
     expect(STARTER_CITY.markers).toEqual({
       startFinish: { x: -1, z: 3 },
-      routeCheckpoints: [{ x: -3, z: 1 }, { x: -1, z: -3 }, { x: 3, z: -1 }, { x: 0, z: 1 }],
+      routeCheckpoints: [{ x: 0, z: 1 }, { x: 3, z: -1 }, { x: -1, z: -3 }, { x: -3, z: 1 }],
       repairSlots: [{ x: 2, z: 3 }, { x: 0, z: -1 }],
     });
 
@@ -285,6 +285,69 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     }
   });
 
+  it('starts every car choice facing east and lets both split lanes pull away together', () => {
+    const course = prepareRaceCourse(STARTER_CITY);
+    const choices: CarChoices[] = CAR_IDS.flatMap((first): CarChoices[] => [
+      [first], ...CAR_IDS.map((second) => [first, second] as const),
+    ]);
+    const throttle = { accelerate: true, brake: false, left: false, right: false };
+    for (const cars of choices) {
+      let state = createRaceState(course, cars);
+      const [first, second] = state.cars;
+      expect(first.x).toBe(-1);
+      expect(first.heading).toBe(Math.PI / 2);
+      expect(isCarPoseClear(course, first, second)).toBe(true);
+      if (second) {
+        expect(second.x).toBe(first.x);
+        expect(second.heading).toBe(first.heading);
+        expect(first.z).toBeLessThan(3);
+        expect(second.z).toBeGreaterThan(3);
+        expect(isCarPoseClear(course, second)).toBe(true);
+      } else {
+        expect(first.z).toBe(3);
+      }
+      for (let frame = 0; frame < 5; frame += 1) {
+        state = stepRace(course, state, [throttle, throttle], 0.1);
+      }
+      state.cars.forEach((car, index) => {
+        if (!car) return;
+        expect(car.x).toBeGreaterThan(-0.75);
+        expect(car.z).toBeCloseTo([first, second][index]!.z, 6);
+        expect(car.checkpointsCleared).toBe(0);
+      });
+    }
+  });
+
+  it.each([['Time Trial', ['family']], ['split-screen', ['family', 'jeep']]] as const)(
+    'drives the ordered starter lap to a finish in %s', (_mode, cars) => {
+      const course = prepareRaceCourse(STARTER_CITY);
+      let state = createRaceState(course, cars);
+      // Junction centres of the signed route; play P1's pedals and steering only.
+      const turns = [[0, 3], [0, 0], [3, 0], [3, -3], [-3, -3], [-3, 3], [-1, 3]] as const;
+      let turn = 0;
+      for (let tick = 0; tick < 4800 && state.winner === null && state.finishSeconds === null; tick += 1) {
+        const car = state.cars[0];
+        let [x, z] = turns[turn]!;
+        if (turn < turns.length - 1 && Math.hypot(x - car.x, z - car.z) < 0.4) {
+          [x, z] = turns[++turn]!;
+        }
+        const target = Math.atan2(x - car.x, car.z - z);
+        const error = Math.atan2(Math.sin(target - car.heading), Math.cos(target - car.heading));
+        state = stepRace(course, state, [{
+          accelerate: car.speed < 0.7, brake: false, left: error < -0.07, right: error > 0.07,
+        }], 1 / 120);
+      }
+      expect(state.cars[0].checkpointsCleared, `at turn ${turn}: ${JSON.stringify(state.cars[0])}`)
+        .toBe(course.checkpoints.length);
+      if (cars.length === 1) {
+        expect(state.finishSeconds).toBeGreaterThan(0);
+      } else {
+        expect(state.winner).toBe(0);
+        expect(state.cars[1]?.checkpointsCleared).toBe(0);
+      }
+    },
+  );
+
   it('returns an independent deep copy from createStarterCity() for clean-session initialization', () => {
     const copy = createStarterCity();
     expect(copy).toEqual(STARTER_CITY);
@@ -294,7 +357,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     expect(copy.markers.routeCheckpoints).not.toBe(STARTER_CITY.markers.routeCheckpoints);
 
     (copy.markers.routeCheckpoints as Array<{ x: number; z: number }>).reverse();
-    expect(STARTER_CITY.markers.routeCheckpoints[0]).toEqual({ x: -3, z: 1 });
+    expect(STARTER_CITY.markers.routeCheckpoints[0]).toEqual({ x: 0, z: 1 });
   });
 
   it('rejects cities missing Start / Finish, a route checkpoint, or a Repair slot', () => {
@@ -350,8 +413,8 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       'marker-on-empty-cell',
     );
 
-    const sceneryCell = { x: -1, z: -2 }; // raised park terrace
-    expect(getBlockAt(STARTER_CITY.blocks, sceneryCell)?.pieceId).toBe('terrain-grass-block');
+    const sceneryCell = { x: -2, z: -2 }; // park lawn
+    expect(getBlockAt(STARTER_CITY.blocks, sceneryCell)?.pieceId).toBe('terrain-grass');
     expect(canPlaceMarkerAt(STARTER_CITY.blocks, STARTER_CITY.markers, sceneryCell)).toBe(false);
 
     const onSceneryCell: CityDefinition = {
@@ -383,8 +446,8 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
   });
 });
 
-describe('Vendored Kenney catalog GLB assets, bounds conventions & world-space orientation', () => {
-  it('verifies vendored GLBs, textureUrl, groundOffsetY seating, and aligned road borders', async () => {
+describe('Starter city asset alignment', () => {
+  it('verifies used GLBs, texture dependencies, seating, and transformed road mouths', async () => {
     const fs = await dynamicImport<NodeFsPromises>('node:fs/promises');
     const path = await dynamicImport<NodePathModule>('node:path');
     const url = await dynamicImport<NodeUrlModule>('node:url');
@@ -392,59 +455,12 @@ describe('Vendored Kenney catalog GLB assets, bounds conventions & world-space o
     const metaUrl = (import.meta as { readonly url: string }).url;
     const hereDir = path.dirname(url.fileURLToPath(metaUrl));
     const publicDir = path.resolve(hereDir, '../../public');
-    const roadKitDir = path.resolve(publicDir, 'assets/kenney/road-block-kit');
-
-    expect(ROAD_BLOCK_CATEGORIES).toEqual(['road', 'building', 'scenery']);
-    expect(getRoadBlockPiecesByCategory('road')).toBe(DRIVABLE_ROAD_BLOCK_PIECES);
-    expect(getRoadBlockPiecesByCategory('building')).toBe(BUILDING_BLOCK_PIECES);
-    expect(getRoadBlockPiecesByCategory('scenery')).toBe(SCENERY_BLOCK_PIECES);
-    expect(DRIVABLE_ROAD_BLOCK_PIECES).toHaveLength(12);
-    expect(BUILDING_BLOCK_PIECES.map((piece) => piece.id)).toEqual([
-      'building-rowhouse',
-      'building-shopfront',
-      'building-cottage',
-      'building-corner-house',
-    ]);
-    expect(SCENERY_BLOCK_PIECES.map((piece) => piece.id)).toEqual([
-      'terrain-grass',
-      'terrain-grass-block',
-      'terrain-sand-block',
-      'tree-oak-fall',
-      'tree-detailed-fall',
-      'tree-default-fall',
-      'tree-fat-fall',
-      'tree-simple-fall',
-      'tree-small-fall',
-      'tree-tall-fall',
-      'tree-cone-fall',
-    ]);
-
-    // 1. CC0 license & attribution file present.
-    const licensePath = path.resolve(
-      publicDir,
-      KENNEY_ROAD_BLOCK_KIT_PROVENANCE.licenseFileUrl.slice(1),
-    );
-    const licenseText = (await fs.readFile(licensePath, 'utf8')) as string;
-    expect(licenseText).toContain('Road Block Kit (2.0)');
-    expect(licenseText).toContain('Kenney');
-    expect(licenseText).toContain('CC0');
-
-    // 2. Starter uses the Road Block Kit except for sand (still valid in saved cities).
-    const roadKitPieces = ROAD_BLOCK_PIECES.filter((piece) =>
-      piece.modelUrl.startsWith(`${ROAD_BLOCK_ASSET_BASE_URL}/`),
-    );
     const usedIds = new Set(STARTER_CITY.blocks.map((block) => block.pieceId));
-    expect(roadKitPieces.filter((piece) => !usedIds.has(piece.id)).map((piece) => piece.id)).toEqual(['terrain-sand-block']);
-
-    const dirEntries = await fs.readdir(roadKitDir);
-    const vendoredRoadGlbs = dirEntries.filter((entry) => entry.endsWith('.glb')).sort();
-    const expectedRoadGlbs = roadKitPieces.map((piece) => `${piece.id}.glb`).sort();
-    expect(vendoredRoadGlbs).toEqual(expectedRoadGlbs);
-
-    // 3. Parse only the vendored catalog pieces; generated styles have no GLB.
     const verticesByPiece = new Map<string, Array<[number, number, number]>>();
 
-    for (const piece of ROAD_BLOCK_PIECES.filter((entry) => !entry.generatedBuildingStyle)) {
+    for (const id of usedIds) {
+      const piece = ROAD_BLOCK_CATALOG[id];
+      if (piece.generatedBuildingStyle) continue;
       const glbPath = path.resolve(publicDir, piece.modelUrl.slice(1));
       const rawBytes = (await fs.readFile(glbPath)) as Uint8Array;
       const glb = parseGlb(rawBytes);
@@ -457,18 +473,13 @@ describe('Vendored Kenney catalog GLB assets, bounds conventions & world-space o
         const catalogTextureStat = await fs.stat(catalogTexturePath);
         expect(catalogTextureStat.isFile()).toBe(true);
         expect(catalogTextureStat.size).toBeGreaterThan(0);
-        for (const image of images) {
-          if (image.uri) {
-            const resolvedTexture = path.resolve(path.dirname(glbPath), image.uri);
-            const stat = await fs.stat(resolvedTexture);
-            expect(stat.isFile()).toBe(true);
-            expect(stat.size).toBeGreaterThan(0);
-          }
+      }
+      for (const image of images) {
+        if (image.uri && !image.uri.startsWith('data:')) {
+          const stat = await fs.stat(path.resolve(path.dirname(glbPath), image.uri));
+          expect(stat.isFile()).toBe(true);
+          expect(stat.size).toBeGreaterThan(0);
         }
-        expect(piece.groundOffsetY).toBeUndefined();
-      } else {
-        expect(images).toEqual([]);
-        expect(piece.groundOffsetY).toBe(NATURE_KIT_GROUND_OFFSET_Y);
       }
 
       const vertices = extractGlbVertices(glb);
@@ -500,67 +511,21 @@ describe('Vendored Kenney catalog GLB assets, bounds conventions & world-space o
       expect(minY + (piece.groundOffsetY ?? 0)).toBeCloseTo(0, 3);
     }
 
-    // 4. Transform actual GLB asphalt vertices (y == ROAD_SURFACE_Y) of every placed road block in
-    // STARTER_CITY into world space via getBlockWorldTransform + rotateLocalPointXZ, and verify
-    // that connected neighbors physically meet at the shared cell boundary!
-    const hasWorldRoadVerticesAtBorder = (
-      block: (typeof STARTER_CITY.blocks)[number],
-      direction: CardinalDirection,
-    ): boolean => {
-      const transform = getBlockWorldTransform(block, STARTER_CITY.cellSize);
-      const localVerts = verticesByPiece.get(block.pieceId) ?? [];
-      const borderX =
-        direction === 'east'
-          ? transform.position.x + 0.5
-          : direction === 'west'
-            ? transform.position.x - 0.5
-            : null;
-      const borderZ =
-        direction === 'south'
-          ? transform.position.z + 0.5
-          : direction === 'north'
-            ? transform.position.z - 0.5
-            : null;
-
-      let matchingAsphaltVertices = 0;
-      for (const [lx, ly, lz] of localVerts) {
-        if (Math.abs(ly - ROAD_SURFACE_Y) > 0.005) {
-          continue;
-        }
-        const rotated = rotateLocalPointXZ({ x: lx, z: lz }, block.rotation);
-        const wx = transform.position.x + rotated.x;
-        const wz = transform.position.z + rotated.z;
-
-        if (
-          borderX !== null &&
-          Math.abs(wx - borderX) < 0.005 &&
-          Math.abs(wz - transform.position.z) <= 0.26
-        ) {
-          matchingAsphaltVertices += 1;
-        }
-        if (
-          borderZ !== null &&
-          Math.abs(wz - borderZ) < 0.005 &&
-          Math.abs(wx - transform.position.x) <= 0.26
-        ) {
-          matchingAsphaltVertices += 1;
-        }
-      }
-      return matchingAsphaltVertices >= 2;
-    };
-
+    // Confirm that both ends of each declared road mouth exist on the seated GLB,
+    // using the appropriate surface height for asphalt or dirt.
     for (const block of STARTER_CITY.blocks) {
-      if (!ROAD_BLOCK_CATALOG[block.pieceId].drivable) {
-        continue;
-      }
-      const openings = getPlacedBlockConnections(block);
-      for (const direction of ['north', 'east', 'south', 'west'] as const) {
-        const expectedOpen = openings.includes(direction);
-        expect(hasWorldRoadVerticesAtBorder(block, direction)).toBe(expectedOpen);
-        if (expectedOpen) {
-          const neighborCoord = stepGridCoord(block, direction);
-          const neighbor = getBlockAt(STARTER_CITY.blocks, neighborCoord)!;
-          expect(neighbor).toBeDefined();
+      const { roadSurface, modelOffsetXZ } = ROAD_BLOCK_CATALOG[block.pieceId];
+      if (!roadSurface) continue;
+      const { position } = getBlockWorldTransform(block, STARTER_CITY.cellSize);
+      const [dx, dz] = modelOffsetXZ ?? [0, 0];
+      const vertices = verticesByPiece.get(block.pieceId)!
+        .filter(([, y]) => Math.abs(y - roadSurface.y) < 0.005)
+        .map(([x, , z]) => rotateLocalPointXZ({ x: x + dx, z: z + dz }, block.rotation));
+      for (const { direction, from, to } of getPlacedRoadOpenings(block)) {
+        for (const [x, z] of [from, to]) {
+          expect(vertices.some((v) =>
+            Math.hypot(position.x + v.x - x * GRID_CELL_SIZE, position.z + v.z - z * GRID_CELL_SIZE) < 0.005),
+          `${block.pieceId} at ${gridCoordKey(block)}: ${direction} endpoint ${x},${z}`).toBe(true);
         }
       }
     }

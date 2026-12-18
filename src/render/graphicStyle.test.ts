@@ -7,7 +7,7 @@ import {
   defaultGraphicPreset,
   getPieceGraphicRole,
 } from './graphicStyle.js';
-import { ROAD_BLOCK_CATALOG, type RoadBlockPieceDefinition } from '../city/catalog.js';
+import { ROAD_BLOCK_CATALOG } from '../city/catalog.js';
 
 describe('prototype graphic style', () => {
   it.each([
@@ -239,12 +239,9 @@ describe('prototype graphic style', () => {
     expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['terrain-grass'])).toBe('ground');
     expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['building-rowhouse'])).toBe('structure');
     expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['tree-oak-fall'])).toBe('foliage');
-    const propPiece: RoadBlockPieceDefinition = {
-      ...ROAD_BLOCK_CATALOG['terrain-grass'],
-      id: 'rocks-grey' as RoadBlockPieceDefinition['id'],
-      modelUrl: '/assets/kenney/road-block-kit/rocks-grey.glb',
-    };
-    expect(getPieceGraphicRole(propPiece)).toBe('prop');
+    expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['rocks-grey'])).toBe('prop');
+    expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['overhead-lights'])).toBe('structure');
+    expect(getPieceGraphicRole(ROAD_BLOCK_CATALOG['terrain-grass-block'])).toBe('structure');
 
     const computed = computeGridSceneBounds({ minX: -2, maxX: 4, minZ: -1, maxZ: 3 }, 1);
     expect(computed.center.toArray()).toEqual([1, 0, 1]);

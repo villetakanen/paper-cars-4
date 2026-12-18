@@ -10,6 +10,8 @@ import {
   type PlacedRoadBlock,
   type WorldPoint3D,
 } from '../city/index.js';
+import type { GroundPoint, GroundPolygon } from '../city/catalog.js';
+import { getPlacedRoadOpenings, getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap } from '../city/footprints.js';
 import { createKenneyEdgeMaterial, NOOP_RAYCAST } from '../render/autumnScenery.js';
 import { getPieceSeatedTopY } from './pieceRendering.js';
 
@@ -20,6 +22,8 @@ export interface RaceMarker3DEntry {
   readonly labelAnchor: WorldPoint3D;
   /** Topmost checkpoint accent; its material is shared with the road paint when under cover. */
   readonly checkpointAccent: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null;
+  /** Seat adaptive roadside props on the placed, rendered terrain. */
+  seatStructures(terrain: THREE.Object3D[]): void;
 }
 
 const ROAD_WIDTH = 0.5; // Native Kenney road channel in the catalog; placed road models are unit scale.
@@ -40,7 +44,7 @@ function enamel(color: number): THREE.MeshStandardMaterial {
 
 // Marker-local +Z runs down one road arm. Corners and intersections use a real
 // approach arm so the structure lands on curbs, not in another branch of the road.
-function roadFrame(block: PlacedRoadBlock | undefined) {
+function legacyRoadFrame(block: PlacedRoadBlock | undefined) {
   const id = block?.pieceId;
   const corner = id === 'grass-road-corner' || id === 'pavement-road-corner';
   const junction = id === 'grass-road-junction' || id === 'pavement-road-junction';
@@ -53,10 +57,175 @@ function roadFrame(block: PlacedRoadBlock | undefined) {
     z: corner || junction || crossing ? 0.38 : crosswalk ? 0.315 : 0,
     checkpointX: corner ? 0.045 : 0,
     checkpointZ: corner ? 0.29 : crosswalk ? 0.31 : 0,
-    postX: [id === 'pavement-road-parkings' ? -0.467 : -0.31, parking ? 0.467 : corner ? 0.355 : 0.31] as const,
+    postX: [id === 'pavement-road-parkings' ? -0.467 : -0.31, parking ? 0.467 : corner ? 0.355 : 0.31] as readonly [number, number],
     pitX: parking ? 0.338 : 0.124,
-    parking,
+    pitPropX: parking ? 0.47 : -0.31,
+    pitWidth: parking ? 0.151 : 0.202,
+    pitDepth: corner || junction || crossing || crosswalk ? 0.186 : 0.38,
     covered,
+    scale: 1,
+    offsetX: 0,
+    offsetZ: 0,
+    adaptive: false,
+  };
+}
+
+type RoadFrame = ReturnType<typeof legacyRoadFrame>;
+
+// Keep the authored composition for the original tiles, including the covered
+// underpass and starter-city parking bays. New shapes are fitted to their mesh data.
+const AUTHORED_FRAMES = new Set([
+  'grass-road', 'pavement-road', 'grass-road-corner', 'pavement-road-corner',
+  'grass-road-junction', 'pavement-road-junction', 'pavement-road-crossing',
+  'pavement-road-pedestrian', 'grass-road-pedestrian', 'grass-road-transition',
+  'pavement-road-parking', 'pavement-road-parkings',
+  'pavement-road-parking-smooth', 'pavement-road-parkings-smooth', 'tunnel-open',
+]);
+
+function clip(poly: GroundPolygon, distance: ([x, z]: GroundPoint) => number): GroundPolygon {
+  const result: GroundPoint[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    const da = distance(a);
+    const db = distance(b);
+    if (da >= 0) result.push(a);
+    if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+      const t = da / (da - db);
+      result.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+    }
+  }
+  return result;
+}
+
+function area(poly: GroundPolygon): number {
+  return Math.abs(poly.reduce((sum, [x, z], i) => {
+    const [nx, nz] = poly[(i + 1) % poly.length]!;
+    return sum + x * nz - z * nx;
+  }, 0)) / 2;
+}
+
+function clipRect(poly: GroundPolygon, minX: number, maxX: number, minZ: number, maxZ: number): GroundPolygon {
+  return clip(clip(clip(clip(poly, ([x]) => x - minX), ([x]) => maxX - x),
+    ([, z]) => z - minZ), ([, z]) => maxZ - z);
+}
+
+/** Resolve the block supplying the most usable road in the marked cell, not its anchor owner. */
+export function createMarkerRoadQuery(blocks: readonly PlacedRoadBlock[]) {
+  const surfaces = blocks.flatMap((block) => {
+    const surface = getPlacedRoadSurface(block);
+    return surface ? [{ block, polygons: surface.polygons }] : [];
+  });
+  return ({ x, z }: PlacedRaceMarker): PlacedRoadBlock | undefined => {
+    const cell: GroundPolygon = [[x - 0.5, z - 0.5], [x + 0.5, z - 0.5], [x + 0.5, z + 0.5], [x - 0.5, z + 0.5]];
+    let bestArea = 0;
+    let support: PlacedRoadBlock | undefined;
+    for (const { block, polygons } of surfaces) {
+      if (!groundPolygonsOverlap([cell], polygons)) continue;
+      const overlap = polygons.reduce((sum, poly) => sum + area(clipRect(poly, x - 0.5, x + 0.5, z - 0.5, z + 0.5)), 0);
+      if (overlap > bestArea + 1e-10 || (Math.abs(overlap - bestArea) <= 1e-10 && block.x === x && block.z === z)) {
+        bestArea = overlap;
+        support = block;
+      }
+    }
+    return support;
+  };
+}
+
+function adaptiveRoadFrame(marker: PlacedRaceMarker, block: PlacedRoadBlock, cellSize: number): RoadFrame {
+  const road = getPlacedRoadSurface(block)!.polygons.map((poly) => poly.map(([x, z]): GroundPoint =>
+    [(x - marker.x) * cellSize, (z - marker.z) * cellSize]));
+  const half = cellSize / 2;
+  const local = road.map((poly) => clipRect(poly, -half, half, -half, half)).filter((poly) => area(poly) > 1e-10);
+  // Fit to the union of measured, non-overlapping top faces, not a model AABB.
+  const fits = (faces: readonly GroundPolygon[], x: number, z: number, w: number, d: number) => {
+    const covered = faces.reduce((sum, poly) => sum + area(clipRect(poly, x - w / 2, x + w / 2, z - d / 2, z + d / 2)), 0);
+    return covered >= w * d * (1 - 1e-7);
+  };
+  const centroids = local.map((poly) => poly.reduce<GroundPoint>(([x, z], [a, b]) =>
+    [x + a / poly.length, z + b / poly.length], [0, 0]));
+  const samples = [...centroids];
+  for (let x = -6; x <= 6; x++) for (let z = -6; z <= 6; z++) samples.push([x * cellSize / 14, z * cellSize / 14]);
+  samples.sort(([x, z], [a, b]) => x * x + z * z - a * a - b * b);
+  const onRoad = (x: number, z: number) => groundContainsPoint(road, { x, z });
+  // Find a substantial interior patch, favouring the cell centre on ties. Face
+  // centroids also cover repair slots eligible on very small partial cells.
+  let center: GroundPoint = centroids[0] ?? [0, 0];
+  let patch = 0;
+  for (const [x, z] of samples) {
+    if (!onRoad(x, z)) continue;
+    const max = Math.min(0.23, half - Math.max(Math.abs(x), Math.abs(z)));
+    if (max <= patch || !fits(local, x, z, 2 * (patch + 0.0001), 2 * (patch + 0.0001))) continue;
+    let lo = patch;
+    let hi = max;
+    for (let i = 0; i < 10; i++) {
+      const mid = (hi + lo) / 2;
+      if (fits(local, x, z, mid * 2, mid * 2)) lo = mid;
+      else hi = mid;
+    }
+    if (lo > patch + 0.002 || patch === 0) { patch = lo; center = [x, z]; }
+    if (patch > 0.227) break;
+  }
+  const [offsetX, offsetZ] = center;
+  const baseYaw = rotationToYawRadians(block.rotation);
+  // Prefer openings, then try local tangents. Curves and off-anchor cells may
+  // follow a different axis from the nearest opening.
+  const openings = getPlacedRoadOpenings(block).map(({ from, to }) => Math.atan2(from[1] - to[1], to[0] - from[0]));
+  const headings = [...openings, ...Array.from({ length: 12 }, (_, i) => baseYaw + i * Math.PI / 12)];
+  const reach = (dx: number, dz: number) => {
+    for (let d = 0.01; d < 0.9; d += 0.01) if (!onRoad(offsetX + dx * d, offsetZ + dz * d)) return d;
+    return 0.9;
+  };
+  let yaw = baseYaw;
+  let score = -Infinity;
+  for (const angle of headings) {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const l = reach(-c, s);
+    const r = reach(c, -s);
+    const along = reach(s, c) + reach(-s, -c);
+    const alongScore = along - (l + r) - 0.4 * Math.abs(l - r);
+    if (alongScore > score + 0.015) { score = alongScore; yaw = angle; }
+  }
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const align = (poly: GroundPolygon) => poly.map(([x, z]): GroundPoint => [c * (x - offsetX) - s * (z - offsetZ),
+    s * (x - offsetX) + c * (z - offsetZ)]);
+  const localFrame = local.map(align);
+  // Project the whole support footprint's depth, not just its centre line.
+  // On a bend, riding the centre-line edge could put a footing in the lane.
+  const depth = marker.type === 'repair-slot' ? 0.076 : 0.036;
+  const strips = road.map((poly) => clip(clip(align(poly), ([, z]) => depth + z), ([, z]) => depth - z))
+    .filter((poly) => area(poly) > 1e-10)
+    .map((poly) => [Math.min(...poly.map(([x]) => x)), Math.max(...poly.map(([x]) => x))] as const)
+    .sort(([x], [a]) => x - a);
+  const spans: [number, number][] = [];
+  for (const [min, max] of strips) {
+    const last = spans.at(-1);
+    if (last && min - last[1] < 0.1) last[1] = Math.max(last[1], max);
+    else spans.push([min, max]);
+  }
+  const [min, max] = spans.find(([a, b]) => a <= 0 && b >= 0) ?? [-patch, patch];
+  const left = -min;
+  const right = max;
+  const [w, d] = marker.type === 'start-finish' ? [0.455, 0.112] : marker.type === 'repair-slot' ? [0.202, 0.38] : [0.46, 0.37];
+  // Put the bay by the side whose prop stays closest to this cell. Use the
+  // cross-section through the paint for its offset, not the prop's deeper band.
+  const inside = (x: number) => Math.max(Math.abs(offsetX + c * x), Math.abs(offsetZ - s * x));
+  const side = inside(right + 0.05) <= inside(-left - 0.05) ? 1 : -1;
+  const edge = reach(c * side, -s * side);
+  let scale = 1;
+  let pitX = 0;
+  while (scale > 0.0001) {
+    pitX = marker.type === 'repair-slot' ? side * Math.max(0, edge - w * scale / 2 - 0.025) : 0;
+    if (fits(localFrame, pitX, 0, (w + 0.004) * scale, (d + 0.004) * scale)) break;
+    pitX = 0;
+    if (fits(localFrame, 0, 0, (w + 0.004) * scale, (d + 0.004) * scale)) break;
+    scale *= 0.85;
+  }
+  return {
+    yaw, offsetX, offsetZ, scale, z: 0, checkpointX: 0, checkpointZ: 0, pitX, pitWidth: w, pitDepth: d,
+    pitPropX: side * (edge + 0.06), postX: [-left - 0.045, right + 0.045], covered: false, adaptive: true,
   };
 }
 
@@ -122,44 +291,58 @@ function outlinedBox(
   position: readonly [number, number, number],
   material: THREE.MeshStandardMaterial,
   edgeMaterial: THREE.LineBasicMaterial,
-): void {
+) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
   mesh.position.set(...position);
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edgeMaterial);
   edges.raycast = NOOP_RAYCAST;
   mesh.add(edges);
   group.add(mesh);
+  return mesh;
 }
 
-function buildStartFinish(root: THREE.Group, frame: ReturnType<typeof roadFrame>, roofY: number | null): number {
+type GroundHeight = (x: number, z: number, halfWidth: number, halfDepth: number) => number;
+type SeatStructure = (heightAt: GroundHeight) => void;
+
+function buildStartFinish(root: THREE.Group, frame: RoadFrame, roofY: number | null, seats: SeatStructure[]): number {
   const dark = paint(INK);
   const light = paint(IVORY);
   const line = groupAt(root, 'start-finish-line', 0, PAINT_LIFT, frame.z);
-  checkers(line, ROAD_WIDTH * 0.91, 0.112, dark, light);
+  checkers(line, ROAD_WIDTH * 0.91 * frame.scale, 0.112 * frame.scale, dark, light);
 
   const red = enamel(VERMILION);
   const edge = createKenneyEdgeMaterial('road');
   // The actual underpass roof covers the entire tile, flush with both portals.
   // A low checkered header mounted on the roof stays visible from either approach
   // without lowering clearance or moving the asphalt line to a different cell.
-  const gantry = groupAt(root, roofY === null ? 'start-finish-gantry' : 'start-finish-roof-header', 0, roofY ?? CURB_Y, frame.z);
+  const gantry = groupAt(root, roofY === null ? 'start-finish-gantry' : 'start-finish-roof-header', 0,
+    roofY ?? (frame.adaptive ? 0 : CURB_Y), frame.z);
   const base = roofY === null ? 0.34 : 0;
-  const beamWidth = roofY === null ? Math.max(...frame.postX.map(Math.abs)) * 2 + 0.064 : 0.65;
+  const beamCenter = frame.adaptive ? (frame.postX[0] + frame.postX[1]) / 2 : 0;
+  const beamWidth = roofY !== null ? 0.65 : frame.adaptive ? frame.postX[1] - frame.postX[0] + 0.064
+    : Math.max(...frame.postX.map(Math.abs)) * 2 + 0.064;
+  const checksWidth = Math.min(0.57, beamWidth - 0.05);
   const height = 0.105;
   const depth = 0.126;
   if (roofY === null) {
     const footing = enamel(INK);
     for (const x of frame.postX) {
-      outlinedBox(gantry, [0.038, base, 0.048], [x, base / 2, 0], red, edge);
-      outlinedBox(gantry, [0.058, 0.04, 0.072], [x, 0.02, 0], footing, edge);
+      const post = outlinedBox(gantry, [0.038, base, 0.048], [x, base / 2, 0], red, edge);
+      const foot = outlinedBox(gantry, [0.058, 0.04, 0.072], [x, 0.02, 0], footing, edge);
+      seats.push((heightAt) => {
+        const ground = Math.min(base, heightAt(x, frame.z, 0.029, 0.036) - gantry.position.y);
+        post.position.y = (ground + base) / 2;
+        post.scale.y = (base - ground) / base;
+        foot.position.y = ground + 0.02;
+      });
     }
   }
-  outlinedBox(gantry, [beamWidth, height, depth], [0, base + height / 2, 0], red, edge);
-  checkers(groupAt(gantry, 'header-top', 0, base + height + PAINT_LIFT, 0), 0.57, 0.092, dark, light);
+  outlinedBox(gantry, [beamWidth, height, depth], [beamCenter, base + height / 2, 0], red, edge);
+  checkers(groupAt(gantry, 'header-top', beamCenter, base + height + PAINT_LIFT, 0), checksWidth, 0.092, dark, light);
   for (const side of [-1, 1]) {
-    const face = groupAt(gantry, 'header-face', 0, base + height / 2, side * (depth / 2 + PAINT_LIFT));
+    const face = groupAt(gantry, 'header-face', beamCenter, base + height / 2, side * (depth / 2 + PAINT_LIFT));
     face.rotation.x = side * Math.PI / 2;
-    checkers(face, 0.57, 0.077, dark, light);
+    checkers(face, checksWidth, 0.077, dark, light);
   }
   return gantry.position.y + base + height;
 }
@@ -174,7 +357,7 @@ function diamond(width: number, depth: number): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
 }
 
-function buildCheckpoint(root: THREE.Group, frame: ReturnType<typeof roadFrame>, roofY: number | null) {
+function buildCheckpoint(root: THREE.Group, frame: RoadFrame, roofY: number | null) {
   const outline = paint(INK);
   const accent = paint(0x64bed0);
   const core = paint(IVORY);
@@ -185,11 +368,11 @@ function buildCheckpoint(root: THREE.Group, frame: ReturnType<typeof roadFrame>,
     return surface;
   };
   // Direction-neutral on purpose: this marks a cell, not a prescribed approach.
-  const road = addGlyph(groupAt(root, 'checkpoint-road-glyph', frame.checkpointX, PAINT_LIFT, frame.checkpointZ), 1);
+  const road = addGlyph(groupAt(root, 'checkpoint-road-glyph', frame.checkpointX, PAINT_LIFT, frame.checkpointZ), frame.scale);
   return roofY === null ? road : addGlyph(groupAt(root, 'checkpoint-roof-glyph', 0, roofY + PAINT_LIFT, 0), 1.25);
 }
 
-function buildPit(root: THREE.Group, frame: ReturnType<typeof roadFrame>, roofY: number | null): number {
+function buildPit(root: THREE.Group, frame: RoadFrame, roofY: number | null, seats: SeatStructure[]): number {
   const bay = paint(PETROL);
   const stripe = paint(IVORY);
   const green = enamel(PETROL);
@@ -205,18 +388,21 @@ function buildPit(root: THREE.Group, frame: ReturnType<typeof roadFrame>, roofY:
     parts.push([0.096, 0.028], [0.028, 0.038, 0, -0.033], [0.028, 0.038, 0, 0.033]);
     paintRects(box, parts, stripe, PAINT_LIFT);
   };
-  addBox(groupAt(root, 'pit-road-box', frame.pitX, PAINT_LIFT, frame.z), frame.parking ? 0.151 : 0.202, frame.z ? 0.186 : 0.38);
+  const roadBox = groupAt(root, 'pit-road-box', frame.pitX, PAINT_LIFT, frame.z);
+  addBox(roadBox, frame.pitWidth, frame.pitDepth);
+  roadBox.scale.set(frame.scale, 1, frame.scale);
   if (roofY !== null) {
     addBox(groupAt(root, 'pit-roof-box', 0, roofY + PAINT_LIFT, 0), 0.37, 0.45);
   }
 
   // Toolbox with striped lid, on the service side (or roof of the covered tile).
-  const propY = roofY ?? CURB_Y;
-  const propX = roofY !== null ? 0.31 : frame.parking ? 0.47 : frame.postX[0];
+  const propY = roofY ?? (frame.adaptive ? 0 : CURB_Y);
+  const propX = roofY !== null ? 0.31 : frame.pitPropX;
   const prop = groupAt(root, 'pit-service-prop', propX, propY, frame.z);
   outlinedBox(prop, [0.052, 0.077, 0.142], [0, 0.0385, 0], green, edge);
   outlinedBox(prop, [0.059, 0.023, 0.152], [0, 0.0885, 0], amber, edge);
   paintRects(prop, [-0.047, 0, 0.047].map((z) => [0.054, 0.018, 0, z]), stripe, 0.1 + PAINT_LIFT);
+  if (roofY === null) seats.push((heightAt) => { prop.position.y = heightAt(propX, frame.z, 0.026, 0.071); });
   return propY + 0.102;
 }
 
@@ -225,23 +411,27 @@ export function createRaceMarker3D(
   underlyingBlock: PlacedRoadBlock | undefined,
   cellSize: number = GRID_CELL_SIZE,
 ): RaceMarker3DEntry {
-  const worldPosition = gridCoordToWorldPosition(marker, cellSize, ROAD_SURFACE_Y);
-  const frame = roadFrame(underlyingBlock);
   const piece = underlyingBlock && getRoadBlockPiece(underlyingBlock.pieceId);
-  const roofY = frame.covered && piece ? getPieceSeatedTopY(piece) - ROAD_SURFACE_Y : null;
+  const surfaceY = piece?.roadSurface?.y ?? ROAD_SURFACE_Y;
+  const worldPosition = gridCoordToWorldPosition(marker, cellSize, surfaceY);
+  const frame = underlyingBlock && piece?.roadSurface && (!AUTHORED_FRAMES.has(piece.id) ||
+    marker.x !== underlyingBlock.x || marker.z !== underlyingBlock.z)
+    ? adaptiveRoadFrame(marker, underlyingBlock, cellSize) : legacyRoadFrame(underlyingBlock);
+  const roofY = frame.covered && piece ? getPieceSeatedTopY(piece) - surfaceY : null;
   const root = new THREE.Group();
-  root.position.set(worldPosition.x, worldPosition.y, worldPosition.z);
+  root.position.set(worldPosition.x + frame.offsetX, worldPosition.y, worldPosition.z + frame.offsetZ);
   root.rotation.y = frame.yaw;
   root.userData = { kind: 'race-marker', markerType: marker.type, x: marker.x, z: marker.z,
     order: marker.type === 'route-checkpoint' ? marker.order : undefined };
 
+  const seats: SeatStructure[] = [];
   let checkpointAccent: RaceMarker3DEntry['checkpointAccent'] = null;
   let visualTop: number;
   if (marker.type === 'route-checkpoint') {
     checkpointAccent = buildCheckpoint(root, frame, roofY);
     visualTop = (roofY ?? 0) + 0.15;
   } else {
-    visualTop = marker.type === 'start-finish' ? buildStartFinish(root, frame, roofY) : buildPit(root, frame, roofY);
+    visualTop = marker.type === 'start-finish' ? buildStartFinish(root, frame, roofY, seats) : buildPit(root, frame, roofY, seats);
   }
   const roadCheckpoint = marker.type === 'route-checkpoint' && roofY === null;
   const labelAnchor = new THREE.Vector3(
@@ -250,5 +440,22 @@ export function createRaceMarker3D(
     roadCheckpoint ? frame.checkpointZ : frame.z,
   );
   root.localToWorld(labelAnchor);
-  return { marker, object: root, worldPosition, labelAnchor, checkpointAccent };
+  function seatStructures(terrain: THREE.Object3D[]) {
+    if (!seats.length) return;
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    // Limit this to terrain (not marker meshes or overhead scenery). The lowest
+    // footprint sample keeps the footing seated even on a bevel or a lawn edge.
+    for (const seat of seats) seat((x, z, hw, hd) => {
+      let ground = Infinity;
+      for (const [dx, dz] of [[0, 0], [-hw, -hd], [-hw, hd], [hw, -hd], [hw, hd]] as const) {
+        const point = root.localToWorld(new THREE.Vector3(x + dx, 0, z + dz));
+        ray.set(point.setY(surfaceY + 0.09), down);
+        const hits = ray.intersectObjects(terrain, true);
+        ground = Math.min(ground, hits.find(({ object }) => object instanceof THREE.Mesh)?.point.y ?? -0.004);
+      }
+      return ground - surfaceY;
+    });
+  }
+  return { marker, object: root, worldPosition, labelAnchor, checkpointAccent, seatStructures };
 }

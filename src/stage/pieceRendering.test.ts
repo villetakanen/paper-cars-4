@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getRoadBlockPiece } from '../city/index.js';
 import { countKenneyCelEdges, createKenneyEdgeMaterial } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
+import { createGraphicStyle, getPieceGraphicRole } from '../render/graphicStyle.js';
 import {
   GHOST_PREVIEW_OPACITY,
   createGhostEdgeMaterial,
@@ -44,7 +45,22 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
     expect(getPieceSeatedTopY(treePiece)).toBeCloseTo(treePiece.bounds.max[1] + 0.05, 5);
   });
 
-  it('normalizes untextured Nature Kit materials, styles edges by kit, and enforces external colormaps when required', () => {
+  it.each([
+    [0, 0.4375, 0.5625],
+    [90, -0.5625, 0.4375],
+    [180, -0.4375, -0.5625],
+    [270, 0.5625, -0.4375],
+  ] as const)('rotates a road model offset about its anchor at %i°', (rotation, dx, dz) => {
+    const { position } = getPiecePlacementTransform('empty-road-corner-large', { x: 2, z: -1 }, rotation, 2);
+    expect(position).toEqual({ x: 4 + dx, y: 0, z: -2 + dz });
+  });
+
+  it('seats and centers the start-light gantry with its rotated GLB offset', () => {
+    const { position } = getPiecePlacementTransform('overhead-lights', { x: 0, z: 0 }, 90);
+    expect(position).toEqual({ x: -0.555, y: 0.01, z: -0.15 });
+  });
+
+  it('normalizes Nature Kit colors without adding foliage creases, and enforces external colormaps', () => {
     const roadEdgeMat = createKenneyEdgeMaterial('road');
     const foliageEdgeMat = createKenneyEdgeMaterial('foliage');
 
@@ -71,8 +87,8 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
       });
 
       expect(preparedTree.edgeKind).toBe('foliage');
-      expect(preparedTree.addedEdgeCount).toBe(1);
-      expect(countKenneyCelEdges(treeRoot)).toBe(1);
+      expect(preparedTree.addedEdgeCount).toBe(0);
+      expect(countKenneyCelEdges(treeRoot)).toBe(0);
       expect(leafMat.metalness).toBe(0);
       expect(leafMat.roughness).toBe(0.88);
       expect(`#${leafMat.color.getHexString()}`).toBe('#ff9241');
@@ -96,6 +112,62 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
     } finally {
       roadEdgeMat.dispose();
       foliageEdgeMat.dispose();
+    }
+  });
+
+  it.each([
+    ['pavement-road', 'colormap', 'ground', 1, 0],
+    ['terrain-grass', 'colormap', 'ground', 0, 0],
+    ['dirt-path-straight', 'colormap', 'ground', 0, 0],
+    ['tree-pine', 'colormap', 'foliage', 0, 0],
+    ['stone-large-a', 'stone', 'prop', 0, 0],
+    ['grand-stand-covered', 'red', 'structure', 0, 0],
+    ['overhead-lights', 'Red', 'structure', 0, 0],
+    ['overhead-lights', 'red', 'structure', 0, 2],
+    ['barrier-red', 'red', 'prop', 0, 0],
+  ] as const)('styles %s (%s) with catalog roles and preserved color inputs', (id, name, role, grade, glow) => {
+    const piece = getRoadBlockPiece(id)!;
+    const map = piece.textureUrl ? new THREE.Texture() : null;
+    const source = new THREE.MeshStandardMaterial({ name, map });
+    source.color.setRGB(232 / 255, 85 / 255, 83 / 255);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source);
+    const template = new THREE.Group().add(mesh);
+    const roadEdgeMaterial = createKenneyEdgeMaterial('road');
+    const foliageEdgeMaterial = createKenneyEdgeMaterial('foliage');
+    const style = createGraphicStyle();
+    try {
+      prepareLoadedPieceModel(template, piece, {
+        resolvedModelUrl: piece.modelUrl, assetBaseUrl: '/', roadEdgeMaterial, foliageEdgeMaterial,
+        skipLegacyEdges: true,
+      });
+      // Race instances clone before styling; Builder templates are styled before cloning.
+      const clone = mesh.clone();
+      expect(getPieceGraphicRole(piece)).toBe(role);
+      style.style(template, role);
+      style.style(clone, role);
+      const material = clone.material as unknown as THREE.MeshLambertMaterial;
+      expect(material).toBe(mesh.material);
+      expect(material.color.equals(source.color)).toBe(true);
+      if (map) {
+        expect(material.map).toBe(map);
+        expect(map.colorSpace).toBe(THREE.SRGBColorSpace);
+      } else {
+        expect(material.color.getHexString()).toBe('e85553');
+      }
+      const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      expect(shader.uniforms).toMatchObject({
+        uGradePavement: { value: grade },
+        uSurfaceFlags: { value: { z: glow } },
+      });
+      expect(Boolean(mesh.getObjectByName('graphic-hull'))).toBe(role !== 'ground');
+      if (role === 'foliage') expect(mesh.getObjectByName('graphic-creases')).toBeUndefined();
+    } finally {
+      disposeObject3DResources([template]);
+      source.dispose();
+      style.dispose();
+      roadEdgeMaterial.dispose();
+      foliageEdgeMaterial.dispose();
     }
   });
 

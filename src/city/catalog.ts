@@ -1,24 +1,9 @@
+import { FLAT_ROADS } from './catalogRoadData.js';
+
 /**
- * Curated modular city pieces across Kenney's CC0-1.0 3D asset kits:
- * - Road Block Kit (v2.0): drivable street tiles (`category: 'road'`) and terrain blocks (`category: 'scenery'`)
- * - Nature Kit (v2.1): autumn broadleaf & conical trees (`category: 'scenery'`)
- * Generated building styles are cataloged alongside those pieces, without asset URLs.
- *
- * Coordinate, bounds, and ground-seating conventions verified directly against the vendored GLB v2 binaries:
- * - Right-handed glTF / Three.js axes: +X = East, -X = West, +Y = Up, -Z = North, +Z = South.
- * - `GRID_CELL_SIZE = 1` world unit at `scale = 1`.
- * - Recessed drivable asphalt surface on road tiles sits at `Y = 0.20` (width 0.50, spanning [-0.25, +0.25]);
- *   sidewalk curbs sit at `Y = 0.21`.
- * - Vendored `bounds` reports the raw glTF scene-space bounding box in native model units (`scale = 1`,
- *   including glTF node transforms, *before* applying `groundOffsetY`):
- *   - Road Block Kit meshes already rest flush on `Y = 0` (`bounds.min[1] === 0`),
- *     so `groundOffsetY` is omitted (`undefined`, equivalent to `0`).
- *   - Nature Kit tree GLBs carry a `Y = -0.05` local child-node translation (`bounds.min[1] === -0.05`)
- *     and specify `groundOffsetY: 0.05`; renderers add `(piece.groundOffsetY ?? 0) * scale` to world Y
- *     so the seated world-space Y span becomes
- *     `[bounds.min[1] + (groundOffsetY ?? 0), bounds.max[1] + (groundOffsetY ?? 0)]` with base at `Y = 0`.
- * - `textureUrl` is the root-relative shared `Textures/colormap.png` URL for Road Block Kit,
- *   or `null` for Nature Kit and generated buildings.
+ * Placeable pieces from Kenney's CC0 Road Block (2.0), Nature (2.1), and Racing (2.0)
+ * kits, plus generated buildings. See public/assets/kenney for upstream licenses.
+ * Native units at scale 1: +X east, +Y up, +Z south. A normal cell is 1 × 1.
  */
 
 export const GRID_CELL_SIZE = 1;
@@ -28,6 +13,8 @@ export const ROAD_BLOCK_ASSET_BASE_URL = '/assets/kenney/road-block-kit';
 export const CITY_KIT_SUBURBAN_ASSET_BASE_URL = '/assets/kenney/city-kit-suburban';
 export const NATURE_KIT_ASSET_BASE_URL = '/assets/kenney/nature-kit';
 export const NATURE_KIT_GROUND_OFFSET_Y = 0.05;
+const RACING_KIT_ASSET_BASE_URL = '/assets/kenney/racing-kit';
+const RACING_KIT_GROUND_OFFSET_Y = 0.01;
 
 export const KENNEY_ROAD_BLOCK_KIT_PROVENANCE = Object.freeze({
   packageName: 'Road Block Kit',
@@ -67,19 +54,21 @@ export const ROAD_BLOCK_CATEGORIES: readonly RoadBlockCategory[] = Object.freeze
   'scenery',
 ]);
 
-export type DrivableRoadBlockPieceId =
-  | 'pavement-road'
-  | 'pavement-road-corner'
-  | 'pavement-road-junction'
-  | 'pavement-road-crossing'
-  | 'pavement-road-pedestrian'
-  | 'pavement-road-parking'
-  | 'pavement-road-parkings'
-  | 'grass-road'
-  | 'grass-road-corner'
-  | 'grass-road-junction'
-  | 'grass-road-transition'
-  | 'tunnel-open';
+export type DrivableRoadBlockPieceId = keyof typeof FLAT_ROADS;
+export type RoadShape = (typeof FLAT_ROADS)[DrivableRoadBlockPieceId]['roadShape'];
+export type RoadVerge = 'pavement' | 'grass' | 'none';
+export type RoadSurface = 'asphalt' | 'dirt';
+export type PieceGraphicRole = 'ground' | 'foliage' | 'prop' | 'structure';
+
+export type GroundPoint = readonly [x: number, z: number];
+/** Convex, non-degenerate polygon (without a repeated closing vertex). */
+export type GroundPolygon = readonly GroundPoint[];
+
+export interface RoadOpening {
+  readonly direction: CardinalDirection;
+  readonly from: GroundPoint;
+  readonly to: GroundPoint;
+}
 
 export type BuildingBlockPieceId =
   | 'building-rowhouse'
@@ -102,7 +91,11 @@ export type AutumnTreeBlockPieceId =
   | 'tree-tall-fall'
   | 'tree-cone-fall';
 
-export type SceneryBlockPieceId = TerrainBlockPieceId | AutumnTreeBlockPieceId;
+export type GateZeroSceneryPieceId =
+  | 'tree-pine' | 'tree' | 'rocks-grey' | 'stone-large-a'
+  | 'barrier-red' | 'barrier-white' | 'pylon' | 'overhead-lights' | 'grand-stand-covered';
+
+export type SceneryBlockPieceId = TerrainBlockPieceId | AutumnTreeBlockPieceId | GateZeroSceneryPieceId;
 
 export type RoadBlockPieceId =
   | DrivableRoadBlockPieceId
@@ -127,12 +120,31 @@ export interface RoadBlockPieceDefinition {
    * or `null` for untextured / self-contained PBR assets (such as Nature Kit autumn trees).
    */
   readonly textureUrl: string | null;
-  /** Cardinal edges with open drivable road channels at unrotated `rotation = 0`. */
+  /** Coarse unrotated directions; use roadOpenings for exact segment matching. */
   readonly connections: readonly CardinalDirection[];
+  readonly roadShape?: RoadShape;
+  readonly verge?: RoadVerge;
+  /** Palette surface classification, not a grip multiplier. */
+  readonly surface?: RoadSurface;
+  /** Union of occupied ground polygons; absent means the ordinary 1 × 1 placement cell. */
+  readonly footprint?: readonly GroundPolygon[];
+  /** Height of the drivable top above seated ground, and its XZ polygon union. */
+  readonly roadSurface?: { readonly y: number; readonly polygons: readonly GroundPolygon[] };
+  /** Unrotated mouth segments, possibly wider than or off-centre from a normal road. */
+  readonly roadOpenings?: readonly RoadOpening[];
+  /**
+   * Horizontal offset applied to the raw GLB before rotation about the integer cell anchor.
+   * Footprint, roadSurface polygons and roadOpenings are already anchor-relative: rotate and
+   * translate them, but do not add this offset again. 90° maps (x, z) to (-z, x).
+   */
+  readonly modelOffsetXZ?: GroundPoint;
+  readonly graphicRole?: PieceGraphicRole;
+  /** Case-sensitive glTF material name to mark as emissive. */
+  readonly glowMaterial?: string;
   /**
    * For generated styles, a conservative model envelope at cell size 1, not a contact footprint.
    * For GLBs, raw scene-space bounds in native model units (`scale = 1`, including glTF node
-   * transforms, prior to adding `groundOffsetY`). Seated world-space Y bounds are
+   * transforms, prior to adding `modelOffsetXZ` and `groundOffsetY`). Seated Y bounds are
    * `[bounds.min[1] + (groundOffsetY ?? 0), bounds.max[1] + (groundOffsetY ?? 0)]`.
    */
   readonly bounds: BoundingBox3D;
@@ -162,24 +174,55 @@ function freezeBounds(
   });
 }
 
-function defineRoadKitPiece(
-  id: DrivableRoadBlockPieceId | TerrainBlockPieceId,
-  label: string,
-  category: 'road' | 'scenery',
-  connections: readonly CardinalDirection[],
-  maxY: number,
-): RoadBlockPieceDefinition {
+function freezePolygons(polygons: readonly GroundPolygon[]): readonly GroundPolygon[] {
+  return Object.freeze(polygons.map((polygon) =>
+    Object.freeze(polygon.map(([x, z]) => Object.freeze([x, z] as const))),
+  ));
+}
+
+function defineRoadKitRoad(id: DrivableRoadBlockPieceId): RoadBlockPieceDefinition {
+  const { bounds, geometry, ...metadata } = FLAT_ROADS[id];
+  const { footprint, roadOpenings, roadSurface } = geometry;
+  return Object.freeze({
+    ...metadata,
+    id,
+    category: 'road',
+    drivable: true,
+    modelUrl: `${ROAD_BLOCK_ASSET_BASE_URL}/${id}.glb`,
+    textureUrl: KENNEY_ROAD_BLOCK_KIT_PROVENANCE.sharedTextureUrl,
+    graphicRole: id === 'tunnel-open' ? 'structure' : 'ground',
+    connections: Object.freeze(CARDINAL_DIRECTIONS.filter((direction) =>
+      roadOpenings.some((opening) => opening.direction === direction),
+    )),
+    bounds: freezeBounds(bounds.min, bounds.max),
+    footprint: footprint && freezePolygons(footprint),
+    roadOpenings: Object.freeze(roadOpenings.map(({ direction, from, to }) => Object.freeze({
+      direction,
+      from: Object.freeze([...from] as const),
+      to: Object.freeze([...to] as const),
+    }))),
+    roadSurface: Object.freeze({ y: roadSurface.y, polygons: freezePolygons(roadSurface.polygons) }),
+    modelOffsetXZ: 'modelOffsetXZ' in metadata ? Object.freeze([...metadata.modelOffsetXZ] as const) : undefined,
+  });
+}
+
+function defineTerrainPiece(id: TerrainBlockPieceId, label: string, maxY: number): RoadBlockPieceDefinition {
   return Object.freeze({
     id,
     label,
-    category,
-    drivable: category === 'road',
+    category: 'scenery',
+    drivable: false,
     modelUrl: `${ROAD_BLOCK_ASSET_BASE_URL}/${id}.glb`,
     textureUrl: KENNEY_ROAD_BLOCK_KIT_PROVENANCE.sharedTextureUrl,
-    connections: Object.freeze([...connections]),
+    graphicRole: id === 'terrain-grass' ? 'ground' : 'structure',
+    connections: Object.freeze([]),
     bounds: freezeBounds([-0.5, 0, -0.5], [0.5, maxY, 0.5]),
   });
 }
+
+const FLAT_ROAD_CATALOG = Object.fromEntries(
+  (Object.keys(FLAT_ROADS) as DrivableRoadBlockPieceId[]).map((id) => [id, defineRoadKitRoad(id)]),
+) as Record<DrivableRoadBlockPieceId, RoadBlockPieceDefinition>;
 
 function defineBuildingPiece(
   id: BuildingBlockPieceId,
@@ -191,6 +234,7 @@ function defineBuildingPiece(
     category: 'building',
     drivable: false,
     generatedBuildingStyle: id,
+    graphicRole: 'structure',
     modelUrl: '',
     textureUrl: null,
     connections: Object.freeze([]),
@@ -215,113 +259,92 @@ function defineAutumnTreePiece(
     connections: Object.freeze([]),
     bounds: freezeBounds(min, max),
     groundOffsetY: NATURE_KIT_GROUND_OFFSET_Y,
+    graphicRole: 'foliage',
+  });
+}
+
+function defineGateZeroScenery(
+  id: GateZeroSceneryPieceId,
+  label: string,
+  fileName: string,
+  kit: 'road' | 'nature' | 'racing',
+  graphicRole: PieceGraphicRole,
+  min: BoundingBox3D['min'],
+  max: BoundingBox3D['max'],
+  metadata: Pick<RoadBlockPieceDefinition, 'modelOffsetXZ' | 'footprint' | 'glowMaterial'> = {},
+): RoadBlockPieceDefinition {
+  const baseUrl = kit === 'road' ? ROAD_BLOCK_ASSET_BASE_URL
+    : kit === 'nature' ? NATURE_KIT_ASSET_BASE_URL : RACING_KIT_ASSET_BASE_URL;
+  return Object.freeze({
+    id,
+    label,
+    category: 'scenery',
+    drivable: false,
+    modelUrl: `${baseUrl}/${fileName}`,
+    textureUrl: kit === 'road' ? KENNEY_ROAD_BLOCK_KIT_PROVENANCE.sharedTextureUrl : null,
+    groundOffsetY: kit === 'nature' ? NATURE_KIT_GROUND_OFFSET_Y
+      : kit === 'racing' ? RACING_KIT_GROUND_OFFSET_Y : undefined,
+    graphicRole,
+    connections: Object.freeze([]),
+    bounds: freezeBounds(min, max),
+    glowMaterial: metadata.glowMaterial,
+    footprint: metadata.footprint && freezePolygons(metadata.footprint),
+    modelOffsetXZ: metadata.modelOffsetXZ && Object.freeze([...metadata.modelOffsetXZ] as const),
   });
 }
 
 export const ROAD_BLOCK_CATALOG: Readonly<Record<RoadBlockPieceId, RoadBlockPieceDefinition>> =
   Object.freeze({
-    'pavement-road': defineRoadKitPiece(
-      'pavement-road',
-      'Urban Straight Road',
-      'road',
-      ['north', 'south'],
-      0.21,
-    ),
-    'pavement-road-corner': defineRoadKitPiece(
-      'pavement-road-corner',
-      'Urban Road Corner',
-      'road',
-      ['east', 'south'],
-      0.21,
-    ),
-    'pavement-road-junction': defineRoadKitPiece(
-      'pavement-road-junction',
-      'Urban T-Junction',
-      'road',
-      ['north', 'east', 'west'],
-      0.21,
-    ),
-    'pavement-road-crossing': defineRoadKitPiece(
-      'pavement-road-crossing',
-      'Urban 4-Way Intersection',
-      'road',
-      ['north', 'east', 'south', 'west'],
-      0.21,
-    ),
-    'pavement-road-pedestrian': defineRoadKitPiece(
-      'pavement-road-pedestrian',
-      'Urban Crosswalk Road',
-      'road',
-      ['north', 'south'],
-      0.21,
-    ),
-    'pavement-road-parking': defineRoadKitPiece(
-      'pavement-road-parking',
-      'Urban Pit Bay Road',
-      'road',
-      ['north', 'south'],
-      0.21,
-    ),
-    'pavement-road-parkings': defineRoadKitPiece(
-      'pavement-road-parkings',
-      'Urban Double Pit Bay Road',
-      'road',
-      ['north', 'south'],
-      0.21,
-    ),
-    'grass-road': defineRoadKitPiece(
-      'grass-road',
-      'Parkside Straight Road',
-      'road',
-      ['north', 'south'],
-      0.21,
-    ),
-    'grass-road-corner': defineRoadKitPiece(
-      'grass-road-corner',
-      'Parkside Road Corner',
-      'road',
-      ['east', 'south'],
-      0.21,
-    ),
-    'grass-road-junction': defineRoadKitPiece(
-      'grass-road-junction',
-      'Parkside T-Junction',
-      'road',
-      ['north', 'east', 'west'],
-      0.21,
-    ),
-    'grass-road-transition': defineRoadKitPiece(
-      'grass-road-transition',
-      'Park-to-Urban Transition Road',
-      'road',
-      ['north', 'south'],
-      0.21,
-    ),
-    'tunnel-open': defineRoadKitPiece(
-      'tunnel-open',
-      'Covered Arcade Underpass',
-      'road',
-      ['east', 'west'],
-      0.55,
-    ),
+    ...FLAT_ROAD_CATALOG,
     'building-rowhouse': defineBuildingPiece('building-rowhouse', 'Stone Rowhouse'),
     'building-shopfront': defineBuildingPiece('building-shopfront', 'Market Shopfront'),
     'building-cottage': defineBuildingPiece('building-cottage', 'Courtyard Cottage'),
     'building-corner-house': defineBuildingPiece('building-corner-house', 'Corner Townhouse'),
-    'terrain-grass': defineRoadKitPiece('terrain-grass', 'Park Lawn Tile', 'scenery', [], 0.1833),
-    'terrain-grass-block': defineRoadKitPiece(
-      'terrain-grass-block',
-      'Raised Park Terrace Block',
-      'scenery',
-      [],
-      0.55,
+    'terrain-grass': defineTerrainPiece('terrain-grass', 'Park Lawn Tile', 0.18333),
+    'terrain-grass-block': defineTerrainPiece('terrain-grass-block', 'Raised Park Terrace Block', 0.55),
+    'terrain-sand-block': defineTerrainPiece('terrain-sand-block', 'Miniature Urban Building Block', 0.55),
+    'tree-pine': defineGateZeroScenery(
+      'tree-pine', 'Native Pine Tree', 'tree-pine.glb', 'road', 'foliage',
+      [-0.22, 0, -0.22], [0.22, 0.889, 0.22],
     ),
-    'terrain-sand-block': defineRoadKitPiece(
-      'terrain-sand-block',
-      'Miniature Urban Building Block',
-      'scenery',
-      [],
-      0.55,
+    tree: defineGateZeroScenery(
+      'tree', 'Native Broadleaf Tree', 'tree.glb', 'road', 'foliage',
+      [-0.2, 0, -0.2], [0.2, 0.7, 0.2],
+    ),
+    'rocks-grey': defineGateZeroScenery(
+      'rocks-grey', 'Grey Rock Cluster', 'rocks-grey.glb', 'road', 'prop',
+      [-0.43432, 0, -0.42439], [0.47334, 0.51608, 0.45713],
+    ),
+    'stone-large-a': defineGateZeroScenery(
+      'stone-large-a', 'Nature Boulder', 'stone_largeA.glb', 'nature', 'prop',
+      [-0.39245, -0.05, -0.50773], [0.39245, 0.20978, 0.50773],
+    ),
+    'barrier-red': defineGateZeroScenery(
+      'barrier-red', 'Red Track Barrier', 'barrierRed.glb', 'racing', 'prop',
+      [-0.35, -0.01, -0.773], [-0.1, 0.1212, -0.65], { modelOffsetXZ: [0.225, 0.7115] },
+    ),
+    'barrier-white': defineGateZeroScenery(
+      'barrier-white', 'White Track Barrier', 'barrierWhite.glb', 'racing', 'prop',
+      [-0.35, -0.01, -0.773], [-0.1, 0.1212, -0.65], { modelOffsetXZ: [0.225, 0.7115] },
+    ),
+    pylon: defineGateZeroScenery(
+      'pylon', 'Racing Traffic Pylon', 'pylon.glb', 'racing', 'prop',
+      [-0.41, -0.01, -0.71], [-0.29, 0.122, -0.59], { modelOffsetXZ: [0.35, 0.65] },
+    ),
+    'overhead-lights': defineGateZeroScenery(
+      'overhead-lights', 'Start-Light Gantry', 'overheadLights.glb', 'racing', 'structure',
+      [-0.48, -0.01, -0.65], [0.78, 0.68386, -0.46], {
+        modelOffsetXZ: [-0.15, 0.555],
+        glowMaterial: 'red',
+        footprint: [
+          [[-0.63, -0.095], [-0.63, 0.095], [-0.5, 0.095], [-0.5, -0.095]],
+          [[0.5, -0.095], [0.5, 0.095], [0.63, 0.095], [0.63, -0.095]],
+        ],
+      },
+    ),
+    'grand-stand-covered': defineGateZeroScenery(
+      'grand-stand-covered', 'Covered Spectator Grandstand', 'grandStandCovered.glb', 'racing', 'structure',
+      [-0.35, -0.01, -1.65], [0.65, 1.17639, -0.63], { modelOffsetXZ: [-0.15, 1.15] },
     ),
     'tree-oak-fall': defineAutumnTreePiece(
       'tree-oak-fall',

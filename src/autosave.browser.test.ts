@@ -6,9 +6,9 @@ import {
   CITY_LIBRARY_STORAGE_KEY,
   DEFAULT_BLOCK_ROTATION,
   GRID_CELL_SIZE,
+  ROAD_SURFACE_Y,
   STARTER_CITY,
   STARTER_CITY_ID,
-  getBlockWorldTransform,
   getRoadBlockPiece,
   listCityMarkers,
   openCityLibrary,
@@ -19,13 +19,15 @@ import {
 } from './city/index.js';
 import {
   projectGridCellToViewport,
+  projectWorldPointToViewport,
   type CityStageHandle,
   type RenderedBlockSummary,
 } from './stage/index.js';
+import { getPiecePlacementTransform } from './stage/pieceRendering.js';
 
 function toRenderedBlocks(blocks: readonly PlacedRoadBlock[]): RenderedBlockSummary[] {
   return blocks.map((block) => {
-    const transform = getBlockWorldTransform(block, GRID_CELL_SIZE);
+    const transform = getPiecePlacementTransform(block.pieceId, block, block.rotation);
     return {
       pieceId: block.pieceId,
       x: block.x,
@@ -117,6 +119,35 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     mountRoot.remove();
     window.localStorage.clear();
     window.sessionStorage.clear();
+  });
+
+  it('auto-saves a gantry over a road, then erases its post owner without erasing the road', async () => {
+    await page.viewport(1024, 600);
+    const library = openCityLibrary(window.localStorage);
+    const city = library.create('gantry-save', 'Gantry Save');
+    const road = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 } as const;
+    library.placeBlock(city.id, road.pieceId, road, road.rotation);
+    const currentApp = remountFreshApp();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await page.getByLabelText('Saved cities').selectOptions(city.id);
+    const stage = await waitForStageIdle(currentApp, 1);
+    await page.getByRole('textbox', { name: 'Search palette' }).fill('Start-Light Gantry');
+    await page.getByRole('button', { name: 'Start-Light Gantry', exact: true }).click();
+
+    const canvas = page.getByTestId('city-stage-canvas');
+    const position = projectWorldPointToViewport(stage.getSnapshot(), { x: 0, y: ROAD_SURFACE_Y, z: 0 });
+    await canvas.hover({ position });
+    await expect.poll(() => stage.element.dataset.previewGhostVisible).toBe('true');
+    await canvas.click({ position });
+    await waitForStageIdle(currentApp, 2);
+    expect(openCityLibrary(window.localStorage).get(city.id)?.blocks).toEqual([
+      road, { ...road, pieceId: 'overhead-lights' },
+    ]);
+
+    const post = projectWorldPointToViewport(stage.getSnapshot(), { x: 0.56, y: 0.1, z: 0 });
+    await canvas.click({ position: post, button: 'right' });
+    await waitForStageIdle(currentApp, 1);
+    expect(openCityLibrary(window.localStorage).get(city.id)?.blocks).toEqual([road]);
   });
 
   it('creates distinct cities A and B, auto-saves edits to A and starter city in place across fresh localStorage mounts without duplicates, cross-city drift, or marker reorder', { timeout: 30_000 }, async () => {

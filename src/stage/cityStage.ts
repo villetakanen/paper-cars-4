@@ -5,10 +5,10 @@ import {
   DEFAULT_BLOCK_ROTATION,
   canPlaceMarkerAt,
   generateBuildingDescriptor,
-  getBlockAt,
   getGridBounds,
   getRoadBlockPiece,
   gridCoordKey,
+  isDrivableBlock,
   isValidBlockRotation,
   listCityMarkers,
   sameGridCoord,
@@ -18,9 +18,13 @@ import {
   type GridBounds,
   type GridCoord,
   type PlacedRaceMarker,
+  type PlacedRoadBlock,
+  type RaceMarkerType,
   type RoadBlockPieceId,
   type WorldPoint3D,
 } from '../city/index.js';
+import { getPlacedGroundPolygons, groundContainsPoint, isSingleCellFootprint } from '../city/footprints.js';
+import { getGroundBlockAt, planBlockPlacement, type BlockPlacementPlan } from '../city/grid.js';
 import {
   computeTabletopCameraFrame,
   computeWorkingGridBounds,
@@ -44,7 +48,7 @@ import {
 } from '../render/graphicStyle.js';
 import { createProceduralBuilding } from '../render/proceduralBuilding.js';
 import type { NatureAutumnTreeAssetId } from './kenneyKits.js';
-import { createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
+import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
 import {
   createGhostEdgeMaterial,
   createTranslucentGhostInstance,
@@ -102,6 +106,10 @@ export interface CityStageSnapshot {
   readonly markers: readonly RenderedMarkerSummary[];
 }
 
+export type CityStageBlockEdit =
+  | { readonly kind: 'place'; readonly plan: BlockPlacementPlan }
+  | { readonly kind: 'erase'; readonly target: PlacedRoadBlock };
+
 export interface MountCityStageOptions {
   /** Override base URL for catalog GLB / texture resolution (defaults to `import.meta.env.BASE_URL`). */
   readonly assetBaseUrl?: string;
@@ -110,16 +118,12 @@ export interface MountCityStageOptions {
   /**
    * Invoked with snapped coordinates on primary (left) click when Stage is ready and idle.
    * - `'road'` mode (legacy): targets empty cells only.
-   * - `'piece'` mode: targets occupied cells (including tall building tops) as well as empty working-grid cells.
-   * - `'marker'` mode: targets visible, unmarked drivable road tiles.
-   * - `'erase'` mode: targets occupied/existing cells (including tall building tops).
+   * Piece and erase modes also supply the validated placement or the resolved piece to remove.
+   * Marker mode reports the cell being marked, independently of any block's anchor.
    */
-  readonly onTargetCell?: (coord: GridCoord) => void;
-  /**
-   * Invoked with snapped coordinates on right-click (`contextmenu`) over an existing cell
-   * when Stage is ready, idle, and erasing is enabled (`eraseEnabled !== false`).
-   */
-  readonly onEraseCell?: (coord: GridCoord) => void;
+  readonly onTargetCell?: (coord: GridCoord, edit?: CityStageBlockEdit) => void;
+  /** Invoked with the targeted piece on right-click when Stage is ready, idle and erasing is enabled. */
+  readonly onEraseCell?: (coord: GridCoord, target: PlacedRoadBlock) => void;
   /**
    * Initial gate for right-click `onEraseCell` interception (defaults to `true` when `onEraseCell` is provided).
    * Set to `false` (or call `handle.setEraseEnabled(false)`) when the app is read-only so native `contextmenu` is not intercepted.
@@ -142,6 +146,7 @@ export interface CityStageHandle {
    */
   setPlacementEnabled(enabled: boolean): void;
   setPlacementMode(mode: CityStagePlacementMode): void;
+  setMarkerPlacementType(type: RaceMarkerType): void;
   /**
    * Configures the active catalog piece and quarter-turn clockwise rotation for translucent
    * 3D ghost previews at the hovered grid cell's exact placement transform.
@@ -176,7 +181,7 @@ interface GeneratedBuildingInstance {
 type PointerTargetStatus = 'idle' | 'free' | 'occupied';
 
 type PointerTargetResolution =
-  | { readonly kind: 'free'; readonly coord: GridCoord }
+  | { readonly kind: 'free'; readonly coord: GridCoord; readonly edit?: CityStageBlockEdit }
   | { readonly kind: 'occupied'; readonly coord: GridCoord | null }
   | { readonly kind: 'off-grid' }
   | { readonly kind: 'blocked' };
@@ -238,16 +243,17 @@ function collectGlbPieceIds(city: CityDefinition): Set<RoadBlockPieceId> {
   return uniquePieceIds;
 }
 
-function serializeMarkersSignature(city: CityDefinition): string {
-  const markers = listCityMarkers(city.markers);
-  return markers
-    .map((marker) => {
-      const underlying = getBlockAt(city.blocks, marker);
-      const underlyingPart = underlying ? `${underlying.pieceId}@${underlying.rotation}` : 'none';
-      const orderPart = marker.type === 'route-checkpoint' ? `#${marker.order}` : '';
-      return `${marker.type}${orderPart}:${marker.x},${marker.z}:${underlyingPart}:${city.cellSize}`;
-    })
-    .join('|');
+function serializeMarkersSignature(
+  city: CityDefinition,
+  markers: readonly PlacedRaceMarker[],
+  supportingRoads: ReadonlyMap<string, PlacedRoadBlock>,
+): string {
+  return markers.map((marker) => {
+    const road = supportingRoads.get(gridCoordKey(marker));
+    const support = road ? `${gridCoordKey(road)}:${road.pieceId}@${road.rotation}` : 'none';
+    const order = marker.type === 'route-checkpoint' ? `#${marker.order}` : '';
+    return `${marker.type}${order}:${gridCoordKey(marker)}:${support}:${city.cellSize}`;
+  }).join('|');
 }
 
 function serializePlacementGridSignature(
@@ -261,31 +267,17 @@ function serializePlacementGridSignature(
   return `${workingBounds.minX},${workingBounds.maxX},${workingBounds.minZ},${workingBounds.maxZ}|${city.cellSize}|${occupied}`;
 }
 
-function extractGridCoordFromObject(object: THREE.Object3D | null): GridCoord | null {
-  let current: THREE.Object3D | null = object;
-  while (current) {
-    const data = current.userData as { x?: unknown; z?: unknown } | undefined;
-    if (typeof data?.x === 'number' && typeof data?.z === 'number') {
-      return { x: data.x, z: data.z };
+function extractBlockSurfaceOwner(object: THREE.Object3D): {
+  block: PlacedRoadBlock;
+  markerStructure?: true;
+} | undefined {
+  for (let current: THREE.Object3D | null = object; current; current = current.parent) {
+    if (current.userData.kind === 'city-block') return { block: current.userData.block };
+    if (current.userData.kind === 'race-marker' && current.userData.block) {
+      return { block: current.userData.block, markerStructure: true };
     }
-    current = current.parent;
   }
-  return null;
-}
-
-function hasMarkerAt(city: CityDefinition, coord: GridCoord): boolean {
-  const { startFinish, routeCheckpoints, repairSlots } = city.markers;
-  if (startFinish !== null && sameGridCoord(startFinish, coord)) {
-    return true;
-  }
-  return (
-    routeCheckpoints.some((cp) => sameGridCoord(cp, coord)) ||
-    repairSlots.some((slot) => sameGridCoord(slot, coord))
-  );
-}
-
-function hasExistingCityContentAt(city: CityDefinition, coord: GridCoord): boolean {
-  return getBlockAt(city.blocks, coord) !== undefined || hasMarkerAt(city, coord);
+  return undefined;
 }
 
 function createMarkerBadgeElement(marker: PlacedRaceMarker): HTMLElement {
@@ -425,6 +417,9 @@ export function mountCityStage(
   let latestPreviewToken = 0;
   let targetStatus: PointerTargetStatus = 'idle';
   let hoveredFreeCoord: GridCoord | null = null;
+  let hoveredEdit: CityStageBlockEdit | undefined;
+  let hoverPointer: { x: number; y: number } | null = null;
+  let markerPlacementType: RaceMarkerType = 'repair-slot';
   let latestRevision = 0;
   let settledRevision = 0;
 
@@ -653,6 +648,7 @@ export function mountCityStage(
       !isBusy() &&
       (placementMode === 'piece' || placementMode === 'road') &&
       previewPieceId !== null &&
+      hoveredEdit?.kind === 'place' &&
       targetStatus === 'free' &&
       hoveredFreeCoord !== null
     );
@@ -690,11 +686,10 @@ export function mountCityStage(
     }
     if (activeGhost?.pieceId !== previewPieceId) return wasVisible;
 
+    if (hoveredEdit?.kind !== 'place') return wasVisible;
+    const { candidate } = hoveredEdit.plan;
     const transform = getPiecePlacementTransform(
-      previewPieceId,
-      hoveredFreeCoord,
-      previewRotation,
-      activeCity.cellSize,
+      candidate.pieceId, candidate, candidate.rotation, activeCity.cellSize,
     );
     activeGhost.object.position.set(
       transform.position.x,
@@ -712,11 +707,15 @@ export function mountCityStage(
     return true;
   }
 
+  function editOwner(edit: CityStageBlockEdit | undefined): PlacedRoadBlock | undefined {
+    return edit?.kind === 'place' ? edit.plan.target : edit?.target;
+  }
+
   function computeHoverReticleY(coord: GridCoord): number {
     if (placementMode === 'road') {
       return 0;
     }
-    const block = getBlockAt(activeCity.blocks, coord);
+    const block = hoveredEdit ? editOwner(hoveredEdit) : getGroundBlockAt(activeCity.blocks, coord);
     const piece = block ? getRoadBlockPiece(block.pieceId) : undefined;
     if (!piece) {
       return 0;
@@ -760,7 +759,7 @@ export function mountCityStage(
     }
     if (placementMode === 'piece') {
       if (targetStatus === 'free' && hoveredFreeCoord !== null) {
-        const isReplacing = getBlockAt(activeCity.blocks, hoveredFreeCoord) !== undefined;
+        const isReplacing = hoveredEdit?.kind === 'place' && hoveredEdit.plan.target !== undefined;
         const rotLabel = previewPieceId !== null ? ` (${previewRotation}°)` : '';
         placementTextEl.textContent = isReplacing
           ? `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z})${rotLabel} · Click to replace`
@@ -770,7 +769,11 @@ export function mountCityStage(
       placementTextEl.textContent =
         activeCity.blocks.length === 0
           ? 'Empty tabletop grid · Tap any cell to start building'
-          : 'Snap grid active · Click any grid cell to place or replace';
+          : targetStatus === 'occupied'
+            ? 'Piece does not fit here · Choose clear ground or rotate'
+            : previewPieceId === 'overhead-lights'
+              ? 'Snap grid active · Place the gantry where both posts fit'
+              : 'Snap grid active · Click any grid cell to place or replace';
       return;
     }
     if (targetStatus === 'free' && hoveredFreeCoord !== null) {
@@ -901,10 +904,9 @@ export function mountCityStage(
     if (disposed || !renderer) {
       return;
     }
-    const replacementCell = placementPreviewGroup.visible && placementMode === 'piece'
-      ? hoveredFreeCoord
-      : null;
-    const replacedBlock = replacementCell ? getBlockAt(activeCity.blocks, replacementCell) : undefined;
+    const replacedBlock = placementPreviewGroup.visible && hoveredEdit?.kind === 'place'
+      ? hoveredEdit.plan.target
+      : undefined;
     const replacedStyle = replacedBlock && getRoadBlockPiece(replacedBlock.pieceId)?.generatedBuildingStyle;
     const suppressedBuilding = replacedBlock && replacedStyle
       ? generatedBlocks.get(buildingKey(activeCity.id, replacedBlock, replacedStyle))?.object
@@ -1035,11 +1037,7 @@ export function mountCityStage(
 
     placementGridGroup.visible = true;
     staticGridContentGroup!.visible = true;
-    const hoveredStillValid =
-      targetStatus === 'free' &&
-      hoveredFreeCoord !== null &&
-      (placementMode === 'piece' || getBlockAt(activeCity.blocks, hoveredFreeCoord) === undefined);
-    if (hoveredStillValid && hoveredFreeCoord) {
+    if (targetStatus === 'free' && hoveredFreeCoord) {
       hoverReticleGroup.position.set(
         hoveredFreeCoord.x * activeCity.cellSize,
         computeHoverReticleY(hoveredFreeCoord),
@@ -1169,10 +1167,7 @@ export function mountCityStage(
       instance.name = `block-${block.pieceId}-${block.x}-${block.z}`;
       instance.userData = {
         kind: 'city-block',
-        pieceId: block.pieceId,
-        x: block.x,
-        z: block.z,
-        rotation: block.rotation,
+        block,
       };
 
       blocksGroup.add(instance);
@@ -1194,7 +1189,16 @@ export function mountCityStage(
       }
     }
 
-    const nextMarkersSignature = serializeMarkersSignature(nextCity);
+    const placedMarkers = listCityMarkers(nextCity.markers);
+    const supportingRoads = new Map<string, PlacedRoadBlock>();
+    if (placedMarkers.length > 0) {
+      const roadAt = createMarkerRoadQuery(nextCity.blocks);
+      for (const marker of placedMarkers) {
+        const support = roadAt(marker);
+        if (support) supportingRoads.set(gridCoordKey(marker), support);
+      }
+    }
+    const nextMarkersSignature = serializeMarkersSignature(nextCity, placedMarkers, supportingRoads);
     if (forceMarkersRebuild || nextMarkersSignature !== currentMarkersSignature) {
       if (markersGroup.children.length > 0) {
         disposeObject3DResources([markersGroup]);
@@ -1203,9 +1207,8 @@ export function mountCityStage(
       markersOverlayEl.replaceChildren();
       markerBadges.length = 0;
 
-      const placedMarkers = listCityMarkers(nextCity.markers);
       for (const marker of placedMarkers) {
-        const underlyingBlock = getBlockAt(nextCity.blocks, marker);
+        const underlyingBlock = supportingRoads.get(gridCoordKey(marker));
         const entry3D = createRaceMarker3D(marker, underlyingBlock, nextCity.cellSize);
         markersGroup.add(entry3D.object);
 
@@ -1224,6 +1227,12 @@ export function mountCityStage(
       legendEl = nextLegendEl;
       currentMarkersSignature = nextMarkersSignature;
     }
+    blocksGroup.updateMatrixWorld(true);
+    const terrain = blocksGroup.children.filter((root) => isDrivableBlock(root.userData.block));
+    for (const { entry3D } of markerBadges) {
+      entry3D.object.userData.block = supportingRoads.get(gridCoordKey(entry3D.marker));
+      entry3D.seatStructures(terrain);
+    }
 
     stageEl.dataset.cityId = nextCity.id;
     stageEl.setAttribute('aria-label', `${nextCity.name} tabletop stage`);
@@ -1238,6 +1247,7 @@ export function mountCityStage(
     const hadVisibleHover = hoverReticleGroup.visible || placementPreviewGroup.visible;
     const hadStatus = targetStatus !== 'idle' || hoveredFreeCoord !== null;
     hoveredFreeCoord = null;
+    hoveredEdit = undefined;
     targetStatus = 'idle';
     stageEl.dataset.targetStatus = 'idle';
     delete stageEl.dataset.hoveredCell;
@@ -1256,34 +1266,6 @@ export function mountCityStage(
     activeCity = nextCity;
     settledRevision = revision;
     syncBusyState();
-
-    if (hoveredFreeCoord) {
-      if (
-        placementMode === 'road' &&
-        getBlockAt(activeCity.blocks, hoveredFreeCoord) !== undefined
-      ) {
-        hoveredFreeCoord = null;
-        targetStatus = 'occupied';
-        stageEl.dataset.targetStatus = 'occupied';
-        delete stageEl.dataset.hoveredCell;
-      } else if (
-        placementMode === 'marker' &&
-        !canPlaceMarkerAt(activeCity.blocks, activeCity.markers, hoveredFreeCoord)
-      ) {
-        hoveredFreeCoord = null;
-        targetStatus = 'occupied';
-        stageEl.dataset.targetStatus = 'occupied';
-        delete stageEl.dataset.hoveredCell;
-      } else if (
-        placementMode === 'erase' &&
-        !hasExistingCityContentAt(activeCity, hoveredFreeCoord)
-      ) {
-        hoveredFreeCoord = null;
-        targetStatus = 'idle';
-        stageEl.dataset.targetStatus = 'idle';
-        delete stageEl.dataset.hoveredCell;
-      }
-    }
 
     populateBlocksAndMarkers(activeCity, false);
     syncTabletopAndLighting();
@@ -1333,52 +1315,40 @@ export function mountCityStage(
     return 'ok';
   }
 
-  function firstPlacedSurfaceHit(includeMarkerStructures: boolean): THREE.Intersection | undefined {
+  function readPointerSurfaces(purpose: 'erase' | 'replace' | 'blocks-only') {
+    const includeMarkerStructures = purpose !== 'blocks-only';
+    const ground = raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, planeHitVec);
+    const planeDistance = ground ? raycaster.ray.origin.distanceTo(ground) : Infinity;
     blocksGroup.updateMatrixWorld(true);
-    if (!includeMarkerStructures) {
-      return raycaster.intersectObject(blocksGroup, true)[0];
+    if (includeMarkerStructures) markersGroup.updateMatrixWorld(true);
+    const roots = includeMarkerStructures ? [blocksGroup, markersGroup] : [blocksGroup];
+    const hits = raycaster.intersectObjects(roots, true);
+    for (const hit of hits) {
+      if (hit.distance > planeDistance + 1e-4) break;
+      const owner = extractBlockSurfaceOwner(hit.object);
+      if (!owner) continue;
+      // The visible gantry beam is an erase target, but does not occupy ground for placement.
+      // Other expanded blocks only own the occupied portions of their ground footprint.
+      if (
+        owner.markerStructure ||
+        (purpose === 'erase' && owner.block.pieceId === 'overhead-lights') ||
+        isSingleCellFootprint(owner.block) ||
+        groundContainsPoint(getPlacedGroundPolygons(owner.block), toGridPoint(hit.point))
+      ) {
+        return { ground, surface: { ...owner, point: hit.point } };
+      }
     }
-    // Pick solids in depth order, so a gantry is part of its road but never selectable through a wall.
-    markersGroup.updateMatrixWorld(true);
-    return raycaster.intersectObjects([blocksGroup, markersGroup], true)[0];
+    return { ground, surface: undefined };
   }
 
-  function resolveExistingCellAtPointer(
-    clientX: number,
-    clientY: number,
-  ): { readonly onCanvas: boolean; readonly coord: GridCoord | null } {
-    const rayStatus = castCanvasPointerRay(clientX, clientY);
-    if (rayStatus !== 'ok') {
-      return { onCanvas: false, coord: null };
-    }
+  function toGridPoint(point: WorldPoint3D): GridCoord {
+    return { x: point.x / activeCity.cellSize, z: point.z / activeCity.cellSize };
+  }
 
-    const hitPoint = raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, planeHitVec);
-    const planeDistance = hitPoint ? raycaster.ray.origin.distanceTo(hitPoint) : Infinity;
-    const validGroundHit =
-      hitPoint !== null && Number.isFinite(planeDistance) && planeDistance > 0;
-
-    const firstOccluder = firstPlacedSurfaceHit(true);
-    if (firstOccluder && (!validGroundHit || firstOccluder.distance <= planeDistance + 1e-4)) {
-      const occluderCoord = extractGridCoordFromObject(firstOccluder.object);
-      if (occluderCoord && hasExistingCityContentAt(activeCity, occluderCoord)) {
-        return { onCanvas: true, coord: occluderCoord };
-      }
-    }
-
-    if (validGroundHit && hitPoint) {
-      const workingBounds = computeWorkingGridBounds(activeCity.blocks);
-      const snapped = snapWorldPointToGridCell(
-        hitPoint.x,
-        hitPoint.z,
-        workingBounds,
-        activeCity.cellSize,
-      );
-      if (snapped && hasExistingCityContentAt(activeCity, snapped)) {
-        return { onCanvas: true, coord: snapped };
-      }
-    }
-
-    return { onCanvas: true, coord: null };
+  function resolveBlockOwner(surfaces: ReturnType<typeof readPointerSurfaces>): PlacedRoadBlock | undefined {
+    return surfaces.surface?.block ?? (surfaces.ground
+      ? getGroundBlockAt(activeCity.blocks, toGridPoint(surfaces.ground))
+      : undefined);
   }
 
   function resolvePointerTarget(clientX: number, clientY: number): PointerTargetResolution {
@@ -1394,98 +1364,33 @@ export function mountCityStage(
       return { kind: 'blocked' };
     }
 
-    const hitPoint = raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, planeHitVec);
-    const planeDistance = hitPoint ? raycaster.ray.origin.distanceTo(hitPoint) : Infinity;
-    const validGroundHit =
-      hitPoint !== null && Number.isFinite(planeDistance) && planeDistance > 0;
-
-    // Marker authoring and the legacy empty grid tool still target the grid itself.
-    const firstOccluder = firstPlacedSurfaceHit(placementMode === 'piece' || placementMode === 'erase');
-
-    if (placementMode === 'marker') {
-      if (!validGroundHit) {
-        return { kind: 'off-grid' };
-      }
-      const coord = extractGridCoordFromObject(firstOccluder?.object ?? null);
-      if (coord && canPlaceMarkerAt(activeCity.blocks, activeCity.markers, coord)) {
-        return { kind: 'free', coord };
-      }
-      return { kind: 'occupied', coord };
-    }
-
+    const addOnlyGantry = placementMode === 'piece' && previewPieceId === 'overhead-lights';
+    const surfaces = readPointerSurfaces(placementMode === 'erase' ? 'erase'
+      : placementMode === 'piece' && !addOnlyGantry ? 'replace' : 'blocks-only');
+    const owner = resolveBlockOwner(surfaces);
     if (placementMode === 'erase') {
-      if (firstOccluder && (!validGroundHit || firstOccluder.distance <= planeDistance + 1e-4)) {
-        const occluderCoord = extractGridCoordFromObject(firstOccluder.object);
-        if (occluderCoord && hasExistingCityContentAt(activeCity, occluderCoord)) {
-          return { kind: 'free', coord: occluderCoord };
-        }
-      }
-      if (!validGroundHit || !hitPoint) {
-        return { kind: 'off-grid' };
-      }
-      const workingBounds = computeWorkingGridBounds(activeCity.blocks);
-      const snapped = snapWorldPointToGridCell(
-        hitPoint.x,
-        hitPoint.z,
-        workingBounds,
-        activeCity.cellSize,
-      );
-      if (snapped && hasExistingCityContentAt(activeCity, snapped)) {
-        return { kind: 'free', coord: snapped };
-      }
-      return { kind: 'off-grid' };
+      return owner ? { kind: 'free', coord: owner, edit: { kind: 'erase', target: owner } } : { kind: 'off-grid' };
     }
 
-    if (placementMode === 'piece') {
-      if (firstOccluder && (!validGroundHit || firstOccluder.distance <= planeDistance + 1e-4)) {
-        const occluderCoord = extractGridCoordFromObject(firstOccluder.object);
-        if (occluderCoord) {
-          return { kind: 'free', coord: occluderCoord };
-        }
-      }
-      if (!validGroundHit || !hitPoint) {
-        return { kind: 'off-grid' };
-      }
-      const workingBounds = computeWorkingGridBounds(activeCity.blocks);
-      const snapped = snapWorldPointToGridCell(
-        hitPoint.x,
-        hitPoint.z,
-        workingBounds,
-        activeCity.cellSize,
-      );
-      if (!snapped) {
-        return { kind: 'off-grid' };
-      }
-      return { kind: 'free', coord: snapped };
+    const point = surfaces.surface?.point ?? surfaces.ground;
+    const snapped = point ? snapWorldPointToGridCell(
+      point.x, point.z, computeWorkingGridBounds(activeCity.blocks), activeCity.cellSize,
+    ) : null;
+    if (placementMode === 'marker') {
+      return snapped && (!owner || isDrivableBlock(owner)) && canPlaceMarkerAt(
+        activeCity.blocks, activeCity.markers, snapped, markerPlacementType, activeCity.id,
+      ) ? { kind: 'free', coord: snapped } : { kind: 'occupied', coord: snapped };
     }
 
-    // Legacy 'road' mode: empty cells only, with 3D surface occlusion blocking cells behind tall structures.
-    if (!validGroundHit || !hitPoint) {
-      return { kind: 'off-grid' };
-    }
-    if (firstOccluder && firstOccluder.distance <= planeDistance + 1e-4) {
-      return {
-        kind: 'occupied',
-        coord: extractGridCoordFromObject(firstOccluder.object),
-      };
-    }
+    if (placementMode === 'road' && owner) return { kind: 'occupied', coord: owner };
+    const replace = placementMode === 'piece' && !addOnlyGantry ? owner ?? null : null;
+    const coord = replace ?? snapped;
+    if (!coord) return { kind: 'off-grid' };
+    if (!previewPieceId) return { kind: 'free', coord };
 
-    const workingBounds = computeWorkingGridBounds(activeCity.blocks);
-    const snapped = snapWorldPointToGridCell(
-      hitPoint.x,
-      hitPoint.z,
-      workingBounds,
-      activeCity.cellSize,
-    );
-    if (!snapped) {
-      return { kind: 'off-grid' };
-    }
-
-    if (getBlockAt(activeCity.blocks, snapped) !== undefined) {
-      return { kind: 'occupied', coord: snapped };
-    }
-
-    return { kind: 'free', coord: snapped };
+    const plan = planBlockPlacement(activeCity.blocks, previewPieceId, coord, previewRotation, replace);
+    return plan ? { kind: 'free', coord: plan.candidate, edit: { kind: 'place', plan } }
+      : { kind: 'occupied', coord };
   }
 
   function applyHoverResolution(resolution: PointerTargetResolution): void {
@@ -1495,10 +1400,14 @@ export function mountCityStage(
         previewPieceId !== null &&
         activeGhost !== null &&
         activeGhost.pieceId === previewPieceId;
+      const previousEdit = hoveredEdit;
+      hoveredEdit = resolution.edit;
       const unchanged =
         targetStatus === 'free' &&
         hoveredFreeCoord !== null &&
         sameGridCoord(hoveredFreeCoord, resolution.coord) &&
+        previousEdit?.kind === hoveredEdit?.kind &&
+        editOwner(previousEdit) === editOwner(hoveredEdit) &&
         hoverReticleGroup.visible &&
         placementPreviewGroup.visible === expectedGhostVisible;
       if (unchanged) {
@@ -1537,6 +1446,7 @@ export function mountCityStage(
 
       const wasHoverVisible = hoverReticleGroup.visible || placementPreviewGroup.visible;
       hoveredFreeCoord = null;
+      hoveredEdit = undefined;
       targetStatus = 'occupied';
       stageEl.dataset.targetStatus = 'occupied';
       delete stageEl.dataset.hoveredCell;
@@ -1569,10 +1479,16 @@ export function mountCityStage(
     if (placementMode === null || disposed) {
       return;
     }
-    applyHoverResolution(resolvePointerTarget(event.clientX, event.clientY));
+    hoverPointer = { x: event.clientX, y: event.clientY };
+    refreshHoverTarget();
   };
 
+  function refreshHoverTarget(): void {
+    if (hoverPointer) applyHoverResolution(resolvePointerTarget(hoverPointer.x, hoverPointer.y));
+  }
+
   const onCanvasPointerLeave = (): void => {
+    hoverPointer = null;
     pointerDownClientPos = null;
     rightPointerDownClientPos = null;
     if (placementMode === null || disposed) {
@@ -1595,10 +1511,13 @@ export function mountCityStage(
       return;
     }
 
+    hoverPointer = { x: event.clientX, y: event.clientY };
     const resolution = resolvePointerTarget(event.clientX, event.clientY);
     applyHoverResolution(resolution);
     if (resolution.kind === 'free') {
-      options.onTargetCell?.({ x: resolution.coord.x, z: resolution.coord.z });
+      const coord = { x: resolution.coord.x, z: resolution.coord.z };
+      if (resolution.edit) options.onTargetCell?.(coord, resolution.edit);
+      else options.onTargetCell?.(coord);
     }
   };
 
@@ -1610,22 +1529,14 @@ export function mountCityStage(
       return;
     }
 
-    const resolved = resolveExistingCellAtPointer(event.clientX, event.clientY);
-    if (!resolved.onCanvas) {
-      return;
-    }
-
-    if (resolved.coord === null) {
-      if (isBusy()) {
-        event.preventDefault();
-      }
-      return;
-    }
-
-    event.preventDefault();
+    if (castCanvasPointerRay(event.clientX, event.clientY) !== 'ok') return;
     if (isBusy()) {
+      event.preventDefault();
       return;
     }
+    const target = resolveBlockOwner(readPointerSurfaces('erase'));
+    if (!target) return;
+    event.preventDefault();
     if (
       downPos &&
       Math.hypot(event.clientX - downPos.x, event.clientY - downPos.y) > POINTER_DRAG_SLOP_PX
@@ -1633,7 +1544,7 @@ export function mountCityStage(
       return;
     }
 
-    options.onEraseCell?.({ x: resolved.coord.x, z: resolved.coord.z });
+    options.onEraseCell?.({ x: target.x, z: target.z }, target);
   };
 
   canvas.addEventListener('pointerdown', onCanvasPointerDown);
@@ -1763,6 +1674,13 @@ export function mountCityStage(
     }
   }
 
+  function setMarkerPlacementType(type: RaceMarkerType): void {
+    if (type !== markerPlacementType) {
+      markerPlacementType = type;
+      if (placementMode === 'marker') refreshHoverTarget();
+    }
+  }
+
   function setPlacementPreview(
     pieceId: RoadBlockPieceId | null,
     rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
@@ -1796,6 +1714,7 @@ export function mountCityStage(
       latestPreviewToken += 1;
       const wasVisible = placementPreviewGroup.visible;
       clearActiveGhostInstance();
+      refreshHoverTarget();
       syncPlacementOverlayUI();
       if (wasVisible && state === 'ready') {
         renderFrame(true);
@@ -1805,6 +1724,7 @@ export function mountCityStage(
 
     // Fast path: same piece already instantiated as activeGhost (e.g. rotating preview live).
     if (activeGhost && activeGhost.pieceId === previewPieceId) {
+      refreshHoverTarget();
       const needsRender = syncPlacementPreviewTransform();
       syncPlacementOverlayUI();
       if (needsRender && state === 'ready') {
@@ -1816,6 +1736,7 @@ export function mountCityStage(
     const requestToken = ++latestPreviewToken;
     const wasVisible = placementPreviewGroup.visible;
     clearActiveGhostInstance();
+    refreshHoverTarget();
     syncPlacementOverlayUI();
 
     if (validPiece?.generatedBuildingStyle) {
@@ -2030,6 +1951,7 @@ export function mountCityStage(
     getSnapshot,
     setPlacementEnabled: (enabled) => setPlacementMode(enabled ? 'road' : null),
     setPlacementMode,
+    setMarkerPlacementType,
     setPlacementPreview,
     setEraseEnabled,
     updateCity,

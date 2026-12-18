@@ -3,6 +3,7 @@ import {
   GRID_CELL_SIZE,
   getBlockWorldTransform,
   getRoadBlockPiece,
+  rotateLocalPointXZ,
   type BlockRotation,
   type BlockWorldTransform,
   type GridCoord,
@@ -15,9 +16,11 @@ import {
   disableObjectRaycasting,
   type ApplyKenneyCelEdgeOptions,
 } from '../render/autumnScenery.js';
+import { getPieceGraphicRole } from '../render/graphicStyle.js';
 import { resolveAssetUrl } from './assets.js';
 import {
   NATURE_KIT_ASSET_BASE_URL,
+  RACING_KIT_ASSET_BASE_URL,
   normalizeNatureKitMaterials,
 } from './kenneyKits.js';
 
@@ -27,10 +30,7 @@ export const GHOST_EDGE_OPACITY = 0.18;
 export type PieceEdgeKind = 'road' | 'foliage';
 
 export function isNatureKitPiece(piece: RoadBlockPieceDefinition): boolean {
-  return (
-    piece.modelUrl.startsWith(NATURE_KIT_ASSET_BASE_URL) ||
-    (piece.textureUrl === null && (piece.groundOffsetY ?? 0) > 0)
-  );
+  return piece.modelUrl.startsWith(`${NATURE_KIT_ASSET_BASE_URL}/`);
 }
 
 export function getPieceGroundOffsetY(
@@ -46,9 +46,9 @@ export function getPieceSeatedTopY(piece: RoadBlockPieceDefinition): number {
 }
 
 /**
- * Computes the canonical world-space transform for a placed or previewed catalog piece,
- * applying `piece.groundOffsetY` (e.g. `+0.05` for Nature Kit trees whose raw GLB nodes
- * sit at `-0.05`) so both placement previews and placed blocks seat flush on `Y = 0`.
+ * Computes the model transform for Builder blocks, placement previews and race blocks.
+ * Rotate the GLB's local XZ offset about the grid anchor, then scale it in model units
+ * like the seating offset. The catalog footprint and openings are already anchor-relative.
  */
 export function getPiecePlacementTransform(
   pieceId: RoadBlockPieceId,
@@ -61,14 +61,16 @@ export function getPiecePlacementTransform(
     cellSize,
   );
   const piece = getRoadBlockPiece(pieceId);
+  const [offsetX, offsetZ] = piece?.modelOffsetXZ ?? [0, 0];
+  const offset = rotateLocalPointXZ({ x: offsetX, z: offsetZ }, rotation);
   const offsetY = getPieceGroundOffsetY(piece, base.scale);
   const rawY = base.position.y !== 0 ? base.position.y : offsetY;
   const y = Object.is(rawY, -0) ? 0 : rawY;
   return {
     position: {
-      x: base.position.x,
+      x: base.position.x + offset.x * base.scale,
       y,
-      z: base.position.z,
+      z: base.position.z + offset.z * base.scale,
     },
     yawRadians: base.yawRadians,
     scale: base.scale,
@@ -76,20 +78,13 @@ export function getPiecePlacementTransform(
 }
 
 export function getPieceEdgeKind(piece: RoadBlockPieceDefinition): PieceEdgeKind {
-  return isNatureKitPiece(piece) ? 'foliage' : 'road';
+  return getPieceGraphicRole(piece) === 'foliage' ? 'foliage' : 'road';
 }
 
 export function getPieceCelEdgeOptions(
   piece: RoadBlockPieceDefinition,
 ): ApplyKenneyCelEdgeOptions {
-  if (isNatureKitPiece(piece)) {
-    return {
-      thresholdAngle: 34,
-      minSegmentLength: 0.035,
-      skipFoundationVerticalSeam: false,
-    };
-  }
-  if (piece.category === 'building') {
+  if (getPieceGraphicRole(piece) !== 'ground') {
     return {
       thresholdAngle: 32,
       minSegmentLength: 0.05,
@@ -122,7 +117,7 @@ export interface PreparedPieceModelResult {
  * - Validates renderable mesh presence.
  * - Normalizes untextured Nature Kit materials (`metalness = 0`, matte roughness, sRGB -> linear).
  * - Enforces & configures sRGB `colormap.png` textures on external-colormap kits (Road Block & Suburban).
- * - Attaches kit-appropriate cel/crease ink outlines (`foliage` vs `building` vs `road`).
+ * - Supplies catalog-specific surface tags to the shared graphic style.
  */
 export function prepareLoadedPieceModel(
   model: THREE.Object3D,
@@ -132,24 +127,28 @@ export function prepareLoadedPieceModel(
   let meshCount = 0;
   let missingTexture = false;
   const naturePiece = isNatureKitPiece(piece);
+  const racingPiece = piece.modelUrl.startsWith(`${RACING_KIT_ASSET_BASE_URL}/`);
+  const preserveGroundColor = piece.id === 'terrain-grass' || piece.surface === 'dirt';
 
   model.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) {
       return;
     }
     meshCount += 1;
-    if (naturePiece) {
-      return;
-    }
     const materials = Array.isArray(child.material) ? child.material : [child.material];
     for (const mat of materials) {
-      if (mat instanceof THREE.MeshStandardMaterial) {
-        if (mat.map) {
-          mat.map.colorSpace = THREE.SRGBColorSpace;
-        } else if (piece.textureUrl !== null) {
-          missingTexture = true;
-        }
+      if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+      if (mat.map) {
+        mat.map.colorSpace = THREE.SRGBColorSpace;
+      } else if (piece.textureUrl !== null) {
+        missingTexture = true;
+      } else if (racingPiece && mat.userData.kenneyRacingSrgbNormalized !== true) {
+        // Racing Kit's UniGLTF exporter stores the authored sRGB palette as factors.
+        mat.color.convertSRGBToLinear();
+        mat.userData.kenneyRacingSrgbNormalized = true;
       }
+      if (preserveGroundColor) mat.userData.preserveGroundColor = true;
+      if (mat.name === piece.glowMaterial) mat.userData.celSurface = 'glow';
     }
   });
 
@@ -171,17 +170,16 @@ export function prepareLoadedPieceModel(
   }
 
   const edgeKind = getPieceEdgeKind(piece);
-  if (options.skipLegacyEdges) {
+  // Foliage ink is silhouette-only in the shared graphic style, never legacy creases.
+  if (options.skipLegacyEdges || edgeKind === 'foliage') {
     return {
       edgeKind,
       addedEdgeCount: 0,
     };
   }
-  const edgeMaterial =
-    edgeKind === 'foliage' ? options.foliageEdgeMaterial : options.roadEdgeMaterial;
   const addedEdgeCount = applyKenneyCelEdgeStyling(
     model,
-    edgeMaterial,
+    options.roadEdgeMaterial,
     getPieceCelEdgeOptions(piece),
   );
 

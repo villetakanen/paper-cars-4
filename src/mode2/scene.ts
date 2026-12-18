@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   generateBuildingDescriptor,
-  getBlockAt,
   getRoadBlockPiece,
   listCityMarkers,
   type PlacedRoadBlock,
@@ -23,7 +22,7 @@ import {
 } from '../render/graphicStyle.js';
 import { createProceduralBuilding } from '../render/proceduralBuilding.js';
 import { resolveAssetUrl } from '../stage/assets.js';
-import { createRaceMarker3D, type RaceMarker3DEntry } from '../stage/markers3d.js';
+import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from '../stage/markers3d.js';
 import {
   getPiecePlacementTransform,
   prepareLoadedPieceModel,
@@ -88,6 +87,7 @@ function createCheckpointCue(surface: NonNullable<RaceMarker3DEntry['checkpointA
 }
 
 const raceSceneStyles = new WeakMap<THREE.Scene, GraphicStyle>();
+const raceSceneMarkers = new WeakMap<THREE.Scene, RaceMarker3DEntry[]>();
 
 export function populateRaceScenery(
   scene: THREE.Scene,
@@ -102,8 +102,12 @@ export function populateRaceScenery(
   raceSceneStyles.set(scene, activeStyle);
 
   const checkpointCues = new Map<number, CheckpointCue>();
+  const markerEntries: RaceMarker3DEntry[] = [];
+  raceSceneMarkers.set(scene, markerEntries);
+  const roadAt = createMarkerRoadQuery(city.blocks);
   for (const marker of listCityMarkers(city.markers)) {
-    const entry = createRaceMarker3D(marker, getBlockAt(city.blocks, marker), city.cellSize);
+    const entry = createRaceMarker3D(marker, roadAt(marker), city.cellSize);
+    markerEntries.push(entry);
     scene.add(entry.object);
     if (marker.type === 'route-checkpoint' && entry.checkpointAccent !== null) {
       checkpointCues.set(marker.order, createCheckpointCue(entry.checkpointAccent));
@@ -350,6 +354,7 @@ export async function loadRaceBlocks(
     role: ReturnType<typeof getPieceGraphicRole>;
     isBuilding: boolean;
     generated?: boolean;
+    drivable?: boolean;
     instances: THREE.Object3D[];
   }> = [];
 
@@ -401,7 +406,8 @@ export async function loadRaceBlocks(
           placeRaceBlock(instance, block, course.city.cellSize);
           instances.push(instance);
         }
-        styledTemplates.push({ role: getPieceGraphicRole(piece), isBuilding: piece.category === 'building', instances });
+        styledTemplates.push({ role: getPieceGraphicRole(piece), isBuilding: piece.category === 'building',
+          drivable: piece.drivable, instances });
         for (const root of pieceRoots) {
           loadedBlockRoots.add(root);
         }
@@ -428,7 +434,9 @@ export async function loadRaceBlocks(
     // Wait for GLBs and foliage before styling so rejected siblings retain their
     // original materials. Cache building paint surfaces before adding noninteractive ink.
     const buildings: RaceBuildingOccluder[] = [];
-    for (const { role, isBuilding, generated, instances } of styledTemplates) {
+    const terrain: THREE.Object3D[] = [];
+    for (const { role, isBuilding, generated, drivable, instances } of styledTemplates) {
+      if (drivable) terrain.push(...instances);
       for (const root of instances) {
         blocksGroup.add(root);
         if (!isBuilding) {
@@ -458,6 +466,8 @@ export async function loadRaceBlocks(
       .map((root) => new THREE.Box3().setFromObject(root));
     activeStyle.fitStreetShadows(scene, [track, ...casterBounds]);
 
+    blocksGroup.updateMatrixWorld(true);
+    for (const entry of raceSceneMarkers.get(scene) ?? []) entry.seatStructures(terrain);
     if (placedFoliageCount === 0) disposeObject3DResources(loadedFoliage.templateRoots);
     if (blocksGroup.children.length > 0) scene.add(blocksGroup);
     if (placedFoliageCount > 0) scene.add(foliageGroup);

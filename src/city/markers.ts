@@ -7,9 +7,9 @@ import {
 } from './catalog.js';
 import {
   eraseBlockAt,
+  getGroundBlockAt,
   gridCoordKey,
   isIntegerGridCoord,
-  isOccupiedRoadCell,
   isValidBlockRotation,
   normalizeGridCoord,
   placeBlockAt,
@@ -17,6 +17,8 @@ import {
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
+import { getPlacedGroundPolygons, groundPolygonsOverlap } from './footprints.js';
+import { createCourseGeometry, supportsEveryStart } from '../mode2/courseGeometry.js';
 
 export type RaceMarkerType = 'start-finish' | 'route-checkpoint' | 'repair-slot';
 
@@ -60,12 +62,15 @@ export type CityValidationErrorCode =
   | 'unknown-block-piece'
   | 'invalid-block-rotation'
   | 'duplicate-block-cell'
+  | 'overlapping-block-footprint'
   | 'missing-start-finish'
   | 'missing-route-checkpoint'
   | 'missing-repair-slot'
   | 'invalid-marker-coord'
   | 'marker-on-empty-cell'
   | 'marker-on-non-road-cell'
+  | 'ineligible-start-finish'
+  | 'ineligible-route-checkpoint'
   | 'duplicate-marker-cell';
 
 export interface CityValidationError {
@@ -141,27 +146,36 @@ export function getMarkerAt(
   return undefined;
 }
 
+type CourseGeometry = ReturnType<typeof createCourseGeometry>;
+
+function isEligible(geometry: CourseGeometry, coord: GridCoord, type: RaceMarkerType): boolean {
+  if (!isIntegerGridCoord(coord)) return false;
+  switch (type) {
+    case 'start-finish': return supportsEveryStart(geometry.startResolver(coord));
+    case 'route-checkpoint': return geometry.isCheckpointCell(coord);
+    case 'repair-slot': return geometry.roadsInCell(coord).length > 0;
+  }
+}
+
+/** Untyped probes ask whether at least one marker type could use this cell. */
 export function canPlaceMarkerAt(
   blocks: readonly PlacedRoadBlock[],
   markers: CityMarkers,
   coord: GridCoord,
+  type: RaceMarkerType = 'repair-slot',
+  cityId = '',
 ): boolean {
-  if (!isIntegerGridCoord(coord)) {
-    return false;
-  }
-  if (!isOccupiedRoadCell(blocks, coord)) {
-    return false;
-  }
-  return getMarkerAt(markers, coord) === undefined;
+  return isIntegerGridCoord(coord) && getMarkerAt(markers, coord) === undefined
+    && isEligible(createCourseGeometry(blocks, GRID_CELL_SIZE, cityId), coord, type);
 }
 
-/** Place on an unmarked road cell, preserving existing route checkpoint order. */
+/** Place on an unmarked eligible cell, preserving existing route checkpoint order. */
 export function placeRaceMarker(
   city: CityDefinition,
   type: RaceMarkerType,
   coord: GridCoord,
 ): CityDefinition | undefined {
-  if (!canPlaceMarkerAt(city.blocks, city.markers, coord)) {
+  if (!canPlaceMarkerAt(city.blocks, city.markers, coord, type, city.id)) {
     return undefined;
   }
   const target = normalizeGridCoord(coord);
@@ -213,52 +227,45 @@ export function clearMarkerAt(markers: CityMarkers, coord: GridCoord): CityMarke
   };
 }
 
-/**
- * Inserts or replaces any catalog piece at `coord` with `rotation`.
- * Preserves an existing race marker at `coord` when the new piece is drivable,
- * and clears any marker at `coord` (preserving remaining checkpoint order) when non-drivable.
- */
+function applyBlockEdit(city: CityDefinition, blocks: readonly PlacedRoadBlock[]): CityDefinition {
+  const before = createCourseGeometry(city.blocks, city.cellSize, city.id);
+  const after = createCourseGeometry(blocks, city.cellSize, city.id);
+  let markers = cloneNormalizedMarkers(city.markers);
+  for (const marker of listCityMarkers(city.markers)) {
+    // Compare the two snapshots rather than using a piece anchor as the affected
+    // cell. Overhangs and changed solid clearance can affect other cells.
+    if (isEligible(after, marker, marker.type)) continue;
+
+    // Legacy markers can lack type-specific clearance, but the library still
+    // requires local road support. Preserve them unless the edit removes it.
+    const lostRoadSupport = after.roadsInCell(marker).length === 0
+      && before.roadsInCell(marker).length > 0;
+    if (lostRoadSupport || isEligible(before, marker, marker.type)) {
+      markers = clearMarkerAt(markers, marker);
+    }
+  }
+  return { ...city, blocks, markers };
+}
+
+/** Commit the block edit and clear markers that lose eligibility or all local road support. */
 export function placeCityBlock(
   city: CityDefinition,
   pieceId: RoadBlockPieceId,
   coord: GridCoord,
   rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
+  replace?: PlacedRoadBlock | null,
 ): CityDefinition | undefined {
-  const piece = getRoadBlockPiece(pieceId);
-  if (!piece) {
-    return undefined;
-  }
-  const blocks = placeBlockAt(city.blocks, pieceId, coord, rotation);
-  if (!blocks) {
-    return undefined;
-  }
-  const markers = piece.drivable
-    ? cloneNormalizedMarkers(city.markers)
-    : clearMarkerAt(city.markers, coord);
-  return {
-    ...city,
-    blocks,
-    markers,
-  };
+  const blocks = placeBlockAt(city.blocks, pieceId, coord, rotation, replace);
+  return blocks && applyBlockEdit(city, blocks);
 }
 
-/**
- * Removes the placed block at `coord` and clears any race marker on that cell,
- * preserving the order of all remaining route checkpoints.
- */
+/** Remove the targeted piece and clear markers that lose eligibility or all local road support. */
 export function eraseCityBlock(
   city: CityDefinition,
-  coord: GridCoord,
+  target: GridCoord | PlacedRoadBlock,
 ): CityDefinition | undefined {
-  const blocks = eraseBlockAt(city.blocks, coord);
-  if (!blocks) {
-    return undefined;
-  }
-  return {
-    ...city,
-    blocks,
-    markers: clearMarkerAt(city.markers, coord),
-  };
+  const blocks = eraseBlockAt(city.blocks, target);
+  return blocks && applyBlockEdit(city, blocks);
 }
 
 /**
@@ -266,7 +273,7 @@ export function eraseCityBlock(
  * - consistent positive cellSize matching `GRID_CELL_SIZE`
  * - non-empty grid of valid, non-overlapping modular pieces with at least one drivable road cell
  * - one Start / Finish checkpoint, >= 1 ordered route checkpoint, and >= 1 repair slot
- * - every marker sits on a distinct cell containing a drivable road block
+ * - every marker occupies a distinct cell eligible for its type
  */
 export function validateCityMarkerPrerequisites(city: CityDefinition): CityValidationResult {
   const errors: CityValidationError[] = [];
@@ -278,7 +285,8 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
     });
   }
 
-  const blockByKey = new Map<string, PlacedRoadBlock>();
+  const usableBlocks: PlacedRoadBlock[] = [];
+  const footprints: Array<{ block: PlacedRoadBlock; polygons: ReturnType<typeof getPlacedGroundPolygons> }> = [];
   let drivableCount = 0;
 
   for (const block of city.blocks) {
@@ -309,18 +317,22 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
         message: `Invalid block rotation ${String(block.rotation)} at (${block.x}, ${block.z}); expected 0, 90, 180, or 270.`,
         coord,
       });
+      continue;
     }
+    if (!piece) continue;
 
-    const key = gridCoordKey(coord);
-    if (blockByKey.has(key)) {
+    const polygons = getPlacedGroundPolygons(block);
+    const overlap = footprints.find((other) => groundPolygonsOverlap(other.polygons, polygons));
+    if (overlap) {
+      const sameAnchor = sameGridCoord(block, overlap.block);
       errors.push({
-        code: 'duplicate-block-cell',
-        message: `Multiple blocks occupy grid cell (${block.x}, ${block.z}).`,
+        code: sameAnchor ? 'duplicate-block-cell' : 'overlapping-block-footprint',
+        message: `Placed block at (${block.x}, ${block.z}) overlaps the block at (${overlap.block.x}, ${overlap.block.z}).`,
         coord,
       });
-    } else {
-      blockByKey.set(key, block);
     }
+    footprints.push({ block, polygons });
+    usableBlocks.push(block);
   }
 
   if (city.blocks.length === 0 || drivableCount === 0) {
@@ -351,6 +363,7 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
     });
   }
 
+  const geometry = createCourseGeometry(usableBlocks, GRID_CELL_SIZE, city.id);
   const occupiedMarkerCells = new Set<string>();
   const placedMarkers = listCityMarkers(city.markers);
 
@@ -366,22 +379,21 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
     }
 
     const key = gridCoordKey(coord);
-    const block = blockByKey.get(key);
-    if (!block) {
+    if (geometry.roadsInCell(coord).length === 0) {
+      const occupied = getGroundBlockAt(usableBlocks, coord) !== undefined;
       errors.push({
-        code: 'marker-on-empty-cell',
-        message: `Marker "${marker.type}" at (${marker.x}, ${marker.z}) cannot be placed on an empty grid cell.`,
+        code: occupied ? 'marker-on-non-road-cell' : 'marker-on-empty-cell',
+        message: `Marker "${marker.type}" at (${marker.x}, ${marker.z}) requires drivable road in its cell.`,
         coord,
       });
-    } else {
-      const piece = getRoadBlockPiece(block.pieceId);
-      if (!piece?.drivable) {
-        errors.push({
-          code: 'marker-on-non-road-cell',
-          message: `Marker "${marker.type}" at (${marker.x}, ${marker.z}) must occupy a drivable road block, not "${block.pieceId}".`,
-          coord,
-        });
-      }
+    } else if (!isEligible(geometry, coord, marker.type)) {
+      errors.push({
+        code: marker.type === 'start-finish' ? 'ineligible-start-finish' : 'ineligible-route-checkpoint',
+        message: marker.type === 'start-finish'
+          ? `Start / Finish at (${marker.x}, ${marker.z}) requires safe starting poses for every car choice.`
+          : `Route checkpoint at (${marker.x}, ${marker.z}) requires usable road for car-centre entry.`,
+        coord,
+      });
     }
 
     if (occupiedMarkerCells.has(key)) {

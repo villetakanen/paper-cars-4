@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6.2-sol
-  at: "2026-12-17T13:34:09Z"
+  at: "2026-12-17T21:10:40Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-17T14:12:15Z"
+    at: "2026-12-17T21:16:56Z"
 ---
 
 # Mode 2 racing
@@ -55,11 +55,14 @@ Lifting off the accelerator without braking lets the car carry momentum into a c
 
 Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised terrain and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface instead of killing its speed, and direct impacts rebound lightly rather than letting the body clip into the obstacle or through the edge.
 
+The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the placeable Racing Kit start-light gantry; it is separate from the non-colliding [Start / Finish marker](../city-builder/race-markers/spec.md).
+
 Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
 
 ### Race progress and presentation
 
-- Every car starts on the city's Start / Finish cell. Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
+- Every car starts on the city's Start / Finish cell. [Start / Finish validation](../city-builder/race-markers/spec.md) and actual race launch use the same deterministic, road-aligned starting poses (positions and headings) for the same city snapshot, race mode, and ordered car choices. Already supported layouts keep their existing starting positions (centred in Time Trial and laterally offset in split-screen) and headings. The implementation may choose how to resolve poses for newly supported road geometry.
+- Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
 - The Time Trial clock starts when the player gains control, whether they drive immediately or wait. The HUD shows checkpoint progress and elapsed time, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
 - Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation).
 - The race presentation targets 60 FPS on a standard laptop with integrated graphics in Time Trial and split-screen.
@@ -89,6 +92,19 @@ Feature: Mode 2 racing
     And both views present the supplied streets and markers
     And each chase camera starts low and close behind its own car, aligned with that car's starting heading
     And each player must clear the supplied route checkpoint sequence
+
+  Scenario: Launch with the poses used to validate Start / Finish on newly supported geometry
+    Given a race-ready snapshot has Start / Finish on newly supported road geometry
+    When the player starts the same snapshot twice in the same mode with the same car choices in player order
+    Then each car starts at the same position and heading in both runs
+    And those positions and headings match the road-aligned poses used to validate Start / Finish for those choices
+
+  Scenario: Refuse a saved course whose marker cell is ineligible
+    Given an older saved city has been reopened with all its required marker types intact
+    And its Start / Finish cell no longer meets the marker prerequisites for safe starting poses
+    When the player attempts to race that saved snapshot
+    Then no race starts and no other city is substituted
+    And the saved layout and markers remain unchanged
 
   Scenario: Tell the players apart when they choose the same archetype
     Given Player 1 has chosen the Jeep for a split-screen race
@@ -145,10 +161,37 @@ Feature: Mode 2 racing
     When their bodies meet
     Then they collide instead of driving through one another
 
+  Scenario: Drive through aligned openings in the expanded flat roads
+    Given a race-ready city has compatible approaches to rotated flat road pieces, including an assembled roundabout
+    When a car follows a clear driving line across the joined road surfaces
+    Then the car can pass between the approaches and those pieces without contact from a tile seam or from the pieces' placement footprints alone
+
+  Scenario: Drive under a placeable start-light gantry and make contact with its posts
+    Given a Racing Kit start-light gantry straddles a road with its posts on either side
+    When a car drives between the posts under the beam
+    Then the beam does not obstruct the car
+    When the car's body meets either post
+    Then the car collides with that post instead of passing through it
+
+  Scenario: Keep handling unchanged on flat dirt roads
+    Given two runs use the same car and inputs from matching driving states on clear, level road surfaces, one dirt and one paved
+    When the car accelerates, corners, or drifts without contact
+    Then the road material does not change grip or handling
+
+  Scenario Outline: Complete a race on the preloaded starter layout
+    Given a clean profile uses the preloaded starter city
+    When a player drives that city in <mode>, clears the supplied checkpoints in order, and re-enters Start / Finish
+    Then the run finishes on the supplied starter layout
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | Split-screen |
+
   Scenario: Take a shortcut through an unobstructed gap
-    Given a required checkpoint is across a gap in the streets within the board
-    When the player drives through the unobstructed gap and enters that checkpoint
-    Then the car crosses the gap and clears the checkpoint
+    Given the next required checkpoint is on an isolated straight road across an unobstructed gap of level lawn within the board
+    When the player drives across the lawn and the car's centre enters the checkpoint cell
+    Then the car crosses the gap and clears the checkpoint without following a connected road route
 
   Scenario: Enter a later checkpoint early
     Given checkpoint 1 is the next required checkpoint for Player 1

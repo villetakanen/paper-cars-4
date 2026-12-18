@@ -723,6 +723,28 @@ body {
   border-radius: 999px;
 }
 
+.road-toolbar__road-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.road-toolbar__road-group + .road-toolbar__road-group {
+  margin-top: 6px;
+}
+
+.road-toolbar__road-group-title {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+h4.road-toolbar__road-group-title {
+  color: var(--ui-text-muted);
+  font-size: 0.69rem;
+}
+
 .road-toolbar__empty {
   margin: 0;
   padding: 10px 12px;

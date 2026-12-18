@@ -1,11 +1,5 @@
 import {
   cloneCityDefinition,
-  getBlockAt,
-  getGridBounds,
-  getPlacedBlockConnections,
-  getRoadBlockPiece,
-  gridCoordKey,
-  gridCoordToWorldPosition,
   sameGridCoord,
   validateCityMarkerPrerequisites,
   type CityDefinition,
@@ -13,13 +7,8 @@ import {
   type GridCoord,
 } from '../city/index.js';
 import { CAR_ARCHETYPES, type CarId } from './cars.js';
-import {
-  boardFootprint,
-  placedFootprint,
-  resolveContacts,
-  type CollisionField,
-  type Footprint,
-} from './collision.js';
+import { resolveContacts, type CollisionField } from './collision.js';
+import { createCourseGeometry, type CarChoices } from './courseGeometry.js';
 
 export type PlayerIndex = 0 | 1;
 export const PLAYERS = [0, 1] as const;
@@ -62,6 +51,7 @@ export interface RaceCourse extends CollisionField {
   readonly start: GridCoord;
   readonly checkpoints: readonly GridCoord[];
   readonly bounds: GridBounds;
+  readonly resolveStart: ReturnType<ReturnType<typeof createCourseGeometry>['startResolver']>;
 }
 
 export const MAX_FRAME_SECONDS = 0.1;
@@ -76,51 +66,32 @@ const FORWARD_COAST_DRAG = 2;
 const DEFAULT_UNPOWERED_DRAG = 3.5;
 const IDLE: DriveInput = { accelerate: false, brake: false, left: false, right: false };
 
-type CarChoices = readonly [CarId] | readonly [CarId, CarId];
-
 export function prepareRaceCourse(source: CityDefinition): RaceCourse {
   const city = cloneCityDefinition(source);
   const validation = validateCityMarkerPrerequisites(city);
   const start = city.markers.startFinish;
-  const bounds = getGridBounds(city.blocks);
-  if (!validation.valid || !start || !bounds) {
+  if (!validation.valid || !start) {
     throw new Error(validation.errors[0]?.message ?? 'This city is not race-ready.');
   }
-  const obstacles = new Map<string, Footprint>();
-  for (const block of city.blocks) {
-    const piece = getRoadBlockPiece(block.pieceId);
-    // Keep lawn, gaps, and drivable pieces (including the covered underpass) open.
-    if (piece && !piece.drivable && (piece.generatedBuildingStyle || piece.bounds.max[1] > 0.3)) {
-      obstacles.set(gridCoordKey(block), placedFootprint(block, piece, city.cellSize, city.id));
-    }
-  }
-  return { city, start, checkpoints: city.markers.routeCheckpoints, bounds, obstacles,
-    board: boardFootprint(bounds, city.cellSize) };
+  const { bounds, field, startResolver } = createCourseGeometry(city.blocks, city.cellSize, city.id);
+  if (!bounds || !field) throw new Error('This city is not race-ready.');
+  return { city, start, checkpoints: city.markers.routeCheckpoints, bounds, ...field,
+    resolveStart: startResolver(start) };
 }
 
 export function createRaceState(course: RaceCourse, choices?: readonly [CarId, CarId]):
   Omit<RaceState, 'cars'> & { readonly cars: readonly [RaceCar, RaceCar] };
 export function createRaceState(course: RaceCourse, choices: CarChoices): RaceState;
 export function createRaceState(course: RaceCourse, choices: CarChoices = ['family', 'family']): RaceState {
-  const tile = getBlockAt(course.city.blocks, course.start)!;
-  const openings = getPlacedBlockConnections(tile);
-  const heading = openings.includes('north') ? 0
-    : openings.includes('east') ? Math.PI / 2
-    : openings.includes('south') ? Math.PI : -Math.PI / 2;
-  const start = gridCoordToWorldPosition(course.start, course.city.cellSize);
-  function spawn(archetype: CarId, lane: number): RaceCar {
-    return {
-      x: start.x + Math.cos(heading) * lane,
-      z: start.z + Math.sin(heading) * lane,
-      heading, archetype, steeringLevel: 0, corneringLoad: 0,
-      speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0,
-    };
+  const poses = course.resolveStart(choices);
+  if (!poses) throw new Error('Start / Finish does not support these car choices.');
+  const [first, second] = poses;
+  function spawn(pose: typeof first): RaceCar {
+    return { ...pose, steeringLevel: 0, corneringLoad: 0,
+      speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0 };
   }
-  const [first, second] = choices;
-  const lane = second === undefined ? 0
-    : (CAR_ARCHETYPES[first].width + CAR_ARCHETYPES[second].width) / 4 + 0.02;
   return {
-    cars: second === undefined ? [spawn(first, 0)] : [spawn(first, -lane), spawn(second, lane)],
+    cars: second === undefined ? [spawn(first)] : [spawn(first), spawn(second)],
     winner: null, elapsedSeconds: 0, finishSeconds: null, stepRemainderSeconds: 0,
   };
 }

@@ -1,7 +1,7 @@
 import {
   DEFAULT_BLOCK_ROTATION,
   GRID_CELL_SIZE,
-  getRoadBlockPiece,
+  isDrivableRoadBlockPieceId,
   isRoadBlockPieceId,
   type BlockRotation,
   type RoadBlockPieceId,
@@ -11,11 +11,12 @@ import {
   isIntegerGridCoord,
   isValidBlockRotation,
   normalizeGridCoord,
-  placeRoadBlockAt,
+  planBlockPlacement,
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
 import {
+  canPlaceMarkerAt,
   eraseCityBlock,
   listCityMarkers,
   placeCityBlock,
@@ -43,8 +44,9 @@ export interface CityLibrary {
     pieceId: RoadBlockPieceId,
     coord: GridCoord,
     rotation?: BlockRotation,
+    replace?: PlacedRoadBlock | null,
   ): CityDefinition | undefined;
-  eraseBlock(id: string, coord: GridCoord): CityDefinition | undefined;
+  eraseBlock(id: string, target: GridCoord | PlacedRoadBlock): CityDefinition | undefined;
   placeRoadBlock(
     id: string,
     pieceId: RoadBlockPieceId,
@@ -190,7 +192,6 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
   }
 
   const blocks: PlacedRoadBlock[] = [];
-  const blockByKey = new Map<string, PlacedRoadBlock>();
 
   for (let blockIndex = 0; blockIndex < rawBlocks.length; blockIndex += 1) {
     const rawBlock = rawBlocks[blockIndex];
@@ -219,22 +220,14 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
       );
     }
 
-    const key = gridCoordKey(coord);
-    if (blockByKey.has(key)) {
+    const plan = planBlockPlacement(blocks, pieceId, coord, rotation, null);
+    if (!plan) {
       throw new CityLibraryError(
         'malformed-storage-data',
-        `Duplicate block cell (${coord.x}, ${coord.z}) in city "${id}".`,
+        `Overlapping block at (${coord.x}, ${coord.z}) in city "${id}".`,
       );
     }
-
-    const placed: PlacedRoadBlock = {
-      x: coord.x,
-      z: coord.z,
-      pieceId,
-      rotation,
-    };
-    blocks.push(placed);
-    blockByKey.set(key, placed);
+    blocks.push(plan.candidate);
   }
 
   const rawMarkers = rawCity['markers'];
@@ -266,19 +259,14 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
   };
 
   const occupiedMarkerCells = new Set<string>();
+  const noMarkers: CityMarkers = { startFinish: null, routeCheckpoints: [], repairSlots: [] };
   for (const marker of listCityMarkers(markers)) {
     const key = gridCoordKey(marker);
-    const underlyingBlock = blockByKey.get(key);
-    if (!underlyingBlock) {
+    // Legacy saves may lack today's type-specific clearance, but still need road support.
+    if (!canPlaceMarkerAt(blocks, noMarkers, marker, 'repair-slot', id)) {
       throw new CityLibraryError(
         'malformed-storage-data',
-        `Marker "${marker.type}" at (${marker.x}, ${marker.z}) in city "${id}" occupies an empty cell.`,
-      );
-    }
-    if (!getRoadBlockPiece(underlyingBlock.pieceId)?.drivable) {
-      throw new CityLibraryError(
-        'malformed-storage-data',
-        `Marker "${marker.type}" at (${marker.x}, ${marker.z}) in city "${id}" occupies non-drivable piece "${underlyingBlock.pieceId}".`,
+        `Marker "${marker.type}" at (${marker.x}, ${marker.z}) in city "${id}" has no drivable road support.`,
       );
     }
     if (occupiedMarkerCells.has(key)) {
@@ -462,12 +450,13 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
       pieceId: RoadBlockPieceId,
       coord: GridCoord,
       rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
+      replace?: PlacedRoadBlock | null,
     ): CityDefinition | undefined {
-      return editCity(id, (city) => placeCityBlock(city, pieceId, coord, rotation));
+      return editCity(id, (city) => placeCityBlock(city, pieceId, coord, rotation, replace));
     },
 
-    eraseBlock(id: string, coord: GridCoord): CityDefinition | undefined {
-      return editCity(id, (city) => eraseCityBlock(city, coord));
+    eraseBlock(id: string, target: GridCoord | PlacedRoadBlock): CityDefinition | undefined {
+      return editCity(id, (city) => eraseCityBlock(city, target));
     },
 
     placeRoadBlock(
@@ -475,10 +464,9 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
       pieceId: RoadBlockPieceId,
       coord: GridCoord,
     ): CityDefinition | undefined {
-      return editCity(id, (city) => {
-        const blocks = placeRoadBlockAt(city.blocks, pieceId, coord);
-        return blocks ? { ...city, blocks } : undefined;
-      });
+      return isDrivableRoadBlockPieceId(pieceId)
+        ? editCity(id, (city) => placeCityBlock(city, pieceId, coord, DEFAULT_BLOCK_ROTATION, null))
+        : undefined;
     },
 
     placeMarker(id, type, coord) {

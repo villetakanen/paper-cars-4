@@ -15,6 +15,7 @@ import {
   type CityLibrary,
   type CityLibraryStorage,
   type GridCoord,
+  type PlacedRoadBlock,
   type RoadBlockPieceId,
 } from './city/index.js';
 import type { Mode2Handle, Mode2Options } from './mode2/mountMode2.js';
@@ -32,6 +33,7 @@ import {
   type CityStageHandle,
   type MountCityStageOptions,
 } from './stage/index.js';
+import type { CityStageBlockEdit } from './stage/cityStage.js';
 
 export type AppView = 'entry' | 'city-builder' | 'race';
 type RaceOrigin = Exclude<AppView, 'race'>;
@@ -298,6 +300,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     handle.setEraseEnabled(editable);
     const tool = editable ? selectedTool : null;
     const piece = tool !== null && isPieceTool(tool) ? tool : null;
+    if (tool !== null && isMarkerTool(tool)) handle.setMarkerPlacementType(tool);
     handle.setPlacementMode(tool === null ? null : piece !== null ? 'piece' : isEraseTool(tool) ? 'erase' : 'marker');
     handle.setPlacementPreview(piece, selectedRotation);
   }
@@ -547,7 +550,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         if (isMarkerTool(selectedTool)) {
           return `Selected ${toolLabel(selectedTool)} · Click an unmarked road tile to place and auto-save.`;
         }
-        return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click a grid cell to place or replace and auto-save. Press R to rotate.`;
+        const action = selectedTool === 'overhead-lights' ? 'place' : 'place or replace';
+        return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click a grid cell to ${action} and auto-save. Press R to rotate.`;
       }
       return `Inspecting "${cityName}" · Select a piece, marker, or Erase in the palette (right-click any block to erase).`;
     }
@@ -631,7 +635,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       syncStageTool();
       if (selectedTool !== null && isPieceTool(selectedTool)) {
         setStatus(
-          `Rotated ${toolLabel(selectedTool)} to ${selectedRotation}° · Click a grid cell to place or replace.`,
+          `Rotated ${toolLabel(selectedTool)} to ${selectedRotation}° · Click a grid cell to ${selectedTool === 'overhead-lights' ? 'place' : 'place or replace'}.`,
         );
       } else {
         setStatus(`Placement rotation set to ${selectedRotation}°.`);
@@ -712,7 +716,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       );
     }
 
-    function handleStageEraseCell(coord: GridCoord, sourceStage: CityStageHandle): void {
+    function handleStageEraseCell(coord: PlacedRoadBlock, sourceStage: CityStageHandle): void {
       if (disposed || sourceStage !== stageHandle || isStageUnavailableForPlacement()) {
         return;
       }
@@ -813,14 +817,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       );
     }
 
-    function handleStageTargetCell(coord: GridCoord, sourceStage: CityStageHandle): void {
+    function handleStageTargetCell(coord: GridCoord, sourceStage: CityStageHandle, edit?: CityStageBlockEdit): void {
       if (disposed || sourceStage !== stageHandle || isStageUnavailableForPlacement()) {
         return;
       }
       if (library === null || activeCity === null || selectedTool === null) return;
 
       if (isEraseTool(selectedTool)) {
-        handleStageEraseCell(coord, sourceStage);
+        if (edit?.kind === 'erase') handleStageEraseCell(edit.target, sourceStage);
         return;
       }
 
@@ -836,7 +840,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         if (isMarkerTool(tool)) {
           updatedCity = library.placeMarker(targetCityId, tool, coord);
         } else {
-          updatedCity = library.placeBlock(targetCityId, tool, coord, selectedRotation);
+          if (edit?.kind !== 'place' || edit.plan.candidate.pieceId !== tool) return;
+          const { candidate, target } = edit.plan;
+          updatedCity = library.placeBlock(targetCityId, candidate.pieceId, candidate, candidate.rotation, target ?? null);
         }
       } catch (cause) {
         const detail = formatErrorMessage(cause);
@@ -952,18 +958,19 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         eraseEnabled: false,
         assetBaseUrl: options.assetBaseUrl,
         preserveDrawingBuffer: options.preserveDrawingBuffer,
-        onTargetCell: (coord) => {
+        onTargetCell: (coord, edit) => {
           if (disposed || mountedHandle === null || mountedHandle !== stageHandle) {
             return;
           }
-          handleStageTargetCell(coord, mountedHandle);
-          options.onTargetCell?.(coord);
+          handleStageTargetCell(coord, mountedHandle, edit);
+          if (edit) options.onTargetCell?.(coord, edit);
+          else options.onTargetCell?.(coord);
         },
-        onEraseCell: (coord) => {
+        onEraseCell: (_coord, target) => {
           if (disposed || mountedHandle === null || mountedHandle !== stageHandle) {
             return;
           }
-          handleStageEraseCell(coord, mountedHandle);
+          handleStageEraseCell(target, mountedHandle);
         },
       };
       const handle = mountCityStage(stageHostEl, activeCity!, stageOptions);

@@ -8,7 +8,6 @@ import {
   ROAD_SURFACE_Y,
   STARTER_CITY,
   createStarterCity,
-  getBlockWorldTransform,
   getGridBounds,
   getRoadBlockPiece,
   gridCoordToWorldPosition,
@@ -26,6 +25,7 @@ import {
   type CityStageSnapshot,
   type RenderedMarkerSummary,
 } from './stage/index.js';
+import { getPiecePlacementTransform } from './stage/pieceRendering.js';
 
 interface CanvasSampleStats {
   readonly cornerBackgroundRgb: readonly [number, number, number];
@@ -250,7 +250,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
 
     // 1. Every starter city block is placed with its exact piece, grid cell, rotation, and 3D world transform.
     const expectedBlocks = STARTER_CITY.blocks.map((block) => {
-      const transform = getBlockWorldTransform(block, STARTER_CITY.cellSize);
+      const transform = getPiecePlacementTransform(block.pieceId, block, block.rotation, STARTER_CITY.cellSize);
       return {
         pieceId: block.pieceId,
         x: block.x,
@@ -333,7 +333,8 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     expect(pitNorth.screenPosition.y).toBeLessThan(cp4.screenPosition.y);
     expect(cp4.screenPosition.y).toBeLessThan(startFinish.screenPosition.y);
 
-    expect(cp1.screenPosition.x).toBeLessThan(cp4.screenPosition.x);
+    expect(cp4.screenPosition.x).toBeLessThan(cp1.screenPosition.x);
+    expect(cp1.screenPosition.x).toBeLessThan(cp2.screenPosition.x);
     expect(cp4.screenPosition.x).toBeLessThan(cp3.screenPosition.x);
     expect(startFinish.screenPosition.x).toBeLessThan(pitSouth.screenPosition.x);
 
@@ -703,7 +704,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     stageB.dispose();
   });
 
-  it('frames the tabletop perimeter envelope, all 49 starter tiles, and all marker badges inside Stage across desktop (1280x800), narrow mobile portrait (375x667), and short windows (844x390)', async () => {
+  it('frames the tabletop perimeter envelope, all starter blocks, and all marker badges inside Stage across desktop (1280x800), narrow mobile portrait (375x667), and short windows (844x390)', async () => {
     app = mountApp(mountRoot, { preserveDrawingBuffer: true });
     const stage = app.openCityBuilder();
     await stage.waitForReady();
@@ -733,7 +734,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       ).toBeLessThanOrEqual(vp.width);
 
       // Reconstruct the active PerspectiveCamera from the live Stage viewport and verify
-      // the outer tabletop framing envelope + all 49 placed block bounding boxes stay strictly within [-0.95, 0.95] NDC.
+      // the outer tabletop framing envelope + all placed block bounding boxes stay strictly within [-0.95, 0.95] NDC.
       const frame = computeTabletopCameraFrame(
         bounds,
         STARTER_CITY.cellSize,
@@ -857,6 +858,38 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       .map((label) => label.textContent!);
   }
 
+  it('groups palette roads by shape and verge, with dirt and the underpass kept distinct', async () => {
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await app.getStage()!.waitForReady();
+    await page.getByTestId('category-chip-road').click();
+
+    function groupTitles(pieceId: string): string[] {
+      let element = mountRoot.querySelector(`[data-piece-id="${pieceId}"]`)!
+        .closest('.road-toolbar__road-group');
+      const titles: string[] = [];
+      while (element) {
+        titles.unshift(element.querySelector(':scope > :is(h3, h4)')!.textContent!);
+        element = element.parentElement!.closest('.road-toolbar__road-group');
+      }
+      return titles;
+    }
+    expect(groupTitles('pavement-road-corner')).toEqual(['Corners', 'Pavement verge']);
+    expect(groupTitles('grass-road-corner')).toEqual(['Corners', 'Grass verge']);
+    expect(groupTitles('empty-road-corner-large')).toEqual(['Corners', 'No verge']);
+    expect(groupTitles('grass-road-roundabout-exit')).toEqual(['Roundabouts', 'Grass verge']);
+    expect(groupTitles('dirt-path-straight')).toEqual(['Dirt roads']);
+    expect(groupTitles('tunnel-open')).toEqual(['Underpass']);
+
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    await search.fill('verge-free large sweeping corner');
+    expect(visiblePaletteLabels()).toEqual(['Verge-Free Large Sweeping Corner']);
+    const visibleHeadings = [...mountRoot.querySelectorAll('.road-toolbar__road-group-title')]
+      .filter((heading) => heading.checkVisibility())
+      .map((heading) => heading.textContent);
+    expect(visibleHeadings).toEqual(['Corners', 'No verge']);
+  });
+
   it('places road and repair-slot search results and restores each category without deselecting', async () => {
     app = mountApp(mountRoot);
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
@@ -877,7 +910,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     const roadLabels = visiblePaletteLabels();
     await search.click();
     await userEvent.keyboard('CORNER');
-    expect(visiblePaletteLabels()).toEqual(['Urban Road Corner', 'Parkside Road Corner']);
+    expect(visiblePaletteLabels()).toEqual(roadLabels.filter((label) => /corner/i.test(label)));
     await corner.click();
     await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), roadCell) });
     expect(app.getActiveCity()!.blocks).toContainEqual({
@@ -964,11 +997,11 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-preview-rotation', '90');
 
     await all.click();
+    const allLabels = visiblePaletteLabels();
     await search.click();
     await userEvent.keyboard('corner');
-    expect(visiblePaletteLabels()).toEqual([
-      'Urban Road Corner', 'Parkside Road Corner', 'Corner Townhouse',
-    ]);
+    expect(visiblePaletteLabels()).toEqual(allLabels.filter((label) => /corner/i.test(label)));
+    expect(visiblePaletteLabels()).toContain('Corner Townhouse');
   });
 
   it('moves keyboard focus from palette search to the visible read-only stage when storage is unavailable', async () => {

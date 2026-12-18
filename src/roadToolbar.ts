@@ -353,6 +353,80 @@ function createSceneryPreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElemen
   return svg;
 }
 
+const ROAD_SHAPE_GROUPS = [
+  ['straight', 'Straights'],
+  ['corner', 'Corners'],
+  ['junction', 'Junctions'],
+  ['crossing', 'Crossings'],
+  ['pedestrian', 'Pedestrian crossings'],
+  ['parking', 'Parking'],
+  ['narrow', 'Narrow roads'],
+  ['transition', 'Transitions'],
+  ['end', 'Ends'],
+  ['open', 'Open edges'],
+  ['roundabout', 'Roundabouts'],
+  ['underpass', 'Underpass'],
+] as const;
+
+const ROAD_VERGE_GROUPS = [
+  ['pavement', 'Pavement verge'],
+  ['grass', 'Grass verge'],
+  ['none', 'No verge'],
+] as const;
+
+function getRoadShapeFamily(shape: RoadBlockPieceDefinition['roadShape']): string | undefined {
+  const family = shape?.split('-')[0];
+  return family === 'parkings' ? 'parking' : family;
+}
+
+function appendRoadGroups(
+  parent: HTMLElement,
+  pieces: readonly RoadBlockPieceDefinition[],
+  appendChoice: (piece: RoadBlockPieceDefinition, list: HTMLElement) => void,
+): HTMLElement[] {
+  const groups: HTMLElement[] = [];
+  const remaining = new Set(pieces);
+  function addGroup(host: HTMLElement, label: string, level: 'h3' | 'h4'): HTMLElement {
+    const group = document.createElement('div');
+    group.className = 'road-toolbar__road-group';
+    const heading = document.createElement(level);
+    heading.className = 'road-toolbar__road-group-title';
+    heading.textContent = label;
+    group.append(heading);
+    host.append(group);
+    groups.push(group);
+    return group;
+  }
+  function addChoices(host: HTMLElement, variants: readonly RoadBlockPieceDefinition[]): void {
+    const list = document.createElement('div');
+    list.className = 'road-toolbar__list';
+    host.append(list);
+    for (const piece of variants) {
+      appendChoice(piece, list);
+      remaining.delete(piece);
+    }
+  }
+
+  const asphalt = pieces.filter((piece) => piece.surface !== 'dirt');
+  for (const [family, name] of ROAD_SHAPE_GROUPS) {
+    const variants = asphalt.filter((piece) => getRoadShapeFamily(piece.roadShape) === family);
+    if (!variants.length) continue;
+    const group = addGroup(parent, name, 'h3');
+    if (family !== 'underpass') {
+      for (const [verge, label] of ROAD_VERGE_GROUPS) {
+        const matching = variants.filter((piece) => piece.verge === verge);
+        if (matching.length) addChoices(addGroup(group, label, 'h4'), matching);
+      }
+    }
+    const unclassified = variants.filter((piece) => remaining.has(piece));
+    if (unclassified.length) addChoices(group, unclassified);
+  }
+  const dirt = pieces.filter((piece) => piece.surface === 'dirt');
+  if (dirt.length) addChoices(addGroup(parent, 'Dirt roads', 'h3'), dirt);
+  if (remaining.size) addChoices(addGroup(parent, 'Other roads', 'h3'), [...remaining]);
+  return groups;
+}
+
 function createRoadPreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
   const svg = createSvgElement('svg', {
     class: 'road-piece-button__icon road-piece-button__icon--rotatable',
@@ -363,9 +437,9 @@ function createRoadPreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
     focusable: 'false',
   });
 
-  const isPark = piece.id.startsWith('grass-') && piece.id !== 'grass-road-transition';
-  const isTransition = piece.id === 'grass-road-transition';
-  const isTunnel = piece.id === 'tunnel-open';
+  const isPark = piece.verge === 'grass';
+  const isTransition = isPark && piece.roadShape === 'transition';
+  const isTunnel = piece.roadShape === 'underpass';
 
   if (isTransition) {
     svg.append(
@@ -400,7 +474,7 @@ function createRoadPreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
   }
 
   // Draw road arms for each connected cardinal edge at default rotation = 0.
-  const asphalt = '#3f3f46';
+  const roadFill = piece.surface === 'dirt' ? '#c29870' : '#3f3f46';
   const armCoords: Record<CardinalDirection, { x: string; y: string; width: string; height: string }> = {
     north: { x: '8', y: '1.5', width: '8', height: '10.5' },
     south: { x: '8', y: '12', width: '8', height: '10.5' },
@@ -413,7 +487,7 @@ function createRoadPreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
     svg.append(
       createSvgElement('rect', {
         ...rect,
-        fill: asphalt,
+        fill: roadFill,
       }),
     );
   }
@@ -426,7 +500,7 @@ function createRoadPreviewIcon(piece: RoadBlockPieceDefinition): SVGSVGElement {
         y: '8',
         width: '8',
         height: '8',
-        fill: asphalt,
+        fill: roadFill,
       }),
     );
   }
@@ -637,6 +711,7 @@ export function createRoadPiecesToolbar(
   const sectionByCategory = new Map<CategoryMeta['id'], {
     readonly element: HTMLElement;
     readonly countEl: HTMLElement;
+    readonly roadGroups: readonly HTMLElement[];
     readonly choices: ReadonlyArray<{ button: HTMLButtonElement; searchLabel: string }>;
   }>();
   const buttonByTool = new Map<PlacementTool, HTMLButtonElement>();
@@ -653,13 +728,16 @@ export function createRoadPiecesToolbar(
     }
 
     let visibleMatches = 0;
-    for (const [categoryId, { element, countEl, choices }] of sectionByCategory) {
+    for (const [categoryId, { element, countEl, choices, roadGroups }] of sectionByCategory) {
       const inCategory = activeCategory === 'all' || activeCategory === categoryId;
       let matches = 0;
       for (const { button, searchLabel } of choices) {
         const matchesQuery = searchLabel.includes(query);
         button.hidden = !matchesQuery;
         if (matchesQuery) matches++;
+      }
+      for (const group of roadGroups) {
+        group.hidden = !group.querySelector('.road-piece-button:not([hidden])');
       }
       countEl.textContent = String(matches);
       element.hidden = !inCategory || (query !== '' && matches === 0);
@@ -805,6 +883,7 @@ export function createRoadPiecesToolbar(
         : 'road-toolbar__list';
 
     const choices: Array<{ button: HTMLButtonElement; searchLabel: string }> = [];
+    let roadGroups: HTMLElement[] = [];
     if (cat.id === 'marker') {
       listEl.setAttribute('role', 'group');
       listEl.setAttribute('aria-label', 'Race markers');
@@ -840,7 +919,7 @@ export function createRoadPiecesToolbar(
         emptyEl.textContent = cat.emptyMessage;
         sectionEl.append(sectionHeaderEl, emptyEl);
       } else {
-        for (const piece of catPieces) {
+        const appendChoice = (piece: RoadBlockPieceDefinition, list: HTMLElement): void => {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'road-piece-button';
@@ -856,15 +935,21 @@ export function createRoadPiecesToolbar(
           textEl.textContent = piece.label;
 
           button.append(icon, textEl);
-          listEl.append(button);
+          list.append(button);
           bindTool(piece.id, button);
           choices.push({ button, searchLabel: piece.label.toLowerCase() });
+        };
+        sectionEl.append(sectionHeaderEl);
+        if (cat.id === 'road') {
+          roadGroups = appendRoadGroups(sectionEl, catPieces, appendChoice);
+        } else {
+          for (const piece of catPieces) appendChoice(piece, listEl);
+          sectionEl.append(listEl);
         }
-        sectionEl.append(sectionHeaderEl, listEl);
       }
     }
 
-    sectionByCategory.set(cat.id, { element: sectionEl, countEl, choices });
+    sectionByCategory.set(cat.id, { element: sectionEl, countEl, choices, roadGroups });
     bodyEl.append(sectionEl);
   }
 
