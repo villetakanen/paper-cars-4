@@ -6,7 +6,9 @@ import { CAR_IDS } from './cars.js';
 import type { RaceCar } from './race.js';
 
 const car: RaceCar = { x: 0, z: 0, heading: 0, steeringLevel: 0, corneringLoad: 0,
-  speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0, archetype: 'family' };
+  speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0, archetype: 'family',
+  surface: 'road', surfaceGrip: 1, surfaceDrag: 0, impact: 0, angularVelocity: 0,
+  y: 0.2, vy: 0, grounded: true };
 
 describe('accepted wheel motion', () => {
   it('rolls from signed longitudinal displacement, not lateral movement or intent', () => {
@@ -43,5 +45,26 @@ describe('accepted wheel motion', () => {
       expect(wheel.spin.rotation.x).toBe(0);
       if (wheel.steering) expect(wheel.steering.rotation.y).toBe(0);
     }
+  });
+
+  it('pitches, rolls and recoils only on the sprung body of the affected car', () => {
+    const model = createCarModel(0, 'family');
+    const other = createCarModel(0, 'family');
+    const rig = getCarRig(model)!;
+    const moving = { ...car, velocityX: 0.2, velocityZ: -0.5 };
+    updateCarMotion(model, car, moving, 0.05);
+    expect(rig.pitch.rotation.x).toBeGreaterThan(0);
+    expect(rig.roll.rotation.z).toBeGreaterThan(0);
+    updateCarMotion(model, moving, { ...car, impact: 1 }, 0.05);
+    expect(rig.pitch.rotation.x).toBeLessThan(0);
+    expect(rig.roll.scale.y).toBeCloseTo(0.82);
+    expect(model.scale.toArray()).toEqual([1, 1, 1]);
+    expect(getCarRig(other)!.roll.scale.y).toBe(1);
+    expect(rig.wheels.every(({ spin }) => spin.scale.y === 1)).toBe(true);
+    updateCarMotion(model, car, car, 0.2);
+    expect(rig.roll.scale.y).toBe(1);
+    resetCarMotion(model);
+    expect(rig.pitch.rotation.x).toBe(0);
+    expect(rig.roll.rotation.z).toBe(0);
   });
 });

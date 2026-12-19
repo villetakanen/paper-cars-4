@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ROAD_SURFACE_Y, type CityDefinition } from '../city/index.js';
+import type { CityDefinition } from '../city/index.js';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
@@ -24,7 +24,7 @@ import {
 import {
   CAMERA_CLOSE_FOV,
   createFollowCameraState,
-  getFollowCameraPose,
+  getRaceCameraPose,
   shortestAngleDelta,
   stepFollowCamera,
   type FollowCameraPose,
@@ -45,6 +45,7 @@ import { mountGaragePreviews } from './garagePreview.js';
 import { CONTROLS, createRallyHud, element } from './rallyHud.js';
 import { createRaceResults } from './raceResults.js';
 import { createLocalBest, formatRaceTime, type BestStorage } from './timeTrial.js';
+import { createTyreEffects } from './tyreEffects.js';
 import './mode2.css';
 
 export interface Mode2Options {
@@ -83,7 +84,9 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   // onLeave still owns reopening the correct screen and restoring its focus.
   const exitLabel = root.dataset.view === 'city-builder' ? 'Builder' : 'Menu';
   // Comparison override only; keep the responsive default when unspecified.
-  const splitOverride = new URLSearchParams(window.location.search).get('split');
+  const search = new URLSearchParams(window.location.search);
+  const splitOverride = search.get('split');
+  const enableTuning = import.meta.env.DEV && search.has('tune');
   const players: readonly PlayerIndex[] = solo ? [0] : [0, 1];
   const defaults: CarChoices = solo ? ['family'] : ['sports', 'family'];
   const keyCodes = new Set<string>(players.flatMap((player) => [...CONTROLS[player].keys, ...CONTROLS[player].brakeKeys]));
@@ -136,11 +139,13 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   let renderer: THREE.WebGLRenderer | undefined;
   let graphicStyle: GraphicStyle | undefined;
   let scenery: RaceScenery | undefined;
+  let tyreEffects: ReturnType<typeof createTyreEffects> | undefined;
   let buildings: readonly RaceBuildingOccluder[] = [];
   let raf = 0;
   let lastTime = 0;
   let disposed = false;
   let results: ReturnType<typeof createRaceResults> | undefined;
+  let tuningPanel: ReturnType<typeof import('./tuningPanel.js').createTuningPanel> | undefined;
   let settleReady: (value: boolean) => void = () => {};
   const nextReady = () => new Promise<boolean>((resolve) => { settleReady = resolve; });
   let ready = nextReady();
@@ -203,7 +208,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     for (const player of players) {
       const car = race.cars[player]!;
       const model = cars[player]!;
-      model.position.set(car.x, ROAD_SURFACE_Y, car.z);
+      model.position.set(car.x, car.y, car.z);
       model.rotation.y = -car.heading;
     }
     for (const player of players) {
@@ -214,7 +219,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       const camera = cameras[player]!;
       const car = race.cars[player]!;
       const cameraState = cameraStates[player]!;
-      const pose = getFollowCameraPose(cameraState, car);
+      const pose = getRaceCameraPose(cameraState, car);
       const aspect = w / h;
       if (camera.aspect !== aspect || camera.fov !== pose.fov) {
         camera.aspect = aspect;
@@ -224,7 +229,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       camera.position.set(pose.position.x, pose.position.y, pose.position.z);
       camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
       camera.updateMatrixWorld();
-      const carDepth = -viewPoint.set(car.x, ROAD_SURFACE_Y, car.z).applyMatrix4(camera.matrixWorldInverse).z;
+      const carDepth = -viewPoint.set(car.x, car.y, car.z).applyMatrix4(camera.matrixWorldInverse).z;
       const atmosphere = chaseAtmosphere(carDepth, defaultGraphicPreset.skyHorizon, course.city.cellSize);
       // Three.js rounds after scaling the setters by DPR, but floors on render-target
       // restore. Encode inside the shared [pixel, pixel + 0.5) range to avoid undershoot.
@@ -263,6 +268,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   function finishRace(seconds: number): void {
     view.dataset.mode2State = 'finished';
     field.tabIndex = -1;
+    if (tuningPanel) tuningPanel.panel.hidden = true;
     for (const code of pressed) if (!throttleCodes.has(code)) pressed.delete(code);
     leave.classList.remove('mode2__race-leave');
     leave.classList.add('mode2__results-action');
@@ -286,11 +292,24 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     const elapsed = (time - lastTime) / 1000;
     lastTime = time;
     if (elapsed > 0) {
-      const cameraElapsed = Math.min(elapsed - race.prestartRemainingSeconds, MAX_FRAME_SECONDS);
-      const previousCars = race.cars;
-      race = stepRace(course, race, players.map(readInput), elapsed);
-      for (const player of players) updateCarMotion(cars[player]!, previousCars[player]!, race.cars[player]!);
+      const previousRace = race;
+      const activeElapsed = elapsed - previousRace.prestartRemainingSeconds;
+      const cameraElapsed = Math.min(activeElapsed, MAX_FRAME_SECONDS);
+      race = stepRace(course, previousRace, players.map(readInput), elapsed, tuningPanel?.tuning);
       if (cameraElapsed > 0) {
+        // The finishing tick clears the remainder, so recover its unused time from the race clock.
+        const unusedElapsed = race.finishSeconds === null
+          ? race.stepRemainderSeconds
+          : previousRace.elapsedSeconds + activeElapsed - race.finishSeconds;
+        const simulatedElapsed = race.cars === previousRace.cars
+          ? 0
+          : cameraElapsed + previousRace.stepRemainderSeconds - unusedElapsed;
+        if (simulatedElapsed > 0) {
+          for (const player of players) {
+            updateCarMotion(cars[player]!, previousRace.cars[player]!, race.cars[player]!, simulatedElapsed);
+          }
+        }
+        tyreEffects?.step(previousRace.cars, race.cars, cameraElapsed, simulatedElapsed);
         const first = stepFollowCamera(cameraStates[0], race.cars[0], cameraElapsed);
         cameraStates = race.cars[1] && cameraStates[1]
           ? [first, stepFollowCamera(cameraStates[1], race.cars[1], cameraElapsed)] : [first];
@@ -312,6 +331,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   function releaseRendering(): void {
     cancelAnimationFrame(raf);
     resize.disconnect();
+    tyreEffects?.dispose();
+    tyreEffects = undefined;
     if (scene) {
       disposeObject3DResources([scene]);
       scene.clear();
@@ -368,6 +389,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   function beginCountdown(redrawGrid: boolean): void {
     view.dataset.mode2State = 'prestart';
+    if (tuningPanel) tuningPanel.panel.hidden = false;
     message.hidden = true;
     updateCue();
     for (const hud of huds) hud.reset(best?.seconds);
@@ -382,6 +404,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     race = createRaceState(course, choices);
     cameraStates = initialCameras(race);
     for (const car of cars) resetCarMotion(car);
+    tyreEffects?.reset();
     showRaceLeave();
     results?.overlay.remove();
     results = undefined;
@@ -427,6 +450,13 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     field.tabIndex = 0;
     field.focus({ preventScroll: true });
     try {
+      if (enableTuning && !tuningPanel) {
+        const { createTuningPanel } = await import('./tuningPanel.js');
+        if (disposed) return;
+        tuningPanel = createTuningPanel(() => field.focus({ preventScroll: true }), choices[0]);
+        tuningPanel.panel.hidden = true;
+        field.append(tuningPanel.panel);
+      }
       race = createRaceState(course, choices);
       cameraStates = initialCameras(race);
       // Scene-keyed style and marker caches belong to this Garage launch only.
@@ -453,6 +483,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       graphicStyle.configureRenderer(renderer);
       for (const _ of players) paneEffects.push(createPostProcessing(renderer));
       scenery = populateRaceScenery(launchScene, course, graphicStyle);
+      tyreEffects = createTyreEffects(launchScene, cars, course.sampleGround);
       const isAbandoned = () => disposed || scene !== launchScene;
       const loadedBuildings = await loadRaceBlocks(launchScene, course,
         options.assetBaseUrl ?? import.meta.env.BASE_URL, isAbandoned, graphicStyle);
@@ -482,8 +513,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     getRaceState: () => race,
     getCameraStates: () => [...cameraStates],
     getCameraPoses: () => {
-      const first = getFollowCameraPose(cameraStates[0], race.cars[0]);
-      return race.cars[1] && cameraStates[1] ? [first, getFollowCameraPose(cameraStates[1], race.cars[1])] : [first];
+      const first = getRaceCameraPose(cameraStates[0], race.cars[0]);
+      return race.cars[1] && cameraStates[1] ? [first, getRaceCameraPose(cameraStates[1], race.cars[1])] : [first];
     },
     dispose,
   };

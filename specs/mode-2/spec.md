@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-19T14:41:57Z"
+  at: "2026-12-19T15:10:01Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-19T14:42:04Z"
+    at: "2026-12-19T15:17:03Z"
 ---
 
 # Mode 2 racing
@@ -13,7 +13,7 @@ verified:
 
 [City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open. The [shared shell rule](../city-builder/spec.md#scenarios) in City Builder defines the visual style for both the launch menu and car selection.
 
-Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
+Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Grip differences make shortcuts a handling choice, and surface and impact cues help players read changes in the car’s motion. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
 
 A low chase view brings drivers closer to the street. Following forward travel rather than locking to the car’s nose lets drivers read the street ahead and see the body rotate in a slide. Dense corners can hide the car or the next target, so the view keeps the car readable while giving each player enough direction to find their own way through the city.
 
@@ -43,7 +43,7 @@ Each archetype is visually distinct; see the [Mode 2 car design notes](../../doc
 | Player 1 (including Time Trial) | WASD | Left Shift or Space |
 | Player 2 | Arrow keys | Right Shift or Enter |
 
-In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away most readily, then the Family Car, then the Jeep. The handbrake reduces lateral grip while cornering. Handbrake drift response, grip, and speed differ noticeably by archetype.
+In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away most readily, then the Family Car, then the Jeep. The handbrake reduces lateral grip while cornering. Handbrake drift response, grip, and speed differ noticeably by archetype. The three archetypes also have distinct rear-grip release and recovery under matched cornering inputs.
 
 Before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
 
@@ -55,13 +55,15 @@ Each car advances its steering exactly once per active fixed simulation tick. A 
 
 Steering input does not directly change longitudinal drag or follow-camera settings.
 
-Lifting off the accelerator without braking lets the car carry momentum into a corner. From the same forward-driving state, with no contact and all other inputs equal, braking slows the car faster than coasting. With neutral input, the car settles without reversing. Holding the brake brings the car through zero speed into reverse without a second press.
+At speed, lifting off the accelerator without braking helps the car rotate into a corner while carrying momentum, compared with holding the accelerator through the same turn. From the same forward-driving state, with no contact and all other inputs equal, braking slows the car faster than coasting. With neutral input, the car settles without reversing. Holding the brake brings the car through zero speed into reverse without a second press.
 
-Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised terrain and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface instead of killing its speed, and direct impacts rebound lightly rather than letting the body clip into the obstacle or through the edge.
+Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised terrain and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface with modest speed loss. A square hit takes away substantial speed, turns the car, and causes a light rebound. Contact keeps car bodies from clipping into obstacles, through the board edge, or into each other. Off-centre impacts can turn a car, and off-centre car-to-car impacts can transfer both linear motion and spin between bodies.
 
 The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the placeable Racing Kit start-light gantry; it is separate from the non-colliding [Start / Finish marker](../city-builder/race-markers/spec.md).
 
 Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
+
+Asphalt is the reference handling surface. Grass and sand slow the car and reduce grip compared with asphalt. Dirt has less grip than asphalt and remains driftable. When crossing between surfaces with different handling, the response eases toward the new surface in either direction without abrupt changes in speed or heading. [Grid](../city-builder/grid/spec.md#constraints) defines where the ground material comes from.
 
 ### Race progress and presentation
 
@@ -77,6 +79,8 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 - The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, placed pieces with coordinates and rotations, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
 - The receiver uses the existing [grid and marker prerequisites](../city-builder/race-markers/spec.md), without adding a connectivity requirement. An unready snapshot does not start a race.
 - Driving, countdown, race timing, and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
+- Headless car state records vertical position (`y`), vertical velocity (`vy`), and whether the car is grounded or airborne. Flat courses keep each car grounded at the supporting surface with zero vertical velocity, including through drift and impact. Vertical state is race-local and does not change the saved-city format or the planar checkpoint and finish rules.
+- The live `?tune` panel is available only in the development race. It adjusts handling and surface parameters without changing saved cities or shipped defaults.
 - Each split-screen pane processes and composites its own camera view within its viewport and scissor bounds. Bloom and atmospheric perspective use that pane's scene data and do not bleed across the divider or change the following pane's viewport or scissor.
 - `/chrome.html` is a standalone dev-docs entry registered in [Vite's multi-page build](../../vite.config.ts). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
 
@@ -186,6 +190,16 @@ Feature: Mode 2 racing
     Then the car's direction of travel stays close to its heading through the gentle bend
     And the held turn produces a noticeable slip angle between the car's heading and direction of travel
 
+  Scenario: Rotate into a bend after lifting off the accelerator
+    Given the same car approaches a clear paved bend at the same high speed in two runs
+    When the player gives the same steering input without braking in both runs, lifting off the accelerator in one and holding it in the other
+    Then the car rotates more readily into the bend after lifting off and carries momentum through the turn
+
+  Scenario: Distinguish rear release and recovery by archetype
+    Given each archetype approaches the same clear paved bend at the same attainable speed
+    When the player applies matching turn-in and recovery inputs that induce a slide in all three cars
+    Then the three cars differ in when the rear starts to slide and how long it takes to regain grip
+
   Scenario: Reduce a slide by countersteering
     Given two runs on a clear, flat course start from the same slide in the same car
     When the player steers opposite the original turn in one run and keeps steering into it in the other
@@ -215,6 +229,17 @@ Feature: Mode 2 racing
     When its body reaches the edge
     Then it rebounds lightly without passing beyond the edge
 
+  Scenario: Lose more approach speed in a square hit than in a glancing hit
+    Given the same car approaches a solid wall at equal speed in two runs
+    When it glances along the wall in one run and hits it squarely in the other
+    Then the glancing car keeps sliding along the wall with modest speed loss
+    And the square hit sheds substantial speed, turns the car, and rebounds lightly without clipping into the wall
+
+  Scenario: Transfer motion and spin in an off-centre contact
+    Given one car in split-screen approaches the side of the other car
+    When it strikes away from the other car's centre
+    Then the hit changes the cars' travel and imparts rotation to the struck car without interpenetration
+
   Scenario: Make contact with the other car in split-screen
     Given both cars are approaching the same gap from opposite directions
     When their bodies meet
@@ -232,10 +257,26 @@ Feature: Mode 2 racing
     When the car's body meets either post
     Then the car collides with that post instead of passing through it
 
-  Scenario: Keep handling unchanged on flat dirt roads
-    Given two runs use the same car and inputs from matching driving states on clear, level road surfaces, one dirt and one paved
-    When the car accelerates, corners, or drifts without contact
-    Then the road material does not change grip or handling
+  Scenario Outline: Enter loose ground and return to asphalt
+    Given a car is cornering on asphalt toward adjoining drivable <ground>
+    When it crosses onto <ground> while continuing to steer
+    Then handling eases into the <ground> response as the car <effect>
+    When it crosses back onto asphalt
+    Then handling eases back into the asphalt response
+    And speed and heading stay continuous through both crossings
+
+    Examples:
+      | ground | effect                                       |
+      | grass  | slows and loses grip                         |
+      | sand   | slows and loses grip                         |
+      | dirt   | has less grip and can still drift in corners |
+
+  Scenario: Race on a saved flat course
+    Given an existing race-ready saved flat city is supplied unchanged
+    When a car starts, drives, slides, and makes contact on that course
+    Then the car remains grounded with zero vertical velocity
+    And progress still follows the saved checkpoint order and Start / Finish cell
+    And the race runs without migrating or changing the saved city
 
   Scenario Outline: Complete a race on the preloaded starter layout
     Given a clean profile uses the preloaded starter city
@@ -485,7 +526,8 @@ Feature: Mode 2 racing
   Scenario: Preserve the steering advance when contact rejects a turn
     Given a car is holding a steering input and has not yet reached full lock
     When a same-tick collision retry rejects its proposed heading change
-    Then the car keeps its previous heading for that tick
+    Then the car keeps its previous heading for that tick unless contact itself turns it
+    And any change in heading comes only from contact
     And its steering level is the result of exactly one advance toward the held input
 
   Scenario Outline: Show the car's actual travel and steering at the wheels
@@ -504,6 +546,38 @@ Feature: Mode 2 racing
       | Time Trial                |
       | side-by-side split-screen |
       | stacked split-screen      |
+
+  Scenario: Read a drift from smoke and skid marks
+    Given a car is cornering on asphalt
+    When its rear slides
+    Then cel-shaded smoke puffs and crisp dark skid marks follow the sliding tyres
+
+  Scenario Outline: Read loose ground from dust
+    Given a car is driving on drivable <ground>
+    When the tyres slip
+    Then off-road dust rises from the slipping tyres
+
+    Examples:
+      | ground |
+      | grass  |
+      | sand   |
+      | dirt   |
+
+  Scenario: Show weight transfer and impact in split-screen
+    Given both cars are visible in a split-screen race
+    When one car accelerates, brakes, or corners
+    Then its rig pitches with longitudinal load and rolls with lateral load
+    When the same car hits a wall hard and the other car is clear of contact
+    Then its rig shows a brief impact squash and its chase view kicks
+    And the other player's chase view gets no impact kick
+    And the presentation leaves contact footprints and race progression unchanged
+
+  Scenario: Tune and export live development settings
+    Given a race is opened in development with `?tune`
+    When a developer changes a handling or surface slider
+    Then the active simulation uses the adjusted value
+    When the developer clicks export once
+    Then the panel copies the active tuning values as JSON to the clipboard
 
   Rule: Results let players replay, change cars, or return to the originating view
 

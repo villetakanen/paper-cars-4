@@ -27,6 +27,7 @@ import {
   getPiecePlacementTransform,
   prepareLoadedPieceModel,
 } from '../stage/pieceRendering.js';
+import { getCarRig } from './carRig.js';
 import type { RaceCourse } from './race.js';
 
 export { createCarModel } from './carModel.js';
@@ -141,8 +142,8 @@ export function drawWithNextCheckpointAccent(
 
 const carSilhouettes = new WeakMap<THREE.Object3D, { bounds: THREE.Box3; surfaces: THREE.Mesh[] }>();
 
-// Car bodies are rigid. Cache their bounds in model space so the broadphase
-// follows the rendered car transform without scanning geometry each frame.
+// Cache the rest bounds with room for sprung-body travel. Actual raycasts still
+// use the wheel and body transforms for this frame.
 function getCarSilhouette(car: THREE.Object3D) {
   const cached = carSilhouettes.get(car);
   if (cached) return cached;
@@ -158,6 +159,7 @@ function getCarSilhouette(car: THREE.Object3D) {
     meshTransform.multiplyMatrices(inverse, object.matrixWorld);
     bounds.union(meshBounds.copy(object.geometry.boundingBox!).applyMatrix4(meshTransform));
   });
+  if (car instanceof THREE.Group && getCarRig(car)) bounds.expandByScalar(0.04);
   const silhouette = { bounds, surfaces };
   carSilhouettes.set(car, silhouette);
   return silhouette;

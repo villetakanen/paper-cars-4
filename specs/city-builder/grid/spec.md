@@ -1,10 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-17T21:03:15Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-19T15:09:01Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-17T21:16:56Z"
+    at: "2026-12-19T15:17:03Z"
 ---
 
 # Grid
@@ -22,6 +22,7 @@ For edits involving only ordinary single-cell blocks, a valid placement targetin
 ### Constraints
 
 - Existing city layouts (including the preloaded starter city and reloaded cities) remain editable on the grid.
+- [Mode 2 surface handling](../../mode-2/spec.md#driving-and-contact) derives drivable ground materials from the existing flat layout, piece definitions, and placement transforms. A placed asphalt or dirt road supplies its road material over its transformed road surface. The five driving surfaces are road (asphalt), pavement, grass, sand, and dirt. Pavement and grass verges retain their material outside the road surface. No new fields are required in existing saved layouts, and raised scenery remains an obstacle.
 - Grid state and validation are headless and decoupled from Three.js rendering and browser UI.
 - Each generated building occupies exactly one editable cell. At every allowed rotation, its ground footprint stays within that cell and supplies the obstacle footprint for existing [Mode 2 driving contact](../../mode-2/spec.md#driving-and-contact). Decorative roof overhangs are not subject to the cell boundary and do not enlarge the contact footprint.
 

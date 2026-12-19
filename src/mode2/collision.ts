@@ -35,6 +35,8 @@ export interface CarBody extends CarPose {
   heading: number;
   velocityX: number;
   velocityZ: number;
+  angularVelocity: number;
+  impact: number;
 }
 
 interface Axis { readonly x: number; readonly z: number }
@@ -46,12 +48,24 @@ interface Box {
   readonly halfWidth: number;
   readonly halfLength: number;
 }
-interface Contact { readonly normal: Axis; readonly depth: number }
+interface Contact {
+  readonly normal: Axis;
+  readonly depth: number;
+  readonly other?: Box;
+}
+
+interface Impact {
+  readonly speedChange: number;
+  readonly spin: number;
+}
 
 const X: Axis = { x: 1, z: 0 };
 const Z: Axis = { x: 0, z: 1 };
 const EPSILON = 1e-10;
 const SKIN = 1e-8;
+const GENTLE_CONTACT_SPEED = 0.18;
+const MAX_IMPACT_SPIN = 4;
+const FULL_IMPACT_SPEED_CHANGE = 2.8;
 
 export function boardFootprint(bounds: GridBounds, cellSize: number): Footprint {
   return {
@@ -136,7 +150,7 @@ function boxContact(a: Box, b: Box): Contact | undefined {
     const depth = radiusOn(a, axis) + radiusOn(b, axis) - Math.abs(offset);
     if (depth <= EPSILON) return undefined;
     if (!result || depth < result.depth - EPSILON) {
-      result = { normal: offset < 0 ? { x: -axis.x, z: -axis.z } : axis, depth };
+      result = { normal: offset < 0 ? { x: -axis.x, z: -axis.z } : axis, depth, other: b };
     }
   }
   return result;
@@ -176,21 +190,51 @@ function* staticContacts(field: CollisionField, car: CarPose): Generator<Contact
 }
 
 function restitution(closingSpeed: number): number {
-  // Don't chatter under gentle or sustained pressure; attenuate only the normal component.
-  return closingSpeed > 0.18 ? 0.2 : 0;
+  // Don't chatter under gentle or sustained pressure.
+  return closingSpeed > GENTLE_CONTACT_SPEED ? 0.2 : 0;
 }
 
-function resolveStatic(car: CarBody, { normal, depth }: Contact): void {
+function tangentTo(normal: Axis): Axis {
+  return { x: -normal.z, z: normal.x };
+}
+
+/** Midpoint of the shared span along the contact face. Board faces use the car's span. */
+function contactOffset(car: Box, other: Box | undefined, tangent: Axis): number {
+  if (!other) return 0;
+  const offset = (other.x - car.x) * tangent.x + (other.z - car.z) * tangent.z;
+  const extent = radiusOn(car, tangent);
+  const otherExtent = radiusOn(other, tangent);
+  return (Math.max(-extent, offset - otherExtent) + Math.min(extent, offset + otherExtent)) / 2;
+}
+
+function resolveStatic(car: CarBody, { normal, depth, other }: Contact): Impact | undefined {
   car.x += normal.x * (depth + SKIN);
   car.z += normal.z * (depth + SKIN);
   const closingSpeed = -(car.velocityX * normal.x + car.velocityZ * normal.z);
-  if (closingSpeed <= 0) return;
-  const impulse = closingSpeed * (1 + restitution(closingSpeed));
-  car.velocityX += impulse * normal.x;
-  car.velocityZ += impulse * normal.z;
+  if (closingSpeed <= 0) return undefined;
+  const tangent = tangentTo(normal);
+  const tangentSpeed = car.velocityX * tangent.x + car.velocityZ * tangent.z;
+  const incidence = closingSpeed / Math.hypot(closingSpeed, tangentSpeed);
+  const rebound = restitution(closingSpeed);
+  const speedChange = closingSpeed * (1 + rebound);
+  const scrub = rebound > 0 ? 0.06 * incidence * tangentSpeed : 0;
+  car.velocityX += speedChange * normal.x - scrub * tangent.x;
+  car.velocityZ += speedChange * normal.z - scrub * tangent.z;
+  if (rebound === 0) return undefined;
+
+  const box = carBox(car);
+  const offset = contactOffset(box, other, tangent) / radiusOn(box, tangent);
+  // A square approach adds spin even when the contact is centred.
+  const square = Math.max(0, (incidence - 0.8) / 0.2);
+  // When neither the contact offset nor the slide gives a direction, turn the nose away.
+  const noseTurn = box.across.x * normal.x + box.across.z * normal.z;
+  const direction = Math.abs(offset) > EPSILON ? -Math.sign(offset)
+    : Math.abs(tangentSpeed) > EPSILON ? -Math.sign(tangentSpeed)
+    : noseTurn < -EPSILON ? -1 : 1;
+  return { speedChange, spin: speedChange * (-offset + direction * square * 0.85) };
 }
 
-function resolvePair(a: CarBody, b: CarBody, { normal, depth }: Contact): void {
+function resolvePair(a: CarBody, b: CarBody, { normal, depth }: Contact): readonly [Impact, Impact] | undefined {
   const invA = 1 / CAR_ARCHETYPES[a.archetype].mass;
   const invB = 1 / CAR_ARCHETYPES[b.archetype].mass;
   const weight = invA / (invA + invB);
@@ -200,12 +244,24 @@ function resolvePair(a: CarBody, b: CarBody, { normal, depth }: Contact): void {
   b.x -= normal.x * correction * (1 - weight);
   b.z -= normal.z * correction * (1 - weight);
   const closingSpeed = -((a.velocityX - b.velocityX) * normal.x + (a.velocityZ - b.velocityZ) * normal.z);
-  if (closingSpeed <= 0) return;
-  const impulse = closingSpeed * (1 + restitution(closingSpeed));
-  a.velocityX += impulse * weight * normal.x;
-  a.velocityZ += impulse * weight * normal.z;
-  b.velocityX -= impulse * (1 - weight) * normal.x;
-  b.velocityZ -= impulse * (1 - weight) * normal.z;
+  if (closingSpeed <= 0) return undefined;
+  const rebound = restitution(closingSpeed);
+  const impulse = closingSpeed * (1 + rebound);
+  const changeA = impulse * weight;
+  const changeB = impulse * (1 - weight);
+  a.velocityX += changeA * normal.x;
+  a.velocityZ += changeA * normal.z;
+  b.velocityX -= changeB * normal.x;
+  b.velocityZ -= changeB * normal.z;
+  if (rebound === 0) return undefined;
+
+  const boxA = carBox(a);
+  const boxB = carBox(b);
+  const tangent = tangentTo(normal);
+  return [
+    { speedChange: changeA, spin: -changeA * contactOffset(boxA, boxB, tangent) / radiusOn(boxA, tangent) },
+    { speedChange: changeB, spin: changeB * contactOffset(boxB, boxA, tangent) / radiusOn(boxB, tangent) },
+  ];
 }
 
 type Bodies = readonly [CarBody, CarBody?];
@@ -213,26 +269,44 @@ const BODY_INDICES = [0, 1] as const;
 
 function solve(field: CollisionField, cars: Bodies) {
   const [a, b] = cars;
+  const impacts: [Impact?, Impact?] = [];
+  function record(player: 0 | 1, impact: Impact | undefined) {
+    if (impact && impact.speedChange > (impacts[player]?.speedChange ?? 0)) impacts[player] = impact;
+  }
   // Check the proposed poses too: static projection could move the bodies apart before
   // the first pair resolution, but those proposals aren't safe to roll back independently.
   let pairTouched = Boolean(b && boxContact(carBox(a), carBox(b)));
+  let contacted = false;
   for (let iteration = 0; iteration < 24; iteration += 1) {
-    let contacted = false;
-    for (const car of cars) {
+    contacted = false;
+    for (const player of BODY_INDICES) {
+      const car = cars[player];
       if (!car) continue;
       for (const contact of staticContacts(field, car)) {
-        resolveStatic(car, contact);
+        record(player, resolveStatic(car, contact));
         contacted = true;
       }
     }
     const pair = b && boxContact(carBox(a), carBox(b));
     if (b && pair) {
-      resolvePair(a, b, pair);
+      const impact = resolvePair(a, b, pair);
+      record(0, impact?.[0]);
+      record(1, impact?.[1]);
       contacted = true;
       pairTouched = true;
     }
-    if (!contacted) return undefined;
+    if (!contacted) break;
   }
+  // Solver iterations enforce separation; count only the strongest impulse per body
+  // so corrections inside a crowded corner cannot stack spin or presentation cues.
+  for (const player of BODY_INDICES) {
+    const car = cars[player];
+    const impact = impacts[player];
+    if (!car || !impact) continue;
+    car.impact = Math.max(car.impact, Math.min(1, impact.speedChange / FULL_IMPACT_SPEED_CHANGE));
+    car.angularVelocity = Math.max(-MAX_IMPACT_SPIN, Math.min(MAX_IMPACT_SPIN, car.angularVelocity + impact.spin));
+  }
+  if (!contacted) return undefined;
   const blocked = [
     !staticContacts(field, a).next().done,
     Boolean(b && !staticContacts(field, b).next().done),
@@ -298,7 +372,7 @@ export function resolveContacts(
     if (player === keep) continue;
     const car = cars[player];
     const old = previous[player];
-    // Keep the constrained velocities so the cars can slide or steer out next tick.
+    // Keep the constrained velocities and impact so the cars can slide or steer out next tick.
     if (car && old) Object.assign(car, { x: old.x, z: old.z, heading: old.heading });
   }
 }

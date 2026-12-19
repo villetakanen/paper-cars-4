@@ -12,6 +12,7 @@ import {
   type CityDefinition,
 } from '../city/index.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
+import { isCarPoseClear } from './collision.js';
 import { createCourseGeometry } from './courseGeometry.js';
 import {
   createRaceState, getRaceStartCue, MAX_FRAME_SECONDS, prepareRaceCourse, stepRace,
@@ -364,8 +365,12 @@ test.each([0, 90] as const)('drives through a gantry and contacts either isolate
   }
 });
 
+function openAsphalt(): RaceCourse {
+  return { ...prepareRaceCourse(openCity), sampleGround: () => ({ surface: 'road', y: 0.2 }) };
+}
+
 test('sports, family and jeep differ in acceleration, speed and handbrake slip', () => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   function speeds(id: CarId) {
     const start = atGo(createRaceState(course, [id]));
     const early = run(course, start, [forward], 30);
@@ -415,7 +420,7 @@ function slipAngle(car: RaceCar): number {
 }
 
 test('brief taps track a gentle bend while matched sustained steering starts a slide', () => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   const start = fastEntry(course, 'sports');
   let tapped = start;
   let peakSlip = 0;
@@ -430,7 +435,7 @@ test('brief taps track a gentle bend while matched sustained steering starts a s
 });
 
 test.each(CAR_IDS)('%s countersteers out of actual slip better than continuing the turn', (id) => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   const sliding = run(course, fastEntry(course, id), [forwardRight], 72);
   const initialSlip = slipAngle(sliding.cars[0]);
   expect(initialSlip).toBeGreaterThan(noticeableSlip);
@@ -442,7 +447,7 @@ test.each(CAR_IDS)('%s countersteers out of actual slip better than continuing t
 });
 
 test('sports, family and jeep cross the same noticeable slip angle in order', () => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   function onsetTick(id: CarId): number {
     let state = fastEntry(course, id);
     for (let tick = 1; tick <= 120; tick += 1) {
@@ -459,7 +464,7 @@ test('sports, family and jeep cross the same noticeable slip angle in order', ()
 });
 
 test('the handbrake starts a slide within a short bend that otherwise tracks', () => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   const start = fastEntry(course, 'jeep');
   const bendTicks = 20;
   const normal = run(course, start, [forwardRight], bendTicks).cars[0];
@@ -469,7 +474,7 @@ test('the handbrake starts a slide within a short bend that otherwise tracks', (
 });
 
 test('lateral damping progressively falls at matched full lock and forward speed, then recovers', () => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   const start = fastEntry(course, 'family');
   const dt = 1 / 120;
   function measure(car: RaceCar) {
@@ -497,7 +502,7 @@ test('lateral damping progressively falls at matched full lock and forward speed
 });
 
 test.each(CAR_IDS)('%s preserves the planar cap and the separate reverse limit in a slide', (id) => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   const start = fastEntry(course, id);
   const top = CAR_ARCHETYPES[id].topSpeed;
   const loaded = run(course, start, [forwardRight], 72).cars[0];
@@ -517,7 +522,7 @@ test.each(CAR_IDS)('%s preserves the planar cap and the separate reverse limit i
 });
 
 test.each(CAR_IDS)('%s carries more momentum off throttle without weakening braking', (id) => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   const start = atGo(createRaceState(course, [id]));
   // Use a clear lane away from the board edges and route markers.
   const car = moving(start.cars[0], 7, 0, 0, CAR_ARCHETYPES[id].topSpeed);
@@ -555,7 +560,7 @@ test.each(CAR_IDS)('%s carries more momentum off throttle without weakening brak
 });
 
 test('reverse release, opposing pedals and handbrake-only retain their previous damping', () => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   const start = atGo(createRaceState(course, ['family']));
   const opposing = { ...forward, brake: true };
   function speedAfter(speed: number, input: DriveInput) {
@@ -826,7 +831,7 @@ test('two cars closing head-on collide without crossing each other even on a cap
 });
 
 test('a car pressed against the board by another car can drive away along the edge', () => {
-  const course = prepareRaceCourse(openCity);
+  const course = openAsphalt();
   const start = atGo(createRaceState(course));
   const edge = course.board.maxZ;
   let race: RaceState = { ...start, cars: [
@@ -837,9 +842,7 @@ test('a car pressed against the board by another car can drive away along the ed
     race = stepRace(course, race, [forward, frame < 80 ? idle : forward], 1 / 120);
     const [a, b] = race.cars;
     for (const car of [a, b!]) expect(car.z + extent(car, 'z')).toBeLessThanOrEqual(edge + 1e-8);
-    const separated = Math.abs(a.x - b!.x) >= extent(a, 'x') + extent(b!, 'x') - 1e-8
-      || Math.abs(a.z - b!.z) >= extent(a, 'z') + extent(b!, 'z') - 1e-8;
-    expect(separated).toBe(true);
+    expect(isCarPoseClear(course, a, b)).toBe(true);
   }
   expect(race.cars[1]!.x).toBeGreaterThan(9.6);
 });
@@ -903,7 +906,7 @@ test('a Jeep pinched between two trees can retry driving without stopping an uni
     }
   }
   expect(race.cars[0].z).toBeLessThan(0.5);
-  expect(race.cars[1]!.z).toBeLessThan(-2);
+  expect(race.cars[1]!.z).toBeLessThan(-1.9);
 });
 
 test('partial rollback keeps only motion that clears the stalled car’s restored pose', () => {

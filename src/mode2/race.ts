@@ -9,6 +9,8 @@ import {
 import { CAR_ARCHETYPES, type CarId } from './cars.js';
 import { resolveContacts, type CollisionField } from './collision.js';
 import { createCourseGeometry, type CarChoices } from './courseGeometry.js';
+import { DEFAULT_TUNING, type RaceTuning } from './handling.js';
+import { createGroundSampler, type SampleGround, type Surface } from './surfaces.js';
 
 export type PlayerIndex = 0 | 1;
 export const PLAYERS = [0, 1] as const;
@@ -25,6 +27,16 @@ export interface RaceCar {
   readonly x: number;
   readonly z: number;
   readonly heading: number;
+  readonly y: number;
+  readonly vy: number;
+  readonly grounded: boolean;
+  readonly surface: Surface;
+  /** Filtered surface response, carried across material boundaries. */
+  readonly surfaceGrip: number;
+  readonly surfaceDrag: number;
+  /** Recent contact intensity (0–1) and yaw speed imparted by contact (rad/s). */
+  readonly impact: number;
+  readonly angularVelocity: number;
   /** Steering from full left (-1) through centre (0) to full right (1). */
   readonly steeringLevel: number;
   /** Recent high-speed cornering load, from 0 (unloaded) to 1 (sustained hard turn). */
@@ -54,6 +66,7 @@ export interface RaceCourse extends CollisionField {
   readonly start: GridCoord;
   readonly checkpoints: readonly GridCoord[];
   readonly bounds: GridBounds;
+  readonly sampleGround: SampleGround;
   readonly resolveStart: ReturnType<ReturnType<typeof createCourseGeometry>['startResolver']>;
 }
 
@@ -67,9 +80,9 @@ const TIME_EPSILON = 1e-12;
 const STEP_SECONDS = 1 / 120;
 const STEERING_STEP = STEP_SECONDS / 0.1; // 100 ms from centre to lock.
 const HIGH_SPEED_STEERING_LOSS = 0.25;
-const CORNER_LOAD_BUILD = 4;
-const CORNER_LOAD_RELEASE = 12;
-const FORWARD_COAST_DRAG = 2;
+const SURFACE_RESPONSE_SECONDS = 0.12;
+const IMPACT_SECONDS = 0.2;
+const SPIN_DAMPING = 8;
 const DEFAULT_UNPOWERED_DRAG = 3.5;
 const IDLE: DriveInput = { accelerate: false, brake: false, left: false, right: false };
 
@@ -83,7 +96,7 @@ export function prepareRaceCourse(source: CityDefinition): RaceCourse {
   const { bounds, field, startResolver } = createCourseGeometry(city.blocks, city.cellSize, city.id);
   if (!bounds || !field) throw new Error('This city is not race-ready.');
   return { city, start, checkpoints: city.markers.routeCheckpoints, bounds, ...field,
-    resolveStart: startResolver(start) };
+    sampleGround: createGroundSampler(city.blocks, city.cellSize), resolveStart: startResolver(start) };
 }
 
 export function createRaceState(course: RaceCourse, choices?: readonly [CarId, CarId]):
@@ -94,7 +107,10 @@ export function createRaceState(course: RaceCourse, choices: CarChoices = ['fami
   if (!poses) throw new Error('Start / Finish does not support these car choices.');
   const [first, second] = poses;
   function spawn(pose: typeof first): RaceCar {
-    return { ...pose, steeringLevel: 0, corneringLoad: 0,
+    const { surface, y } = course.sampleGround(pose.x, pose.z);
+    const { grip, drag } = DEFAULT_TUNING.surfaces[surface];
+    return { ...pose, y, vy: 0, grounded: true, surface, surfaceGrip: grip, surfaceDrag: drag,
+      impact: 0, angularVelocity: 0, steeringLevel: 0, corneringLoad: 0,
       speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0 };
   }
   return {
@@ -122,56 +138,70 @@ function cellAt(x: number, z: number, cellSize: number): GridCoord {
   return { x: Math.floor(x / cellSize + 0.5), z: Math.floor(z / cellSize + 0.5) };
 }
 
-function proposeDrive(car: RaceCar, input: DriveInput) {
+function proposeDrive(car: RaceCar, input: DriveInput, tuning: RaceTuning) {
   const target = Number(input.right) - Number(input.left);
   const delta = target - car.steeringLevel;
   // Snap away floating-point residue at lock and when crossing centre.
   const eased = Math.abs(delta) <= STEERING_STEP + 1e-12 ? target
     : car.steeringLevel + clamp(delta, -STEERING_STEP, STEERING_STEP);
   const steeringLevel = Math.abs(eased) < 1e-12 ? 0 : eased;
-  return { ...car, ...drive(car, input, steeringLevel), steeringLevel };
+  return { ...car, ...drive(car, input, steeringLevel, tuning), steeringLevel };
 }
 
 // Integrate only the body so contact retries cannot overwrite this tick's steering level.
-function drive(car: RaceCar, input: DriveInput, steeringLevel: number) {
+function drive(car: RaceCar, input: DriveInput, steeringLevel: number, tuning: RaceTuning, allowSpin = true) {
   const dt = STEP_SECONDS;
   const tune = CAR_ARCHETYPES[car.archetype];
+  const handling = tuning.cars[car.archetype];
+  const targetSurface = tuning.surfaces[car.surface];
+  const surfaceBlend = 1 - Math.exp(-dt / SURFACE_RESPONSE_SECONDS);
+  const surfaceGrip = car.surfaceGrip + (targetSurface.grip - car.surfaceGrip) * surfaceBlend;
+  const surfaceDrag = car.surfaceDrag + (targetSurface.drag - car.surfaceDrag) * surfaceBlend;
   const throttle = Number(input.accelerate) - Number(input.brake);
   const drift = Boolean(input.handbrake);
   const pullingAway = throttle !== 0 && car.speed * throttle >= 0 && Math.abs(car.speed) < 0.35;
   const signedTurnSpeed = pullingAway ? throttle * 0.35 : car.speed;
   // Preserve the low-speed and reverse turn response; taper from half to full forward speed.
   const highSpeed = clamp(2 * car.speed / tune.topSpeed - 1, 0, 1);
+  const lift = !input.accelerate && !input.brake && !drift;
+  const fastForward = clamp((car.speed - 1.3) / (2.0 - 1.3), 0, 1);
   const turn = steeringLevel * tune.steering * clamp(signedTurnSpeed * 0.95, -1, 1)
-    * (1 - HIGH_SPEED_STEERING_LOSS * highSpeed) * (drift ? 1.15 : 1);
-  const heading = car.heading + turn * dt;
+    * (1 - HIGH_SPEED_STEERING_LOSS * highSpeed) * (drift ? 1.15 : 1)
+    * (1 + (lift ? handling.liftRotation * fastForward : 0));
+  const spinRetention = Math.exp(-SPIN_DAMPING * dt);
+  const angularVelocity = car.angularVelocity * spinRetention;
+  const spin = allowSpin ? car.angularVelocity * (1 - spinRetention) / SPIN_DAMPING : 0;
+  const heading = car.heading + turn * dt + spin;
+  const impact = Math.max(0, car.impact - dt / IMPACT_SECONDS);
   const sin = Math.sin(heading);
   const cos = Math.cos(heading);
   let longitudinal = car.velocityX * sin - car.velocityZ * cos;
   if (throttle === 0) {
-    const coastingForward = longitudinal > 0 && !input.accelerate && !input.brake && !drift;
-    longitudinal *= Math.exp(-(coastingForward ? FORWARD_COAST_DRAG : DEFAULT_UNPOWERED_DRAG) * dt);
+    // Restore the unpowered damping near rest so a long coast does not leave a crawl.
+    const coast = lift ? clamp(longitudinal / 0.3, 0, 1) : 0;
+    const drag = DEFAULT_UNPOWERED_DRAG + (handling.coast - DEFAULT_UNPOWERED_DRAG) * coast;
+    longitudinal *= Math.exp(-drag * dt);
   } else {
-    const acceleration = longitudinal * throttle < 0 ? 7 : tune.acceleration;
+    const acceleration = longitudinal * throttle < 0 ? handling.braking : tune.acceleration;
     longitudinal = clamp(longitudinal + throttle * acceleration * dt, -1.2, tune.topSpeed);
   }
-  if (drift) longitudinal *= Math.exp(-0.75 * dt);
+  longitudinal *= Math.exp(-(surfaceDrag + (drift ? 0.75 : 0)) * dt);
   // Load builds only from fast forward travel and hard steering. Use the actual turn
   // proposal, so a contact retry at the old heading unloads from the same prior state.
-  const fastForward = clamp((car.speed - 1.3) / (2.0 - 1.3), 0, 1);
   const hardSteering = clamp((Math.abs(steeringLevel) - 0.45) / (0.9 - 0.45), 0, 1);
   const demand = fastForward * hardSteering;
-  const rate = demand > car.corneringLoad ? CORNER_LOAD_BUILD : CORNER_LOAD_RELEASE;
-  const corneringLoad = demand + (car.corneringLoad - demand) * Math.exp(-rate * dt);
+  const timeConstant = demand > car.corneringLoad ? handling.slideOnset : handling.recovery;
+  const corneringLoad = demand + (car.corneringLoad - demand) * Math.exp(-dt / timeConstant);
   // Recover through neutral on a reversal. Low speed (including reverse) limits the
   // effect of any residual load; the handbrake retains its separate damping response.
   const grip = drift ? tune.driftGrip
     : tune.grip + (tune.corneringGrip - tune.grip) * Math.min(corneringLoad, fastForward);
-  const lateral = (car.velocityX * cos + car.velocityZ * sin) * Math.exp(-grip * dt);
+  const lateral = (car.velocityX * cos + car.velocityZ * sin) * Math.exp(-grip * surfaceGrip * dt);
   const limit = Math.max(1, Math.hypot(longitudinal, lateral) / tune.topSpeed);
   const velocityX = (longitudinal * sin + lateral * cos) / limit;
   const velocityZ = (-longitudinal * cos + lateral * sin) / limit;
   return { archetype: car.archetype, heading, velocityX, velocityZ, corneringLoad,
+    surfaceGrip, surfaceDrag, impact, angularVelocity,
     x: car.x + velocityX * dt, z: car.z + velocityZ * dt };
 }
 
@@ -180,6 +210,7 @@ export function stepRace(
   state: RaceState,
   inputs: readonly DriveInput[],
   elapsedSeconds: number,
+  tuning: RaceTuning = DEFAULT_TUNING,
 ): RaceState {
   if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0
     || state.winner !== null || state.finishSeconds !== null) return state;
@@ -200,14 +231,19 @@ export function stepRace(
   while (remaining + TIME_EPSILON >= STEP_SECONDS) {
     remaining = Math.max(0, remaining - STEP_SECONDS);
     const next: [ReturnType<typeof proposeDrive>, ReturnType<typeof proposeDrive>?] = cars[1]
-      ? [proposeDrive(cars[0], inputs[0] ?? IDLE), proposeDrive(cars[1], inputs[1] ?? IDLE)]
-      : [proposeDrive(cars[0], inputs[0] ?? IDLE)];
-    resolveContacts(course, next, cars, (player) => drive(cars[player]!, inputs[player] ?? IDLE, 0));
+      ? [proposeDrive(cars[0], inputs[0] ?? IDLE, tuning), proposeDrive(cars[1], inputs[1] ?? IDLE, tuning)]
+      : [proposeDrive(cars[0], inputs[0] ?? IDLE, tuning)];
+    resolveContacts(course, next, cars, (player) => drive(cars[player]!, inputs[player] ?? IDLE, 0, tuning, false));
     let winner: PlayerIndex | null = null;
     for (const player of PLAYERS) {
       const car = next[player];
       const old = cars[player];
       if (!car || !old) continue;
+      const { surface, y } = course.sampleGround(car.x, car.z);
+      car.surface = surface;
+      car.y = y;
+      car.vy = 0;
+      car.grounded = true;
       car.speed = car.velocityX * Math.sin(car.heading) - car.velocityZ * Math.cos(car.heading);
       const cell = cellAt(car.x, car.z, course.city.cellSize);
       if (sameGridCoord(cell, cellAt(old.x, old.z, course.city.cellSize))) continue;

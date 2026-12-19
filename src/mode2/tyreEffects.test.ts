@@ -1,0 +1,107 @@
+import * as THREE from 'three';
+import { expect, test } from 'vitest';
+import { STARTER_CITY } from '../city/index.js';
+import { attachCarRig } from './carRig.js';
+import { createRaceState, prepareRaceCourse } from './race.js';
+import type { Surface } from './surfaces.js';
+import { createTyreEffects } from './tyreEffects.js';
+
+const initial = {
+  ...createRaceState(prepareRaceCourse(STARTER_CITY)).cars[0],
+  x: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0, grounded: true,
+};
+
+function setup(surface: Surface) {
+  const scene = new THREE.Scene();
+  const model = new THREE.Group();
+  for (const z of [-0.15, 0.15]) {
+    for (const x of [-0.10, 0.10]) {
+      const wheel = new THREE.Mesh(new THREE.SphereGeometry(0.03));
+      wheel.name = 'tire';
+      wheel.position.set(x, 0.03, z);
+      model.add(wheel);
+    }
+  }
+  attachCarRig(model);
+  const effects = createTyreEffects(scene, [model], () => ({ surface, y: 0.2 }));
+  const puffs = scene.getObjectByName('tyre-puff-clouds') as THREE.InstancedMesh;
+  const skids = scene.getObjectByName('tyre-skid-strips') as THREE.InstancedMesh;
+  return { effects, puffs, skids };
+}
+
+test('asphalt slip emits short-lived smoke and leaves dark skid strips on the ground', () => {
+  const { effects, puffs, skids } = setup('road');
+  const slip = { ...initial, x: 1, velocityX: 0.8 };
+  effects.step([initial], [slip], 1 / 60, 1 / 60);
+  expect(puffs.count).toBe(6);
+  expect(skids.count).toBe(0);
+  const matrix = new THREE.Matrix4();
+  puffs.getMatrixAt(0, matrix);
+  expect(new THREE.Vector3().setFromMatrixPosition(matrix).z).toBeCloseTo(0.15);
+  const opacity = puffs.geometry.getAttribute('puffOpacity');
+  const freshOpacity = opacity.getX(0);
+  const next = { ...slip, x: 1.02 };
+  effects.step([slip], [next], 1 / 60, 1 / 60);
+  expect(puffs.count).toBe(6);
+  expect(skids.count).toBe(2);
+  skids.getMatrixAt(0, matrix);
+  expect(new THREE.Vector3().setFromMatrixPosition(matrix).y).toBeCloseTo(0.202);
+
+  effects.step([next], [next], 0.22, 0);
+  expect(opacity.getX(0)).toBeLessThan(freshOpacity / 4);
+  effects.step([next], [next], 0.1, 0);
+  expect(puffs.count).toBe(0);
+  expect(skids.count).toBe(2);
+  effects.step([next], [next], 5, 0);
+  expect(skids.count).toBe(0);
+});
+
+test.each(['grass', 'dirt', 'sand'] as const)('slip on %s raises tinted dust without skid strips', (surface) => {
+  const { effects, puffs, skids } = setup(surface);
+  const slip = { ...initial, x: 0.02, velocityX: 0.18, velocityZ: -0.5 };
+  effects.step([initial], [slip], 1 / 60, 1 / 60);
+  expect(puffs.count).toBe(6);
+  const dust = new THREE.Color();
+  puffs.getColorAt(0, dust);
+  expect(dust.r).toBeGreaterThan(dust.b);
+  const next = { ...slip, x: 0.04 };
+  effects.step([slip], [next], 1 / 60, 1 / 60);
+  expect(skids.count).toBe(0);
+  effects.step([next], [next], 0.35, 0);
+  expect(puffs.count).toBe(0);
+});
+
+test('airborne wheels emit no cues and reset clears pools, cooldowns and skid continuity', () => {
+  const { effects, puffs, skids } = setup('road');
+  const airborne = { ...initial, grounded: false, velocityX: 0.8 };
+  effects.step([initial], [airborne], 1 / 60, 1 / 60);
+  expect(puffs.count).toBe(0);
+  expect(skids.count).toBe(0);
+
+  const landed = { ...airborne, grounded: true };
+  effects.step([airborne], [landed], 1 / 60, 1 / 60);
+  const next = { ...landed, x: 0.04 };
+  effects.step([landed], [next], 1 / 60, 1 / 60);
+  expect(puffs.count).toBe(6);
+  expect(skids.count).toBe(2);
+
+  effects.reset();
+  expect(puffs.count).toBe(0);
+  expect(skids.count).toBe(0);
+  effects.step([next], [{ ...next, x: 0.08 }], 1 / 60, 1 / 60);
+  expect(puffs.count).toBe(6);
+  expect(skids.count).toBe(0);
+});
+
+test.each([60, 240])('rear slip uses the simulated tick duration at %i Hz', (refreshRate) => {
+  const { effects, puffs } = setup('road');
+  const simulatedElapsed = 1 / 120;
+  const heading = 1.2 * simulatedElapsed;
+  const turning = { ...initial, heading, velocityX: Math.sin(heading), velocityZ: -Math.cos(heading) };
+  effects.step([initial], [turning], 1 / refreshRate, simulatedElapsed);
+  expect(puffs.count).toBe(0);
+
+  const sliding = { ...turning, velocityX: turning.velocityX - 0.15 };
+  effects.step([initial], [sliding], 1 / refreshRate, simulatedElapsed);
+  expect(puffs.count).toBe(6);
+});

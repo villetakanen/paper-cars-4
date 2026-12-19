@@ -121,3 +121,21 @@ export function getFollowCameraPose(
     fov: CAMERA_CLOSE_FOV + (CAMERA_FAST_FOV - CAMERA_CLOSE_FOV) * state.speedFraming,
   };
 }
+
+/** Compose the followed car's own impact after calculating ordinary chase framing. */
+export function getRaceCameraPose(
+  state: FollowCameraState,
+  car: Pick<RaceCar, 'x' | 'y' | 'z' | 'impact'>,
+): FollowCameraPose {
+  const { position, target, fov } = getFollowCameraPose(state, car, car.y);
+  const kick = car.impact ** 2;
+  return {
+    position: {
+      x: position.x - Math.sin(state.yaw) * 0.055 * kick,
+      y: position.y + 0.035 * kick,
+      z: position.z + Math.cos(state.yaw) * 0.055 * kick,
+    },
+    target: { ...target, y: target.y - 0.019 * kick },
+    fov,
+  };
+}

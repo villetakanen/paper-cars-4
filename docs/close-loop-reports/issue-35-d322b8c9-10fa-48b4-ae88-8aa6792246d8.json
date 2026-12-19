@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "run_id": "d322b8c9-10fa-48b4-ae88-8aa6792246d8",
+  "recorded_at": "2026-12-19T18:57:37Z",
+  "loop": "Paper Cars #35 driving surfaces, impact response, tyre effects and live tuning",
+  "worked": [
+    "A separate worktree based on #34 kept the existing main checkout intact.",
+    "Matched headless runs made the effect of lifting off the throttle measurable for each car.",
+    "Replaying the same split-screen turn exposed smoke obscuring a car and let me verify the smaller, fading puffs. I also checked live slider edits against clipboard JSON for each car.",
+    "Independent review caught broadside impact, shoulder height and high-refresh-rate slip cases that now have regression coverage."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "The issue assumed playable flat sand. The catalog only supplied a raised sand obstacle.",
+      "effect": "Sand handling and dust were exercised using test fixtures. A playable flat tile was deferred.",
+      "interpretation": null
+    },
+    {
+      "area": "harness",
+      "observation": "The offline install lacked a package archive and the default Playwright cache lacked the requested Chromium revision.",
+      "effect": "I reused the matching installation and browser cache from the #34 work.",
+      "interpretation": null
+    },
+    {
+      "area": "project",
+      "observation": "The wraparound course started facing west and the slide test accelerated across grass.",
+      "effect": "I needed an unambiguous south-facing start and a paved lane with room to recover before those checks passed with the existing assertions.",
+      "interpretation": "I suspect the sparse slide course relied on the earlier uniform handling across materials."
+    },
+    {
+      "area": "harness",
+      "observation": "Vitest timed out initializing the marker placement iframe during the browser suite.",
+      "effect": "I reran the remaining browser files and updated race tests separately. Browser coverage was established across runs.",
+      "interpretation": null
+    },
+    {
+      "area": "context",
+      "observation": "I drove all three cars with scripted inputs and received no human driving feedback during this loop.",
+      "effect": "Final handling preferences remain unconfirmed.",
+      "interpretation": null
+    }
+  ]
+}

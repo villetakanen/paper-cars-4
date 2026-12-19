@@ -10,6 +10,7 @@ import {
   CAMERA_MAX_PULLBACK,
   createFollowCameraState,
   getFollowCameraPose,
+  getRaceCameraPose,
   shortestAngleDelta,
   stepFollowCamera,
 } from './camera.js';
@@ -23,6 +24,21 @@ function motion(heading: number, speed: number, lateral = 0) {
 }
 
 describe('Mode 2 follow camera math', () => {
+  test('applies a decaying impact kick exclusively to the followed car’s pane', () => {
+    const follow = createFollowCameraState({ heading: 0 });
+    const car = { x: 0, z: 0, y: 0.2, impact: 0 };
+    const other = { ...car, x: 1 };
+    const ordinary = getRaceCameraPose(follow, car);
+    const otherOrdinary = getRaceCameraPose(follow, other);
+    const hard = getRaceCameraPose(follow, { ...car, impact: 1 });
+    const easing = getRaceCameraPose(follow, { ...car, impact: 0.5 });
+    expect(hard.position.z).toBeGreaterThan(easing.position.z);
+    expect(easing.position.z).toBeGreaterThan(ordinary.position.z);
+    expect(hard.target.y).toBeLessThan(ordinary.target.y);
+    expect(getRaceCameraPose(follow, other)).toEqual(otherOrdinary);
+    expect(getRaceCameraPose(follow, car)).toEqual(ordinary);
+  });
+
   test('initializes low and close behind each car, aligned with its heading', () => {
     const cases = [
       {

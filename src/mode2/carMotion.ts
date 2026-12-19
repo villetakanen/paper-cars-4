@@ -1,12 +1,12 @@
-import type { Group } from 'three';
+import { MathUtils, type Group } from 'three';
 import { getCarRig } from './carRig.js';
 import type { RaceCar } from './race.js';
 
 // Conservative model-specific visual locks; these do not affect handling.
 const LOCK = { sports: 9, family: 20, jeep: 11 } as const;
 
-/** Animate from accepted world movement, not requested throttle or lateral slip. */
-export function updateCarMotion(model: Group, previous: RaceCar, next: RaceCar): void {
+/** Animate from accepted motion and contact, independently of collision geometry. */
+export function updateCarMotion(model: Group, previous: RaceCar, next: RaceCar, elapsedSeconds = 1 / 60): void {
   const rig = getCarRig(model);
   if (!rig) return;
   const delta = Math.atan2(Math.sin(next.heading - previous.heading), Math.cos(next.heading - previous.heading));
@@ -17,11 +17,27 @@ export function updateCarMotion(model: Group, previous: RaceCar, next: RaceCar):
     wheel.spin.rotation.x -= distance / wheel.radius;
     if (wheel.steering) wheel.steering.rotation.y = steering;
   }
+  if (elapsedSeconds <= 0) return;
+  const accelerationX = (next.velocityX - previous.velocityX) / elapsedSeconds;
+  const accelerationZ = (next.velocityZ - previous.velocityZ) / elapsedSeconds;
+  const longitudinalLoad = accelerationX * Math.sin(heading) - accelerationZ * Math.cos(heading);
+  const lateralLoad = accelerationX * Math.cos(heading) + accelerationZ * Math.sin(heading);
+  const alpha = 1 - Math.exp(-18 * elapsedSeconds);
+  const grounded = Number(next.grounded);
+  rig.pitch.rotation.x = MathUtils.lerp(rig.pitch.rotation.x,
+    grounded * MathUtils.clamp(longitudinalLoad * 0.024, -0.10, 0.10), alpha);
+  rig.roll.rotation.z = MathUtils.lerp(rig.roll.rotation.z,
+    grounded * MathUtils.clamp(lateralLoad * 0.031, -0.15, 0.15), alpha);
+  const squash = next.impact ** 2;
+  rig.roll.scale.set(1 + 0.045 * squash, 1 - 0.18 * squash, 1 - 0.04 * squash);
 }
 
 export function resetCarMotion(model: Group): void {
   const rig = getCarRig(model);
   if (!rig) return;
+  rig.pitch.rotation.x = 0;
+  rig.roll.rotation.z = 0;
+  rig.roll.scale.setScalar(1);
   for (const wheel of rig.wheels) {
     wheel.spin.rotation.x = 0;
     if (wheel.steering) wheel.steering.rotation.y = 0;

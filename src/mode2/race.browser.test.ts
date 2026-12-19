@@ -850,8 +850,7 @@ test('follows Player 1 across heading wraparound independently of Player 2 and u
     name: 'South Wrap Course',
     cellSize: 1,
     blocks: [
-      { x: 0, z: 0, pieceId: 'pavement-road-corner', rotation: 90 },
-      { x: -1, z: 0, pieceId: 'pavement-road', rotation: 90 },
+      { x: 0, z: 0, pieceId: 'pavement-road-end', rotation: 180 },
       { x: -1, z: 2, pieceId: 'pavement-road', rotation: 90 },
       { x: 1, z: 2, pieceId: 'pavement-road', rotation: 90 },
       ...southRoad,
@@ -859,7 +858,7 @@ test('follows Player 1 across heading wraparound independently of Player 2 and u
     markers: {
       startFinish: { x: 0, z: 0 },
       routeCheckpoints: [checkpoint],
-      repairSlots: [{ x: -1, z: 0 }],
+      repairSlots: [{ x: -1, z: 2 }],
     },
   };
 
@@ -966,15 +965,22 @@ test('follows Player 1 across heading wraparound independently of Player 2 and u
 
 test('shows a sustained handbrake slide in the rendered Time Trial view, then realigns', { timeout: 15_000 }, async () => {
   const start = { x: 0, z: 0 };
-  const checkpoint = { x: 5, z: -5 };
-  const repair = { x: -8, z: -8 };
+  const checkpoint = { x: 0, z: -6 };
+  const repair = { x: 0, z: 1 };
   const slideCourse: CityDefinition = {
     id: 'handbrake-camera-course',
     name: 'Handbrake Camera Course',
     cellSize: 1,
-    // Sparse tiles bound a clear board with room to accelerate, slide, and straighten out.
-    blocks: [repair, { x: 8, z: 8 }, start, checkpoint]
-      .map((cell) => ({ ...cell, pieceId: 'pavement-road', rotation: 0 })),
+    // Face the open edges together to form a wide asphalt lane for the right-hand slide.
+    blocks: [
+      ...Array.from({ length: 8 }, (_, index) => index - 6).flatMap((z) => [
+        { x: 0, z, pieceId: 'pavement-road-open-side', rotation: 90 } as const,
+        { x: 1, z, pieceId: 'pavement-road-open-side', rotation: 270 } as const,
+      ]),
+      // Leave space beyond the lane to realign without hitting the board edge.
+      { x: -8, z: -8, pieceId: 'terrain-grass', rotation: 0 },
+      { x: 8, z: 8, pieceId: 'terrain-grass', rotation: 0 },
+    ],
     markers: { startFinish: start, routeCheckpoints: [checkpoint], repairSlots: [repair] },
   };
   const root = document.createElement('div');
