@@ -6,8 +6,10 @@ import {
   createCarContactShadow,
   createCarGlowRig,
   createGraphicStyle,
+  defaultGraphicPreset,
   type GraphicStyle,
 } from '../render/graphicStyle.js';
+import { chaseAtmosphere, createPostProcessing } from '../render/postProcessing.js';
 import { CAR_PAINTS } from './carPaint.js';
 import { resetCarMotion, updateCarMotion } from './carMotion.js';
 import {
@@ -129,6 +131,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   let scene: THREE.Scene | undefined;
   const cars: THREE.Group[] = [];
   const cameras: THREE.PerspectiveCamera[] = [];
+  const paneEffects: ReturnType<typeof createPostProcessing>[] = [];
   const pressed = new Set<string>();
   let renderer: THREE.WebGLRenderer | undefined;
   let graphicStyle: GraphicStyle | undefined;
@@ -173,6 +176,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   let lastSize = '';
   const bufferSize = new THREE.Vector2();
   const paneBounds = new THREE.Vector4();
+  const viewPoint = new THREE.Vector3();
   function render(resizeOnly = false): void {
     const drawRenderer = renderer;
     const drawScenery = scenery;
@@ -220,6 +224,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       camera.position.set(pose.position.x, pose.position.y, pose.position.z);
       camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
       camera.updateMatrixWorld();
+      const carDepth = -viewPoint.set(car.x, ROAD_SURFACE_Y, car.z).applyMatrix4(camera.matrixWorldInverse).z;
+      const atmosphere = chaseAtmosphere(carDepth, defaultGraphicPreset.skyHorizon, course.city.cellSize);
       // Three.js rounds after scaling the setters by DPR, but floors on render-target
       // restore. Encode inside the shared [pixel, pixel + 0.5) range to avoid undershoot.
       paneBounds.set(left, bottom, w, h).addScalar(0.25).divideScalar(dpr);
@@ -228,7 +234,9 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       // Outline widths are in logical pixels (like Stage and Lookdev), not framebuffer pixels.
       graphicStyle?.setViewportSize(w / dpr, h / dpr);
       drawWithRaceBuildingCutaways(buildings, camera, cars[player]!, () => {
-        drawWithNextCheckpointAccent(drawScenery, car.checkpointsCleared, () => drawRenderer.render(drawScene, camera));
+        drawWithNextCheckpointAccent(drawScenery, car.checkpointsCleared, () => {
+          paneEffects[player]!.render(drawScene, camera, atmosphere);
+        });
       });
       const hud = huds[player]!;
       hud.updateProgress(car.checkpointsCleared);
@@ -315,6 +323,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     buildings = [];
     cars.length = 0;
     cameras.length = 0;
+    for (const effects of paneEffects) effects.dispose();
+    paneEffects.length = 0;
     lastSize = '';
     renderer?.dispose();
     renderer?.forceContextLoss();
@@ -441,6 +451,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       renderer = new THREE.WebGLRenderer({ canvas, antialias: shouldEnableWebGlAntialias() });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       graphicStyle.configureRenderer(renderer);
+      for (const _ of players) paneEffects.push(createPostProcessing(renderer));
       scenery = populateRaceScenery(launchScene, course, graphicStyle);
       const isAbandoned = () => disposed || scene !== launchScene;
       const loadedBuildings = await loadRaceBlocks(launchScene, course,

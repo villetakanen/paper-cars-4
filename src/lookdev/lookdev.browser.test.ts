@@ -9,7 +9,27 @@ beforeAll(async () => {
   const session = cdp();
   await session.send('Page.enable');
   const { identifier } = await session.send('Page.addScriptToEvaluateOnNewDocument', {
-    source: 'globalThis.__vitest_browser_runner__ ??= { wrapDynamicImport: (load, specifier) => load(specifier) };',
+    source: `
+      globalThis.__vitest_browser_runner__ ??= { wrapDynamicImport: (load, specifier) => load(specifier) };
+      const identities = {
+        hardware: 'ANGLE (Apple, Apple M2, Metal)',
+        software: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)',
+      };
+      const identity = identities[window.name];
+      if (identity) {
+        const gl = WebGL2RenderingContext.prototype;
+        const { getExtension, getParameter } = gl;
+        const renderer = 0x9246;
+        gl.getExtension = function (name) {
+          if (name === 'WEBGL_debug_renderer_info') return { UNMASKED_RENDERER_WEBGL: renderer };
+          return getExtension.call(this, name);
+        };
+        gl.getParameter = function (parameter) {
+          if (parameter === renderer) return identity;
+          return getParameter.call(this, parameter);
+        };
+      }
+    `,
   });
   importShimId = identifier;
 });
@@ -20,10 +40,11 @@ afterAll(async () => {
   await session.send('Page.disable');
 });
 
-function openLookDev() {
+function openLookDev(identity?: 'hardware' | 'software') {
   const iframe = document.createElement('iframe');
   iframe.title = 'Look-Dev smoke test';
   iframe.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
+  if (identity) iframe.name = identity;
   iframe.src = '/lookdev.html';
   document.body.append(iframe);
   return iframe;
@@ -137,13 +158,12 @@ it('loads the dev page, paints each specimen on scroll and tunes a resettable dr
   }
 }, 35_000);
 
-it('tunes slate shadows in both dusk specimens and redraws the chase horizon', async () => {
-  const iframe = openLookDev();
+it('tunes slate shadows and the chase horizon while bypassing post-processing on software WebGL', async () => {
+  const iframe = openLookDev('software');
   try {
     await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
     const doc = iframe.contentDocument!;
     const tint = doc.querySelector<HTMLInputElement>('#preset-shadowTint')!;
-    const bloom = doc.querySelector<HTMLInputElement>('#preset-bloomStrength')!;
     const ridges = doc.querySelector<HTMLInputElement>('#preset-horizonRidgeStrength')!;
     const reset = doc.querySelector<HTMLButtonElement>('#reset-preset')!;
     expect(tint.value).toBe('#505a76');
@@ -160,14 +180,60 @@ it('tunes slate shadows in both dusk specimens and redraws the chase horizon', a
       reset.click();
       await expect.poll(() => canvas.toDataURL(), { timeout: 5_000 }).toBe(before);
     }
-    const post = chase.toDataURL();
-    setInput(bloom, '0');
-    await expect.poll(() => chase.toDataURL(), { timeout: 5_000 }).not.toBe(post);
     const layeredSky = chase.toDataURL();
+    const presetJson = doc.querySelector<HTMLTextAreaElement>('#preset-json')!;
+    const win = iframe.contentWindow!;
+    for (const [key, boundary] of [['bloomStrength', 'min'], ['fadeStart', 'min'], ['fadeStrength', 'max']] as const) {
+      const input = doc.querySelector<HTMLInputElement>(`#preset-${key}`)!;
+      const before = input.value;
+      setInput(input, input[boundary]);
+      expect(input.value).not.toBe(before);
+      expect(JSON.parse(presetJson.value)[key]).toBe(Number(input.value));
+      await new Promise<void>(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
+      expect(chase.toDataURL(), key).toBe(layeredSky);
+    }
     setInput(ridges, '0');
     await expect.poll(() => chase.toDataURL(), { timeout: 5_000 }).not.toBe(layeredSky);
     setInput(ridges, '1');
     await expect.poll(() => chase.toDataURL(), { timeout: 5_000 }).toBe(layeredSky);
+    expect(pageStatus(iframe)?.hasAttribute('data-error')).toBe(false);
+  } finally {
+    iframe.remove();
+  }
+}, 35_000);
+
+it('redraws the chase specimen when each post-processing slider changes', async () => {
+  const iframe = openLookDev('hardware');
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    const gl = doc.createElement('canvas').getContext('webgl2')!;
+    const rendererInfo = gl.getExtension('WEBGL_debug_renderer_info')!;
+    expect(gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL)).toBe('ANGLE (Apple, Apple M2, Metal)');
+    expect(gl.getExtension('EXT_color_buffer_float')).not.toBeNull();
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    const chase = doc.querySelector<HTMLCanvasElement>('[data-specimen="low-chase"] canvas')!;
+    chase.scrollIntoView({ block: 'center' });
+    await expect.poll(() => sampleColors(chase), { timeout: 5_000 }).toBeGreaterThan(5);
+    const baseline = chase.toDataURL();
+    const reset = doc.querySelector<HTMLButtonElement>('#reset-preset')!;
+    const presetJson = doc.querySelector<HTMLTextAreaElement>('#preset-json')!;
+    const original = presetJson.value;
+    for (const [key, boundary] of [
+      ['bloomThreshold', 'max'],
+      ['bloomStrength', 'min'],
+      ['bloomRadius', 'max'],
+      ['fadeStart', 'max'],
+      ['fadeStrength', 'min'],
+    ] as const) {
+      const input = doc.querySelector<HTMLInputElement>(`#preset-${key}`)!;
+      setInput(input, input[boundary]);
+      expect(JSON.parse(presetJson.value)[key]).toBe(Number(input.value));
+      await expect.poll(() => chase.toDataURL(), { timeout: 4_000, message: key }).not.toBe(baseline);
+      reset.click();
+      expect(presetJson.value).toBe(original);
+      await expect.poll(() => chase.toDataURL(), { timeout: 4_000, message: key }).toBe(baseline);
+    }
     expect(pageStatus(iframe)?.hasAttribute('data-error')).toBe(false);
   } finally {
     iframe.remove();

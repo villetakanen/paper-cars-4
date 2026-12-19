@@ -1,10 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T16:36:06Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-19T14:41:57Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-18T16:36:06Z"
+    at: "2026-12-19T14:42:04Z"
 ---
 
 # Mode 2 racing
@@ -69,13 +69,15 @@ Players choose how to reach each checkpoint, including crossing unobstructed gap
 - Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
 - The Time Trial HUD shows checkpoint progress and elapsed time during the run, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
 - Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation).
-- The race presentation targets 60 FPS on a standard laptop with integrated graphics in Time Trial and split-screen.
+- Time Trial and both split-screen layouts use the [shared post-processing](../city-builder/stage/spec.md#post-processing). The chase presets apply a stronger atmospheric fade to distant scenery than Builder uses.
+- The race presentation targets 60 FPS on a standard laptop with integrated graphics in Time Trial and split-screen. With bloom and atmospheric perspective active in both panes, 2 Player split-screen sustains 60 FPS on that hardware.
 
 ### Architecture
 
 - The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, placed pieces with coordinates and rotations, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
 - The receiver uses the existing [grid and marker prerequisites](../city-builder/race-markers/spec.md), without adding a connectivity requirement. An unready snapshot does not start a race.
 - Driving, countdown, race timing, and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
+- Each split-screen pane processes and composites its own camera view within its viewport and scissor bounds. Bloom and atmospheric perspective use that pane's scene data and do not bleed across the divider or change the following pane's viewport or scissor.
 - `/chrome.html` is a standalone dev-docs entry registered in [Vite's multi-page build](../../vite.config.ts). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
 
 ## Scenarios
@@ -417,11 +419,25 @@ Feature: Mode 2 racing
     When the buildings no longer obstruct the car from that camera
     Then those buildings return to their ordinary appearance in that view
 
+  Scenario Outline: Keep post-processing within each split-screen pane
+    Given hardware-rendered split-screen uses the <layout> layout
+    And only Player 1 has a bright gantry light in view near the divider
+    When the game draws both chase views and redraws them after a viewport resize
+    Then the light's halo stays within Player 1's pane
+    And each pane fills its own bounds and applies the atmospheric fade using its own camera view
+
+    Examples:
+      | layout       |
+      | side-by-side |
+      | stacked      |
+
   Scenario Outline: Keep the street and race HUD readable during a run
     Given a race-ready city snapshot is loaded for <view>
     When the players gain control
     Then the race view fills the viewport, with the leave control overlaid rather than taking up space above the view
     And each pane renders the miniature city scenery defined in Stage
+    And in hardware WebGL, distant scenery and ink take on the shared twilight palette defined in Stage with a stronger fade than in Builder and with crisp edges
+    And the followed car and nearby route retain their colours, contrast, and crisp edges, and the HUD retains its colours and sharpness
     And each pane's HUD keeps the street ahead readable and, in split-screen, identifies the player for that pane
     And each pane shows its player's exact cleared checkpoint count and the route total throughout the active run, including on long routes and on the return to Start / Finish
     And each pane shows its player's target guidance and driving and drift bindings

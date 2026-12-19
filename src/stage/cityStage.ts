@@ -45,8 +45,10 @@ import { disposeObject3DResources } from '../render/dispose.js';
 import {
   computeGridSceneBounds,
   createGraphicStyle,
+  defaultGraphicPreset,
   getPieceGraphicRole,
 } from '../render/graphicStyle.js';
+import { builderAtmosphere, createPostProcessing } from '../render/postProcessing.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import type { NatureAutumnTreeAssetId } from './kenneyKits.js';
 import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
@@ -506,6 +508,7 @@ export function mountCityStage(
   let resourcesReleased = false;
 
   let renderer: THREE.WebGLRenderer | null = null;
+  let postProcessing: ReturnType<typeof createPostProcessing> | null = null;
   let appliedRendererSizeKey = '';
   const scene = new THREE.Scene();
   const graphicStyle = createGraphicStyle();
@@ -821,6 +824,7 @@ export function mountCityStage(
     currentFrame.near,
     currentFrame.far,
   );
+  const viewPoint = new THREE.Vector3();
 
   function releaseResources(): void {
     if (resourcesReleased) {
@@ -848,6 +852,8 @@ export function mountCityStage(
     scene.clear();
     staticGridContentGroup = null;
 
+    postProcessing?.dispose();
+    postProcessing = null;
     if (renderer) {
       renderer.dispose();
       renderer = null;
@@ -922,7 +928,7 @@ export function mountCityStage(
   }
 
   function renderFrame(finishGl: boolean = false): void {
-    if (disposed || !renderer) {
+    if (disposed || !renderer || !postProcessing) {
       return;
     }
     const replacedBlock = placementPreviewGroup.visible && hoveredEdit?.kind === 'place'
@@ -941,7 +947,11 @@ export function mountCityStage(
     // Keep its complete geometry in the picking scene so roof hits still target its own cell.
     if (suppressedBuilding) suppressedBuilding.visible = false;
     try {
-      renderer.render(scene, camera);
+      camera.updateMatrixWorld();
+      const { x, y, z } = currentFrame.target;
+      const targetDepth = -viewPoint.set(x, y, z).applyMatrix4(camera.matrixWorldInverse).z;
+      const atmosphere = builderAtmosphere(targetDepth, defaultGraphicPreset.skyHorizon, activeCity.cellSize);
+      postProcessing.render(scene, camera, atmosphere);
       lastSuppressedBuilding = suppressedBuilding;
     } finally {
       if (suppressedBuilding) suppressedBuilding.visible = true;
@@ -1608,6 +1618,7 @@ export function mountCityStage(
     }
 
     graphicStyle.configureRenderer(renderer);
+    postProcessing = createPostProcessing(renderer);
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
 

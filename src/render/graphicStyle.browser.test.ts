@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createGraphicStyle, defaultGraphicPreset } from './graphicStyle.js';
+import { createPostProcessing, northernDuskPostProcessingPreset } from './postProcessing.js';
 
 const size = 256;
 
 function withGraphicScene(test: (fixture: {
+  renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   style: ReturnType<typeof createGraphicStyle>;
   camera: THREE.PerspectiveCamera;
@@ -21,7 +23,7 @@ function withGraphicScene(test: (fixture: {
     renderer.setSize(size, size, false);
     style.configureRenderer(renderer);
     style.setupScene(scene, 5);
-    test({ scene, style, camera, draw: () => {
+    test({ renderer, scene, style, camera, draw: () => {
       renderer.render(scene, camera);
       ctx.drawImage(renderer.domElement, 0, 0);
       const { data } = ctx.getImageData(0, 0, size, size);
@@ -43,6 +45,68 @@ function contrast(a: Uint8ClampedArray, b: Uint8ClampedArray) {
 }
 
 describe('Northern Dusk shader', () => {
+  it('reserves HDR scene radiance for tagged lights and the sun disc', () => {
+    withGraphicScene(({ renderer, scene, style, camera, draw }) => {
+      camera.position.set(0, 1, 4);
+      camera.lookAt(0, 1, 0);
+      style.setPreset({ ...defaultGraphicPreset, horizonRidgeStrength: 0 });
+      const sun = scene.getObjectByName('graphic-sun') as THREE.DirectionalLight;
+      sun.position.set(0, 1, 100);
+      sun.intensity = 2.4;
+      renderer.shadowMap.enabled = false;
+
+      const geometry = new THREE.PlaneGeometry(0.35, 0.35);
+      const fixtures = [
+        { color: '#fff3de', role: 'structure', glow: false },
+        { color: '#eddfce', role: 'ground', glow: false },
+        { color: '#ffcb80', role: 'structure', glow: true },
+        { color: '#c61423', role: 'hero', glow: true },
+      ] as const;
+      const sources = fixtures.map(({ color, role, glow }, index) => {
+        const source = new THREE.MeshStandardMaterial({ color });
+        if (glow) source.userData.celSurface = 'glow';
+        const mesh = new THREE.Mesh(geometry, source);
+        mesh.position.set(-1.05 + index * 0.7, 1, 0);
+        style.style(mesh, role);
+        scene.add(mesh);
+        return { source, mesh };
+      });
+      const sunCenter = camera.position.clone().add(new THREE.Vector3(-0.2, 0.1058, -1));
+      const positions = [...sources.map(({ mesh }) => mesh.position), sunCenter];
+      const post = createPostProcessing(renderer, { identifyRenderer: () => 'ANGLE (Apple, Apple M2, Metal)' });
+      try {
+        const directBefore = positions.map(draw());
+        const luminances: number[] = [];
+        scene.onAfterRender = () => {
+          const target = renderer.getRenderTarget();
+          if (!target) return;
+          const pixel = new Uint16Array(4);
+          for (const point of positions) {
+            const { x, y } = point.clone().project(camera);
+            renderer.readRenderTargetPixels(target,
+              Math.floor((x + 1) * size / 2), Math.floor((y + 1) * size / 2), 1, 1, pixel);
+            const [r, g, b] = Array.from(pixel, THREE.DataUtils.fromHalfFloat);
+            luminances.push(0.2126 * r! + 0.7152 * g! + 0.0722 * b!);
+          }
+        };
+        post.render(scene, camera, { start: 5, end: 8, strength: 0, horizonColor: defaultGraphicPreset.skyHorizon });
+        expect(luminances).toHaveLength(positions.length);
+        const threshold = northernDuskPostProcessingPreset.bloomThreshold;
+        for (const diffuse of luminances.slice(0, 2)) {
+          expect(diffuse).toBeGreaterThan(0.5);
+          expect(diffuse).toBeLessThan(threshold);
+        }
+        for (const light of luminances.slice(2)) expect(light).toBeGreaterThan(threshold + 0.2);
+        expect(luminances[2]).toBeGreaterThan(luminances[3]!);
+        expect(positions.map(draw())).toEqual(directBefore);
+      } finally {
+        post.dispose();
+        geometry.dispose();
+        for (const { source } of sources) source.dispose();
+      }
+    });
+  });
+
   it('joins the meadow fog at the world horizon without erasing the ridge above it', () => {
     withGraphicScene(({ camera, style, draw }) => {
       camera.position.y = 1.5;

@@ -23,6 +23,7 @@ import {
   type createGraphicStyle,
   type GraphicRole,
 } from '../render/graphicStyle.js';
+import { builderAtmosphere, chaseAtmosphere, type PostProcessingAtmosphere } from '../render/postProcessing.js';
 import { resolveAssetUrl } from '../stage/assets.js';
 import {
   NATURE_KIT_ASSET_BASE_URL,
@@ -37,6 +38,7 @@ import treeUrl from './assets/tree.glb?url';
 
 export interface LookDevView {
   camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
+  atmosphere: (horizonColor: THREE.ColorRepresentation) => PostProcessingAtmosphere;
   fraction?: number;
 }
 
@@ -64,18 +66,22 @@ const RACING_MODELS = ['barrier-red', 'barrier-white', 'pylon', 'overhead-lights
 // Official Road Block Kit 2.0 comparison assets (see assets/README.md).
 const ROAD_BLOCK_FOLIAGE = { tree: treeUrl, 'tree-pine': treePineUrl, 'rocks-grey': rocksGreyUrl };
 
-function perspective(fov: number, eye: Point, target: Point): LookDevView {
+function perspective(fov: number, eye: Point, target: Point, chaseCar?: Point): LookDevView {
   const camera = new THREE.PerspectiveCamera(fov, 1, 0.015, 150);
   camera.position.set(...eye);
   camera.lookAt(...target);
-  return { camera };
+  camera.updateMatrixWorld();
+  const depth = -new THREE.Vector3(...(chaseCar ?? target)).applyMatrix4(camera.matrixWorldInverse).z;
+  const curve = chaseCar ? chaseAtmosphere : builderAtmosphere;
+  return { camera, atmosphere: horizonColor => curve(depth, horizonColor) };
 }
 
 function orthographic(height: number, eye: Point, target: Point): LookDevView {
   const camera = new THREE.OrthographicCamera(-height / 2, height / 2, height / 2, -height / 2, 0.015, 150);
   camera.position.set(...eye);
   camera.lookAt(...target);
-  return { camera };
+  const depth = camera.position.distanceTo(new THREE.Vector3(...target));
+  return { camera, atmosphere: horizonColor => builderAtmosphere(depth, horizonColor) };
 }
 
 function normalizeRacingColors(root: THREE.Object3D): void {
@@ -566,9 +572,10 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     car(overview, 'sports', 0, [0.12, ROAD_SURFACE_Y, 0.94]);
     car(overview, 'family', 1, [1.88, ROAD_SURFACE_Y, -0.76], Math.PI);
 
+    const chaseCar: Point = [0.065, ROAD_SURFACE_Y, 0.82];
     const chase = specimen('low-chase', 'Low Chase Reference',
       'Dusk calibration: a low static camera behind the paper car, looking past generated façades toward the layered sunset horizon.',
-      7.4, perspective(47, [0.04, 0.405, 1.48], [0, 0.475, -6]));
+      7.4, perspective(47, [0.04, 0.405, 1.48], [0, 0.475, -6], chaseCar));
     const chaseBuildings = ['building-shopfront', 'building-corner-house', 'building-cottage', 'building-rowhouse'] as const;
     for (let z = -9; z <= 2; z++) {
       tile(chase, z === -2 || z === -6 ? 'pavement-road-pedestrian' : 'pavement-road', 0, z);
@@ -586,7 +593,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     add(chase, createRoadDashes(-5.35, -2.65), 'ground');
     add(chase, createRoadDashes(-8.8, -6.65), 'ground');
     add(chase, createRacingCurbs(-8.8, 1.8), 'ground');
-    car(chase, 'sports', 0, [0.065, ROAD_SURFACE_Y, 0.82], 0.09);
+    car(chase, 'sports', 0, chaseCar, 0.09);
     racing(chase, 'overhead-lights', [0, CURB_SURFACE_Y, -4.5], 0.6);
     // Subtle crimson anime glow halo on the start-light gantry facing the racer.
     const gantryGlow = new THREE.Sprite(new THREE.SpriteMaterial({

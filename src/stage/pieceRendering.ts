@@ -234,6 +234,7 @@ export function createTranslucentGhostInstance(
       return existing;
     }
     const ghostMat = src.clone();
+    ghostMat.onBeforeRender = src.onBeforeRender;
     if (src.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) {
       ghostMat.onBeforeCompile = src.onBeforeCompile;
       ghostMat.customProgramCacheKey = src.customProgramCacheKey;

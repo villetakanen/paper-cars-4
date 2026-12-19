@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "run_id": "846c2b60-260e-4211-80ec-2f9d0dd4bda6",
+  "recorded_at": "2026-12-19T14:52:57Z",
+  "loop": "Paper Cars #34 shared selective bloom and autumn twilight atmospheric perspective",
+  "worked": [
+    "Comparing matching chase and Builder captures made it possible to adjust the twilight palette while keeping the fade curve and nearby colours fixed.",
+    "Counting completed pane composites alongside animation callbacks verified that both panes drew during the 1080p performance sample.",
+    "Testing colour channels at three depths and sampling edges gave the intended distinction between atmospheric colour and optical blur a regression test."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I implemented optical blur based on the issue and initial spec. The user clarified that depth meant colour fading with distance.",
+      "effect": "The first implementation, controls, specs and tests needed revision.",
+      "interpretation": "A visual comparison of a distant ink edge before implementation might have exposed the difference earlier."
+    },
+    {
+      "area": "harness",
+      "observation": "The Playwright shell revision expected by the dev worktree was missing. I used the available Chromium shell through a temporary cache alias.",
+      "effect": "Browser verification required extra setup and ran on a different shell revision.",
+      "interpretation": null
+    },
+    {
+      "area": "project",
+      "observation": "The race heading wraparound browser test failed its initial camera position comparison on both the working branch and unchanged dev.",
+      "effect": "The full browser run was not green. I verified the rendering changes with focused tests and GPU captures.",
+      "interpretation": "The baseline reproduction suggests the failure predates this rendering work. Its cause remains unknown."
+    }
+  ]
+}

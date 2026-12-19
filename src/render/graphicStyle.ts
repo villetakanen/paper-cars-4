@@ -1,10 +1,23 @@
 import * as THREE from 'three';
 import type { RoadBlockPieceDefinition } from '../city/catalog.js';
 import { buildCleanCreaseEdgesGeometry, shouldEnableWebGlAntialias } from './autumnScenery.js';
+import { isPostProcessingScenePass } from './postProcessing.js';
 
 /** Subclasses preserve no-op raycasting across THREE.Object3D.prototype.clone(true). */
 class NonInteractiveMesh extends THREE.Mesh {
   override raycast(): void {}
+}
+
+class GraphicHull extends NonInteractiveMesh {
+  override onBeforeRender(renderer: THREE.WebGLRenderer): void {
+    // Expanded hull pixels outside the surface need their own depth for the atmospheric pass.
+    const material = this.material as THREE.ShaderMaterial;
+    material.depthWrite = !material.transparent && isPostProcessingScenePass(renderer);
+  }
+
+  override onAfterRender(): void {
+    (this.material as THREE.ShaderMaterial).depthWrite = false;
+  }
 }
 
 class NonInteractiveLineSegments extends THREE.LineSegments {
@@ -64,6 +77,16 @@ export const defaultGraphicPreset: GraphicPreset = Object.freeze({
 const INK = 0x1d233a;
 const CREASE_INK = 0x262f4d;
 const WELD_PRECISION = 10000;
+
+const hdrLuminance = /* glsl */`
+  float linearLuminance(vec3 rgb) {
+    return dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+  }
+
+  vec3 limitDiffuseLuminance(vec3 rgb) {
+    return rgb / max(1.0, linearLuminance(rgb));
+  }
+`;
 
 type SourceMaterial = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
 type HullRole = Exclude<GraphicRole, 'ground'>;
@@ -467,6 +490,11 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
   const specStrength = { value: preset.specStrength };
   const sunsetBlend = { value: preset.sunsetBlend };
   const ridgeStrength = { value: preset.horizonRidgeStrength };
+  const hdrScene = { value: 0 };
+
+  function syncHdrScene(renderer: THREE.WebGLRenderer): void {
+    hdrScene.value = isPostProcessingScenePass(renderer) ? 1 : 0;
+  }
 
   function own<T extends THREE.BufferGeometry | THREE.Material>(resource: T): T {
     owned.add(resource);
@@ -576,6 +604,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
     };
     const gradePavement = { value: isGround && !source.userData.preserveGroundColor ? 1.0 : 0.0 };
 
+    material.onBeforeRender = syncHdrScene;
     material.onBeforeCompile = shader => {
       const shadowAnchor = '#include <shadowmap_pars_fragment>';
       const lightingBlock = /#include <lights_lambert_fragment>[\s\S]*?(?=\s*#include <envmap_fragment>)/;
@@ -595,6 +624,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       shader.uniforms.uSkyZenith = zenith;
       shader.uniforms.uSurfaceFlags = surfaceFlags;
       shader.uniforms.uGradePavement = gradePavement;
+      shader.uniforms.uHdrScene = hdrScene;
       shader.uniforms.uCarFinish = { value: new THREE.Vector2(source.userData.carEnamel ? 1 : 0, source.userData.cabinGlass ? 1 : 0) };
 
       shader.vertexShader = shader.vertexShader
@@ -630,6 +660,8 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           uniform vec4 uSurfaceFlags;
           uniform float uGradePavement;
           uniform vec2 uCarFinish; // enamel skylight, tinted cabin reflection
+          uniform float uHdrScene;
+          ${hdrLuminance}
           ${calibratedDusk ? '#define CALIBRATED_DUSK' : ''}
 
           #ifdef CALIBRATED_DUSK
@@ -788,6 +820,18 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
               outgoingLight += rimCol * rimStep * rimAmt;
             }
           }
+
+          if (uHdrScene > 0.5) {
+            if (uSurfaceFlags.z > 1.5 && opacity >= 1.0) {
+              // Give even saturated red emitters scene radiance above white.
+              // Brighter authored lenses remain visible at higher thresholds.
+              float luma = linearLuminance(outgoingLight);
+              float radiance = 1.35 + min(luma, 2.0) * 0.6;
+              outgoingLight *= radiance / max(luma, 0.001);
+            } else {
+              outgoingLight = limitDiffuseLuminance(outgoingLight);
+            }
+          }
         `);
     };
     material.customProgramCacheKey = () => `graphic-dusk-r187-${surface}-${calibratedDusk}`;
@@ -805,6 +849,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       uZenith: zenith,
       uSunDir: sunDir,
       uSunsetBlend: sunsetBlend,
+      uHdrScene: hdrScene,
     },
     vertexShader: /* glsl */`
       varying vec3 vRay;
@@ -821,6 +866,8 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       uniform vec3 uZenith;
       uniform vec3 uSunDir;
       uniform float uSunsetBlend;
+      uniform float uHdrScene;
+      ${hdrLuminance}
 
       #ifdef CALIBRATED_DUSK
         uniform float uRidgeStrength;
@@ -850,7 +897,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
         vec3 sky = mix(effHorizon, midSky, smoothstep(0.0, 0.24, elev));
         sky = mix(sky, effZenith, smoothstep(0.18, 0.62, elev));
 
-        // Glowing low sunset sun disc + wide northern-dusk rose-gold atmospheric bloom.
+        // Low sunset sun disc against a broad northern-dusk atmospheric gradient.
         vec3 sunTarget = normalize(vec3(-0.20, mix(0.145, 0.105, uSunsetBlend), -1.0));
         float sunCos = max(dot(dir, sunTarget), 0.0);
         float sunDisc = smoothstep(0.9984, 0.9993, sunCos);
@@ -858,7 +905,12 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
         float sunHaloOuter = pow(sunCos, 6.5) * mix(0.28, 0.44, uSunsetBlend);
         sky += mix(vec3(1.0, 0.84, 0.60), vec3(1.0, 0.68, 0.48), uSunsetBlend) * sunHaloOuter;
         sky += vec3(1.0, 0.92, 0.76) * sunHaloInner;
-        sky = mix(sky, vec3(1.0, 0.97, 0.89), sunDisc);
+        vec3 sunColor = vec3(1.0, 0.97, 0.89);
+        if (uHdrScene > 0.5) {
+          sky = limitDiffuseLuminance(sky);
+          sunColor *= 3.0;
+        }
+        sky = mix(sky, sunColor, sunDisc);
 
         // Sculptural sunlit clouds that warm into rose-gold & twilight-violet as sunset deepens.
         if (elev > 0.025 && elev < 0.38) {
@@ -920,6 +972,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       }
     `,
   }));
+  skyMaterial.onBeforeRender = syncHdrScene;
 
   const groundGeometry = own(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
   // Rich, sunlit deep emerald-pine meadow (alive, Ghibli/Art-of-Rally energy, zero brown, zero neon lime).
@@ -1067,7 +1120,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           }
           const geometry = hullCache.get(object.geometry);
           if (geometry) {
-            const hull = new NonInteractiveMesh(geometry, hullInk(role));
+            const hull = new GraphicHull(geometry, hullInk(role));
             hull.name = 'graphic-hull';
             hull.renderOrder = 1;
             styled.add(hull);

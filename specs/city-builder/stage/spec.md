@@ -1,10 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T08:58:04Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-19T14:41:57Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-18T09:01:19Z"
+    at: "2026-12-19T14:42:04Z"
 ---
 
 # Stage
@@ -14,6 +14,8 @@ verified:
 In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. Presenting the city in a **Northern Dusk × Shirow-Ghibli graphic cel** miniature scene — crisp pale stone pavements, luminous twilight shadows, directional cast shadows, smooth silhouette-outlined autumn foliage, and a sunset sky fading into deep emerald parkland without a kraft-board base — gives the miniature city a modern, cohesive arcade look, while keeping the stage strictly as a presentation and targeting surface prevents Three.js rendering and browser input from absorbing headless city state.
 
 The approved [Look-Dev Tile 05 façade and street canyon](../../../docs/design-notes/references/lookdev-05-street-canyon.png) anchors generated architecture so the city reads as well at chase distance as it does from above.
+
+Selective bloom gives dusk lights a soft halo while preserving the contrast of pale stone and ink. Atmospheric perspective gives the miniature city a sense of depth while keeping streets and structures crisp for editing.
 
 ## Blueprint
 
@@ -26,11 +28,18 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 - Off-grid Kenney foliage is non-interactive scene dressing and does not alter grid state or placement targeting. Trees placed from the palette, by contrast, are editable catalog blocks.
 - For ordinary single-cell edits, hovering a targetable cell with a block selected shows a translucent 3D preview snapped to the cell with the active placement rotation. Clicking uses the same cell and orientation, including for ordinary single-cell replacement.
 
+### Post-processing
+
+- Selective bloom uses a luminance threshold. Emissive shop windows, gantry lights, headlights, crimson tail-light bars, and the sun disc cast soft halos when in view. Sunlit bone walls, pavements, and two-weight ink outlines retain crisp edges at every depth and contribute no bloom of their own.
+- The shared atmospheric perspective model gradually lowers the contrast and saturation of distant scenery as it takes on the twilight palette. Distant ink becomes lighter and takes on the same atmospheric tint. The scene uses no optical blur at any depth.
+- Builder and [Mode 2](../../mode-2/spec.md) use the same locked Northern Dusk post-processing preset, with per-view atmospheric fade settings. [Look-Dev](../../../lookdev.html) uses that preset as its tuning baseline and keeps live specimen settings separate from the locked values.
+
 ### Architecture
 
 - The stage does not own city layout, marker, or persistence state; it reads from and targets the headless domain models. For placements and replacements involving expanded footprints, the valid preview and the commit use the same [Grid](../grid/spec.md)-validated position and orientation. The marker tool targets the cell being marked and uses [Race markers](../race-markers/spec.md) eligibility, independently of the block edit target.
 - Stage previews and submits start-light gantry placements that straddle a road as add-only edits, never as replacements.
 - The stage and [Mode 2 racing](../../mode-2/spec.md) share their renderer configuration (`NoToneMapping`, `SRGBColorSpace`, `PCFShadowMap`) and cel/ink/shadow/sky pipeline. [Look-Dev](../../../lookdev.html) uses the shared dusk pipeline as a tuning reference and can override specimen settings.
+- Look-Dev, Builder, and Mode 2 share lightweight Three.js WebGL rendering for selective bloom and atmospheric perspective with no new third-party dependencies. The shared WebGL treatment is the sole source of these effects in Look-Dev. Software WebGL, including SwiftShader, automatically draws the ordinary cel scene with both effects bypassed. Each owning view releases replaced post-processing targets and passes on resize and disposes its remaining post-processing resources on unmount.
 - The shared procedural sky fragment shader blends distant silhouettes into the horizon mist using `sunsetBlend`, without adding draw calls beyond the existing sky draw.
 - For each view draw, the shared outline shader's `uViewportSize` uses the width and height of the actual viewport being drawn: the Stage or solo viewport, or the individual race pane for either side-by-side or stacked split-screen. A split-pane draw does not use the full canvas size or the other pane's dimensions. This keeps contour weights consistent across layouts.
 - The stage supports editing existing cities (such as the starter city or a reloaded city) as well as newly built layouts.
@@ -45,6 +54,31 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 
 ```gherkin
 Feature: Stage
+
+  Scenario: Preview post-processing changes in Look-Dev
+    Given a hardware-rendered Look-Dev specimen contains lights of different brightness and geometry at different depths
+    When the designer adjusts bloom threshold, bloom strength, bloom radius, atmospheric fade start, and atmospheric fade strength one at a time
+    Then each adjustment immediately updates the specimen through the shared WebGL treatment
+    And atmospheric fade start and atmospheric fade strength are the panel’s only depth controls
+    And the threshold changes which lights glow, strength changes halo intensity, and radius changes halo spread
+    And fade start changes where the atmospheric fade begins and fade strength changes how strongly distant colours pick up the atmospheric tint
+    And silhouettes and interior ink lines remain crisp at all distances
+    When the designer opens Builder and Mode 2 after changing the specimen settings
+    Then each game view still draws with the locked preset and its own atmospheric fade settings
+
+  Scenario: Separate emissive bloom from pale stone in the Builder miniature view
+    Given a hardware-rendered Builder view shows a lit shop next to sunlit bone walls and pale pavement near the camera
+    And the city contains buildings at different scene depths
+    When the stage draws the street
+    Then the shop windows cast a soft halo and walls, pavement, and ink edges remain crisp at every depth
+    And building colours lose saturation and ink lightens with distance as both fade gently through dusty mauve and smoky lavender in the middle distance toward rose grey in the far distance
+    And the far scenery reads cooler than the warm peach-apricot sky at the horizon
+    And nearby placement detail retains its colour and contrast
+
+  Scenario: Draw the Builder view on software WebGL
+    Given Builder uses SwiftShader
+    When the player targets a cell with a selected block
+    Then the ordinary cel scene and the snapped placement preview are visible with bloom and atmospheric perspective bypassed
 
   Scenario: Target ordinary single-cell placement with an active selection
     Given the stage is presenting a city layout

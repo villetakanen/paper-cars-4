@@ -1,7 +1,7 @@
 ---
 generated:
-  by: google/gemini-4-neon
-  at: "2026-12-18T15:19:24Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-19T14:41:57Z"
 verified: []
 ---
 
@@ -20,7 +20,7 @@ Three pillars anchor the look:
 
 1. **Northern Dusk Atmosphere** ([northern-dusk-mood.jpeg](docs/design-notes/references/northern-dusk-mood.jpeg)) — Low rose-gold sunset (`22°` sun elevation), layered misty distant hills, long crisp shadows cutting across cool asphalt, warm pools of light from headlights, crimson tail lights, streetlamps, and storefronts, plus energetic drift smoke.
 2. **Town Craft & Street Energy** ([shirow-ghibli-street.jpg](docs/design-notes/references/shirow-ghibli-street.jpg)) — Sunlit warm-ivory buildings with disciplined vermilion and verdigris accents, crisp architectural craft (overhanging pitched roofs, striped awnings, recessed doorways and framed windows, compact rooftop AC/vents, red/white racing curbs, truss start-light gantries), and fiery autumn foliage contrasting against deep evergreens.
-3. **Classic-Anime Cel Finish** — Restrained high-contrast colour blocking, razor-clean outer silhouettes paired with fine interior panel seams that explain structure without clutter, stepped cel lighting bands with grounded crevice contrast, selective emissive bloom, and subtle shallow depth of field.
+3. **Classic-Anime Cel Finish** — Restrained high-contrast colour blocking, razor-clean outer silhouettes paired with fine interior panel seams that explain structure without clutter, stepped cel lighting bands with grounded crevice contrast, selective emissive bloom, and crisp atmospheric perspective.
 
 ---
 
@@ -40,7 +40,7 @@ Three pillars anchor the look:
 | **Candy / wide rainbow gamut** (neon lime turf, 6-colour pastel storefronts, baby-blue `//` window clipart) | Disciplined 60 / 30 / 10 palette with two primary architectural accents (vermilion & verdigris) and dark teal-cobalt reflective glass |
 | **Over-saturated electric-blue shadows** (shading white walls into bright cornflower blue) | Deeper, restrained slate-indigo shadow tint with subtle base/eave crevice darkening for grounding |
 | **Masking-tape hobby clutter or bare sticker-window cubes** | Clean folded-plane anime vehicle craft and articulated recessed architectural openings with compact mechanical details |
-| **Threshold-less milky blur or dead post-processing** | Live WebGL luminance-threshold bloom (emissives & sun disc only) + subtle DoF, keeping ink and walls razor-sharp |
+| **Milky wash or optical defocus** | Selective WebGL bloom around emissives and the sun disc, with crisp ink and walls at all distances |
 | **Pixelated sawtooth shadows or comic screentone clichés** | `THREE.PCFShadowMap` re-sharpened in-shader (`fwidth` `smoothstep`) + clean flat cel bands |
 
 ---
@@ -58,10 +58,10 @@ All 3D views share one rendering pipeline ([`src/render/graphicStyle.ts`](src/re
   - One low-angle warm sunset key (`DirectionalLight`, `22°` elevation, blending `#fff4e2` → `#ffc9a6`) paired with one twilight hemisphere fill (`#5265ab` sky / `#313454` ground).
   - Procedural ray sky shader blending sunset horizon (`#ffd29e`) through rose-violet mid-sky to cobalt-twilight zenith, with sunset disc, horizon mist, sculptural 3-stop clouds, and *(planned)* 2–3 layered distant misty hill/pine-ridge silhouettes in the sky shader.
   - Grounded warm dusk light pools outside lit shopfronts and lanterns without costly dynamic point lights.
-- **Live WebGL post-processing direction**:
-  - Replace Look-Dev's 2D-canvas `applyAnimePost` prototype with a shared, lightweight WebGL pass across Look-Dev, City Builder, and Mode 2:
-    1. **Selective luminance-threshold bloom**: softly blooms true emissives (`glow` windows, headlamps, crimson tail-light bars, gantry lights, sun disc) while keeping ink lines and sunlit walls crisp.
-    2. **Depth of field**: miniature tilt-shift / depth-based DoF in City Builder and gentle distant focus roll-off in Mode 2, respecting split-screen panes and providing a clean bypass for software/SwiftShader WebGL.
+- **Shared WebGL finish**
+  - **Selective luminance-threshold bloom** gives emissive windows, headlamps, crimson tail-light bars, gantry lights, and the sun disc soft halos.
+  - **Atmospheric perspective** lowers the contrast and saturation of distant colours. Scenery and ink take on dusty mauve and smoky lavender in the middle distance, then fade toward rose grey in the far distance, cooler than the warm peach-apricot sky at the horizon. Distant ink lightens while silhouettes and fine lines stay crisp. Builder uses a subtle fade. Chase views use a stronger fade while preserving the contrast of the car and nearby route and keeping the HUD clear.
+  - Look-Dev tunes the shared finish with bloom controls and atmospheric fade start and strength. Each chase pane draws its own view. Software WebGL, including SwiftShader, draws the ordinary cel scene with both effects bypassed.
 
 ---
 

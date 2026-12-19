@@ -2,10 +2,15 @@ import * as THREE from 'three';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createGraphicStyle, defaultGraphicPreset, legacyLookDevPreset, type GraphicPreset } from '../render/graphicStyle.js';
+import {
+  createPostProcessing, northernDuskPostProcessingPreset, type PostProcessingPreset,
+} from '../render/postProcessing.js';
 import { buildSpecimens, type LookDevSpecimen, type LookDevView } from './specimens.js';
 
-type PresetKey = keyof GraphicPreset & string;
-type NumericKey = { [K in PresetKey]: GraphicPreset[K] extends number ? K : never }[PresetKey];
+type DraftPreset = GraphicPreset & PostProcessingPreset;
+type PresetKey = keyof DraftPreset;
+type NumericKey = { [K in PresetKey]: DraftPreset[K] extends number ? K : never }[PresetKey];
+const defaultDraftPreset: DraftPreset = { ...defaultGraphicPreset, ...northernDuskPostProcessingPreset };
 type Control =
   | { key: NumericKey; label: string; range: [min: number, max: number, step: number] }
   | { key: 'shadowTint' | 'skyHorizon' | 'skyZenith'; label: string; color: true }
@@ -20,7 +25,11 @@ const controls: Control[] = [
   { key: 'specStrength', label: 'Cel gloss / spec', range: [0, 1, 0.02] },
   { key: 'sunsetBlend', label: 'Dusk / sunset alpha', range: [0, 1, 0.02] },
   { key: 'horizonRidgeStrength', label: 'Horizon ridges (08–09)', range: [0, 1, 0.02] },
-  { key: 'bloomStrength', label: 'Anime glow / bloom', range: [0, 1, 0.02] },
+  { key: 'bloomThreshold', label: 'Bloom threshold', range: [0, 3, 0.01] },
+  { key: 'bloomStrength', label: 'Bloom strength', range: [0, 1, 0.02] },
+  { key: 'bloomRadius', label: 'Bloom radius (px)', range: [0, 24, 0.5] },
+  { key: 'fadeStart', label: 'Atmospheric fade start (×)', range: [0.25, 2.5, 0.01] },
+  { key: 'fadeStrength', label: 'Atmospheric fade strength (×)', range: [0, 2, 0.02] },
   { key: 'lowBand', label: 'Low cel band', range: [0, 1, 0.01] },
   { key: 'highBand', label: 'High cel band', range: [0, 1, 0.01] },
   { key: 'shadowTint', label: 'Shadow tint', color: true },
@@ -65,13 +74,13 @@ Racing Kit pylons: APPROVED (prop role)
 Racing Kit gantry: APPROVED (structure role)
 Racing Kit grandstand: APPROVED (structure role)`;
 
-function makeBench(signal: AbortSignal, onChange: (preset: GraphicPreset) => void) {
+function makeBench(signal: AbortSignal, onChange: (preset: DraftPreset) => void) {
   const fieldset = element<HTMLFieldSetElement>('preset-controls');
   const reset = element<HTMLButtonElement>('reset-preset');
   const copy = element<HTMLButtonElement>('copy-preset');
   const json = element<HTMLTextAreaElement>('preset-json');
   const copyStatus = element('copy-status');
-  const preset = { ...defaultGraphicPreset };
+  const preset = { ...defaultDraftPreset };
   const syncFields: Array<() => void> = [];
   const publish = () => {
     syncFields.forEach(sync => sync());
@@ -138,7 +147,7 @@ function makeBench(signal: AbortSignal, onChange: (preset: GraphicPreset) => voi
     fieldset.append(row);
   }
   reset.addEventListener('click', () => {
-    Object.assign(preset, defaultGraphicPreset);
+    Object.assign(preset, defaultDraftPreset);
     publish();
   }, { signal });
   wireCopy(copy, json, copyStatus, signal);
@@ -265,12 +274,11 @@ function start() {
   let tiles: Tile[] = [];
   let resourceRoots: THREE.Object3D[] = [];
   let renderer: THREE.WebGLRenderer | undefined;
-  let postBuffer: HTMLCanvasElement | undefined;
-  let postContext: CanvasRenderingContext2D | undefined;
+  let post: ReturnType<typeof createPostProcessing> | undefined;
   let frame = 0;
   let revision = 0;
-  let preset = { ...defaultGraphicPreset };
-  let appliedPreset: GraphicPreset | undefined;
+  let preset = { ...defaultDraftPreset };
+  let appliedPreset: DraftPreset | undefined;
   let contextLost = false;
   let fatal = false;
   let building = false;
@@ -319,6 +327,7 @@ function start() {
   async function load() {
     try {
       renderer = new THREE.WebGLRenderer({ antialias: shouldEnableWebGlAntialias() });
+      post = createPostProcessing(renderer);
       renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
         // Abort this draw before a partial frame can be copied or marked Live.
         const logs = [
@@ -335,6 +344,8 @@ function start() {
       }, { signal });
       renderer.domElement.addEventListener('webglcontextrestored', () => {
         contextLost = false;
+        post?.dispose();
+        post = renderer ? createPostProcessing(renderer) : undefined;
         appliedPreset = undefined;
         revision++;
         if (!fatal) report('WebGL restored. Refreshing visible specimens…');
@@ -425,7 +436,7 @@ function start() {
     let x = 0;
     let consumed = 0;
     gpu.shadowMap.needsUpdate = true;
-    specimen.views.forEach(({ camera }, i) => {
+    specimen.views.forEach(({ camera, atmosphere }, i) => {
       consumed += weights[i]!;
       const end = Math.min(width - (weights.length - i - 1), Math.max(x + 1, Math.round(width * consumed / total)));
       const pane = end - x;
@@ -434,105 +445,15 @@ function start() {
       gpu.setScissor(x, 0, pane, height);
       // The buffer is device pixels, but the tunable ink widths are CSS pixels.
       specimen.style.setViewportSize(pane / dpr, height / dpr);
-      gpu.render(specimen.scene, camera);
+      if (post) post.render(specimen.scene, camera, atmosphere(preset.skyHorizon), preset, dpr);
+      else gpu.render(specimen.scene, camera);
       x = end;
     });
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     // Copy synchronously before the browser discards the WebGL drawing buffer.
     copy.drawImage(gpu.domElement, 0, gpu.domElement.height - height, width, height, 0, 0, width, height);
-    if (preset.bloomStrength > 0.005 && (specimen.id === 'street-canyon' || specimen.id === 'builder-overview' || specimen.id === 'low-chase')) {
-      applyAnimePost(copy, canvas, specimen.id, width, height, preset.bloomStrength, preset.sunsetBlend);
-    }
     tile.revision = revision;
-  }
-
-  /** Lightweight anime atmospheric bloom + miniature tilt-shift DoF + warm Builder border vignette. */
-  function applyAnimePost(
-    ctx: CanvasRenderingContext2D,
-    source: HTMLCanvasElement,
-    specimenId: string,
-    width: number,
-    height: number,
-    bloomAlpha: number,
-    duskAlpha: number,
-  ) {
-    if (!postBuffer) {
-      postBuffer = document.createElement('canvas');
-      postContext = postBuffer.getContext('2d') ?? undefined;
-    }
-    if (!postBuffer || !postContext) return;
-
-    // 1. Soft golden-hour / northern-dusk anime bloom (screen-blended bright glow).
-    const bw = Math.max(32, Math.round(width / 4));
-    const bh = Math.max(18, Math.round(height / 4));
-    if (postBuffer.width !== bw) postBuffer.width = bw;
-    if (postBuffer.height !== bh) postBuffer.height = bh;
-    postContext.save();
-    postContext.clearRect(0, 0, bw, bh);
-    postContext.filter = 'brightness(1.12) contrast(1.45) saturate(1.25) blur(5px)';
-    postContext.drawImage(source, 0, 0, bw, bh);
-    postContext.restore();
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = Math.min(0.85, bloomAlpha * (specimenId === 'builder-overview' ? 0.72 : 0.92));
-    ctx.drawImage(postBuffer, 0, 0, width, height);
-    ctx.restore();
-
-    // 2. Miniature tilt-shift Depth-of-Field + soft warm horizon border fade on Builder Overview.
-    if (specimenId === 'builder-overview') {
-      postContext.save();
-      postContext.clearRect(0, 0, bw, bh);
-      postContext.filter = 'blur(3.5px)';
-      postContext.drawImage(source, 0, 0, bw, bh);
-      postContext.restore();
-
-      const dof = document.createElement('canvas');
-      dof.width = bw;
-      dof.height = bh;
-      const dofCtx = dof.getContext('2d');
-      if (dofCtx) {
-        dofCtx.drawImage(postBuffer, 0, 0);
-        dofCtx.globalCompositeOperation = 'destination-in';
-        const maskGrad = dofCtx.createLinearGradient(0, 0, 0, bh);
-        maskGrad.addColorStop(0, 'rgba(0,0,0,0.9)');
-        maskGrad.addColorStop(0.26, 'rgba(0,0,0,0)');
-        maskGrad.addColorStop(0.76, 'rgba(0,0,0,0)');
-        maskGrad.addColorStop(1, 'rgba(0,0,0,0.8)');
-        dofCtx.fillStyle = maskGrad;
-        dofCtx.fillRect(0, 0, bw, bh);
-        ctx.drawImage(dof, 0, 0, width, height);
-      }
-
-      // Soft radial dusk-mist border fade around the miniature city edges.
-      const cx = width * 0.50;
-      const cy = height * 0.52;
-      const r = Math.round(252 - duskAlpha * 16);
-      const g = Math.round(208 - duskAlpha * 46);
-      const b = Math.round(166 - duskAlpha * 24);
-      const radial = ctx.createRadialGradient(cx, cy, Math.min(width, height) * 0.34, cx, cy, Math.max(width, height) * 0.64);
-      radial.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
-      radial.addColorStop(0.68, `rgba(${r}, ${g}, ${b}, ${(0.14 + duskAlpha * 0.10).toFixed(2)})`);
-      radial.addColorStop(1, `rgba(${r}, ${g}, ${b}, ${(0.56 + duskAlpha * 0.20).toFixed(2)})`);
-      ctx.fillStyle = radial;
-      ctx.fillRect(0, 0, width, height);
-    }
-
-    // 3. Atmospheric sunset sun-haze wrap on the Low Chase frame (scales with bloom + dusk alpha).
-    if (specimenId === 'low-chase') {
-      const sunGlow = ctx.createRadialGradient(width * 0.46, height * 0.38, width * 0.02, width * 0.46, height * 0.38, width * 0.48);
-      const peak = Math.min(0.42, (0.18 + duskAlpha * 0.16) * (0.4 + bloomAlpha));
-      const mid = peak * 0.42;
-      sunGlow.addColorStop(0, `rgba(255, ${Math.round(230 - duskAlpha * 34)}, ${Math.round(186 - duskAlpha * 32)}, ${peak.toFixed(2)})`);
-      sunGlow.addColorStop(0.45, `rgba(255, ${Math.round(192 - duskAlpha * 38)}, ${Math.round(146 - duskAlpha * 16)}, ${mid.toFixed(2)})`);
-      sunGlow.addColorStop(1, 'rgba(255, 165, 138, 0)');
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      ctx.fillStyle = sunGlow;
-      ctx.fillRect(0, 0, width, height);
-      ctx.restore();
-    }
   }
 
   function disposeScenes() {
@@ -550,6 +471,8 @@ function start() {
     sizes.disconnect();
     visible.clear();
     if (!building) disposeScenes();
+    post?.dispose();
+    post = undefined;
     renderer?.dispose();
     renderer?.forceContextLoss();
     renderer = undefined;
