@@ -72,7 +72,7 @@ describe('Mode 2 folded car models', () => {
     for (const tire of tires) expect(boundsOf(tire).min.y).toBeCloseTo(bounds.min.y, 6);
   });
 
-  it.each(['family', 'jeep'] as const)('makes %s from closed card shells with depth-tested ink creases', (id) => {
+  it.each(['family', 'jeep', 'rally'] as const)('makes %s from closed card shells with depth-tested ink creases', (id) => {
     const model = createCarModel(CAR_COLORS[0], id);
     for (const name of ['folded-chassis', 'folded-cabin']) {
       const shell = model.getObjectByName(name) as THREE.Mesh;
@@ -81,6 +81,16 @@ describe('Mode 2 folded car models', () => {
       expect(ink.geometry.getAttribute('position').count).toBeGreaterThan(0);
       expect(ink.material.depthTest).toBe(true);
     }
+  });
+
+  it('raises the rally shell over larger tyres and carries a wing and four driving lamps', () => {
+    const rally = createCarModel(CAR_COLORS[0], 'rally');
+    const family = createCarModel(CAR_COLORS[0], 'family');
+    const clearance = (car: THREE.Group) => boundsOf(car.getObjectByName('folded-chassis')!).min.y;
+    expect(clearance(rally)).toBeGreaterThan(clearance(family) + 0.01);
+    expect(readProfile('rally').tireDiameter).toBeGreaterThan(readProfile('family').tireDiameter);
+    expect(rally.getObjectsByProperty('name', 'rally-lamp')).toHaveLength(4);
+    expect(rally.getObjectByName('wing')).toBeDefined();
   });
 
   it('distinguishes the hatchback from the longer-roof saloon and upright Jeep', () => {

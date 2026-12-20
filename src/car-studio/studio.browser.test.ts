@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 
-it('opens the Cars inspector directly and switches production studies, views, and all six paints', async () => {
+it('opens the Cars inspector directly and switches production studies, views, and all eight paints', async () => {
   const session = cdp();
   const iframe = document.createElement('iframe');
   iframe.title = 'Car Studio';
@@ -53,6 +53,7 @@ it('opens the Cars inspector directly and switches production studies, views, an
     for (const [model, status, primary, secondary, primaryRgb, secondaryRgb] of [
       ['Sports Car', '01 / Weekend rally coupé', 'Porcelain white', 'Graphite black', '232, 229, 220', '41, 43, 48'],
       ['Family Car', '02 / German saloon', 'Alpina Blue', 'Alpina Green', '33, 73, 139', '20, 96, 75'],
+      ['Rally Car', '04 / Raised rally coupé', 'Red and white', 'Blue and white', '232, 69, 53', '48, 103, 218'],
       ['Jeep', '03 / Short-wheelbase 4×4', 'Olive green', 'Ochre yellow', '117, 128, 75', '195, 151, 66'],
     ] as const) {
       if (model !== 'Sports Car') await button(model).click();

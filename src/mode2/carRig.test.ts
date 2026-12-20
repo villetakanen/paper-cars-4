@@ -5,9 +5,10 @@ import { createCarModel } from './carModel.js';
 import { getCarRig } from './carRig.js';
 import { createFamilyCar } from './familyCar.js';
 import { createSportsCar } from './sportsCar.js';
+import { createRallyCar } from './rallyCar.js';
 import { createJeepCar } from './jeepCar.js';
 
-const builders = { family: createFamilyCar, sports: createSportsCar, jeep: createJeepCar };
+const builders = { family: createFamilyCar, sports: createSportsCar, jeep: createJeepCar, rally: createRallyCar };
 const meshes = (root: THREE.Object3D) => {
   const found: THREE.Mesh[] = [];
   root.traverse(object => { if (object instanceof THREE.Mesh) found.push(object); });

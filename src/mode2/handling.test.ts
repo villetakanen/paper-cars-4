@@ -45,11 +45,13 @@ test('matched paved runs differ in when a slide builds and how long recovery tak
     const recovered = advance(asphalt, turning, { ...idle, accelerate: true }, 32).cars[0];
     return { slip, unhealedFraction: recovered.corneringLoad / sliding.corneringLoad };
   });
-  const [sports, family, jeep] = samples;
+  const [sports, family, jeep, rally] = samples;
   expect(sports!.slip).toBeGreaterThan(family!.slip);
-  expect(family!.slip).toBeGreaterThan(jeep!.slip);
+  expect(family!.slip).toBeGreaterThan(rally!.slip);
+  expect(rally!.slip).toBeGreaterThan(jeep!.slip);
   expect(sports!.unhealedFraction).toBeGreaterThan(family!.unhealedFraction);
-  expect(family!.unhealedFraction).toBeGreaterThan(jeep!.unhealedFraction);
+  expect(family!.unhealedFraction).toBeGreaterThan(rally!.unhealedFraction);
+  expect(rally!.unhealedFraction).toBeGreaterThan(jeep!.unhealedFraction);
 });
 
 test.each(['grass', 'sand', 'dirt'] as const)('eases into %s and recovers on returning to asphalt', (surface) => {

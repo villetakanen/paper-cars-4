@@ -15,11 +15,13 @@ const DIRECTIONS: readonly CardinalDirection[] = ['north', 'east', 'south', 'wes
 const HEADINGS = [0, Math.PI / 2, Math.PI, -Math.PI / 2] as const;
 const EPSILON = 1e-10;
 // Established split-screen slots, measured from the grid midpoint in world units.
-// Keep the original numeric offsets; only the current colliders decide whether a slot is safe.
+// Keep the original numeric offsets for existing pairings. Rally pairings use
+// the same spacing as two Jeeps. Actual colliders still decide slot clearance.
 const START_SLOT_OFFSET: Readonly<Record<CarId, Readonly<Record<CarId, number>>>> = {
-  sports: { sports: 0.11, family: 0.11125, jeep: 0.11750000000000001 },
-  family: { sports: 0.11125, family: 0.1125, jeep: 0.11875000000000001 },
-  jeep: { sports: 0.11750000000000001, family: 0.11875000000000001, jeep: 0.125 },
+  sports: { sports: 0.11, family: 0.11125, jeep: 0.11750000000000001, rally: 0.125 },
+  family: { sports: 0.11125, family: 0.1125, jeep: 0.11875000000000001, rally: 0.125 },
+  jeep: { sports: 0.11750000000000001, family: 0.11875000000000001, jeep: 0.125, rally: 0.125 },
+  rally: { sports: 0.125, family: 0.125, jeep: 0.125, rally: 0.125 },
 };
 
 interface CellRoad {

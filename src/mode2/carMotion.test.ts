@@ -31,7 +31,7 @@ describe('accepted wheel motion', () => {
     const model = createCarModel(0, archetype);
     const other = createCarModel(0, archetype);
     const wheels = getCarRig(model)!.wheels;
-    const lock = { sports: 9, family: 20, jeep: 11 }[archetype] * Math.PI / 180;
+    const lock = { sports: 9, family: 20, jeep: 11, rally: 11 }[archetype] * Math.PI / 180;
     updateCarMotion(model, car, { ...car, archetype, steeringLevel: 1, z: -1 });
     for (const wheel of wheels) {
       if (wheel.steering) expect(wheel.steering.rotation.y).toBeCloseTo(-lock);

@@ -15,6 +15,10 @@ const briefs: Record<CarId, { status: string; intent: string }> = {
     status: '02 / German saloon',
     intent: 'A discreet sports saloon in the spirit of the E30 325i and E28 M5. Alpina Blue or Green, with champagne-gold pinstripes, a deep chin spoiler and twenty-spoke alloys.',
   },
+  rally: {
+    status: '04 / Raised rally coupé',
+    intent: 'A raised 1980s coupé on chunky tyres. Four auxiliary lamps, a rear wing and diagonal stripes pick out the rally car in either team colour.',
+  },
   jeep: {
     status: '03 / Short-wheelbase 4×4',
     intent: 'An early G-Class-inspired three-door. A raised, tapered bonnet sits between amber fender lights. Tall all-terrain tyres, open arches and a tubular lamp guard give it a trail stance.',

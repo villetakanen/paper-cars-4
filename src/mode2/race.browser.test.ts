@@ -143,17 +143,25 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     const p2 = page.getByRole('radiogroup', { name: 'Player 2', exact: true });
     const p1Jeep = p1.getByRole('radio', { name: 'Jeep', exact: true });
     const p2Jeep = p2.getByRole('radio', { name: 'Jeep', exact: true });
-    await expect.element(p1.getByRole('radio')).toHaveLength(3);
-    await expect.element(p2.getByRole('radio')).toHaveLength(3);
+    await expect.element(p1.getByRole('radio')).toHaveLength(4);
+    await expect.element(p2.getByRole('radio')).toHaveLength(4);
     await expect.element(p1).toHaveAccessibleDescription('WASD · Left Shift or Space to drift');
     await expect.element(p2).toHaveAccessibleDescription('Arrow keys · Right Shift or Enter to drift');
-    await expect.element(p1Jeep).toHaveAccessibleDescription(/speed\s*1\/3.*drift\s*1\/3.*grip\s*3\/3/i);
+    await expect.element(p1Jeep).toHaveAccessibleDescription(/speed\s*1\/4.*drift\s*1\/4.*grip\s*4\/4/i);
     await userEvent.keyboard('{Tab}{ArrowLeft}');
     await expect.element(p1Jeep).toHaveFocus();
     await expect.element(p1Jeep).toBeChecked();
     await expect.element(p2.getByRole('radio', { name: 'Family Car' })).toBeChecked();
     await userEvent.keyboard('{Tab}');
     await expect.element(p2.getByRole('radio', { name: 'Family Car' })).toHaveFocus();
+    const p2Rally = p2.getByRole('radio', { name: 'Rally Car', exact: true });
+    await p2Rally.click();
+    await expect.element(p2Rally).toBeChecked();
+    const p1Rally = p1.getByRole('radio', { name: 'Rally Car', exact: true });
+    await p1Rally.click();
+    await expect.element(p1Rally).toBeChecked();
+    await expect.element(p2Rally).toBeChecked();
+    await p1Jeep.click();
     await p2Jeep.click();
     await expect.element(p1Jeep).toBeChecked();
     await expect.element(p2Jeep).toBeChecked();
@@ -641,14 +649,14 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
   }
 });
 
-test('renders all six Garage previews without covering the cards', async () => {
+test('renders all eight Garage previews without covering the cards', async () => {
   const root = document.createElement('div');
   document.body.append(root);
   const mode = mountMode2(root, city, { onLeave: () => {} });
   try {
     const slots = [...root.querySelectorAll<HTMLElement>('.mode2__garage-media')];
-    expect(slots).toHaveLength(6);
-    await expect.poll(() => slots.map(media => media.dataset.previewState)).toEqual(Array(6).fill('ready'));
+    expect(slots).toHaveLength(8);
+    await expect.poll(() => slots.map(media => media.dataset.previewState)).toEqual(Array(8).fill('ready'));
     for (const media of slots) {
       const canvas = media.querySelector('canvas')!;
       const { width, height } = canvas;

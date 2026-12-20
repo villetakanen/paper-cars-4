@@ -3,7 +3,7 @@ import { getCarRig } from './carRig.js';
 import type { RaceCar } from './race.js';
 
 // Conservative model-specific visual locks; these do not affect handling.
-const LOCK = { sports: 9, family: 20, jeep: 11 } as const;
+const LOCK = { sports: 9, family: 20, jeep: 11, rally: 11 } as const;
 
 /** Animate from accepted motion and contact, independently of collision geometry. */
 export function updateCarMotion(model: Group, previous: RaceCar, next: RaceCar, elapsedSeconds = 1 / 60): void {

@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-19T15:10:01Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-19T15:17:03Z"
+  at: "2026-12-20T08:17:15Z"
+verified: []
 ---
 
 # Mode 2 racing
@@ -26,13 +24,16 @@ A standalone Chrome specimen lets reviewers compare Garage controls and Rally HU
 ### Race modes and car choice
 
 - **Time Trial** is a solo race in a single full-screen viewport. **Split-screen** is a shared-keyboard race: two players drive simultaneously in separate views of the same city. [City Builder and the launch menu](../city-builder/spec.md) select which city's snapshot to supply.
-- In the Garage for either race mode, each participating player independently chooses their car from these three options:
+- In the Garage for either race mode, each participating player independently chooses their car from these four options:
 
 | Car | Handling |
 | --- | --- |
 | Sports Car | Highest top speed, agile and drifty, with a light feel |
 | Family Car | Balanced speed, acceleration, and grip, with predictable handling |
 | Jeep | Sturdy, heavier feel, higher grip and slightly lower top speed than the Family Car, with stronger control through tight corners |
+| Rally Car | Quickest acceleration, top speed between the Sports Car and Family Car, and cornering grip between the Family Car and Jeep |
+
+The Rally Car is an angular 1980s rally coupé with a raised body, large tyres, four auxiliary lamps, a rear wing and diagonal red-and-white panels (blue-and-white for Player 2). The extra ground clearance is visual and does not change obstacle rules.
 
 Each archetype is visually distinct; see the [Mode 2 car design notes](../../docs/design-notes/mode-2-car-design.md) for art direction. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
 
@@ -43,7 +44,7 @@ Each archetype is visually distinct; see the [Mode 2 car design notes](../../doc
 | Player 1 (including Time Trial) | WASD | Left Shift or Space |
 | Player 2 | Arrow keys | Right Shift or Enter |
 
-In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away most readily, then the Family Car, then the Jeep. The handbrake reduces lateral grip while cornering. Handbrake drift response, grip, and speed differ noticeably by archetype. The three archetypes also have distinct rear-grip release and recovery under matched cornering inputs.
+In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away most readily, followed by the Family Car, Rally Car and Jeep. The handbrake reduces lateral grip while cornering. Handbrake drift response, grip, and speed differ noticeably by archetype. The four archetypes also have distinct rear-grip release and recovery under matched cornering inputs.
 
 Before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
 
@@ -94,7 +95,7 @@ Feature: Mode 2 racing
     When car selection opens
     Then it uses the shared shell style defined in City Builder
     And the heading, player choices, and Start race action have a clear visual hierarchy
-    And each participating player can independently choose a Sports Car, Family Car, or Jeep by keyboard or pointer, with visible keyboard focus
+    And each participating player can independently choose a Sports Car, Family Car, Jeep, or Rally Car by keyboard or pointer, with visible keyboard focus
     And each player's selected car is identifiable without relying on colour and exposed to assistive technology
     And the Garage lets players compare the cars' existing speed, drift, and grip characteristics
     And each card shows a 3D preview of the model and factory paint that player would race if they chose it
@@ -197,8 +198,8 @@ Feature: Mode 2 racing
 
   Scenario: Distinguish rear release and recovery by archetype
     Given each archetype approaches the same clear paved bend at the same attainable speed
-    When the player applies matching turn-in and recovery inputs that induce a slide in all three cars
-    Then the three cars differ in when the rear starts to slide and how long it takes to regain grip
+    When the player applies matching turn-in and recovery inputs that induce a slide in all four cars
+    Then the four cars differ in when the rear starts to slide and how long it takes to regain grip
 
   Scenario: Reduce a slide by countersteering
     Given two runs on a clear, flat course start from the same slide in the same car
@@ -208,11 +209,11 @@ Feature: Mode 2 racing
     And it is smaller than the slip angle in the run that continued steering into the turn
 
   Scenario: Reach noticeable slide onset in archetype order
-    Given the Sports Car, Family Car, and Jeep each start a separate run on the same clear, flat course at the same fast forward speed attainable by all three
+    Given the Sports Car, Family Car, Rally Car, and Jeep each start a separate run on the same clear, flat course at the same fast forward speed attainable by all four
     And each car starts with centred steering and its direction of travel aligned with its heading
-    When the player applies the same sustained steering and pedal inputs in all three runs without using the handbrake
+    When the player applies the same sustained steering and pedal inputs in all four runs without using the handbrake
     Then the Sports Car reaches a common noticeable slip-angle threshold first
-    And the Family Car reaches that same threshold next, followed by the Jeep
+    And the Family Car reaches that same threshold next, followed by the Rally Car and finally the Jeep
 
   Scenario: Initiate a slide with the handbrake
     Given a car takes a bend on a clear, flat course with its direction of travel staying close to its heading without the handbrake

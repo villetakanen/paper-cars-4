@@ -288,7 +288,12 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
   it('preserves the starter grid for every car choice and lets both split lanes pull away together', () => {
     const course = prepareRaceCourse(STARTER_CITY);
     // The pre-resize grid offsets are a position contract, not car widths.
-    const slots = [[0.11, 0.11125, 0.1175], [0.11125, 0.1125, 0.11875], [0.1175, 0.11875, 0.125]];
+    const slots = [
+      [0.11, 0.11125, 0.1175, 0.125],
+      [0.11125, 0.1125, 0.11875, 0.125],
+      [0.1175, 0.11875, 0.125, 0.125],
+      [0.125, 0.125, 0.125, 0.125],
+    ];
     const choices: CarChoices[] = CAR_IDS.flatMap((first): CarChoices[] => [
       [first], ...CAR_IDS.map((second) => [first, second] as const),
     ]);
