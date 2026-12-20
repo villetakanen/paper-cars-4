@@ -149,6 +149,10 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     await expect.element(p2).toHaveAccessibleDescription('Arrow keys · Right Shift or Enter to drift');
     await expect.element(p1Jeep).toHaveAccessibleDescription(/speed\s*1\/4.*drift\s*1\/4.*grip\s*4\/4/i);
     await userEvent.keyboard('{Tab}{ArrowLeft}');
+    const p1Rally = p1.getByRole('radio', { name: 'Rally Car', exact: true });
+    await expect.element(p1Rally).toHaveFocus();
+    await expect.element(p1Rally).toBeChecked();
+    await userEvent.keyboard('{ArrowLeft}');
     await expect.element(p1Jeep).toHaveFocus();
     await expect.element(p1Jeep).toBeChecked();
     await expect.element(p2.getByRole('radio', { name: 'Family Car' })).toBeChecked();
@@ -157,7 +161,6 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     const p2Rally = p2.getByRole('radio', { name: 'Rally Car', exact: true });
     await p2Rally.click();
     await expect.element(p2Rally).toBeChecked();
-    const p1Rally = p1.getByRole('radio', { name: 'Rally Car', exact: true });
     await p1Rally.click();
     await expect.element(p1Rally).toBeChecked();
     await expect.element(p2Rally).toBeChecked();
