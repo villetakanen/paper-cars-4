@@ -340,7 +340,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         const bounds = new THREE.Box3().setFromObject(car);
         graphicStyle.style(car, 'hero');
         car.add(createCarContactShadow(bounds));
-        car.add(createCarGlowRig(bounds));
+        car.add(createCarGlowRig(bounds, choices[player] === 'rally' ? 0.068 : undefined));
         cars.push(car);
         scene.add(car);
         cameras.push(new THREE.PerspectiveCamera(CAMERA_CLOSE_FOV, 1, 0.1, 80));

@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "run_id": "86b69179-9108-45e8-b090-a6eddd5fb5c9",
+  "recorded_at": "2026-12-20T08:05:38Z",
+  "loop": "Add the fourth Rally Car to Time Trial and split-screen racing",
+  "worked": [
+    "The shared car registry extended start-pose and handling checks to the new car.",
+    "Driving both liveries in Chrome exposed a low tail-light glow. I aligned it with the raised lamps and checked the result.",
+    "The final type check, 309 headless tests and targeted split-screen browser test passed in the shared workspace."
+  ],
+  "issues": [
+    {
+      "area": "harness",
+      "observation": "The Chromium executable requested by Playwright was absent.",
+      "effect": "I used installed Chrome and a temporary Vitest configuration for browser verification.",
+      "interpretation": null
+    },
+    {
+      "area": "context",
+      "observation": "Mobile control edits were already present in the garage, race tests and spec.",
+      "effect": "The rally changes needed separate staging and verification.",
+      "interpretation": null
+    }
+  ]
+}

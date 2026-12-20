@@ -1,4 +1,4 @@
-export const CAR_IDS = ['sports', 'family', 'jeep'] as const;
+export const CAR_IDS = ['sports', 'family', 'jeep', 'rally'] as const;
 export type CarId = typeof CAR_IDS[number];
 
 interface CarArchetype {
@@ -35,5 +35,11 @@ export const CAR_ARCHETYPES: Readonly<Record<CarId, CarArchetype>> = {
     width: 0.21, length: 0.29,
     topSpeed: 2.25, acceleration: 2.5, steering: 2.8,
     grip: 19, corneringGrip: 8.5, driftGrip: 6, mass: 1.3,
+  },
+  rally: {
+    name: 'Rally Car', description: 'Quick off the line with strong cornering grip.',
+    width: 0.195, length: 0.29,
+    topSpeed: 2.67, acceleration: 3.55, steering: 2.6,
+    grip: 15, corneringGrip: 7.4, driftGrip: 4.7, mass: 1.1,
   },
 };

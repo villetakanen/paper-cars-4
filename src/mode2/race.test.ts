@@ -203,10 +203,10 @@ function extent(car: RaceCar, axis: 'x' | 'z'): number {
 
 test('shares distinct world dimensions and spawns every archetype pairing clear on the start tile', () => {
   const course = prepareRaceCourse(city);
-  expect(CAR_IDS).toEqual(['sports', 'family', 'jeep']);
+  expect(CAR_IDS).toEqual(['sports', 'family', 'jeep', 'rally']);
   expect(createRaceState(course).cars.map((car) => car.archetype)).toEqual(['family', 'family']);
   expect(CAR_IDS.map((id) => [CAR_ARCHETYPES[id].width, CAR_ARCHETYPES[id].length]))
-    .toEqual([[0.18, 0.30], [0.185, 0.28], [0.21, 0.29]]);
+    .toEqual([[0.18, 0.30], [0.185, 0.28], [0.21, 0.29], [0.195, 0.29]]);
   for (const first of CAR_IDS) {
     const solo = createRaceState(course, [first]);
     expect(solo.cars).toHaveLength(1);
@@ -291,7 +291,7 @@ test.each([0, 90] as const)('drives through a gantry and contacts either isolate
   }
 });
 
-test('sports, family and jeep differ in acceleration, speed and handbrake slip', () => {
+test('the four cars differ in acceleration, speed and handbrake slip', () => {
   const course = prepareRaceCourse(openCity);
   function speeds(id: CarId) {
     const start = createRaceState(course, [id]);
@@ -301,6 +301,10 @@ test('sports, family and jeep differ in acceleration, speed and handbrake slip',
   }
   const sports = speeds('sports');
   const family = speeds('family');
+  const rally = speeds('rally');
+  expect(rally[0]).toBeGreaterThan(sports[0]);
+  expect(rally[1]).toBeGreaterThan(family[1]);
+  expect(rally[1]).toBeLessThan(sports[1]);
   const jeep = speeds('jeep');
   for (const column of [0, 1] as const) {
     expect(sports[column]).toBeGreaterThan(family[column]);
@@ -368,7 +372,7 @@ test.each(CAR_IDS)('%s countersteers out of actual slip better than continuing t
   expect(slipAngle(countered)).toBeLessThan(slipAngle(held) / 2);
 });
 
-test('sports, family and jeep cross the same noticeable slip angle in order', () => {
+test('the four cars cross the same noticeable slip angle in order', () => {
   const course = prepareRaceCourse(openCity);
   function onsetTick(id: CarId): number {
     let state = fastEntry(course, id);
@@ -382,7 +386,9 @@ test('sports, family and jeep cross the same noticeable slip angle in order', ()
   const family = onsetTick('family');
   const jeep = onsetTick('jeep');
   expect(sports).toBeLessThan(family);
-  expect(family).toBeLessThan(jeep);
+  const rally = onsetTick('rally');
+  expect(family).toBeLessThan(rally);
+  expect(rally).toBeLessThan(jeep);
 });
 
 test('the handbrake starts a slide within a short bend that otherwise tracks', () => {
@@ -451,7 +457,8 @@ test.each(CAR_IDS)('%s carries more momentum off throttle without weakening brak
   const initial: RaceState = { ...start, cars: [car] };
   const coast = run(course, initial, [idle], 60);
   // Unobstructed 60-tick distances from e5de5bc, rounded up to six decimals.
-  const parentDistance = { sports: 0.663021, family: 0.581597, jeep: 0.523438 };
+  // The newer rally model must at least beat the old Family Car baseline.
+  const parentDistance = { sports: 0.663021, family: 0.581597, jeep: 0.523438, rally: 0.581597 };
   expect(car.z - coast.cars[0].z).toBeGreaterThan(parentDistance[id]);
   for (const hz of [30, 60]) {
     expect(run(course, initial, [idle], hz / 2, 1 / hz).cars).toEqual(coast.cars);

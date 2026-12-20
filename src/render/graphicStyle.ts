@@ -341,7 +341,7 @@ export function createCarContactShadow(bounds?: THREE.Box3): THREE.Mesh {
 }
 
 /** Tapered warm headlight cone + twin crimson tail-light glow quads (mesh-only, no THREE.Sprite). */
-export function createCarGlowRig(bounds: THREE.Box3): THREE.Group {
+export function createCarGlowRig(bounds: THREE.Box3, tailHeight = 0.046): THREE.Group {
   const rig = new THREE.Group();
   rig.name = 'car-anime-glow';
   const size = bounds.getSize(new THREE.Vector3());
@@ -402,7 +402,7 @@ export function createCarGlowRig(bounds: THREE.Box3): THREE.Group {
   for (const side of [-1, 1]) {
     const halo = new NonInteractiveMesh(tailGeo, tailMat);
     halo.name = 'car-taillight-glow';
-    halo.position.set(side * halfWid * 0.54, 0.046, halfLen + 0.005);
+    halo.position.set(side * halfWid * 0.54, tailHeight, halfLen + 0.005);
     halo.rotation.x = -0.32;
     rig.add(halo);
   }

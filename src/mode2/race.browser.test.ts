@@ -93,8 +93,12 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     await expect.element(page.getByRole('heading', { name: city.name })).toBeVisible();
     const p1 = page.getByRole('group', { name: 'Player 1', exact: true });
     const p2 = page.getByRole('group', { name: 'Player 2', exact: true });
-    await expect.element(p1.getByRole('radio')).toHaveLength(3);
-    await expect.element(p2.getByRole('radio')).toHaveLength(3);
+    await expect.element(p1.getByRole('radio')).toHaveLength(4);
+    await expect.element(p2.getByRole('radio')).toHaveLength(4);
+    for (const player of [p1, p2]) {
+      await player.getByRole('radio', { name: 'Rally Car' }).click();
+      await expect.element(player.getByRole('radio', { name: 'Rally Car' })).toBeChecked();
+    }
     await p1.getByRole('radio', { name: 'Jeep' }).click();
     await p2.getByRole('radio', { name: 'Jeep' }).click();
     await expect.element(p1.getByRole('radio', { name: 'Jeep' })).toBeChecked();

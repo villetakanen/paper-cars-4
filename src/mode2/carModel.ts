@@ -32,6 +32,12 @@ const PATTERNS: Record<CarId, PaperPattern> = {
     cabin: { front: [-0.47, -0.15], rear: [0.74, 0.58], roofY: 0.133, baseWidth: 0.80, roofWidth: 0.66 },
     axles: [-0.60, 0.62], tire: [0.033, 0.026],
   },
+  rally: {
+    hull: [[-1, 0.88, 0.076], [-0.56, 0.95, 0.086], [0.79, 0.95, 0.086], [1, 0.89, 0.079]],
+    sill: 0.035,
+    cabin: { front: [-0.48, -0.15], rear: [0.78, 0.36], roofY: 0.137, baseWidth: 0.79, roofWidth: 0.65 },
+    axles: [-0.61, 0.60], tire: [0.038, 0.031],
+  },
   jeep: {
     hull: [[-1, 0.84, 0.078], [-0.76, 0.88, 0.092], [0.91, 0.88, 0.092], [1, 0.84, 0.081]],
     sill: 0.030,
@@ -101,8 +107,9 @@ export function createCarModel(color: number, archetype: CarId = 'family'): THRE
     // Leave room for the ink strokes (positive) or print on card (negative).
     polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset,
   });
+  const rally = archetype === 'rally';
   const body = paper(tint);
-  const shoulder = paper(tint.clone().lerp(new THREE.Color(0xffe6bc), 0.23));
+  const shoulder = paper(rally ? 0xfff9ec : tint.clone().lerp(new THREE.Color(0xffe6bc), 0.23));
   const rocker = paper(tint.clone().lerp(new THREE.Color(0x482e30), 0.38));
   const glazing = paper(0x405e6e);
   const ink = new THREE.LineBasicMaterial({ color: 0x29202b });
@@ -149,7 +156,7 @@ export function createCarModel(color: number, archetype: CarId = 'family'): THRE
   const roof: Quad = [tFL, tRL, tRR, tFR];
   const rear: Quad = [tRL, bRL, bRR, tRR];
   const upper = new PaperMesh();
-  upper.face(body, ...roof);
+  upper.face(rally ? shoulder : body, ...roof);
   upper.face(rocker, bFL, bFR, bRR, bRL);
   const windowFrame = (panel: Quad, split: boolean) => {
     const [a, b, c, d] = panel;
@@ -179,10 +186,48 @@ export function createCarModel(color: number, archetype: CarId = 'family'): THRE
   addOutlined(upper, 'folded-cabin');
 
   const print = new PaperMesh();
-  // One strip of masking tape wraps from the roof around its rear fold.
-  const tape = paper(0xf3cb8c, -2);
-  print.face(tape, ...insetQuad(roof, 0.58, 0.14, 1, 0.29));
-  print.face(tape, ...insetQuad(rear, 0, 0.14, 0.38, 0.29));
+  if (rally) {
+    const white = paper(0xfff9ec, -2);
+    const black = paper(0x211e2a, -2);
+    // Cut diagonal door panels directly on the flat sides between the two axles.
+    for (const [top, bottom] of [[2, 3], [7, 6]] as const) {
+      const side: Quad = [sections[1]![top]!, sections[2]![top]!, sections[2]![bottom]!, sections[1]![bottom]!];
+      const [a, b] = insetQuad(side, 0.05, 0, 0.55, 1);
+      const [, , c, d] = insetQuad(side, 0.16, 0, 0.66, 1);
+      print.face(white, ...(top === 2 ? [a, b, c, d] : [d, c, b, a]));
+    }
+    const hood: Quad = [sections[0]![0]!, sections[1]![0]!, sections[1]![1]!, sections[0]![1]!];
+    print.face(white, ...insetQuad(hood, 0, 0.16, 1, 0.84));
+    const box = (name: string, material: THREE.Material, x: number, y: number, z: number,
+      w: number, h: number, depth: number) => {
+      const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), material);
+      part.name = name;
+      part.position.set(x, y, z);
+      car.add(part);
+    };
+    box('wing', shoulder, 0, 0.105, halfLength - 0.013, 0.171, 0.007, 0.025);
+    box('tail-panel', black, 0, 0.066, halfLength - 0.002, 0.070, 0.021, 0.004);
+    box('bumper', shoulder, 0, 0.048, halfLength - 0.006, 0.167, 0.011, 0.012);
+    box('roof-scoop', shoulder, 0, cabin.roofY + 0.003, 0, 0.039, 0.007, 0.026);
+    const lens = paper(0xffedb5);
+    for (const sign of [-1, 1]) {
+      box('wing-support', body, sign * 0.065, 0.091, halfLength - 0.013, 0.009, 0.024, 0.020);
+      box('mudflap', rocker, sign * 0.079, 0.025, axles[1] * halfLength + radius + 0.003,
+        thickness, 0.036, 0.004);
+      for (const offset of [0.014, 0.042]) {
+        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.017, 12), [black, lens, black]);
+        lamp.name = 'rally-lamp';
+        lamp.rotation.x = -Math.PI / 2;
+        lamp.position.set(sign * offset, 0.087, -halfLength + 0.020);
+        car.add(lamp);
+      }
+    }
+  } else {
+    // One strip of masking tape wraps from the roof around its rear fold.
+    const tape = paper(0xf3cb8c, -2);
+    print.face(tape, ...insetQuad(roof, 0.58, 0.14, 1, 0.29));
+    print.face(tape, ...insetQuad(rear, 0, 0.14, 0.38, 0.29));
+  }
   for (const [index, lampColor] of [[0, 0xffefc9], [3, 0xa22534]] as const) {
     const [z, span, deck] = hull[index];
     const lamp = paper(lampColor, -2);
@@ -191,8 +236,8 @@ export function createCarModel(color: number, archetype: CarId = 'family'): THRE
       const right = (side * 0.59 + 0.18) * span * halfWidth;
       const at = z * halfLength;
       const corners = [point(left, deck - 0.004, at), point(right, deck - 0.004, at),
-        point(right, deck - (archetype === 'jeep' ? 0.018 : 0.012), at),
-        point(left, deck - (archetype === 'jeep' ? 0.018 : 0.012), at)];
+        point(right, deck - (archetype === 'jeep' || rally ? 0.018 : 0.012), at),
+        point(left, deck - (archetype === 'jeep' || rally ? 0.018 : 0.012), at)];
       print.face(lamp, ...(z < 0 ? corners : corners.reverse()));
     }
   }
@@ -201,9 +246,10 @@ export function createCarModel(color: number, archetype: CarId = 'family'): THRE
   const rubber = new THREE.CylinderGeometry(radius, radius, thickness, 8);
   rubber.rotateZ(Math.PI / 2);
   const tireMaterial = paper(0x2a2530);
-  const hub = new THREE.CylinderGeometry(radius * 0.49, radius * 0.49, 0.003, 8);
+  const hubRadius = radius * (rally ? 0.65 : 0.49);
+  const hub = new THREE.CylinderGeometry(hubRadius, hubRadius, 0.003, 8);
   hub.rotateZ(Math.PI / 2);
-  const hubMaterial = paper(0xc9a982);
+  const hubMaterial = rally ? shoulder : paper(0xc9a982);
   for (const side of [-1, 1]) {
     for (const axle of axles) {
       const wheel = new THREE.Mesh(rubber, tireMaterial);

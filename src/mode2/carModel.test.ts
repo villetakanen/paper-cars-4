@@ -78,6 +78,16 @@ describe('Mode 2 folded car models', () => {
     }
   });
 
+  it('raises the rally shell over larger tyres and carries a wing and four driving lamps', () => {
+    const rally = createCarModel(CAR_COLORS[0], 'rally');
+    const family = createCarModel(CAR_COLORS[0], 'family');
+    const clearance = (car: THREE.Group) => boundsOf(car.getObjectByName('folded-chassis')!).min.y;
+    expect(clearance(rally)).toBeGreaterThan(clearance(family) + 0.01);
+    expect(readProfile('rally').tireDiameter).toBeGreaterThan(readProfile('family').tireDiameter);
+    expect(rally.getObjectsByProperty('name', 'rally-lamp')).toHaveLength(4);
+    expect(rally.getObjectByName('wing')).toBeDefined();
+  });
+
   it('makes a low forward wedge, mid-height wagon, and upright chunky jeep', () => {
     const sports = readProfile('sports');
     const family = readProfile('family');
