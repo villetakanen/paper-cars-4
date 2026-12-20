@@ -1,6 +1,23 @@
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
+import type { BestStorage } from './timeTrial.js';
 
 export type CarChoices = readonly [CarId] | readonly [CarId, CarId];
+export type ControlScheme = 'tilt' | 'touch' | 'keyboard';
+export const CONTROL_SCHEME_KEY = 'paper-cars-4.time-trial-controls';
+
+const CONTROL_SCHEMES = [
+  { value: 'tilt', label: 'Tilt' },
+  { value: 'touch', label: 'Touch' },
+  { value: 'keyboard', label: 'Keyboard' },
+] as const;
+
+function preferredScheme(storage: () => BestStorage): ControlScheme {
+  try {
+    const saved = storage().getItem(CONTROL_SCHEME_KEY);
+    if (saved === 'tilt' || saved === 'touch' || saved === 'keyboard') return saved;
+  } catch { /* A storage error does not prevent car selection. */ }
+  return window.matchMedia('(pointer: coarse)').matches ? 'tilt' : 'keyboard';
+}
 
 const SILHOUETTES: Record<CarId, { body: string; glass: string }> = {
   sports: { body: 'M6 38 12 30 33 27 47 16 70 17 89 28 107 33 114 40 112 46 7 46Z', glass: 'M39 27 49 19 68 20 82 28Z' },
@@ -41,10 +58,14 @@ function silhouette(id: CarId): SVGSVGElement {
 
 let nextGarageId = 0;
 
-export function createGarage(initial: CarChoices, hints: readonly string[], bestLabel?: string) {
+export function createGarage(initial: CarChoices, hints: readonly string[], bestLabel?: string, storage?: BestStorage) {
   const garageId = nextGarageId++;
+  const solo = initial.length === 1;
+  const getStorage = () => storage ?? window.localStorage;
+  let scheme: ControlScheme = solo ? preferredScheme(getStorage) : 'keyboard';
   const garage = document.createElement('section');
   garage.className = 'mode2__garage';
+  garage.classList.toggle('mode2__garage--solo', solo);
   const bay = document.createElement('div');
   bay.className = 'mode2__bay';
   const intro = document.createElement('div');
@@ -52,10 +73,12 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
   const heading = document.createElement('h2');
   heading.textContent = 'Choose your car';
   heading.tabIndex = -1;
-  const caption = document.createElement('p');
-  caption.textContent = initial.length === 1
-    ? 'Pick a paper car, then race the clock.' : 'Pick a paper car for each player. Both can drive the same model.';
-  intro.append(heading, caption);
+  intro.append(heading);
+  if (!solo) {
+    const caption = document.createElement('p');
+    caption.textContent = 'Pick a paper car for each player. Both can drive the same model.';
+    intro.append(caption);
+  }
   bay.append(intro);
   const selected: CarId[] = [...initial];
 
@@ -67,7 +90,7 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
     legend.textContent = `Player ${player + 1}`;
     const hint = document.createElement('p');
     hint.className = 'mode2__garage-hint';
-    hint.textContent = hints[player]!;
+    hint.textContent = scheme === 'keyboard' ? hints[player]! : mobileHint(scheme);
     const choices = document.createElement('div');
     choices.className = 'mode2__garage-options';
     group.append(legend, hint, choices);
@@ -110,7 +133,43 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
   start.textContent = 'Start race';
   footer.append(start);
   bay.append(footer);
+  if (solo) {
+    const controls = document.createElement('fieldset');
+    controls.className = 'mode2__scheme';
+    const legend = document.createElement('legend');
+    legend.textContent = 'Controls';
+    const options = document.createElement('div');
+    options.className = 'mode2__scheme-options';
+    controls.append(legend, options);
+    for (const { value, label } of CONTROL_SCHEMES) {
+      const option = document.createElement('label');
+      option.className = 'mode2__garage-option';
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = `mode2-${garageId}-scheme`;
+      input.value = value;
+      input.checked = value === scheme;
+      input.addEventListener('click', () => {
+        scheme = value;
+        const hint = bay.querySelector('.mode2__garage-hint')!;
+        hint.textContent = value === 'keyboard' ? hints[0]! : mobileHint(value);
+        try {
+          getStorage().setItem(CONTROL_SCHEME_KEY, value);
+        } catch { /* The selected controls still work even when storage is disabled. */ }
+      });
+      const plate = document.createElement('span');
+      plate.textContent = label;
+      option.append(input, plate);
+      options.append(option);
+    }
+    bay.append(controls);
+  }
   garage.append(bay);
-  return { garage, heading, start, choices: (): CarChoices => selected[1] === undefined
+  return { garage, heading, start, scheme: () => scheme, choices: (): CarChoices => selected[1] === undefined
     ? [selected[0]!] : [selected[0]!, selected[1]] };
+}
+
+function mobileHint(scheme: 'tilt' | 'touch'): string {
+  return scheme === 'tilt' ? 'Tilt to steer · Hold Gas and Brake to drift'
+    : 'Tap the arrows to steer · Hold Gas and Brake to drift';
 }

@@ -37,6 +37,8 @@ import {
   type RaceState,
 } from './race.js';
 import { createGarage, type CarChoices } from './garage.js';
+import { createMobileControls } from './mobileControls.js';
+import { createTilt } from './tilt.js';
 import { createLocalBest, formatRaceTime, type BestStorage } from './timeTrial.js';
 import './mode2.css';
 
@@ -89,7 +91,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const keyCodes = new Set<string>(players.flatMap((player) => [...CONTROLS[player].keys, ...CONTROLS[player].brakeKeys]));
   const best = solo ? createLocalBest(course.city.id, options.storage) : undefined;
   const bestText = () => `Local best: ${best?.seconds != null ? formatRaceTime(best.seconds) : '—'}`;
-  const garage = createGarage(defaults, players.map((player) => CONTROLS[player].hint), solo ? bestText() : undefined);
+  const garage = createGarage(defaults, players.map((player) => CONTROLS[player].hint), solo ? bestText() : undefined, options.storage);
   let race = createRaceState(course, defaults);
   let cameraStates = initialCameras(race);
   const view = element('main', 'mode2');
@@ -130,10 +132,11 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       times.append(clock, record);
       hud.append(times);
     }
-    hud.append(element('p', 'mode2__controls', CONTROLS[player].hint));
+    const hint = element('p', 'mode2__controls', CONTROLS[player].hint);
+    hud.append(hint);
     panel.append(hud);
     panels.append(panel);
-    return { nextLabel, arrow };
+    return { nextLabel, arrow, hint };
   });
   const message = element('p', 'mode2__message', 'Setting up the tabletop…');
   message.setAttribute('role', 'status');
@@ -144,6 +147,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   const scene = new THREE.Scene();
   const cars: THREE.Group[] = [];
+  let frontWheels: THREE.Object3D[] = [];
   const cameras: THREE.PerspectiveCamera[] = [];
   const pressed = new Set<string>();
   let renderer: THREE.WebGLRenderer | undefined;
@@ -153,12 +157,18 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   let raf = 0;
   let lastTime = 0;
   let disposed = false;
+  let tilt: ReturnType<typeof createTilt> | undefined;
+  let mobile: ReturnType<typeof createMobileControls> | undefined;
+  let showingTiltPreview = false;
   let settleReady: (value: boolean) => void = () => {};
   const ready = new Promise<boolean>((resolve) => { settleReady = resolve; });
 
-  const clearInput = () => { pressed.clear(); };
+  const clearInput = () => {
+    pressed.clear();
+    mobile?.clear();
+  };
   function onKeyDown(event: KeyboardEvent): void {
-    if (!keyCodes.has(event.code) || event.ctrlKey || event.metaKey || event.altKey || view.dataset.mode2State !== 'playing') return;
+    if (mobile || !keyCodes.has(event.code) || event.ctrlKey || event.metaKey || event.altKey || view.dataset.mode2State !== 'playing') return;
     // Never steal native keyboard activation from Leave race or another focused control.
     if (event.target instanceof Element && event.target.closest('button, input, select, textarea, a[href], [contenteditable]')) return;
     event.preventDefault();
@@ -169,6 +179,10 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     pressed.delete(event.code);
   }
   function readInput(player: 0 | 1): DriveInput {
+    if (mobile) {
+      const input = mobile.read();
+      return tilt ? { ...input, steer: tilt.read() } : input;
+    }
     const [forward, back, left, right] = CONTROLS[player].keys;
     return {
       accelerate: pressed.has(forward), brake: pressed.has(back),
@@ -201,6 +215,10 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     const splitX = Math.round(split * bufferWidth / width);
     const splitY = Math.round(split * bufferHeight / height);
     drawRenderer.setScissorTest(true);
+    if (tilt) {
+      const steer = showingTiltPreview ? tilt.read() : race.cars[0].steeringLevel;
+      for (const wheel of frontWheels) wheel.rotation.y = -steer * 0.6;
+    }
     for (const player of players) {
       const car = race.cars[player]!;
       const model = cars[player]!;
@@ -222,8 +240,18 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         camera.fov = pose.fov;
         camera.updateProjectionMatrix();
       }
-      camera.position.set(pose.position.x, pose.position.y, pose.position.z);
-      camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+      if (showingTiltPreview) {
+        const { heading, x, z } = car;
+        const forwardX = Math.sin(heading);
+        const forwardZ = -Math.cos(heading);
+        camera.position.set(x + forwardX * 0.35 - forwardZ * 0.55,
+          ROAD_SURFACE_Y + 0.22, z + forwardZ * 0.35 + forwardX * 0.55);
+        // Frame the wheels below the countdown plate.
+        camera.lookAt(x, ROAD_SURFACE_Y + 0.20, z);
+      } else {
+        camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+        camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+      }
       camera.updateMatrixWorld();
       // Three.js rounds after scaling the setters by DPR, but floors on render-target
       // restore. Encode inside the shared [pixel, pixel + 0.5) range to avoid undershoot.
@@ -241,7 +269,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       const { nextLabel, arrow } = progress[player]!;
       if (nextLabel.textContent !== nextText) nextLabel.textContent = nextText;
       // Use a horizontal bearing, independent of pitch, projection, and scene occlusion.
-      if (!arrow.hidden) {
+      if (!arrow.hidden && !showingTiltPreview) {
         const target = course.checkpoints[car.checkpointsCleared] ?? course.start;
         const dx = target.x * course.city.cellSize - car.x;
         const dz = target.z * course.city.cellSize - car.z;
@@ -280,13 +308,20 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         message.textContent = `Player ${race.winner + 1} wins`;
       }
       for (const { arrow } of progress) arrow.hidden = true;
-      clearInput();
+      releaseControls();
     }
     render();
     if (!finished) raf = requestAnimationFrame(tick);
   }
 
   const resize = new ResizeObserver(() => render());
+  function releaseControls(): void {
+    clearInput();
+    mobile?.dispose();
+    mobile = undefined;
+    tilt?.dispose();
+    tilt = undefined;
+  }
   function releaseRendering(): void {
     cancelAnimationFrame(raf);
     resize.disconnect();
@@ -306,7 +341,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     disposed = true;
     settleReady(false);
     releaseRendering();
-    clearInput();
+    releaseControls();
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', clearInput);
@@ -322,13 +357,86 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   garage.start.addEventListener('keydown', guardRepeatedActivation);
   garage.start.addEventListener('click', () => { void startRace(); }, { once: true });
 
+  function beginDriving(): void {
+    clearInput();
+    view.dataset.mode2State = 'playing';
+    lastTime = performance.now();
+    raf = requestAnimationFrame(tick);
+    settleReady(true);
+  }
+
+  function stageMobile(scheme: 'tilt' | 'touch', fallback: boolean): void {
+    const controls = createMobileControls(scheme, () => tilt?.recenter());
+    mobile = controls;
+    const buttons = controls.element.querySelectorAll('button');
+    for (const button of buttons) button.disabled = true;
+    field.append(controls.element);
+    view.dataset.mode2State = 'staging';
+    const landscape = window.matchMedia('(orientation: landscape)');
+    const explanation = fallback ? 'Motion input unavailable. Using Touch.' : '';
+    const preparation = tilt ? 'Hold your device comfortably.' : explanation;
+    let remaining = 3;
+    let phaseStart: number | undefined;
+    let countdown = false;
+    let status = '';
+
+    function stageFrame(now: number): void {
+      if (disposed) return;
+      let nextStatus = '';
+      const hadTiltPreview = showingTiltPreview;
+      if (!landscape.matches || document.hidden) {
+        phaseStart = undefined;
+        remaining = 3;
+        countdown = false;
+        showingTiltPreview = false;
+        nextStatus = 'Rotate your device to landscape.';
+      } else {
+        phaseStart ??= now;
+        const preparing = preparation && !countdown &&
+          now - phaseStart < (fallback ? 1500 : 1000);
+        if (preparing) {
+          nextStatus = preparation;
+        } else {
+          if (!countdown) {
+            tilt?.recenter();
+            showingTiltPreview = Boolean(tilt);
+            countdown = true;
+            phaseStart = now;
+          } else if (now - phaseStart >= 1000) {
+            remaining--;
+            phaseStart = now;
+          }
+          nextStatus = remaining > 0 ? String(remaining) : '';
+        }
+      }
+      if (status !== nextStatus) {
+        status = nextStatus;
+        controls.status(status);
+      }
+      if (remaining === 0) {
+        showingTiltPreview = false;
+        for (const button of buttons) button.disabled = false;
+        render();
+        beginDriving();
+      } else {
+        if (showingTiltPreview || hadTiltPreview) render();
+        raf = requestAnimationFrame(stageFrame);
+      }
+    }
+    raf = requestAnimationFrame(stageFrame);
+  }
+
   async function startRace(): Promise<void> {
     if (disposed) return;
     const choices = garage.choices();
+    const scheme = solo ? garage.scheme() : 'keyboard';
     view.dataset.mode2State = 'loading';
     garage.garage.replaceWith(field);
     field.focus({ preventScroll: true });
     try {
+      // Start permission handling while the Start race activation is still live.
+      if (scheme === 'tilt') tilt = createTilt();
+      const motionReady = tilt?.start().catch(() => false);
       race = createRaceState(course, choices);
       cameraStates = initialCameras(race);
       graphicStyle = createGraphicStyle();
@@ -339,6 +447,9 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         for (const line of legacyInk) line.removeFromParent();
         const bounds = new THREE.Box3().setFromObject(car);
         graphicStyle.style(car, 'hero');
+        if (player === 0 && tilt) {
+          frontWheels = car.getObjectsByProperty('name', 'tire').filter((wheel) => wheel.position.z < 0);
+        }
         car.add(createCarContactShadow(bounds));
         car.add(createCarGlowRig(bounds));
         cars.push(car);
@@ -357,13 +468,23 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       window.addEventListener('keyup', onKeyUp);
       window.addEventListener('blur', clearInput);
       document.addEventListener('visibilitychange', clearInput);
+      const fallback = motionReady !== undefined && !(await motionReady);
+      if (disposed) return;
+      if (fallback) {
+        tilt?.dispose();
+        tilt = undefined;
+      }
       message.textContent = '';
-      view.dataset.mode2State = 'playing';
-      lastTime = performance.now();
-      raf = requestAnimationFrame(tick);
-      settleReady(true);
+      if (scheme === 'keyboard') {
+        beginDriving();
+      } else {
+        field.classList.add('mode2__field--mobile');
+        for (const { hint } of progress) hint.hidden = true;
+        stageMobile(fallback ? 'touch' : scheme, fallback);
+      }
     } catch (error) {
       if (disposed) return;
+      releaseControls();
       releaseRendering();
       view.dataset.mode2State = 'error';
       message.setAttribute('role', 'alert');

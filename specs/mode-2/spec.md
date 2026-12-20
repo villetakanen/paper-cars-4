@@ -1,10 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T06:45:02Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-20T07:47:43Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-18T06:51:51Z"
+    at: "2026-12-20T07:49:39Z"
 ---
 
 # Mode 2 racing
@@ -16,6 +16,8 @@ verified:
 Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
 
 A low chase view brings drivers closer to the street. Following forward travel rather than locking to the car’s nose lets drivers read the street ahead and see the body rotate in a slide. Dense corners can hide the car or the next target, so the view keeps the car readable while giving each player enough direction to find their own way through the city.
+
+On phones and tablets, tilt steering lets the player steer while keeping their thumbs on the pedals. A neutral angle set to the player’s grip and a preview before the clock starts let them settle into a comfortable position. Touch steering keeps the run available when the browser cannot supply motion input.
 
 ## Blueprint
 
@@ -34,6 +36,8 @@ Each archetype has a distinct low-poly silhouette with clean graphic cel shading
 
 ### Driving and contact
 
+Keyboard controls apply in split-screen and when Keyboard is selected in Time Trial.
+
 | Player | Driving | Handbrake / drift |
 | --- | --- | --- |
 | Player 1 (including Time Trial) | WASD | Left Shift or Space |
@@ -43,7 +47,7 @@ In both race modes, grounded lateral grip eases away progressively under sustain
 
 Before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
 
-Each car starts with centred steering. On each fixed simulation tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
+Each car starts with centred steering. On each fixed simulation tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held full-strength input builds to full lock; a reversal moves through neutral before building steering in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
 
 At settled full lock, the steering-induced heading change per tick is smaller at high forward speed than at mid forward speed for the same car under otherwise matching conditions. The same steering direction turns the body in the opposite direction when reversing. Steering alone does not pivot a stationary car, but the car can turn as it pulls away.
 
@@ -58,6 +62,15 @@ Each car uses an oriented box or a set of circles that moves with its heading an
 The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the placeable Racing Kit start-light gantry; it is separate from the non-colliding [Start / Finish marker](../city-builder/race-markers/spec.md).
 
 Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
+
+### Time Trial controls
+
+- The Time Trial garage offers Tilt, Touch, and Keyboard and remembers the selection locally across visits and browser sessions. Without a saved selection, it defaults to Tilt on phones and tablets and Keyboard on desktop.
+- Start race requests motion permission only when Tilt is selected and the browser requires a request. If motion input is unavailable, permission is denied, or no usable readings arrive during setup, the run starts with Touch and the saved garage selection is preserved.
+- With Tilt or Touch active, Time Trial prompts the player to rotate to landscape when held in portrait and shows a visible 3–2–1 countdown before granting driving control and starting the clock. Keyboard Time Trial and split-screen grant control as soon as the race loads.
+- Tilt setup prompts the player to hold the device comfortably and automatically captures that angle as neutral at the start of the countdown. A live front-wheel preview shows the steering response during the countdown while the car is staged. During a Tilt run, the player can recenter from their current holding angle. Small movements around neutral produce no steering, deliberate tilts build steering progressively, and a modest tilt reaches full lock in either direction.
+- Touch shows left and right steering arrows. Tilt and Touch both show large Gas and Brake controls and accept simultaneous steering and pedal input. Holding both pedals applies the handbrake with throttle for drifting. Releasing Brake while holding Gas resumes ordinary acceleration. Brake by itself uses the standard braking and reverse behaviour.
+- Released or cancelled touch inputs stop affecting driving. Losing focus, hiding the page, or leaving the race clears held inputs so driving cannot resume with a stuck pedal or steering arrow.
 
 ### Race progress and presentation
 
@@ -106,6 +119,28 @@ Feature: Mode 2 racing
     And both views present the supplied streets and markers
     And each chase camera starts low and close behind its own car, aligned with that car's starting heading
     And each player must clear the supplied route checkpoint sequence
+
+  Scenario: Start a mobile Time Trial with Tilt
+    Given the player starts Time Trial with Tilt selected and usable motion readings
+    And the player holds the device comfortably as prompted
+    When the countdown starts and the player tilts left from their captured neutral angle
+    Then the staged car's front wheels show left steering while the car stays at Start / Finish
+    And the player gains driving control and the clock starts together after the 3–2–1 countdown
+    When the player recentres at a different holding angle during the race
+    Then holding that angle commands centred steering
+
+  Scenario: Start with Touch when motion permission is denied
+    Given the Time Trial garage has Tilt selected and the browser requires motion permission
+    When the player selects Start race and declines the motion request
+    Then the run uses Touch steering arrows
+    And the garage still has Tilt selected the next time it opens
+
+  Scenario: Drift with the mobile pedals and release the handbrake
+    Given the player is steering through a bend with Gas held
+    When the player also holds Brake
+    Then the car applies the handbrake with throttle
+    When the player releases Brake while still holding Gas
+    Then the handbrake releases and ordinary acceleration resumes
 
   Scenario: Launch with the poses used to validate Start / Finish on newly supported geometry
     Given a race-ready snapshot has Start / Finish on newly supported road geometry
@@ -386,9 +421,9 @@ Feature: Mode 2 racing
     Then the body turns less during the tap than it would with immediate full left lock under the same conditions
     When the player releases left
     Then the steering returns to centre without restoring the body's earlier heading
-    When the player holds left
+    When the player holds a full-strength left input
     Then the steering builds to full left lock
-    When the player switches directly from holding left to holding right
+    When the player switches directly to a full-strength right input
     Then the steering crosses neutral before building to full right lock
 
   Scenario: Keep Player 2's steering independent of Player 1
