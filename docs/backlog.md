@@ -1,7 +1,7 @@
 ---
 generated:
-  by: google/gemini-4-neon
-  at: "2026-12-18T10:30:00Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-20T09:14:10Z"
 verified: []
 ---
 
@@ -20,50 +20,20 @@ not ship.
 
 ## Seeds
 
-Driving, cars, dusk cel/sky calibration, WebGL post-processing, and Mode 2 Chrome
-moved from [0.4.0](plans/0-4.md) deferrals into [0.4.1](plans/0-4-1.md). Keep
-flat cities playable if the crossing work in seed 1 slips.
+### 1. Leave the road surface
 
-### 1. Build roads that leave the ground
+[0.5.0](plans/0-5.md) covers terrain sculpting and grounded elevated roads. Future work can build
+on that foundation using the [kit inventory](design-notes/road-block-kit-inventory.md)
+and the Mode 2, grid, stage, toolbar and race marker specs.
 
-Specs: `specs/mode-2/spec.md` and the grid, race-markers, stage and toolbar
-specs under `specs/city-builder/`. Reconcile the direction with `vision.md`.
-Piece families are listed in the
-[kit inventory](design-notes/road-block-kit-inventory.md).
-
-The largest change. A useful first proof is **one hill, one crest and one
-landing**. The harder proof is a bridge with two independently drivable routes
-sharing a cell. Neither route should depend on which mesh is drawn last.
-
-City data and editing:
-
-- Represent low, ground and high levels. Hills connect levels; stacked cells
-  can hold a bridge above a road, river or tunnel mouth. Migrate flat saves
-  to ground level and round-trip stacked layouts, including former house saves.
-- Let a ramp set the level of connecting pieces. Show height, let builders
-  choose the level to edit in a stack, and reject joins that leave a cliff
-  in the road. Keep intentional launch edges distinct from broken joins.
-- Make the kit's hills, bumps, low and raised roads, bridges and tunnels
-  placeable as their driving support lands. Include dirt bumps and one
-  purpose-made launch ramp in the kit style for jumping a gap.
-- Account for the 2.5-cell bridge footprint. Add a Ramps category with real
-  thumbnails when the pieces are drivable.
-
-Driving, contact and race progress:
-
-- Follow the supporting surface. Leave it when it drops away faster than
-  gravity, fly and land. Hard or crooked landings briefly cost speed and
-  control. Allow a car to drive off an unrailed bridge and fall below.
-- Determine the occupied level from the route taken or the landing, not
-  horizontal position alone. Describe surfaces with a path and normal so a
-  future loop is not ruled out by a height-only representation.
-- Resolve contact by height. A jump can clear a low obstacle, not a building.
-  Pillars and retaining walls block the lower route; railings block the upper
-  one. Cars on separate levels can pass without colliding.
-- Bind race markers to a cell **and** level. Drive both routes through the
-  same crossing: a checkpoint above must not clear below, or vice versa.
-- Check camera visibility under bridges and inside tunnels, in both
-  directions, in both split panes, and with one player on each route.
+- Add road and dirt bumps, a purpose-built launch ramp and intentional gaps.
+  Distinguish launch edges from broken joins. Let cars leave crests under
+  gravity, fall off unrailed bridges and land on the surface they reach.
+- Let jumps clear low obstacles while buildings still block cars. Penalize
+  hard or crooked landings briefly. Check marker progress during flight.
+  Keep surface paths and normals usable for future loops.
+- Explore sunken roads, tunnels, river crossings and the kit’s 2.5-cell
+  bridges. Check tunnel visibility in both directions and both split panes.
 
 ---
 
