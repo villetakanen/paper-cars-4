@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T08:17:52Z"
+  at: "2026-12-20T15:02:30Z"
 verified: []
 ---
 
@@ -66,7 +66,25 @@ iteration plan in `docs/plans/`, then a GitHub issue, then specs and code.
   not a version in the title. An issue without a milestone is backlog.
 - Pulling an item into a plan deletes it from the backlog. Closing an
   iteration marks its plan closed and returns unshipped items to the backlog.
-- An issue closes when its work lands on `dev`.
+- Close an issue as completed when its work lands on `dev`. When consolidating
+  tickets, link each retired issue to its successor and close it as superseded
+  outside the milestone. Keep the work open on the successor.
+
+Before putting a product ticket in a plan or seeding it on GitHub, answer
+these questions in its description.
+
+1. What can a player do or observe that they couldn't before?
+2. How can a human demonstrate it in the running game on `dev`? Give the
+   starting state, actions and expected result.
+3. If the iteration stopped here, would we ship this change? Name the
+   existing journeys that must still work and check them before delivery.
+
+Choose the smallest increment that passes all three checks with only its
+already delivered prerequisites. Include the data, rendering, controls,
+physics and tests needed for that outcome as tasks within the ticket.
+Split out technical work only when it has its own independently useful,
+demonstrable outcome. A passing test or a fixture alone cannot establish
+player value.
 
 ## Verification
 

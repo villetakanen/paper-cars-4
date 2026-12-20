@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "run_id": "49b8107f-74b2-408e-8e9f-4110ac6a40e3",
+  "recorded_at": "2026-12-20T19:37:00+00:00",
+  "loop": "Paper Cars 4 #38 elevated starter city and 0.5.0 ticket redesign",
+  "worked": [
+    "Driving a complete checkpoint lap and approaching the cliff from above exposed a chase camera framing problem that I could verify visually after the fix.",
+    "Sharing elevation calculations between rendering and driving made lawn contact testable. All 536 tests passed together after the gantry correction."
+  ],
+  "issues": [
+    {
+      "area": "project",
+      "observation": "The initial storage ticket left the starter visually flat. I provided diagrams when the player wanted screenshots of the change.",
+      "effect": "The player had to point out the missing playable outcome before I reorganized the tickets and completed the driving experience.",
+      "interpretation": "I think I treated the original ticket boundary as sufficient evidence of value."
+    },
+    {
+      "area": "harness",
+      "observation": "A dependency reload interrupted a Chromium run and the multi-city journey exceeded its 60-second timeout even in isolation.",
+      "effect": "I reran affected files, allowed 90 seconds for that journey and repeated the full suite.",
+      "interpretation": "The click timings suggest cumulative browser delays contributed. I did not establish the underlying cause."
+    },
+    {
+      "area": "project",
+      "observation": "The lawn contact change caused two browser tests to report a gantry height mismatch.",
+      "effect": "I had to correct the grade pivot and verify the starter transforms again.",
+      "interpretation": "The offset model origin appears to explain why sampling there disagreed with the expected tile-center height."
+    }
+  ]
+}

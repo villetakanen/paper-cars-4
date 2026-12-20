@@ -12,7 +12,7 @@ import {
   type CityDefinition,
 } from '../city/index.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
-import { isCarPoseClear } from './collision.js';
+import { carCorners, isCarPoseClear } from './collision.js';
 import { createCourseGeometry } from './courseGeometry.js';
 import {
   createRaceState, getRaceStartCue, MAX_FRAME_SECONDS, prepareRaceCourse, stepRace,
@@ -195,6 +195,53 @@ function run(course: RaceCourse, state: RaceState, inputs: readonly DriveInput[]
 function atGo<T extends RaceState>(grid: T): T {
   return { ...grid, prestartRemainingSeconds: 0 };
 }
+
+test.each([0.3, CAR_ARCHETYPES.sports.topSpeed])(
+  'follows the starter ramp and crest in both directions near speed %f',
+  (speed) => {
+    const course = prepareRaceCourse(STARTER_CITY);
+    const grid = atGo(createRaceState(course, ['sports']));
+    for (const direction of [-1, 1]) {
+      const z = direction === -1 ? -1.42 : -2.58;
+      const heading = direction === -1 ? 0 : Math.PI;
+      const car = { ...grid.cars[0], x: 0, z, heading, y: course.sampleGround(0, z).y,
+        velocityX: 0, velocityZ: direction * speed, speed };
+      let race: RaceState = { ...grid, cars: [car] };
+      for (let frame = 0; frame < 550 && Math.abs(race.cars[0].z - z) < 1.15; frame += 1) {
+        const previous = race.cars[0];
+        race = stepRace(course, race, [previous.speed <= speed ? forward : idle], 1 / 120);
+        const next = race.cars[0];
+        expect(next.y).toBeCloseTo(course.sampleGround(next.x, next.z).y, 10);
+        expect(Math.abs(next.y - previous.y)).toBeLessThan(0.006);
+        expect(next.grounded).toBe(true);
+        expect(next.vy).toBe(0);
+      }
+      expect(direction * (race.cars[0].z - z)).toBeGreaterThan(1.15);
+      expect(direction * (car.y - race.cars[0].y)).toBeCloseTo(0.2, 6);
+    }
+  },
+);
+
+test.each([-1, 1])('blocks the starter cliff from side %i at top speed', (side) => {
+  const course = prepareRaceCourse(STARTER_CITY);
+  const grid = atGo(createRaceState(course, ['sports']));
+  const speed = CAR_ARCHETYPES.sports.topSpeed;
+  const heading = -side * Math.PI / 2;
+  const x = 3.5 + side * 0.4;
+  const z = 2;
+  const y = course.sampleGround(x, z).y;
+  let race: RaceState = { ...grid, cars: [{ ...grid.cars[0], x, z, y, heading,
+    velocityX: -side * speed, velocityZ: 0, speed }] };
+  let impact = 0;
+  for (let frame = 0; frame < 40; frame += 1) {
+    race = stepRace(course, race, [forward], 1 / 120);
+    const car = race.cars[0];
+    impact = Math.max(impact, car.impact);
+    for (const [cornerX] of carCorners(car)) expect(side * (cornerX - 3.5)).toBeGreaterThanOrEqual(0);
+    expect(car.grounded).toBe(true);
+  }
+  expect(impact).toBeGreaterThan(0.5);
+});
 
 test.each([
   ['Time Trial', ['sports']],

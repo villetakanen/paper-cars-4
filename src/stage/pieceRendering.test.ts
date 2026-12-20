@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { getPlacedGroundPolygons } from '../city/footprints.js';
 import { getRoadBlockPiece } from '../city/index.js';
+import { createHeightProfile } from '../city/profile.js';
+import { STARTER_CITY } from '../city/starterCity.js';
+import { createGroundSampler } from '../mode2/surfaces.js';
 import { countKenneyCelEdges, createKenneyEdgeMaterial } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createGraphicStyle, getPieceGraphicRole } from '../render/graphicStyle.js';
@@ -12,6 +16,7 @@ import {
   getPiecePlacementTransform,
   getPieceSeatedTopY,
   isNatureKitPiece,
+  placeCityPiece,
   prepareLoadedPieceModel,
 } from './pieceRendering.js';
 
@@ -58,6 +63,60 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
   it('seats and centers the start-light gantry with its rotated GLB offset', () => {
     const { position } = getPiecePlacementTransform('overhead-lights', { x: 0, z: 0 }, 90);
     expect(position).toEqual({ x: -0.555, y: 0.01, z: -0.15 });
+  });
+
+  it('fits the starter lawn to the driving surface and restores its level transform on flat terrain', () => {
+    const { blocks, cellSize } = STARTER_CITY;
+    const lawn = blocks.find(({ pieceId }) => pieceId === 'terrain-grass')!;
+    const profile = createHeightProfile(STARTER_CITY);
+    const ground = createGroundSampler(blocks, cellSize, profile.offset);
+    const object = new THREE.Group();
+    const top = getPieceSeatedTopY(getRoadBlockPiece('terrain-grass')!);
+
+    placeCityPiece(object, lawn, cellSize, profile);
+    for (const localZ of [-0.49, 0, 0.49]) {
+      const { x, y, z } = object.localToWorld(new THREE.Vector3(0, top, localZ));
+      expect(ground(x, z).surface).toBe('grass');
+      expect(y).toBeCloseTo(ground(x, z).y, 10);
+    }
+
+    const flat = createHeightProfile({ blocks, cellSize });
+    placeCityPiece(object, lawn, cellSize, flat);
+    expect(object.localToWorld(new THREE.Vector3(0, top, 0.49)).y).toBeCloseTo(top, 10);
+  });
+
+  it.each([
+    ['explicit elevation', 3, []],
+    ['nonplanar ground', undefined, [{ x: 1, z: -1,
+      corners: { northwest: 0, northeast: 1, southeast: 3, southwest: 0 } }]],
+  ] as const)('matches a rigid lawn top and driving height with %s', (_case, elevation, terrain) => {
+    const lawn = { x: 1, z: -1, pieceId: 'terrain-grass', rotation: 90, elevation } as const;
+    const profile = createHeightProfile({ blocks: [lawn], cellSize: 1, terrain });
+    const ground = createGroundSampler([lawn], 1, profile.offset);
+    const object = new THREE.Group();
+    const top = getPieceSeatedTopY(getRoadBlockPiece(lawn.pieceId)!);
+
+    placeCityPiece(object, lawn, 1, profile);
+    for (const local of [-0.4, 0, 0.4]) {
+      const { x, y, z } = object.localToWorld(new THREE.Vector3(local, top, -local));
+      expect(y).toBeCloseTo(top + object.position.y, 10);
+      expect(ground(x, z)).toEqual({ surface: 'grass', y });
+    }
+  });
+
+  it('seats both starter gantry posts along the full depth of the ramp', () => {
+    const { blocks, cellSize } = STARTER_CITY;
+    const gantry = blocks.find(({ pieceId }) => pieceId === 'overhead-lights')!;
+    const profile = createHeightProfile(STARTER_CITY);
+    const object = new THREE.Group();
+    const { position } = placeCityPiece(object, gantry, cellSize, profile);
+    const bottom = getRoadBlockPiece('overhead-lights')!.bounds.min[1];
+
+    expect(position.y).toBe(0.01 + 0.1);
+    for (const [x, z] of getPlacedGroundPolygons(gantry).flat()) {
+      const foot = object.localToWorld(new THREE.Vector3(x - position.x, bottom, z - position.z));
+      expect(foot.y).toBeCloseTo(profile.terrainOffset(x, z), 10);
+    }
   });
 
   it('normalizes Nature Kit colors without adding foliage creases, and enforces external colormaps', () => {

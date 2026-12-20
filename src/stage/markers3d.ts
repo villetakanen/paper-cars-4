@@ -13,7 +13,8 @@ import {
 import type { GroundPoint, GroundPolygon } from '../city/catalog.js';
 import { getPlacedRoadOpenings, getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap } from '../city/footprints.js';
 import { createKenneyEdgeMaterial, NOOP_RAYCAST } from '../render/autumnScenery.js';
-import { getPieceSeatedTopY } from './pieceRendering.js';
+import { roadHeightOffset } from '../city/profile.js';
+import { applyRoadGrade, getPieceSeatedTopY } from './pieceRendering.js';
 
 export interface RaceMarker3DEntry {
   readonly marker: PlacedRaceMarker;
@@ -413,13 +414,19 @@ export function createRaceMarker3D(
 ): RaceMarker3DEntry {
   const piece = underlyingBlock && getRoadBlockPiece(underlyingBlock.pieceId);
   const surfaceY = piece?.roadSurface?.y ?? ROAD_SURFACE_Y;
-  const worldPosition = gridCoordToWorldPosition(marker, cellSize, surfaceY);
+  const markerX = marker.x * cellSize;
+  const markerZ = marker.z * cellSize;
+  const deckHeight = (x: number, z: number) => underlyingBlock
+    ? roadHeightOffset(underlyingBlock, cellSize, x, z) : 0;
+  const worldPosition = gridCoordToWorldPosition(marker, cellSize, surfaceY + deckHeight(markerX, markerZ));
   const frame = underlyingBlock && piece?.roadSurface && (!AUTHORED_FRAMES.has(piece.id) ||
     marker.x !== underlyingBlock.x || marker.z !== underlyingBlock.z)
     ? adaptiveRoadFrame(marker, underlyingBlock, cellSize) : legacyRoadFrame(underlyingBlock);
   const roofY = frame.covered && piece ? getPieceSeatedTopY(piece) - surfaceY : null;
   const root = new THREE.Group();
-  root.position.set(worldPosition.x + frame.offsetX, worldPosition.y, worldPosition.z + frame.offsetZ);
+  const rootX = worldPosition.x + frame.offsetX;
+  const rootZ = worldPosition.z + frame.offsetZ;
+  root.position.set(rootX, surfaceY + deckHeight(rootX, rootZ), rootZ);
   root.rotation.y = frame.yaw;
   root.userData = { kind: 'race-marker', markerType: marker.type, x: marker.x, z: marker.z,
     order: marker.type === 'route-checkpoint' ? marker.order : undefined };
@@ -439,6 +446,7 @@ export function createRaceMarker3D(
     visualTop + 0.08,
     roadCheckpoint ? frame.checkpointZ : frame.z,
   );
+  applyRoadGrade(root, underlyingBlock, cellSize);
   root.localToWorld(labelAnchor);
   function seatStructures(terrain: THREE.Object3D[]) {
     if (!seats.length) return;
@@ -450,11 +458,13 @@ export function createRaceMarker3D(
       let ground = Infinity;
       for (const [dx, dz] of [[0, 0], [-hw, -hd], [-hw, hd], [hw, -hd], [hw, hd]] as const) {
         const point = root.localToWorld(new THREE.Vector3(x + dx, 0, z + dz));
-        ray.set(point.setY(surfaceY + 0.09), down);
+        const deckY = point.y;
+        ray.set(point.setY(deckY + 0.09), down);
         const hits = ray.intersectObjects(terrain, true);
-        ground = Math.min(ground, hits.find(({ object }) => object instanceof THREE.Mesh)?.point.y ?? -0.004);
+        const hit = hits.find(({ object }) => object instanceof THREE.Mesh);
+        ground = Math.min(ground, (hit?.point.y ?? -0.004) - deckY);
       }
-      return ground - surfaceY;
+      return ground;
     });
   }
   return { marker, object: root, worldPosition, labelAnchor, checkpointAccent, seatStructures };

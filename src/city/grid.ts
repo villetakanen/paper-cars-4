@@ -9,6 +9,7 @@ import {
   type CardinalDirection,
   type RoadBlockPieceId,
 } from './catalog.js';
+import { copyBlockHeight, isValidBlockHeight, sameBlockHeight, type BlockHeight } from './elevation.js';
 import {
   getPlacedGroundPolygons,
   getPlacedRoadOpenings,
@@ -34,7 +35,7 @@ export interface GridCoord {
   readonly z: number;
 }
 
-export interface PlacedRoadBlock extends GridCoord {
+export interface PlacedRoadBlock extends GridCoord, BlockHeight {
   readonly pieceId: RoadBlockPieceId;
   readonly rotation: BlockRotation;
 }
@@ -197,11 +198,13 @@ export function getBlockAt(
 export function getGroundBlockAt(
   blocks: readonly PlacedRoadBlock[],
   point: GridCoord,
+  elevation?: number,
 ): PlacedRoadBlock | undefined {
   if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return undefined;
   const snapped = { x: Math.round(point.x), z: Math.round(point.z) };
   let owner: PlacedRoadBlock | undefined;
   for (const block of blocks) {
+    if (elevation !== undefined && (block.elevation ?? 0) !== elevation) continue;
     if (!groundContainsPoint(getPlacedGroundPolygons(block), point)) continue;
     // At a shared boundary prefer the block anchored at the snapped cell.
     if (sameGridCoord(block, snapped)) return block;
@@ -265,7 +268,12 @@ export interface BlockPlacementPlan {
 
 function findMatchingBlock(blocks: readonly PlacedRoadBlock[], target: PlacedRoadBlock): PlacedRoadBlock | undefined {
   return blocks.find((block) => sameGridCoord(block, target) &&
-    block.pieceId === target.pieceId && block.rotation === target.rotation);
+    block.pieceId === target.pieceId && block.rotation === target.rotation && sameBlockHeight(block, target));
+}
+
+/** Separate road elevations may share a footprint. Scenery still uses the existing occupancy rules. */
+export function sharesPlacementLayer(a: PlacedRoadBlock, b: PlacedRoadBlock): boolean {
+  return (a.elevation ?? 0) === (b.elevation ?? 0) || !isDrivableBlock(a) || !isDrivableBlock(b);
 }
 
 /**
@@ -279,9 +287,17 @@ export function planBlockPlacement(
   coord: GridCoord,
   rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
   replace?: PlacedRoadBlock | null,
+  height?: BlockHeight,
 ): BlockPlacementPlan | null {
   if (!canPlaceBlockAt(pieceId, coord, rotation)) return null;
-  const candidate: PlacedRoadBlock = { ...normalizeGridCoord(coord), pieceId, rotation };
+  const drivable = isDrivableRoadBlockPieceId(pieceId);
+  const candidateHeight = height === undefined
+    ? { elevation: replace?.elevation, slope: drivable ? replace?.slope : undefined }
+    : height;
+  if (!isValidBlockHeight(candidateHeight, drivable)) return null;
+  const candidate: PlacedRoadBlock = {
+    ...normalizeGridCoord(coord), pieceId, rotation, ...copyBlockHeight(candidateHeight),
+  };
 
   let target: PlacedRoadBlock | undefined;
   if (replace) {
@@ -289,19 +305,22 @@ export function planBlockPlacement(
     target = findMatchingBlock(blocks, replace);
     if (!target) return null;
   } else if (replace === undefined && pieceId !== GANTRY_PIECE_ID && isSingleCellFootprint(candidate)) {
-    const owner = getGroundBlockAt(blocks, coord);
+    const owner = getGroundBlockAt(blocks, coord, candidate.elevation ?? 0);
     if (owner && sameGridCoord(owner, coord) && isSingleCellFootprint(owner)) target = owner;
   }
 
   const footprint = getPlacedGroundPolygons(candidate);
-  if (blocks.some((block) => block !== target && groundPolygonsOverlap(footprint, getPlacedGroundPolygons(block)))) {
+  if (blocks.some((block) => block !== target && sharesPlacementLayer(candidate, block)
+    && groundPolygonsOverlap(footprint, getPlacedGroundPolygons(block)))) {
     return null;
   }
   return target ? { candidate, target } : { candidate };
 }
 
-function copyNormalizedBlock(block: PlacedRoadBlock): PlacedRoadBlock {
-  return { ...normalizeGridCoord(block), pieceId: block.pieceId, rotation: block.rotation };
+export function copyNormalizedBlock(block: PlacedRoadBlock): PlacedRoadBlock {
+  return {
+    ...normalizeGridCoord(block), pieceId: block.pieceId, rotation: block.rotation, ...copyBlockHeight(block),
+  };
 }
 
 /** Commits the same edit validated by {@link planBlockPlacement}, without mutating the input. */
@@ -311,8 +330,9 @@ export function placeBlockAt(
   coord: GridCoord,
   rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
   replace?: PlacedRoadBlock | null,
+  height?: BlockHeight,
 ): readonly PlacedRoadBlock[] | undefined {
-  const plan = planBlockPlacement(blocks, pieceId, coord, rotation, replace);
+  const plan = planBlockPlacement(blocks, pieceId, coord, rotation, replace, height);
   if (!plan) return undefined;
   const { candidate, target } = plan;
   const nextBlocks = blocks.map((block) => block === target ? candidate : copyNormalizedBlock(block));
@@ -326,11 +346,11 @@ export function eraseBlockAt(
   target: GridCoord | PlacedRoadBlock,
 ): readonly PlacedRoadBlock[] | undefined {
   if (!isIntegerGridCoord(target)) return undefined;
-  const block = 'pieceId' in target ? findMatchingBlock(blocks, target) : getGroundBlockAt(blocks, target);
+  const block = 'pieceId' in target ? findMatchingBlock(blocks, target) : getGroundBlockAt(blocks, target, 0);
   return block ? blocks.filter((other) => other !== block).map(copyNormalizedBlock) : undefined;
 }
 
-export function getGridBounds(blocks: readonly PlacedRoadBlock[]): GridBounds | null {
+export function getGridBounds(blocks: readonly GridCoord[]): GridBounds | null {
   if (blocks.length === 0) {
     return null;
   }

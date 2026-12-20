@@ -1,10 +1,8 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T06:36:38Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-18T06:51:51Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-20T15:15:16Z"
+verified: []
 ---
 
 # Saved cities
@@ -49,7 +47,9 @@ Feature: Saved cities
     Given the game is launched for the first time with no prior local save data
     When the saved cities library is initialized
     Then the library contains a race-ready preloaded starter city with placed road blocks, a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot
-    And the starter layout showcases the expanded flat roads and approved scenery alongside generated buildings rather than suburban houses
+    And the north boulevard stands one step above the lower streets with three one-step approaches
+    And a separate four-step cliff leaves the checkpoint route open
+    And the layout includes expanded flat roads, approved scenery and generated buildings
 
   Scenario: Keep older saved cities when the preloaded layout changes
     Given the library already contains saved cities, including an edited starter with the existing underpass or raised terrain
@@ -80,6 +80,45 @@ Feature: Saved cities
     When the library is reloaded in a later session
     Then the newly created city is present with the same road blocks and race markers and its route-checkpoint order preserved
 
+  Rule: Elevation round-trips with the city layout
+
+    Scenario Outline: Reload an elevation layout
+      Given a city layout includes <feature>
+      When the layout is saved and reloaded
+      Then every stored terrain corner and road deck retains its position and height
+      And each sloped deck retains both of its endpoints and its uphill direction
+      And the city keeps its identity, block placements and rotations, and race markers with checkpoint order
+
+      Examples:
+        | feature                                                              |
+        | a sloped road rising east from step 1 to 2                           |
+        | a plateau with all four terrain corners at step 20                   |
+        | a four-step cliff between flat terrain tiles at steps 0 and 4        |
+        | a level bridge deck at step 7 crossing a valley road deck at step 3  |
+
+    Scenario Outline: Reject malformed elevation before replacing a good save
+      Given a city has a valid saved layout
+      When a replacement layout is submitted with <invalid_elevation>
+      Then the save is rejected and the previously saved layout can still be reopened intact
+
+      Examples:
+        | invalid_elevation                          |
+        | a terrain corner at step -1                |
+        | a road deck at step 21                     |
+        | a fractional terrain corner height         |
+        | a tile missing a corner height             |
+        | a slope with a fractional endpoint         |
+        | a slope with low and high endpoints reversed |
+        | a slope with a non-cardinal direction      |
+
+  Rule: Recognized legacy layouts open at step zero
+
+    Scenario: Open a flat save without elevation data
+      Given a saved city uses the legacy flat layout format
+      When the library opens the city
+      Then its implicit terrain corners and flat road decks are at step 0
+      And the city keeps its identity, block placements and rotations, and race markers with checkpoint order
+
   Rule: Saved cities with legacy suburban houses still open for editing and racing
 
     Scenario Outline: Edit a saved city containing a legacy house
@@ -87,6 +126,7 @@ Feature: Saved cities
       And the saved blocks have no elevation value
       When the player opens the city in City Builder
       Then the house appears as an editable generated building at its original cell and rotation without requiring the old house asset or an elevation value
+      And the replacement building remains at step 0
       And the city keeps its identity, all other blocks with their rotations, and all race markers with checkpoint order
       And reopening the same saved layout yields the same replacement
 

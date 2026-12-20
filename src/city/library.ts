@@ -6,7 +6,9 @@ import {
   type BlockRotation,
   type RoadBlockPieceId,
 } from './catalog.js';
+import { isValidBlockHeight, type BlockHeight } from './elevation.js';
 import {
+  copyNormalizedBlock,
   gridCoordKey,
   isIntegerGridCoord,
   isValidBlockRotation,
@@ -27,9 +29,11 @@ import {
   type RaceMarkerType,
 } from './markers.js';
 import { createStarterCity } from './starterCity.js';
+import { copyTerrainTile, editTerrainTile, isTerrainCorners, type TerrainCorners, type TerrainTile } from './terrain.js';
 
 export const CITY_LIBRARY_STORAGE_KEY = 'paper-cars-4.saved-cities';
-export const CITY_LIBRARY_FORMAT_VERSION = 1;
+const LEGACY_CITY_LIBRARY_FORMAT_VERSION = 1;
+export const CITY_LIBRARY_FORMAT_VERSION = 2;
 
 export interface CityLibraryStorage {
   getItem(key: string): string | null;
@@ -48,7 +52,9 @@ export type CityEditAction =
       readonly coord: GridCoord;
       readonly rotation: BlockRotation;
       readonly replace?: PlacedRoadBlock | null;
+      readonly height?: BlockHeight;
     }
+  | { readonly kind: 'terrain'; readonly coord: GridCoord; readonly corners: TerrainCorners }
   | { readonly kind: 'erase'; readonly target: GridCoord | PlacedRoadBlock }
   | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: GridCoord };
 
@@ -66,6 +72,7 @@ export interface CityLibrary {
     coord: GridCoord,
     rotation?: BlockRotation,
     replace?: PlacedRoadBlock | null,
+    height?: BlockHeight,
   ): CityDefinition | undefined;
   eraseBlock(id: string, target: GridCoord | PlacedRoadBlock): CityDefinition | undefined;
   placeRoadBlock(
@@ -110,21 +117,14 @@ export function cloneCityDefinition(city: CityDefinition): CityDefinition {
     id: city.id,
     name: city.name,
     cellSize: city.cellSize,
-    blocks: city.blocks.map((block) => {
-      const coord = normalizeGridCoord(block);
-      return {
-        x: coord.x,
-        z: coord.z,
-        pieceId: block.pieceId,
-        rotation: block.rotation,
-      };
-    }),
+    blocks: city.blocks.map(copyNormalizedBlock),
     markers: {
       startFinish:
         city.markers.startFinish === null ? null : normalizeGridCoord(city.markers.startFinish),
       routeCheckpoints: city.markers.routeCheckpoints.map((coord) => normalizeGridCoord(coord)),
       repairSlots: city.markers.repairSlots.map((coord) => normalizeGridCoord(coord)),
     },
+    ...(city.terrain === undefined ? {} : { terrain: city.terrain.map((tile) => copyTerrainTile(tile, tile.corners)) }),
   };
 }
 
@@ -163,6 +163,30 @@ function migrateStoredPieceId(value: unknown): unknown {
     case 'building-type-i': return 'building-corner-house';
     default: return value;
   }
+}
+
+function parseTerrain(value: unknown, cityId: string): readonly TerrainTile[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    throw new CityLibraryError('malformed-storage-data', `Invalid terrain in city "${cityId}": expected an array.`);
+  }
+  const tiles: TerrainTile[] = [];
+  const coords = new Set<string>();
+  for (const [index, rawTile] of value.entries()) {
+    const context = `city "${cityId}" terrain[${index}]`;
+    const coord = parseGridCoord(rawTile, context);
+    const corners: unknown = rawTile.corners;
+    if (!isTerrainCorners(corners)) {
+      throw new CityLibraryError('malformed-storage-data', `Invalid corners for ${context}: expected four integer heights from 0 to 20.`);
+    }
+    const key = gridCoordKey(coord);
+    if (coords.has(key)) {
+      throw new CityLibraryError('malformed-storage-data', `Multiple terrain tiles occupy cell (${coord.x}, ${coord.z}) in city "${cityId}".`);
+    }
+    coords.add(key);
+    tiles.push(copyTerrainTile(coord, corners));
+  }
+  return tiles;
 }
 
 function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>): CityDefinition {
@@ -241,7 +265,13 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
       );
     }
 
-    const plan = planBlockPlacement(blocks, pieceId, coord, rotation, null);
+    if (!isValidBlockHeight(rawBlock, isDrivableRoadBlockPieceId(pieceId))) {
+      throw new CityLibraryError(
+        'malformed-storage-data',
+        `Invalid elevation or slope for block at (${coord.x}, ${coord.z}) in city "${id}".`,
+      );
+    }
+    const plan = planBlockPlacement(blocks, pieceId, coord, rotation, null, rawBlock);
     if (!plan) {
       throw new CityLibraryError(
         'malformed-storage-data',
@@ -299,12 +329,14 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
     occupiedMarkerCells.add(key);
   }
 
+  const terrain = parseTerrain(rawCity['terrain'], id);
   return {
     id,
     name,
     cellSize,
     blocks,
     markers,
+    ...(terrain === undefined ? {} : { terrain }),
   };
 }
 
@@ -335,10 +367,10 @@ function parseStoredCities(raw: string): CityDefinition[] {
     );
   }
 
-  if (version !== CITY_LIBRARY_FORMAT_VERSION) {
+  if (version !== CITY_LIBRARY_FORMAT_VERSION && version !== LEGACY_CITY_LIBRARY_FORMAT_VERSION) {
     throw new CityLibraryError(
       'unsupported-storage-version',
-      `Unsupported saved cities storage version ${version}; expected ${CITY_LIBRARY_FORMAT_VERSION}.`,
+      `Unsupported saved cities storage version ${version}; expected ${LEGACY_CITY_LIBRARY_FORMAT_VERSION} or ${CITY_LIBRARY_FORMAT_VERSION}.`,
     );
   }
 
@@ -420,7 +452,11 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
     return editCity(id, (city) => {
       switch (action.kind) {
         case 'place':
-          return placeCityBlock(city, action.pieceId, action.coord, action.rotation, action.replace);
+          return placeCityBlock(city, action.pieceId, action.coord, action.rotation, action.replace, action.height);
+        case 'terrain': {
+          const terrain = editTerrainTile(city.terrain ?? [], action.coord, action.corners);
+          return terrain && { ...city, terrain };
+        }
         case 'erase':
           return eraseCityBlock(city, action.target);
         case 'marker':
@@ -435,7 +471,9 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
     restoreLayout(expected, target) {
       return editCity(expected.id, (city) => {
         if (!areCityDefinitionsEqual(city, expected) || target.id !== city.id) return undefined;
-        return parseStoredCity({ ...city, blocks: target.blocks, markers: target.markers }, 0, new Set());
+        return parseStoredCity({
+          ...city, blocks: target.blocks, markers: target.markers, terrain: target.terrain,
+        }, 0, new Set());
       })?.after;
     },
 
@@ -495,8 +533,9 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
       coord: GridCoord,
       rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
       replace?: PlacedRoadBlock | null,
+      height?: BlockHeight,
     ): CityDefinition | undefined {
-      return applyEdit(id, { kind: 'place', pieceId, coord, rotation, replace })?.after;
+      return applyEdit(id, { kind: 'place', pieceId, coord, rotation, replace, height })?.after;
     },
 
     eraseBlock(id: string, target: GridCoord | PlacedRoadBlock): CityDefinition | undefined {

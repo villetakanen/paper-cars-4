@@ -11,6 +11,7 @@ export interface GroundSample {
   readonly y: number;
 }
 export type SampleGround = (x: number, z: number) => GroundSample;
+export type HeightOffset = (x: number, z: number) => number;
 
 interface GroundPatch extends GroundSample {
   readonly polygons: readonly GroundPolygon[];
@@ -35,7 +36,9 @@ function register(
 }
 
 /** Cache the placed polygons once. A road face has priority over the underlying verge. */
-export function createGroundSampler(blocks: readonly PlacedRoadBlock[], cellSize: number): SampleGround {
+export function createGroundSampler(
+  blocks: readonly PlacedRoadBlock[], cellSize: number, offset?: HeightOffset,
+): SampleGround {
   const roads = new Map<string, GroundPatch[]>();
   const verges = new Map<string, GroundPatch[]>();
   const meadow: GroundSample = { surface: 'grass', y: 0 };
@@ -59,6 +62,8 @@ export function createGroundSampler(blocks: readonly PlacedRoadBlock[], cellSize
     const point = { x: worldX / cellSize, z: worldZ / cellSize };
     const key = `${Math.floor(point.x + 0.5)},${Math.floor(point.z + 0.5)}`;
     const contains = ({ polygons }: GroundPatch) => groundContainsPoint(polygons, point);
-    return roads.get(key)?.find(contains) ?? verges.get(key)?.find(contains) ?? meadow;
+    const sample = roads.get(key)?.find(contains) ?? verges.get(key)?.find(contains) ?? meadow;
+    const height = offset?.(worldX, worldZ) ?? 0;
+    return height === 0 ? sample : { surface: sample.surface, y: sample.y + height };
   };
 }

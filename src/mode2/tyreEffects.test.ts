@@ -11,7 +11,7 @@ const initial = {
   x: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0, grounded: true,
 };
 
-function setup(surface: Surface) {
+function setup(surface: Surface, offset = (_x: number, _z: number) => 0) {
   const scene = new THREE.Scene();
   const model = new THREE.Group();
   for (const z of [-0.15, 0.15]) {
@@ -23,11 +23,28 @@ function setup(surface: Surface) {
     }
   }
   attachCarRig(model);
-  const effects = createTyreEffects(scene, [model], () => ({ surface, y: 0.2 }));
+  const effects = createTyreEffects(scene, [model], (x, z) => ({ surface, y: 0.2 + offset(x, z) }), offset);
   const puffs = scene.getObjectByName('tyre-puff-clouds') as THREE.InstancedMesh;
   const skids = scene.getObjectByName('tyre-skid-strips') as THREE.InstancedMesh;
   return { effects, puffs, skids };
 }
+
+test('asphalt smoke and skid strips follow a gradient', () => {
+  const { effects, puffs, skids } = setup('road', (x) => x * 0.2);
+  const slip = { ...initial, x: 1, velocityX: 0.8 };
+  const next = { ...slip, x: 1.04 };
+  effects.step([initial], [slip], 1 / 60, 1 / 60);
+  effects.step([slip], [next], 1 / 60, 1 / 60);
+  const matrix = new THREE.Matrix4();
+  puffs.getMatrixAt(0, matrix);
+  expect(new THREE.Vector3().setFromMatrixPosition(matrix).y).toBeGreaterThan(0.38);
+  expect(skids.count).toBe(2);
+  skids.getMatrixAt(0, matrix);
+  const start = new THREE.Vector3(0, 0, -0.5).applyMatrix4(matrix);
+  const end = new THREE.Vector3(0, 0, 0.5).applyMatrix4(matrix);
+  expect(start.y).toBeCloseTo(0.202 + start.x * 0.2, 6);
+  expect(end.y).toBeCloseTo(0.202 + end.x * 0.2, 6);
+});
 
 test('asphalt slip emits short-lived smoke and leaves dark skid strips on the ground', () => {
   const { effects, puffs, skids } = setup('road');

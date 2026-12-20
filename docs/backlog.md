@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T09:14:10Z"
+  at: "2026-12-20T15:02:30Z"
 verified: []
 ---
 
@@ -17,6 +17,11 @@ not ship.
 
 - **Seeds** are shaped enough to become one or more GitHub issues.
 - **Wishlist** is everything else we could have, one line each.
+
+When promoting a seed, apply the [planning questions](../AGENTS.md#planning)
+to each proposed product ticket. Describe the player outcome, a live demo
+and what must still work if the iteration ends there. Keep technical steps
+with the outcome they enable.
 
 ## Seeds
 

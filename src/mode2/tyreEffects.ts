@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { getCarRig } from './carRig.js';
 import type { RaceCar } from './race.js';
-import type { SampleGround } from './surfaces.js';
+import type { HeightOffset, SampleGround } from './surfaces.js';
 
 const MAX_PUFFS = 72;
 const MAX_SKIDS = 720;
@@ -43,7 +43,10 @@ interface Skid {
 }
 
 /** Batched world-space effects, advanced once before either pane is drawn. */
-export function createTyreEffects(scene: THREE.Scene, models: readonly THREE.Group[], sampleGround: SampleGround) {
+export function createTyreEffects(
+  scene: THREE.Scene, models: readonly THREE.Group[], sampleGround: SampleGround,
+  offset: HeightOffset = () => 0,
+) {
   const gradient = new THREE.DataTexture(new Uint8Array([145, 202, 255]), 3, 1, THREE.RedFormat);
   gradient.needsUpdate = true;
 
@@ -134,7 +137,9 @@ ${shader.fragmentShader}`
         }
         if (!loose) {
           const from = tyre.previousSkid;
-          if (!from || from.y !== point.y) tyre.previousSkid = point;
+          if (!from || Math.abs((from.y - offset(from.x, from.z)) - (point.y - offset(point.x, point.z))) > 1e-8) {
+            tyre.previousSkid = point;
+          }
           else if (Math.hypot(point.x - from.x, point.z - from.z) >= 0.013) {
             if (skids.length === MAX_SKIDS) skids.shift();
             skids.push({ from, to: point, age: 0 });
@@ -190,9 +195,16 @@ ${shader.fragmentShader}`
       const dx = to.x - from.x;
       const dz = to.z - from.z;
       const width = 0.022 * (1 - THREE.MathUtils.smoothstep(age, SKID_LIFETIME - 0.75, SKID_LIFETIME));
-      transform.position.set((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
-      transform.rotation.set(0, Math.atan2(dx, dz), 0);
-      transform.scale.set(width, 1, Math.hypot(dx, dz) + 0.004);
+      const x = (from.x + to.x) / 2;
+      const z = (from.z + to.z) / 2;
+      transform.position.set(x, (from.y + to.y) / 2, z);
+      const run = Math.hypot(dx, dz);
+      const rise = to.y - from.y;
+      const acrossX = dz / run * 0.011;
+      const acrossZ = -dx / run * 0.011;
+      const crossRise = offset(x + acrossX, z + acrossZ) - offset(x - acrossX, z - acrossZ);
+      transform.rotation.set(-Math.atan2(rise, run), Math.atan2(dx, dz), Math.atan2(crossRise, 0.022), 'YXZ');
+      transform.scale.set(width, 1, Math.hypot(run, rise) + 0.004);
       transform.updateMatrix();
       skidStrips.setMatrixAt(index++, transform.matrix);
     }

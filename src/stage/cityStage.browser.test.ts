@@ -9,16 +9,12 @@ import {
   STARTER_CITY,
   createStarterCity,
   generateBuildingDescriptor,
-  getGridBounds,
   type CityDefinition,
   type GridCoord,
   type PlacedRoadBlock,
 } from '../city/index.js';
 import { prepareRaceCourse } from '../mode2/race.js';
 import { loadRaceBlocks, populateRaceScenery } from '../mode2/scene.js';
-import {
-  planAutumnFoliagePlacements,
-} from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
   mountCityStage,
@@ -491,8 +487,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await stage.waitForReady();
     stage.setPlacementEnabled(true);
 
-    // 7x7 starter city exposes a 9x9 [-4..4] x [-4..4] working grid in placement mode.
-    expect(stage.element.dataset.gridBounds).toBe('-4,4,-4,4');
+    // The starter working grid includes a free border around the terrain and roads.
+    expect(stage.element.dataset.gridBounds).toBe('-6,6,-5,5');
     const canvasLocator = page.getByTestId('city-stage-canvas');
     const snapBefore = stage.getSnapshot();
     expect(snapBefore.renderedBlockCount).toBe(starter.blocks.length);
@@ -752,7 +748,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
     await stage.waitForReady();
     expect(stage.element.dataset.placementEnabled).toBe('true');
-    expect(stage.element.dataset.gridBounds).toBe('-4,4,-4,4');
+    expect(stage.element.dataset.gridBounds).toBe('-6,6,-5,5');
 
     // Resize to mobile portrait (375x667) and verify perimeter targeting & gesture guards.
     await page.viewport(375, 667);
@@ -760,7 +756,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     stage.resize();
 
     const mobileSnap = stage.getSnapshot();
-    const southPerimeterPt = projectGridCellToViewport(mobileSnap, { x: 0, z: 4 });
+    const southPerimeterPt = projectGridCellToViewport(mobileSnap, { x: 0, z: 5 });
     const mobileRect = stage.canvas.getBoundingClientRect();
 
     // Non-primary mouse button (right-click) must not target.
@@ -793,15 +789,15 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     );
     expect(targeted).toEqual([]);
 
-    // Clean tap/click on mobile portrait snaps accurately to (0, 4) and (-4, 0).
+    // Clean taps snap accurately at the south and west edges of the working grid.
     const canvasLocator = page.getByTestId('city-stage-canvas');
     await canvasLocator.click({ position: southPerimeterPt });
     await canvasLocator.click({
-      position: projectGridCellToViewport(mobileSnap, { x: -4, z: 0 }),
+      position: projectGridCellToViewport(mobileSnap, { x: -6, z: 0 }),
     });
     expect(targeted).toEqual([
-      { x: 0, z: 4 },
-      { x: -4, z: 0 },
+      { x: 0, z: 5 },
+      { x: -6, z: 0 },
     ]);
   });
 
@@ -988,6 +984,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
   it('renders visible off-grid autumn foliage without blocking road or marker picking and shares plinth-free cel-styled scenery with Mode 2', async () => {
     const targeted: GridCoord[] = [];
     const starter = createStarterCity();
+    const getScene = observeStageScene();
 
     stage = mountCityStage(hostEl, starter, {
       preserveDrawingBuffer: true,
@@ -1002,26 +999,23 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const gl = (stage.canvas.getContext('webgl2') ?? stage.canvas.getContext('webgl'))!;
     expect(gl.getError()).toBe(gl.NO_ERROR);
 
+    function visibleTreeCanopies(snapshot: ReturnType<CityStageHandle['getSnapshot']>, inset: number) {
+      return getScene().getObjectByName('autumn-foliage')!.children
+        .map(({ position, scale }) => projectWorldPointToViewport(snapshot, {
+          x: position.x,
+          y: position.y + 0.45 * scale.y,
+          z: position.z,
+        }))
+        .filter((point) => point.x > inset && point.x < snapshot.viewport.width - inset &&
+          point.y > inset && point.y < snapshot.viewport.height - inset);
+    }
+
     // Confirm warm autumn canopy pixels (#ff9241 / #f2b035 / #d95a2b / #e89e30) rendered around projected off-grid trees
     // using compact targeted readPixels patches (avoiding multi-megabyte full-canvas GPU readback stalls).
     const inspectSnap = stage.getSnapshot();
     const scaleX = gl.drawingBufferWidth / Math.max(1, inspectSnap.viewport.width);
     const scaleY = gl.drawingBufferHeight / Math.max(1, inspectSnap.viewport.height);
-    const sampleTrees = planAutumnFoliagePlacements(
-      getGridBounds(starter.blocks),
-      starter.cellSize,
-    )
-      .map((t) =>
-        projectWorldPointToViewport(inspectSnap, { x: t.x, y: t.y + 0.45 * t.scale, z: t.z }),
-      )
-      .filter(
-        (pt) =>
-          pt.x > 30 &&
-          pt.x < inspectSnap.viewport.width - 30 &&
-          pt.y > 30 &&
-          pt.y < inspectSnap.viewport.height - 30,
-      )
-      .slice(0, 6);
+    const sampleTrees = visibleTreeCanopies(inspectSnap, 30).slice(0, 6);
     expect(sampleTrees.length).toBeGreaterThanOrEqual(4);
 
     let autumnCanopyPixels = 0;
@@ -1056,20 +1050,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     // Road placement mode: clicking projected off-grid decorative trees never emits placement targets.
     stage.setPlacementMode('road');
     const roadSnap = stage.getSnapshot();
-    const workingTrees = planAutumnFoliagePlacements(
-      { minX: -4, maxX: 4, minZ: -4, maxZ: 4, width: 9, depth: 9 },
-      starter.cellSize,
-    )
-      .map((t) =>
-        projectWorldPointToViewport(roadSnap, { x: t.x, y: t.y + 0.45 * t.scale, z: t.z }),
-      )
-      .filter(
-        (pt) =>
-          pt.x > 24 &&
-          pt.x < roadSnap.viewport.width - 24 &&
-          pt.y > 24 &&
-          pt.y < roadSnap.viewport.height - 24,
-      );
+    const workingTrees = visibleTreeCanopies(roadSnap, 24);
     expect(workingTrees.length).toBeGreaterThanOrEqual(4);
     for (const treePt of workingTrees.slice(0, 3)) {
       await canvasLocator.click({ position: treePt });
@@ -1086,20 +1067,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     targeted.length = 0;
     stage.setPlacementMode('marker');
     const markerSnap = stage.getSnapshot();
-    const inspectTrees = planAutumnFoliagePlacements(
-      getGridBounds(starter.blocks),
-      starter.cellSize,
-    )
-      .map((t) =>
-        projectWorldPointToViewport(markerSnap, { x: t.x, y: t.y + 0.45 * t.scale, z: t.z }),
-      )
-      .filter(
-        (pt) =>
-          pt.x > 24 &&
-          pt.x < markerSnap.viewport.width - 24 &&
-          pt.y > 24 &&
-          pt.y < markerSnap.viewport.height - 24,
-      );
+    const inspectTrees = visibleTreeCanopies(markerSnap, 24);
     expect(inspectTrees.length).toBeGreaterThanOrEqual(4);
     for (const treePt of inspectTrees.slice(0, 2)) {
       await canvasLocator.click({ position: treePt });
@@ -1241,6 +1209,38 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const openRoad = projectWorldPointToViewport(stage.getSnapshot(), { x: 0, y: ROAD_SURFACE_Y, z: 0.3 });
     await canvas.click({ position: openRoad, button: 'right' });
     expect(erase.mock.calls).toEqual([[coord, gantry], [coord, road]]);
+  });
+
+  it('preserves elevated and sloped road identity in erase and replacement targets', async () => {
+    const coord = { x: 0, z: 0 };
+    const elevated = { ...coord, pieceId: 'pavement-road', rotation: 0, elevation: 3 } as const;
+    const sloped = { ...elevated, slope: { highElevation: 4, uphill: 'east' } } as const;
+    const city = { ...createEmptyCity(), blocks: [elevated] };
+    const target = vi.fn<(coord: GridCoord, edit?: CityStageBlockEdit) => void>();
+    const erase = vi.fn<(coord: GridCoord, target: PlacedRoadBlock) => void>();
+    const handle = mountCityStage(hostEl, city, { onTargetCell: target, onEraseCell: erase });
+    stage = handle;
+    await handle.waitForReady();
+    const canvas = page.getByTestId('city-stage-canvas');
+    const roadCenter = () => projectWorldPointToViewport(handle.getSnapshot(), { x: 0, y: ROAD_SURFACE_Y, z: 0 });
+
+    await canvas.click({ position: roadCenter(), button: 'right' });
+    expect(erase).toHaveBeenCalledExactlyOnceWith(coord, elevated);
+
+    await handle.updateCity({ ...city, blocks: [sloped] });
+    handle.setPlacementMode('erase');
+    await canvas.click({ position: roadCenter() });
+    expect(target).toHaveBeenCalledExactlyOnceWith(coord, { kind: 'erase', target: sloped });
+
+    handle.setPlacementMode('piece');
+    handle.setPlacementPreview('grass-road', 90);
+    await canvas.hover({ position: roadCenter() });
+    await expect.poll(() => handle.element.dataset.previewGhostVisible).toBe('true');
+    await canvas.click({ position: roadCenter() });
+    expect(target).toHaveBeenLastCalledWith(coord, {
+      kind: 'place',
+      plan: { candidate: { ...sloped, pieceId: 'grass-road', rotation: 90 }, target: sloped },
+    });
   });
 
   it('picks the roundabout overhang owner but keeps the empty part of a touched cell editable', async () => {

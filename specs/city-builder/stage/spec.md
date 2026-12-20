@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T04:27:19Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-20T04:58:21Z"
+  at: "2026-12-20T15:15:16Z"
+verified: []
 ---
 
 # Stage
@@ -54,6 +52,19 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 
 ```gherkin
 Feature: Stage
+
+  Scenario: Inspect elevated streets and terrain in Builder and racing
+    Given the city has a plateau with sloping roads and a cliff
+    When the player views the same terrain in Builder and a race
+    Then faceted grass follows the hills and the road surface meets the plateau without cracks or duplicate faces
+    And natural cliff faces show exposed rock and soil and urban cuts show concrete retaining walls
+    And props and race markers sit at their supporting heights
+
+  Scenario: Target a road on the elevated boulevard
+    Given the player is editing the elevated starter
+    When the player points at a raised road or an approach
+    Then the preview and edit target agree with the visible surface
+    And a valid replacement follows the terrain at that location
 
   Scenario: Preview post-processing changes in Look-Dev
     Given a hardware-rendered Look-Dev specimen contains lights of different brightness and geometry at different depths

@@ -12,6 +12,7 @@ import {
 import { chaseAtmosphere, createPostProcessing } from '../render/postProcessing.js';
 import { CAR_PAINTS } from './carPaint.js';
 import { resetCarMotion, updateCarMotion } from './carMotion.js';
+import { createCarGrounding } from './carGrounding.js';
 import {
   createCarModel,
   drawWithNextCheckpointAccent,
@@ -190,6 +191,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     };
   }
 
+  const groundCars: ReturnType<typeof createCarGrounding>[] = [];
   let lastSize = '';
   const bufferSize = new THREE.Vector2();
   const paneBounds = new THREE.Vector4();
@@ -200,7 +202,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   function getViewPose(player: PlayerIndex): FollowCameraPose {
     const car = race.cars[player]!;
-    const pose = getRaceCameraPose(cameraStates[player]!, car);
+    const pose = getRaceCameraPose(cameraStates[player]!, car, course.heightProfile.terrainOffset);
     if (!isTiltPreview()) return pose;
     const { heading, x, y, z } = car;
     const forwardX = Math.sin(heading);
@@ -241,9 +243,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     }
     for (const player of players) {
       const car = race.cars[player]!;
-      const model = cars[player]!;
-      model.position.set(car.x, car.y, car.z);
-      model.rotation.y = -car.heading;
+      groundCars[player]!(car);
     }
     for (const player of players) {
       const left = !solo && !stacked && player === 1 ? splitX : 0;
@@ -388,6 +388,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     scenery = undefined;
     buildings = [];
     cars.length = 0;
+    groundCars.length = 0;
     cameras.length = 0;
     for (const effects of paneEffects) effects.dispose();
     paneEffects.length = 0;
@@ -603,10 +604,12 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         for (const line of legacyInk) line.removeFromParent();
         const bounds = new THREE.Box3().setFromObject(car);
         graphicStyle.style(car, 'hero');
-        car.add(createCarContactShadow(bounds));
+        const shadow = createCarContactShadow(bounds);
+        shadow.frustumCulled = false; // Its vertices follow the ground underneath the current car position.
+        groundCars.push(createCarGrounding(car, shadow, course.heightProfile.offset));
         car.add(createCarGlowRig(bounds, { tailHalos: false }));
         cars.push(car);
-        launchScene.add(car);
+        launchScene.add(car, shadow);
         cameras.push(new THREE.PerspectiveCamera(CAMERA_CLOSE_FOV, 1, 0.1, 80));
       }
       renderer = new THREE.WebGLRenderer({ canvas, antialias: shouldEnableWebGlAntialias() });
@@ -614,7 +617,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       graphicStyle.configureRenderer(renderer);
       for (const _ of players) paneEffects.push(createPostProcessing(renderer));
       scenery = populateRaceScenery(launchScene, course, graphicStyle);
-      tyreEffects = createTyreEffects(launchScene, cars, course.sampleGround);
+      tyreEffects = createTyreEffects(launchScene, cars, course.sampleGround, course.heightProfile.offset);
       const isAbandoned = () => disposed || scene !== launchScene;
       const loadedBuildings = await loadRaceBlocks(launchScene, course,
         options.assetBaseUrl ?? import.meta.env.BASE_URL, isAbandoned, graphicStyle);

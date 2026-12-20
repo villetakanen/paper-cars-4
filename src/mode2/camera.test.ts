@@ -1,5 +1,9 @@
+import { Mesh, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
-import { ROAD_SURFACE_Y } from '../city/index.js';
+import { createStarterCity, ROAD_SURFACE_Y } from '../city/index.js';
+import { createHeightProfile } from '../city/profile.js';
+import { disposeObject3DResources } from '../render/dispose.js';
+import { createCarContactShadow } from '../render/graphicStyle.js';
 import {
   CAMERA_AIM_HEIGHT_ABOVE_ROAD,
   CAMERA_BACK_DISTANCE,
@@ -14,6 +18,9 @@ import {
   shortestAngleDelta,
   stepFollowCamera,
 } from './camera.js';
+import { createCarGrounding } from './carGrounding.js';
+import { createCarModel } from './carModel.js';
+import { createRaceState, prepareRaceCourse } from './race.js';
 
 function motion(heading: number, speed: number, lateral = 0) {
   return {
@@ -24,6 +31,53 @@ function motion(heading: number, speed: number, lateral = 0) {
 }
 
 describe('Mode 2 follow camera math', () => {
+  test('keeps the family car and the upcoming crest in frame on the starter grass climb', () => {
+    const city = createStarterCity();
+    const { offset, terrainOffset } = createHeightProfile(city);
+    const driving = motion(0, 0.6);
+    const state = stepFollowCamera(createFollowCameraState(driving), driving, 4);
+    const x = 5, z = 3.38;
+    const spawned = createRaceState(prepareRaceCourse(city), ['family']).cars[0];
+    const car = { ...spawned, ...driving, x, z, y: ROAD_SURFACE_Y + offset(x, z) };
+    const pose = getRaceCameraPose(state, car, terrainOffset);
+    const model = createCarModel(0x295aab, car.archetype);
+    const shadow = createCarContactShadow();
+    try {
+      createCarGrounding(model, shadow, offset)(car);
+      model.updateMatrixWorld(true);
+      const camera = new PerspectiveCamera(pose.fov, 960 / 600, 0.1, 80);
+      camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+      camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+      camera.updateMatrixWorld();
+      const point = new Vector3();
+      let bottom = 1;
+      model.traverse((part) => {
+        if (!(part instanceof Mesh)) return;
+        const vertices = part.geometry.getAttribute('position');
+        for (let i = 0; i < vertices.count; i += 1) {
+          point.fromBufferAttribute(vertices, i).applyMatrix4(part.matrixWorld).project(camera);
+          bottom = Math.min(bottom, point.y);
+        }
+      });
+      expect(bottom).toBeGreaterThan(-0.9);
+      const crestZ = 2.5;
+      const crest = point.set(x, ROAD_SURFACE_Y + offset(x, crestZ), crestZ).project(camera);
+      expect(crest.y).toBeGreaterThan(0);
+      expect(crest.y).toBeLessThan(0.9);
+    } finally {
+      disposeObject3DResources([model, shadow]);
+    }
+  });
+
+  test('preserves flat framing and does not raise aim toward a cliff entering view', () => {
+    const driving = motion(0, 0.6);
+    const state = stepFollowCamera(createFollowCameraState(driving), driving, 4);
+    const car = { x: 0, z: 0, y: ROAD_SURFACE_Y, impact: 0 };
+    const flat = getRaceCameraPose(state, car);
+    expect(getRaceCameraPose(state, car, () => 0)).toEqual(flat);
+    expect(getRaceCameraPose(state, car, (_x, z) => z < -0.1 ? 0.8 : 0)).toEqual(flat);
+  });
+
   test('applies a decaying impact kick exclusively to the followed car’s pane', () => {
     const follow = createFollowCameraState({ heading: 0 });
     const car = { x: 0, z: 0, y: 0.2, impact: 0 };

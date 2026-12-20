@@ -1034,6 +1034,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
   }
 
   return {
+    groundMaterial,
     configureRenderer(renderer: THREE.WebGLRenderer): void {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = preset.toneMapping === 'neutral' ? THREE.NeutralToneMapping : THREE.NoToneMapping;

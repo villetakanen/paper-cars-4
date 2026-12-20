@@ -358,6 +358,7 @@ describe('Headless editable grid & saved-city library', () => {
     expect(getBlockAt(starterEdited.blocks, { x: -4, z: -3 })).toEqual({
       x: -4,
       z: -3,
+      elevation: 1,
       pieceId: 'grass-road-corner',
       rotation: 0,
     });

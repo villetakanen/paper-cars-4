@@ -41,6 +41,9 @@ export {
   type BuildingStreetDetail,
 } from './buildings.js';
 
+export type { BlockHeight, RoadSlope } from './elevation.js';
+export type { TerrainCorners, TerrainTile } from './terrain.js';
+
 export {
   canPlaceBlockAt,
   canPlaceRoadBlockAt,

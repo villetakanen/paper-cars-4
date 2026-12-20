@@ -5,6 +5,7 @@ import {
   type BlockRotation,
   type RoadBlockPieceId,
 } from './catalog.js';
+import { isValidBlockHeight, sameBlockHeight, type BlockHeight } from './elevation.js';
 import {
   eraseBlockAt,
   getGroundBlockAt,
@@ -14,10 +15,14 @@ import {
   normalizeGridCoord,
   placeBlockAt,
   sameGridCoord,
+  sharesPlacementLayer,
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
 import { getPlacedGroundPolygons, groundPolygonsOverlap } from './footprints.js';
+import { resolvePlacementHeight } from './placementHeight.js';
+import { createHeightProfile } from './profile.js';
+import { sameTerrain, type TerrainTile } from './terrain.js';
 import { createCourseGeometry, supportsEveryStart } from '../mode2/courseGeometry.js';
 
 export type RaceMarkerType = 'start-finish' | 'route-checkpoint' | 'repair-slot';
@@ -53,6 +58,8 @@ export interface CityDefinition {
   readonly cellSize: number;
   readonly blocks: readonly PlacedRoadBlock[];
   readonly markers: CityMarkers;
+  /** Tiles absent from this list have four corners at height zero. */
+  readonly terrain?: readonly TerrainTile[];
 }
 
 export type CityValidationErrorCode =
@@ -61,6 +68,7 @@ export type CityValidationErrorCode =
   | 'invalid-block-coord'
   | 'unknown-block-piece'
   | 'invalid-block-rotation'
+  | 'invalid-block-height'
   | 'duplicate-block-cell'
   | 'overlapping-block-footprint'
   | 'missing-start-finish'
@@ -148,6 +156,11 @@ export function getMarkerAt(
 
 type CourseGeometry = ReturnType<typeof createCourseGeometry>;
 
+function markerGeometry({ id, blocks, terrain }: Pick<CityDefinition, 'id' | 'blocks' | 'terrain'>) {
+  const profile = terrain?.length ? createHeightProfile({ blocks, cellSize: GRID_CELL_SIZE, terrain }) : undefined;
+  return createCourseGeometry(blocks, GRID_CELL_SIZE, id, profile, terrain);
+}
+
 function isEligible(geometry: CourseGeometry, coord: GridCoord, type: RaceMarkerType): boolean {
   if (!isIntegerGridCoord(coord)) return false;
   switch (type) {
@@ -164,9 +177,10 @@ export function canPlaceMarkerAt(
   coord: GridCoord,
   type: RaceMarkerType = 'repair-slot',
   cityId = '',
+  terrain?: readonly TerrainTile[],
 ): boolean {
   return isIntegerGridCoord(coord) && getMarkerAt(markers, coord) === undefined
-    && isEligible(createCourseGeometry(blocks, GRID_CELL_SIZE, cityId), coord, type);
+    && isEligible(markerGeometry({ blocks, id: cityId, terrain }), coord, type);
 }
 
 /** Place on an unmarked eligible cell, preserving existing route checkpoint order. */
@@ -175,7 +189,7 @@ export function placeRaceMarker(
   type: RaceMarkerType,
   coord: GridCoord,
 ): CityDefinition | undefined {
-  if (!canPlaceMarkerAt(city.blocks, city.markers, coord, type, city.id)) {
+  if (!canPlaceMarkerAt(city.blocks, city.markers, coord, type, city.id, city.terrain)) {
     return undefined;
   }
   const target = normalizeGridCoord(coord);
@@ -228,8 +242,8 @@ export function clearMarkerAt(markers: CityMarkers, coord: GridCoord): CityMarke
 }
 
 function applyBlockEdit(city: CityDefinition, blocks: readonly PlacedRoadBlock[]): CityDefinition {
-  const before = createCourseGeometry(city.blocks, city.cellSize, city.id);
-  const after = createCourseGeometry(blocks, city.cellSize, city.id);
+  const before = markerGeometry(city);
+  const after = markerGeometry({ ...city, blocks });
   let markers = cloneNormalizedMarkers(city.markers);
   for (const marker of listCityMarkers(city.markers)) {
     // Compare the two snapshots rather than using a piece anchor as the affected
@@ -254,8 +268,14 @@ export function placeCityBlock(
   coord: GridCoord,
   rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
   replace?: PlacedRoadBlock | null,
+  height?: BlockHeight,
 ): CityDefinition | undefined {
-  const blocks = placeBlockAt(city.blocks, pieceId, coord, rotation, replace);
+  if (height === undefined && city.terrain?.length) {
+    const placement = resolvePlacementHeight(city, { x: coord.x, z: coord.z, pieceId, rotation });
+    if (!placement.height) return undefined;
+    height = placement.height;
+  }
+  const blocks = placeBlockAt(city.blocks, pieceId, coord, rotation, replace, height);
   return blocks && applyBlockEdit(city, blocks);
 }
 
@@ -320,9 +340,18 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
       continue;
     }
     if (!piece) continue;
+    if (!isValidBlockHeight(block, piece.drivable)) {
+      errors.push({
+        code: 'invalid-block-height',
+        message: `Invalid block elevation or slope at (${coord.x}, ${coord.z}).`,
+        coord,
+      });
+      continue;
+    }
 
     const polygons = getPlacedGroundPolygons(block);
-    const overlap = footprints.find((other) => groundPolygonsOverlap(other.polygons, polygons));
+    const overlap = footprints.find((other) => sharesPlacementLayer(block, other.block)
+      && groundPolygonsOverlap(other.polygons, polygons));
     if (overlap) {
       const sameAnchor = sameGridCoord(block, overlap.block);
       errors.push({
@@ -363,7 +392,7 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
     });
   }
 
-  const geometry = createCourseGeometry(usableBlocks, GRID_CELL_SIZE, city.id);
+  const geometry = markerGeometry({ ...city, blocks: usableBlocks });
   const occupiedMarkerCells = new Set<string>();
   const placedMarkers = listCityMarkers(city.markers);
 
@@ -450,12 +479,14 @@ export function areCityLayoutsEqual(a: CityDefinition, b: CityDefinition): boole
       blockA.x !== blockB.x ||
       blockA.z !== blockB.z ||
       blockA.pieceId !== blockB.pieceId ||
-      blockA.rotation !== blockB.rotation
+      blockA.rotation !== blockB.rotation ||
+      !sameBlockHeight(blockA, blockB)
     ) {
       return false;
     }
   }
   return (
+    sameTerrain(a.terrain, b.terrain) &&
     sameOptionalCoord(a.markers.startFinish, b.markers.startFinish) &&
     sameCoordList(a.markers.routeCheckpoints, b.markers.routeCheckpoints) &&
     sameCoordList(a.markers.repairSlots, b.markers.repairSlots)

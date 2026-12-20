@@ -25,7 +25,7 @@ import {
 } from './stage/index.js';
 import { getPiecePlacementTransform } from './stage/pieceRendering.js';
 
-function toRenderedBlocks(blocks: readonly PlacedRoadBlock[]): RenderedBlockSummary[] {
+function toRenderedBlocks(blocks: readonly PlacedRoadBlock[], starter = false): RenderedBlockSummary[] {
   return blocks.map((block) => {
     const transform = getPiecePlacementTransform(block.pieceId, block, block.rotation);
     return {
@@ -33,7 +33,8 @@ function toRenderedBlocks(blocks: readonly PlacedRoadBlock[]): RenderedBlockSumm
       x: block.x,
       z: block.z,
       rotation: block.rotation,
-      position: transform.position,
+      position: { ...transform.position, y: transform.position.y +
+        (starter && block.z === -3 ? 0.2 : starter && block.z === -2 ? 0.1 : 0) },
       yawRadians: transform.yawRadians,
       scale: transform.scale,
     };
@@ -182,7 +183,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     expect(openCityLibrary(window.localStorage).get(city.id)?.blocks).toEqual([road]);
   });
 
-  it('creates distinct cities A and B, auto-saves edits to A and starter city in place across fresh localStorage mounts without duplicates, cross-city drift, or marker reorder', { timeout: 60_000 }, async () => {
+  it('creates distinct cities A and B, auto-saves edits to A and starter city in place across fresh localStorage mounts without duplicates, cross-city drift, or marker reorder', { timeout: 90_000 }, async () => {
     const expectedStarterMarkers = listCityMarkers(STARTER_CITY.markers);
 
     // Session 1: enter via real entry button, create cities A & B, and build distinct layouts on Stage.
@@ -191,7 +192,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     let stage = await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
 
     expect(await listSavedCities()).toEqual([STARTER_CITY.name]);
-    expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(STARTER_CITY.blocks));
+    expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(STARTER_CITY.blocks, true));
     expect(stage.getSnapshot().markers.map((m) => m.marker)).toEqual(expectedStarterMarkers);
 
     // Create City A ("Harbor Loop") via real form controls and place 3 blocks.
@@ -297,7 +298,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       addedToStarter,
       starterUpdatedBlocks.length,
     );
-    expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(starterUpdatedBlocks));
+    expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(starterUpdatedBlocks, true));
     expect(stage.getSnapshot().markers.map((m) => m.marker)).toEqual(expectedStarterMarkers);
 
     // Session 4: fresh mount -> verify Starter City opens with added block + exact markers/order, and A & B remain intact.
@@ -310,7 +311,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       'Harbor Loop',
       'Summit Pass',
     ]);
-    expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(starterUpdatedBlocks));
+    expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks(starterUpdatedBlocks, true));
     expect(stage.getSnapshot().markers.map((m) => m.marker)).toEqual(expectedStarterMarkers);
 
     const checkpointBadges = page

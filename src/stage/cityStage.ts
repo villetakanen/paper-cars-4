@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   DEFAULT_BLOCK_ROTATION,
   canPlaceMarkerAt,
+  cloneCityDefinition,
   generateBuildingDescriptor,
   getGridBounds,
   getRoadBlockPiece,
@@ -23,6 +24,9 @@ import {
   type RoadBlockPieceId,
   type WorldPoint3D,
 } from '../city/index.js';
+import { resolvePlacementHeight } from '../city/placementHeight.js';
+import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from '../city/profile.js';
+import { createCityTerrain } from '../render/cityTerrain.js';
 import { getPlacedGroundPolygons, groundContainsPoint, isSingleCellFootprint } from '../city/footprints.js';
 import { getGroundBlockAt, planBlockPlacement, type BlockPlacementPlan } from '../city/grid.js';
 import {
@@ -56,7 +60,8 @@ import {
   createGhostEdgeMaterial,
   createTranslucentGhostInstance,
   getPieceEdgeKind,
-  getPiecePlacementTransform,
+  applyRoadGrade,
+  placeCityPiece,
   getPieceSeatedTopY,
   isNatureKitPiece,
   prepareLoadedPieceModel,
@@ -190,7 +195,7 @@ type PointerTargetStatus = 'idle' | 'free' | 'occupied';
 
 type PointerTargetResolution =
   | { readonly kind: 'free'; readonly coord: GridCoord; readonly edit?: CityStageBlockEdit }
-  | { readonly kind: 'occupied'; readonly coord: GridCoord | null }
+  | { readonly kind: 'occupied'; readonly coord: GridCoord | null; readonly reason?: string }
   | { readonly kind: 'off-grid' }
   | { readonly kind: 'blocked' };
 
@@ -220,37 +225,6 @@ class StageDisposedError extends Error {
   }
 }
 
-function cloneCityDefinition(source: CityDefinition): CityDefinition {
-  return {
-    id: source.id,
-    name: source.name,
-    cellSize: source.cellSize,
-    blocks: source.blocks.map((block) => ({
-      x: block.x,
-      z: block.z,
-      pieceId: block.pieceId,
-      rotation: block.rotation,
-    })),
-    markers: {
-      startFinish:
-        source.markers.startFinish === null
-          ? null
-          : {
-              x: source.markers.startFinish.x,
-              z: source.markers.startFinish.z,
-            },
-      routeCheckpoints: source.markers.routeCheckpoints.map((coord) => ({
-        x: coord.x,
-        z: coord.z,
-      })),
-      repairSlots: source.markers.repairSlots.map((coord) => ({
-        x: coord.x,
-        z: coord.z,
-      })),
-    },
-  };
-}
-
 function collectGlbPieceIds(city: CityDefinition): Set<RoadBlockPieceId> {
   const uniquePieceIds = new Set<RoadBlockPieceId>();
   for (const block of city.blocks) {
@@ -274,7 +248,7 @@ function serializeMarkersSignature(
 ): string {
   return markers.map((marker) => {
     const road = supportingRoads.get(gridCoordKey(marker));
-    const support = road ? `${gridCoordKey(road)}:${road.pieceId}@${road.rotation}` : 'none';
+    const support = road ? `${gridCoordKey(road)}:${road.pieceId}@${road.rotation}:${road.elevation ?? 0}:${JSON.stringify(road.slope)}` : 'none';
     const order = marker.type === 'route-checkpoint' ? `#${marker.order}` : '';
     return `${marker.type}${order}:${gridCoordKey(marker)}:${support}:${city.cellSize}`;
   }).join('|');
@@ -288,7 +262,7 @@ function serializePlacementGridSignature(
     .map((b) => gridCoordKey(b))
     .sort()
     .join(';');
-  return `${workingBounds.minX},${workingBounds.maxX},${workingBounds.minZ},${workingBounds.maxZ}|${city.cellSize}|${occupied}`;
+  return `${workingBounds.minX},${workingBounds.maxX},${workingBounds.minZ},${workingBounds.maxZ}|${city.cellSize}|${occupied}|${JSON.stringify(city.terrain)}`;
 }
 
 function extractBlockSurfaceOwner(object: THREE.Object3D): {
@@ -434,12 +408,14 @@ export function mountCityStage(
   const preserveDrawingBuffer = options.preserveDrawingBuffer ?? false;
 
   let activeCity: CityDefinition = cloneCityDefinition(city);
+  let heightProfile = createHeightProfile(activeCity);
   let placementMode: CityStagePlacementMode = null;
   let eraseEnabled = options.eraseEnabled ?? true;
   let previewPieceId: RoadBlockPieceId | null = null;
   let previewRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
   let latestPreviewToken = 0;
   let targetStatus: PointerTargetStatus = 'idle';
+  let placementReason: string | undefined;
   let hoveredFreeCoord: GridCoord | null = null;
   let hoveredEdit: CityStageBlockEdit | undefined;
   let hoverPointer: { x: number; y: number } | null = null;
@@ -532,6 +508,7 @@ export function mountCityStage(
   let appliedRendererSizeKey = '';
   const scene = new THREE.Scene();
   const graphicStyle = createGraphicStyle();
+  let terrainGroup = createCityTerrain(activeCity, heightProfile, graphicStyle.groundMaterial);
   const initialBounds = computeGridSceneBounds(getFramingBounds(), activeCity.cellSize);
   graphicStyle.setupScene(scene, initialBounds.radius);
   graphicStyle.syncSceneBounds(scene, initialBounds.center, initialBounds.radius);
@@ -602,10 +579,14 @@ export function mountCityStage(
     return mode === 'road' || mode === 'piece';
   }
 
+  function getWorkingBounds(): GridBounds {
+    return computeWorkingGridBounds(activeCity.blocks, 1, activeCity.terrain);
+  }
+
   function getFramingBounds(): GridBounds | null {
     return usesWorkingGridBounds(placementMode)
-      ? computeWorkingGridBounds(activeCity.blocks)
-      : getGridBounds(activeCity.blocks);
+      ? getWorkingBounds()
+      : getGridBounds([...activeCity.blocks, ...(activeCity.terrain ?? [])]);
   }
 
   function buildingKey(cityId: string, coord: GridCoord, style: BuildingBlockPieceId): string {
@@ -710,16 +691,7 @@ export function mountCityStage(
 
     if (hoveredEdit?.kind !== 'place') return wasVisible;
     const { candidate } = hoveredEdit.plan;
-    const transform = getPiecePlacementTransform(
-      candidate.pieceId, candidate, candidate.rotation, activeCity.cellSize,
-    );
-    activeGhost.object.position.set(
-      transform.position.x,
-      transform.position.y,
-      transform.position.z,
-    );
-    activeGhost.object.rotation.set(0, transform.yawRadians, 0);
-    activeGhost.object.scale.setScalar(transform.scale);
+    const transform = placeCityPiece(activeGhost.object, candidate, activeCity.cellSize, heightProfile);
     placementPreviewGroup.visible = true;
 
     stageEl.dataset.previewGhostVisible = 'true';
@@ -733,22 +705,24 @@ export function mountCityStage(
     return edit?.kind === 'place' ? edit.plan.target : edit?.target;
   }
 
-  function computeHoverReticleY(coord: GridCoord): number {
-    if (placementMode === 'road') {
-      return 0;
-    }
+  function positionHoverReticle(coord: GridCoord): void {
+    const size = activeCity.cellSize;
+    const x = coord.x * size;
+    const z = coord.z * size;
     const block = hoveredEdit ? editOwner(hoveredEdit) : getGroundBlockAt(activeCity.blocks, coord);
-    const piece = block ? getRoadBlockPiece(block.pieceId) : undefined;
-    if (!piece) {
-      return 0;
+    const piece = block && getRoadBlockPiece(block.pieceId);
+    const groundY = heightProfile.terrainOffset(x, z);
+    let y = groundY;
+    if (block && piece && placementMode !== 'road') {
+      const height = piece.drivable ? roadHeightOffset(block, size, x, z)
+        : block.elevation === undefined ? groundY : block.elevation * HEIGHT_STEP;
+      const top = piece.generatedBuildingStyle
+        ? generatedBlocks.get(buildingKey(activeCity.id, coord, piece.generatedBuildingStyle))?.topY ?? 0
+        : placementMode !== 'marker' && isNatureKitPiece(piece) ? 0 : getPieceSeatedTopY(piece);
+      y = height + top;
     }
-    if (piece.generatedBuildingStyle) {
-      return generatedBlocks.get(buildingKey(activeCity.id, coord, piece.generatedBuildingStyle))?.topY ?? 0;
-    }
-    if (placementMode !== 'marker' && isNatureKitPiece(piece)) {
-      return 0;
-    }
-    return getPieceSeatedTopY(piece);
+    hoverReticleGroup.position.set(x, y, z);
+    applyRoadGrade(hoverReticleGroup, block, size);
   }
 
   function syncPlacementOverlayUI(): void {
@@ -760,6 +734,10 @@ export function mountCityStage(
 
     if (isBusy()) {
       placementTextEl.textContent = 'Updating city grid…';
+      return;
+    }
+    if (placementReason) {
+      placementTextEl.textContent = placementReason;
       return;
     }
     if (placementMode === 'marker') {
@@ -1044,11 +1022,14 @@ export function mountCityStage(
     const nextScenerySignature = serializeAutumnBoundsSignature(
       framingBounds,
       activeCity.cellSize,
-    );
+    ) + JSON.stringify(activeCity.terrain ?? []);
 
     if (foliageTemplates.size > 0 && nextScenerySignature !== currentFoliageSignature) {
       const placements = planAutumnFoliagePlacements(framingBounds, activeCity.cellSize);
       const count = populateAutumnFoliageGroup(foliageGroup, placements, foliageTemplates);
+      for (const tree of foliageGroup.children) {
+        tree.position.y += heightProfile.terrainOffset(tree.position.x, tree.position.z);
+      }
       stageEl.dataset.renderedFoliage = String(count);
       currentFoliageSignature = nextScenerySignature;
     }
@@ -1058,7 +1039,7 @@ export function mountCityStage(
   }
 
   function syncPlacementGrid(): void {
-    const workingBounds = computeWorkingGridBounds(activeCity.blocks);
+    const workingBounds = getWorkingBounds();
     stageEl.dataset.gridBounds = `${workingBounds.minX},${workingBounds.maxX},${workingBounds.minZ},${workingBounds.maxZ}`;
 
     if (placementMode === null || state !== 'ready') {
@@ -1083,11 +1064,7 @@ export function mountCityStage(
       placementGridGroup.visible = true;
       if (staticGridContentGroup) staticGridContentGroup.visible = false;
       if (targetStatus === 'free' && hoveredFreeCoord !== null && !isBusy()) {
-        hoverReticleGroup.position.set(
-          hoveredFreeCoord.x * activeCity.cellSize,
-          computeHoverReticleY(hoveredFreeCoord),
-          hoveredFreeCoord.z * activeCity.cellSize,
-        );
+        positionHoverReticle(hoveredFreeCoord);
         hoverReticleGroup.visible = true;
       } else {
         hoverReticleGroup.visible = false;
@@ -1106,6 +1083,7 @@ export function mountCityStage(
         workingBounds,
         activeCity.blocks,
         activeCity.cellSize,
+        heightProfile,
       );
       placementGridGroup.add(staticGridContentGroup);
       currentPlacementGridSignature = nextGridSignature;
@@ -1114,11 +1092,7 @@ export function mountCityStage(
     placementGridGroup.visible = true;
     staticGridContentGroup!.visible = true;
     if (targetStatus === 'free' && hoveredFreeCoord) {
-      hoverReticleGroup.position.set(
-        hoveredFreeCoord.x * activeCity.cellSize,
-        computeHoverReticleY(hoveredFreeCoord),
-        hoveredFreeCoord.z * activeCity.cellSize,
-      );
+      positionHoverReticle(hoveredFreeCoord);
       hoverReticleGroup.visible = !isBusy();
     } else {
       hoverReticleGroup.visible = false;
@@ -1127,6 +1101,7 @@ export function mountCityStage(
   }
 
   function setupSceneHierarchyAndLighting(): void {
+    scene.add(terrainGroup);
     scene.add(foliageGroup);
     scene.add(blocksGroup);
     scene.add(markersGroup);
@@ -1230,16 +1205,7 @@ export function mountCityStage(
       } else {
         instance = templateByPieceId.get(block.pieceId)!.clone(true);
       }
-      const transform = getPiecePlacementTransform(
-        block.pieceId,
-        block,
-        block.rotation,
-        nextCity.cellSize,
-      );
-
-      instance.position.set(transform.position.x, transform.position.y, transform.position.z);
-      instance.rotation.set(0, transform.yawRadians, 0);
-      instance.scale.setScalar(transform.scale);
+      const transform = placeCityPiece(instance, block, nextCity.cellSize, heightProfile);
       instance.name = `block-${block.pieceId}-${block.x}-${block.z}`;
       instance.userData = {
         kind: 'city-block',
@@ -1305,6 +1271,8 @@ export function mountCityStage(
     }
     blocksGroup.updateMatrixWorld(true);
     const terrain = blocksGroup.children.filter((root) => isDrivableBlock(root.userData.block));
+    terrainGroup.updateMatrixWorld(true);
+    terrain.push(terrainGroup);
     for (const { entry3D } of markerBadges) {
       entry3D.object.userData.block = supportingRoads.get(gridCoordKey(entry3D.marker));
       entry3D.seatStructures(terrain);
@@ -1325,6 +1293,7 @@ export function mountCityStage(
     hoveredFreeCoord = null;
     hoveredEdit = undefined;
     targetStatus = 'idle';
+    placementReason = undefined;
     stageEl.dataset.targetStatus = 'idle';
     delete stageEl.dataset.hoveredCell;
     hoverReticleGroup.visible = false;
@@ -1340,6 +1309,11 @@ export function mountCityStage(
 
   function applyCanonicalCity(nextCity: CityDefinition, revision: number): void {
     activeCity = nextCity;
+    heightProfile = createHeightProfile(activeCity);
+    terrainGroup.removeFromParent();
+    disposeObject3DResources([terrainGroup], new Set([graphicStyle.groundMaterial]));
+    terrainGroup = createCityTerrain(activeCity, heightProfile, graphicStyle.groundMaterial);
+    scene.add(terrainGroup);
     settledRevision = revision;
     syncBusyState();
 
@@ -1400,9 +1374,18 @@ export function mountCityStage(
     raycaster.setFromCamera(pointerNdc, camera);
   }
 
+  function intersectTerrain(target: THREE.Vector3): THREE.Vector3 | null {
+    const plane = raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, target);
+    if (!terrainGroup.children.length) return plane;
+    terrainGroup.updateMatrixWorld(true);
+    const hit = raycaster.intersectObject(terrainGroup, true)[0];
+    return hit && (!plane || hit.distance < raycaster.ray.origin.distanceTo(plane))
+      ? target.copy(hit.point) : plane;
+  }
+
   function readPointerSurfaces(purpose: 'erase' | 'replace' | 'blocks-only') {
     const includeMarkerStructures = purpose !== 'blocks-only';
-    const ground = raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, planeHitVec);
+    const ground = intersectTerrain(planeHitVec);
     const planeDistance = ground ? raycaster.ray.origin.distanceTo(ground) : Infinity;
     blocksGroup.updateMatrixWorld(true);
     if (includeMarkerStructures) markersGroup.updateMatrixWorld(true);
@@ -1459,11 +1442,11 @@ export function mountCityStage(
 
     const point = surfaces.surface?.point ?? surfaces.ground;
     const snapped = point ? snapWorldPointToGridCell(
-      point.x, point.z, computeWorkingGridBounds(activeCity.blocks), activeCity.cellSize,
+      point.x, point.z, getWorkingBounds(), activeCity.cellSize,
     ) : null;
     if (placementMode === 'marker') {
       return snapped && (!owner || isDrivableBlock(owner)) && canPlaceMarkerAt(
-        activeCity.blocks, activeCity.markers, snapped, markerPlacementType, activeCity.id,
+        activeCity.blocks, activeCity.markers, snapped, markerPlacementType, activeCity.id, activeCity.terrain,
       ) ? { kind: 'free', coord: snapped } : { kind: 'occupied', coord: snapped };
     }
 
@@ -1474,8 +1457,12 @@ export function mountCityStage(
     if (!previewPieceId) return { kind: 'free', coord };
 
     const plan = planBlockPlacement(activeCity.blocks, previewPieceId, coord, previewRotation, replace);
-    return plan ? { kind: 'free', coord: plan.candidate, edit: { kind: 'place', plan } }
-      : { kind: 'occupied', coord };
+    if (!plan) return { kind: 'occupied', coord };
+    const resolution = resolvePlacementHeight(activeCity, plan.candidate);
+    if (resolution.height === undefined) return { kind: 'occupied', coord, reason: resolution.reason };
+    const { x, z, pieceId, rotation } = plan.candidate;
+    const candidate = { x, z, pieceId, rotation, ...resolution.height };
+    return { kind: 'free', coord: candidate, edit: { kind: 'place', plan: { ...plan, candidate } } };
   }
 
   function applyHoverResolution(resolution: PointerTargetResolution): void {
@@ -1501,17 +1488,14 @@ export function mountCityStage(
 
       hoveredFreeCoord = resolution.coord;
       targetStatus = 'free';
+      placementReason = undefined;
       stageEl.dataset.targetStatus = 'free';
       stageEl.dataset.hoveredCell = `${resolution.coord.x},${resolution.coord.z}`;
       setPlacementHoverReticleVariant(
         hoverReticleGroup,
         placementMode === 'erase' ? 'erase' : 'place',
       );
-      hoverReticleGroup.position.set(
-        resolution.coord.x * activeCity.cellSize,
-        computeHoverReticleY(resolution.coord),
-        resolution.coord.z * activeCity.cellSize,
-      );
+      positionHoverReticle(resolution.coord);
       hoverReticleGroup.visible = true;
       syncPlacementPreviewTransform();
       syncPlacementOverlayUI();
@@ -1522,6 +1506,7 @@ export function mountCityStage(
     if (resolution.kind === 'occupied') {
       const unchanged =
         targetStatus === 'occupied' &&
+        placementReason === resolution.reason &&
         hoveredFreeCoord === null &&
         !hoverReticleGroup.visible &&
         !placementPreviewGroup.visible;
@@ -1533,6 +1518,7 @@ export function mountCityStage(
       hoveredFreeCoord = null;
       hoveredEdit = undefined;
       targetStatus = 'occupied';
+      placementReason = resolution.reason;
       stageEl.dataset.targetStatus = 'occupied';
       delete stageEl.dataset.hoveredCell;
       hoverReticleGroup.visible = false;
@@ -1609,14 +1595,14 @@ export function mountCityStage(
     const start = new THREE.Vector3();
     const end = new THREE.Vector3();
     setPointerRay(from.x, from.y, rect);
-    if (!raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, start)) return [];
+    if (!intersectTerrain(start)) return [];
     setPointerRay(to.x, to.y, rect);
-    if (!raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, end)) return [];
+    if (!intersectTerrain(end)) return [];
 
     // Sample the middle of every crossed ground cell, including narrow slices
     // near grid corners that evenly spaced screen samples can miss.
     const { cellSize } = activeCity;
-    const bounds = computeWorkingGridBounds(activeCity.blocks);
+    const bounds = getWorkingBounds();
     const crossings = new Set([0, 1]);
     for (const [axis, min, max] of [
       ['x', bounds.minX, bounds.maxX], ['z', bounds.minZ, bounds.maxZ],

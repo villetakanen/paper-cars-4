@@ -5,6 +5,7 @@ import {
 import {
   getGridBounds, getPlacedBlockConnections, sameGridCoord, type GridBounds, type GridCoord, type PlacedRoadBlock,
 } from '../city/grid.js';
+import type { HeightProfile } from '../city/profile.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { carCorners, createCollisionField, isCarPoseClear, type CarPose } from './collision.js';
 
@@ -159,8 +160,8 @@ function spawnPoses(x: number, z: number, heading: number, choices: CarChoices):
   return [at(first, -lane), at(second, lane)];
 }
 
-function drivingBounds(blocks: readonly PlacedRoadBlock[]): GridBounds | null {
-  const anchors = getGridBounds(blocks);
+function drivingBounds(blocks: readonly PlacedRoadBlock[], terrain: readonly GridCoord[]): GridBounds | null {
+  const anchors = getGridBounds([...blocks, ...terrain]);
   if (!anchors) return null;
   let { minX, maxX, minZ, maxZ } = anchors;
   // Include the grid cells occupied past an anchor, but do not add a cell for
@@ -181,13 +182,14 @@ function drivingBounds(blocks: readonly PlacedRoadBlock[]): GridBounds | null {
 /** Shared, renderer-free surface and contact query for marker placement, edits, and race launch. */
 export function createCourseGeometry(
   blocks: readonly PlacedRoadBlock[], cellSize: number, cityId: string,
+  profile?: HeightProfile, terrain: readonly GridCoord[] = [],
 ) {
   const road: CellRoad[] = blocks.flatMap((block) => {
     const surface = getPlacedRoadSurface(block);
     return surface ? [{ block, polygons: surface.polygons }] : [];
   });
-  const bounds = drivingBounds(blocks);
-  const field = bounds && createCollisionField(blocks, bounds, cellSize, cityId);
+  const bounds = drivingBounds(blocks, terrain);
+  const field = bounds && createCollisionField(blocks, bounds, cellSize, cityId, profile?.cliffs);
 
   function roadsInCell(coord: GridCoord): readonly CellRoad[] {
     const cell = rectangle(coord.x - 0.5, coord.x + 0.5, coord.z - 0.5, coord.z + 0.5);

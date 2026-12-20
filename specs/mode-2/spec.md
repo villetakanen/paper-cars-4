@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T08:30:16Z"
+  at: "2026-12-20T15:15:16Z"
 verified: []
 ---
 
@@ -62,7 +62,7 @@ Steering input does not directly change longitudinal drag or follow-camera setti
 
 At speed, lifting off the accelerator without braking helps the car rotate into a corner while carrying momentum, compared with holding the accelerator through the same turn. From the same forward-driving state, with no contact and all other inputs equal, braking slows the car faster than coasting. With neutral input, the car settles without reversing. Holding the brake brings the car through zero speed into reverse without a second press.
 
-Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised terrain and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface with modest speed loss. A square hit takes away substantial speed, turns the car, and causes a light rebound. Contact keeps car bodies from clipping into obstacles, through the board edge, or into each other. Off-centre impacts can turn a car, and off-centre car-to-car impacts can transfer both linear motion and spin between bodies.
+Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised scenery blocks and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface with modest speed loss. A square hit takes away substantial speed, turns the car, and causes a light rebound. Contact keeps car bodies from clipping into obstacles, through the board edge, or into each other. Off-centre impacts can turn a car, and off-centre car-to-car impacts can transfer both linear motion and spin between bodies.
 
 The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the placeable Racing Kit start-light gantry; it is separate from the non-colliding [Start / Finish marker](../city-builder/race-markers/spec.md).
 
@@ -90,7 +90,7 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 
 ### Architecture
 
-- The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, placed pieces with coordinates and rotations, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
+- The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, terrain corners, placed pieces with coordinates, rotations and road heights, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
 - The receiver uses the existing [grid and marker prerequisites](../city-builder/race-markers/spec.md), without adding a connectivity requirement. An unready snapshot does not start a race.
 - Driving, countdown, race timing, and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
 - Headless car state records vertical position (`y`), vertical velocity (`vy`), and whether the car is grounded or airborne. Flat courses keep each car grounded at the supporting surface with zero vertical velocity, including through drift and impact. Vertical state is race-local and does not change the saved-city format or the planar checkpoint and finish rules.
@@ -102,6 +102,30 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 
 ```gherkin
 Feature: Mode 2 racing
+
+  Scenario Outline: Drive over the elevated starter in either direction
+    Given the player is in <mode> on the starter course
+    When they climb, crest and descend the north boulevard approaches at low and maximum speed
+    Then the car stays grounded and its pitch follows the slope without a jump at the crest
+    And wheels, shadows and tyre effects follow the road or terrain beneath them
+    And each chase view keeps the car and upcoming route visible
+    And a lap through the original checkpoints can finish in order
+
+    Examples:
+      | mode         |
+      | Time Trial   |
+      | split-screen |
+
+  Scenario: A cliff stops a grounded car
+    Given terrain drops four or more steps at a cliff
+    When a car approaches the face from below or the edge from above
+    Then contact keeps the car on its own side without climbing the wall or falling
+    And neighbouring grassy hills remain traversable with off-road grip
+
+  Scenario: Replay a flat course after driving in the hills
+    Given a player has left a race on the elevated starter
+    When they race a saved flat course
+    Then flat handling, chase framing, checkpoint order and timing are preserved
 
   Scenario Outline: Present car selection in the launch shell's visual style
     Given a race-ready city has been supplied for <mode>

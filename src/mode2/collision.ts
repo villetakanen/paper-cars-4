@@ -20,7 +20,10 @@ export interface Footprint {
 export interface CollisionField {
   readonly board: Footprint;
   readonly obstacles: ReadonlyMap<string, Footprint>;
+  readonly cliffs?: readonly Footprint[];
 }
+
+interface CliffEdge { readonly x1: number; readonly z1: number; readonly x2: number; readonly z2: number }
 
 export interface CarPose {
   readonly archetype: CarId;
@@ -100,6 +103,7 @@ export function placedFootprint(
 
 export function createCollisionField(
   blocks: readonly PlacedRoadBlock[], bounds: GridBounds, cellSize: number, cityId: string,
+  edges: readonly CliffEdge[] = [],
 ): CollisionField {
   const obstacles = new Map<string, Footprint>();
   for (const block of blocks) {
@@ -121,7 +125,11 @@ export function createCollisionField(
       obstacles.set(key, placedFootprint(block, piece, cellSize, cityId));
     }
   }
-  return { board: boardFootprint(bounds, cellSize), obstacles };
+  const cliffs = edges.map(({ x1, z1, x2, z2 }) => ({
+    minX: Math.min(x1, x2), maxX: Math.max(x1, x2),
+    minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2),
+  }));
+  return { board: boardFootprint(bounds, cellSize), obstacles, cliffs };
 }
 
 function carBox(car: CarPose): Box {
@@ -169,7 +177,7 @@ export function isCarPoseClear(field: CollisionField, pose: CarPose, other?: Car
     && (!other || !boxContact(carBox(pose), carBox(other)));
 }
 
-function* staticContacts(field: CollisionField, car: CarPose): Generator<Contact> {
+function* staticContacts(field: CollisionField, car: CarPose, previous?: CarPose): Generator<Contact> {
   let box = carBox(car);
   const rx = radiusOn(box, X);
   const rz = radiusOn(box, Z);
@@ -185,6 +193,33 @@ function* staticContacts(field: CollisionField, car: CarPose): Generator<Contact
     if (box.x + rx <= footprint.minX || box.x - rx >= footprint.maxX
       || box.z + rz <= footprint.minZ || box.z - rz >= footprint.maxZ) continue;
     const contact = boxContact(box, staticBox(footprint));
+    if (contact) yield contact;
+  }
+
+  for (const edge of field.cliffs ?? []) {
+    if (box.x !== car.x || box.z !== car.z) box = { ...box, x: car.x, z: car.z };
+    const wall = staticBox(edge);
+    // A cliff is a two-sided, zero-thickness wall. A competing contact can
+    // displace the centre beyond it. In that case recover to the approach side.
+    const across = edge.minX === edge.maxX ? X : Z;
+    const along = across === X ? Z : X;
+    if (previous) {
+      const before = (previous.x - wall.x) * across.x + (previous.z - wall.z) * across.z;
+      const after = (box.x - wall.x) * across.x + (box.z - wall.z) * across.z;
+      if (before * after < 0) {
+        const t = before / (before - after);
+        const x = previous.x + (box.x - previous.x) * t;
+        const z = previous.z + (box.z - previous.z) * t;
+        const span = (x - wall.x) * along.x + (z - wall.z) * along.z;
+        if (Math.abs(span) <= radiusOn(wall, along)) {
+          const sign = Math.sign(before);
+          yield { normal: { x: across.x * sign, z: across.z * sign },
+            depth: radiusOn(box, across) + Math.abs(after), other: wall };
+          continue;
+        }
+      }
+    }
+    const contact = boxContact(box, wall);
     if (contact) yield contact;
   }
 }
@@ -267,7 +302,7 @@ function resolvePair(a: CarBody, b: CarBody, { normal, depth }: Contact): readon
 type Bodies = readonly [CarBody, CarBody?];
 const BODY_INDICES = [0, 1] as const;
 
-function solve(field: CollisionField, cars: Bodies) {
+function solve(field: CollisionField, cars: Bodies, previous: Bodies) {
   const [a, b] = cars;
   const impacts: [Impact?, Impact?] = [];
   function record(player: 0 | 1, impact: Impact | undefined) {
@@ -282,7 +317,7 @@ function solve(field: CollisionField, cars: Bodies) {
     for (const player of BODY_INDICES) {
       const car = cars[player];
       if (!car) continue;
-      for (const contact of staticContacts(field, car)) {
+      for (const contact of staticContacts(field, car, previous[player])) {
         record(player, resolveStatic(car, contact));
         contacted = true;
       }
@@ -308,8 +343,8 @@ function solve(field: CollisionField, cars: Bodies) {
   }
   if (!contacted) return undefined;
   const blocked = [
-    !staticContacts(field, a).next().done,
-    Boolean(b && !staticContacts(field, b).next().done),
+    !staticContacts(field, a, previous[0]).next().done,
+    Boolean(b && !staticContacts(field, b, previous[1]).next().done),
   ] as const;
   if (blocked.some(Boolean) || (b && boxContact(carBox(a), carBox(b)))) return { blocked, pairTouched };
   return undefined;
@@ -335,7 +370,7 @@ export function resolveContacts(
   field: CollisionField, cars: Bodies, previous: Bodies, driveWithoutTurn: (player: 0 | 1) => CarBody,
 ): void {
   const proposed = cars.map((car) => car && { ...car });
-  const initialFailure = solve(field, cars);
+  const initialFailure = solve(field, cars, previous);
   if (!initialFailure) return;
   let failure = initialFailure;
   let pairTouched = initialFailure.pairTouched;
@@ -352,7 +387,7 @@ export function resolveContacts(
       const car = cars[player];
       if (car) Object.assign(car, retry[player] ? driveWithoutTurn(player) : proposed[player]);
     }
-    const retryFailure = solve(field, cars);
+    const retryFailure = solve(field, cars, previous);
     if (!retryFailure) return;
     failure = retryFailure;
     pairTouched ||= retryFailure.pairTouched;

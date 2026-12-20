@@ -119,8 +119,10 @@ function hasWebGlPixelBelowMarker(
   const centerX = Math.round(markerScreenPos.x * scaleX);
   // WebGL readPixels Y=0 is bottom of canvas; 3D marker sits directly below its overhead labelAnchor.
   const anchorGlY = Math.round((viewport.height - markerScreenPos.y) * scaleY);
-  const halfSpanX = Math.max(12, Math.round(32 * scaleX));
-  const downSpanY = Math.max(24, Math.round(76 * scaleY));
+  const halfSpanX = Math.max(12, Math.round(17 * scaleX));
+  // The elevated starter frames a wider board. A second row of markers can
+  // otherwise enter this sample (in particular the gantry below checkpoint 1).
+  const downSpanY = Math.max(24, Math.round(36 * scaleY));
   const upPadY = Math.max(4, Math.round(8 * scaleY));
 
   const x0 = Math.max(0, centerX - halfSpanX);
@@ -276,7 +278,8 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         x: block.x,
         z: block.z,
         rotation: block.rotation,
-        position: transform.position,
+        position: { ...transform.position, y: transform.position.y +
+          (block.z === -3 ? 0.2 : block.z === -2 ? 0.1 : 0) },
         yawRadians: transform.yawRadians,
         scale: transform.scale,
       };
@@ -291,7 +294,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       const expectedWorld = gridCoordToWorldPosition(
         entry.marker,
         STARTER_CITY.cellSize,
-        ROAD_SURFACE_Y,
+        ROAD_SURFACE_Y + (entry.marker.z === -3 ? 0.2 : 0),
       );
       expect(entry.worldPosition).toEqual(expectedWorld);
       expect(Math.abs(entry.labelAnchor.x - expectedWorld.x)).toBeLessThan(STARTER_CITY.cellSize / 2);
@@ -933,6 +936,28 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     const placed = { ...cell, pieceId: 'grass-road-corner', rotation: 90 };
     expect(openCityLibrary(localStorage).get(STARTER_CITY.id)?.blocks).toContainEqual(placed);
     await expect.poll(() => app!.getStage()!.getSnapshot().blocks).toContainEqual(expect.objectContaining(placed));
+  });
+
+  it('explains a sideways road on the starter hill and saves the aligned replacement', async () => {
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+    await page.getByRole('button', { name: 'Urban Straight Road', exact: true }).click();
+    const canvas = page.getByTestId('city-stage-canvas');
+    const position = projectWorldPointToViewport(stage.getSnapshot(), { x: 3, z: -2, y: ROAD_SURFACE_Y + 0.1 });
+    await userEvent.keyboard('r');
+    await canvas.hover({ position });
+    await expect.element(page.getByTestId('stage-placement-pill')).toHaveTextContent('Align a straight road with the slope.');
+    await canvas.click({ position });
+    expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
+    await userEvent.keyboard('r');
+    await canvas.click({ position });
+    const saved = openCityLibrary(localStorage).get(STARTER_CITY.id)!;
+    expect(saved.blocks).toContainEqual({
+      x: 3, z: -2, rotation: 180, pieceId: 'pavement-road', elevation: 0,
+      slope: { uphill: 'north', highElevation: 1 },
+    });
+    expect(saved.markers).toEqual(STARTER_CITY.markers);
   });
 
   it('places road and repair-slot search results and restores each category without deselecting', async () => {

@@ -21,7 +21,10 @@ function isSharedInGlobalThreeCache(resource: unknown): boolean {
   return false;
 }
 
-export function disposeObject3DResources(roots: Iterable<THREE.Object3D>): void {
+export function disposeObject3DResources(
+  roots: Iterable<THREE.Object3D>,
+  sharedMaterials?: ReadonlySet<THREE.Material>,
+): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   const textures = new Set<THREE.Texture>();
@@ -36,7 +39,7 @@ export function disposeObject3DResources(roots: Iterable<THREE.Object3D>): void 
       const rawMaterial = (obj as { material?: unknown }).material;
       const objMaterials = Array.isArray(rawMaterial) ? rawMaterial : [rawMaterial];
       for (const mat of objMaterials) {
-        if (!(mat instanceof THREE.Material)) {
+        if (!(mat instanceof THREE.Material) || sharedMaterials?.has(mat)) {
           continue;
         }
         materials.add(mat);

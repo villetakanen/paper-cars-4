@@ -24,6 +24,7 @@ import {
 } from './index.js';
 import { getPlacedRoadOpenings } from './footprints.js';
 import { planBlockPlacement } from './grid.js';
+import { createHeightProfile, HEIGHT_STEP } from './profile.js';
 import { CAR_IDS } from '../mode2/cars.js';
 import { isCarPoseClear } from '../mode2/collision.js';
 import type { CarChoices } from '../mode2/courseGeometry.js';
@@ -192,6 +193,29 @@ function extractGlbVertices(glb: { json: GlbJsonChunk; bin: DataView }): Array<[
 }
 
 describe('STARTER_CITY headless fixture & prerequisite validation', () => {
+  it('connects each of the three ramps to the same elevated boulevard and nearby verge', () => {
+    const profile = createHeightProfile(STARTER_CITY);
+    for (const x of [-3, 0, 3]) {
+      expect(profile.offset(x, -1.49)).toBe(0);
+      expect(profile.offset(x, -2)).toBeCloseTo(HEIGHT_STEP / 2);
+      expect(profile.offset(x, -2.51)).toBeCloseTo(HEIGHT_STEP);
+      expect(profile.terrainOffset(x, -2)).toBeCloseTo(profile.offset(x, -2));
+    }
+    expect(profile.offset(-1, -3)).toBeCloseTo(HEIGHT_STEP);
+  });
+
+  it('puts a four-step cliff beside the perimeter with a separate gradual approach', () => {
+    const profile = createHeightProfile(STARTER_CITY);
+    expect(profile.cliffs).toContainEqual(expect.objectContaining({ x1: 3.5, z1: 1.5, x2: 3.5, z2: 2.5 }));
+    expect(profile.offset(3.49, 2)).toBe(0);
+    expect(profile.offset(3.51, 2)).toBeCloseTo(4 * HEIGHT_STEP);
+    expect(profile.offset(5, 4)).toBeLessThan(profile.offset(5, 3));
+    expect(profile.offset(5, 3)).toBeLessThan(profile.offset(5, 2));
+    for (const z of [2.5, 3.5]) {
+      expect(profile.offset(5, z - 1e-6)).toBeCloseTo(profile.offset(5, z + 1e-6), 5);
+    }
+  });
+
   it('evaluates starter city data and rules without browser globals or Three.js', () => {
     expect(STARTER_CITY.id).toBe('starter-city');
     expect(STARTER_CITY.cellSize).toBe(GRID_CELL_SIZE);
@@ -362,6 +386,10 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     expect(copy).toEqual(STARTER_CITY);
     expect(copy).not.toBe(STARTER_CITY);
     expect(copy.blocks).not.toBe(STARTER_CITY.blocks);
+    expect(copy.blocks.find((block) => block.slope)?.slope)
+      .not.toBe(STARTER_CITY.blocks.find((block) => block.slope)?.slope);
+    expect(copy.terrain).not.toBe(STARTER_CITY.terrain);
+    expect(copy.terrain?.[0]?.corners).not.toBe(STARTER_CITY.terrain?.[0]?.corners);
     expect(copy.markers).not.toBe(STARTER_CITY.markers);
     expect(copy.markers.routeCheckpoints).not.toBe(STARTER_CITY.markers.routeCheckpoints);
 

@@ -77,9 +77,10 @@ const MIN_WORKING_GRID_SPAN = 7;
 export function computeWorkingGridBounds(
   blocks: readonly PlacedRoadBlock[],
   margin: number = 1,
+  terrain: readonly GridCoord[] = [],
 ): GridBounds {
   const safeMargin = Math.max(1, Math.trunc(margin));
-  const blockBounds = getGridBounds(blocks);
+  const blockBounds = getGridBounds([...blocks, ...terrain]);
   if (!blockBounds) {
     return DEFAULT_GRID_BOUNDS;
   }

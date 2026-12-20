@@ -1,5 +1,6 @@
 import { ROAD_SURFACE_Y, type WorldPoint3D } from '../city/index.js';
 import type { RaceCar } from './race.js';
+import type { HeightOffset } from './surfaces.js';
 
 /** Fixed eye height and close horizontal distance behind the car, in world units. */
 export const CAMERA_HEIGHT_ABOVE_ROAD = 0.38;
@@ -20,6 +21,7 @@ const TAU = Math.PI * 2;
 const CAMERA_FULL_TRAVEL_SPEED = 1.3; // Longitudinal world units per second.
 const CAMERA_FULL_FRAMING_SPEED = 2.8; // Forward world units per second for full pullback and widening.
 const CAMERA_FRAMING_DAMPING = 5; // Exponential response rate per second, shared by distance and FOV.
+const CAMERA_MAX_CLIMB_AIM_DROP = 0.1;
 
 export interface FollowCameraState {
   /** Smoothed camera heading in radians (`[-Math.PI, Math.PI)`), where `0` faces North (`-Z`) and `+Math.PI / 2` faces East (`+X`). */
@@ -126,16 +128,35 @@ export function getFollowCameraPose(
 export function getRaceCameraPose(
   state: FollowCameraState,
   car: Pick<RaceCar, 'x' | 'y' | 'z' | 'impact'>,
+  terrainOffset?: HeightOffset,
 ): FollowCameraPose {
   const { position, target, fov } = getFollowCameraPose(state, car, car.y);
+  // Keep the eye above a crest behind the car, including when descending at speed.
+  let eyeLift = 0;
+  let aimDrop = 0;
+  if (terrainOffset) {
+    const ground = terrainOffset(car.x, car.z);
+    const dx = (position.x - car.x) / 4;
+    const dz = (position.z - car.z) / 4;
+    const nearBehind = terrainOffset(car.x + dx, car.z + dz);
+    const nearAhead = terrainOffset(car.x - dx, car.z - dz);
+    // The rear drops below the car on a climb. Require a rise on both sides so a
+    // single cliff edge entering the sampled area does not change the aim.
+    aimDrop = Math.max(0, Math.min(CAMERA_MAX_CLIMB_AIM_DROP, ground - nearBehind, nearAhead - ground));
+    eyeLift = Math.max(0, nearBehind - ground);
+    for (const t of [2, 3, 4]) {
+      const behind = terrainOffset(car.x + dx * t, car.z + dz * t);
+      eyeLift = Math.max(eyeLift, behind - ground);
+    }
+  }
   const kick = car.impact ** 2;
   return {
     position: {
       x: position.x - Math.sin(state.yaw) * 0.055 * kick,
-      y: position.y + 0.035 * kick,
+      y: position.y + eyeLift + 0.035 * kick,
       z: position.z + Math.cos(state.yaw) * 0.055 * kick,
     },
-    target: { ...target, y: target.y - 0.019 * kick },
+    target: { ...target, y: target.y - aimDrop - 0.019 * kick },
     fov,
   };
 }

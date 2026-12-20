@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-19T15:09:01Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-19T15:17:03Z"
+  at: "2026-12-20T15:15:16Z"
+verified: []
 ---
 
 # Grid
@@ -13,17 +11,20 @@ verified:
 
 Grid-snapped placement lets players assemble miniature streets, neighborhoods, and parks in [City builder](../spec.md) using modular Kenney pieces and generated buildings. Keeping grid data and validation headless allows core layout rules to be tested without Three.js or browser UI.
 
+Separate terrain and road heights let a bridge keep a level deck across a valley and let roads cross at different heights in the same cell.
+
 ## Blueprint
 
-The grid does not support stacking. Ordinary single-cell blocks are recorded by integer cell coordinate, with at most one such block per cell. Placements record their piece, grid location, and clockwise quarter-turn rotation. The [catalog](../../../src/city/catalog.ts) defines drivable connections and model bounds for vendored pieces, and identifies the styles for generated building blocks. Expanded kit pieces have occupied ground footprints distinct from model bounds; road surfaces and openings follow the same placement transform as those footprints. The assembled roundabout spans 1.5 × 1.5 grid units and is stored as one piece at an integer grid anchor with a quarter-turn rotation. Its fixed asset-derived offset is part of the piece's rotated placement transform, not a free placement adjustment.
+Ordinary single-cell ground placements are recorded by integer cell coordinate, with at most one ordinary ground block per cell. The layout can also represent multiple distinct road decks at the same coordinate. Placements record their piece, grid location, and clockwise quarter-turn rotation. The [catalog](../../../src/city/catalog.ts) defines drivable connections and model bounds for vendored pieces, and identifies the styles for generated building blocks. Expanded kit pieces have occupied ground footprints distinct from model bounds; road surfaces and openings follow the same placement transform as those footprints. The assembled roundabout spans 1.5 × 1.5 grid units and is stored as one piece at an integer grid anchor with a quarter-turn rotation. Its fixed asset-derived offset is part of the piece's rotated placement transform, not a free placement adjustment.
 
 For edits involving only ordinary single-cell blocks, a valid placement targeting an occupied cell replaces its block in one edit, and erasing a targeted block removes it. [Stage](../stage/spec.md) resolves pointer targets; Grid validates and commits the edit. Every committed grid edit applies the [race marker rules](../race-markers/spec.md) to all marked cells it affects.
 
 ### Constraints
 
 - Existing city layouts (including the preloaded starter city and reloaded cities) remain editable on the grid.
-- [Mode 2 surface handling](../../mode-2/spec.md#driving-and-contact) derives drivable ground materials from the existing flat layout, piece definitions, and placement transforms. A placed asphalt or dirt road supplies its road material over its transformed road surface. The five driving surfaces are road (asphalt), pavement, grass, sand, and dirt. Pavement and grass verges retain their material outside the road surface. No new fields are required in existing saved layouts, and raised scenery remains an obstacle.
+- [Mode 2 surface handling](../../mode-2/spec.md#driving-and-contact) derives drivable ground materials from the city layout, piece definitions, and placement transforms. A placed asphalt or dirt road supplies its road material over its transformed road surface. The five driving surfaces are road (asphalt), pavement, grass, sand, and dirt. Pavement and grass verges retain their material outside the road surface. No new fields are required in existing saved layouts, and raised scenery remains an obstacle.
 - Grid state and validation are headless and decoupled from Three.js rendering and browser UI.
+- Terrain tiles record four independent corner heights, including separate values for neighbouring tiles at the same boundary. A flat road deck records one height. A sloped road deck records a low endpoint, a higher endpoint, and the uphill cardinal direction. Terrain corners and road heights use integer steps from 0 through 20 inclusive. One step is 0.2 world units on the one-unit grid. Placement, rendering and driving share the [surface profile](../../../src/city/profile.ts).
 - Each generated building occupies exactly one editable cell. At every allowed rotation, its ground footprint stays within that cell and supplies the obstacle footprint for existing [Mode 2 driving contact](../../mode-2/spec.md#driving-and-contact). Decorative roof overhangs are not subject to the cell boundary and do not enlarge the contact footprint.
 
 ## Scenarios
@@ -49,6 +50,55 @@ Feature: Grid
     And B retains its original building and rotation
     When the player erases the replacement on A
     Then A is empty and B still retains its original building and rotation
+
+  Scenario Outline: Resolve neighbouring heights on either side of a tile
+    Given neighbouring terrain tiles differ by <steps> steps along their shared edge
+    When the city is opened or edited
+    Then the terrain forms <border> in either direction
+    And mixed corners meet without gaps while preserving the plateau
+
+    Examples:
+      | steps | border            |
+      | 0     | a seamless join   |
+      | 1     | a gentle hill     |
+      | 2     | a moderate hill   |
+      | 3     | a steep hill      |
+      | 4     | a vertical cliff  |
+      | 5     | a vertical cliff  |
+
+  Scenario: Rebuild a hillside road
+    Given a straight road climbs one step on a hillside
+    When the player erases it and places a straight road aligned with the slope
+    Then the road follows the same uphill direction and meets the same elevations
+
+  Scenario Outline: Keep unsafe edits out of the saved city
+    Given the player is editing terrain with hills and cliffs
+    When the player attempts <edit>
+    Then the Builder explains why the placement is blocked
+    And the city, markers and edit history stay unchanged
+
+    Examples:
+      | edit                                      |
+      | a building on a slope                     |
+      | a road turned across a one-step incline   |
+      | a direct road connection across a cliff   |
+
+  Rule: Terrain and road decks retain their own heights
+
+    Scenario: Record distinct terrain heights along a shared edge
+      Given two terrain tiles share an edge
+      When the layout records the first tile's corners at 0 and the second tile's corners at 4
+      Then both tiles retain all four of their own corner heights, including the corners on the shared edge
+
+    Scenario: Record two level roads in the same cell
+      Given a cell has a level road deck at step 3
+      When the layout records a second level road deck at step 7 in that cell
+      Then both decks retain their individual heights, pieces, and rotations at the same cell coordinate
+
+    Scenario: Record the direction and endpoints of a slope
+      Given a road deck rises from step 3 to step 4 toward the east
+      When the layout is read
+      Then the deck has a low endpoint at 3, a high endpoint at 4, and an eastward uphill direction
 
   Rule: Expanded kit pieces occupy their rotated ground footprint
 

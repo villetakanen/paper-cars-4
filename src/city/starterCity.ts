@@ -1,6 +1,7 @@
 import { GRID_CELL_SIZE, type BlockRotation, type RoadBlockPieceId } from './catalog.js';
-import type { PlacedRoadBlock } from './grid.js';
+import { copyNormalizedBlock, type PlacedRoadBlock } from './grid.js';
 import type { CityDefinition, CityMarkers } from './markers.js';
+import { copyTerrainTile, type TerrainTile } from './terrain.js';
 
 export const STARTER_CITY_ID = 'starter-city';
 export const STARTER_CITY_NAME = 'Paper Harbor Commons';
@@ -11,6 +12,13 @@ function block(
   pieceId: RoadBlockPieceId,
   rotation: BlockRotation = 0,
 ): PlacedRoadBlock {
+  if (z === -3) return Object.freeze({ x, z, pieceId, rotation, elevation: 1 });
+  if (z === -2 && (x === -3 || x === 0 || x === 3) && pieceId !== 'overhead-lights') {
+    return Object.freeze({
+      x, z, pieceId, rotation, elevation: 0,
+      slope: Object.freeze({ highElevation: 1, uphill: 'north' }),
+    });
+  }
   return Object.freeze({ x, z, pieceId, rotation });
 }
 
@@ -103,12 +111,32 @@ const STARTER_MARKERS: CityMarkers = Object.freeze({
   ]),
 });
 
+function terrainTile(x: number, z: number, north: number, south = north): TerrainTile {
+  return Object.freeze({
+    x, z,
+    corners: Object.freeze({ northwest: north, northeast: north, southeast: south, southwest: south }),
+  });
+}
+
+const STARTER_TERRAIN: readonly TerrainTile[] = Object.freeze([
+  ...Array.from({ length: 11 }, (_, index) => {
+    const x = index - 5;
+    return [terrainTile(x, -4, 1), terrainTile(x, -3, 1), terrainTile(x, -2, 1, 0)];
+  }).flat(),
+  // The side of the terrace faces the perimeter road. The approach runs up from the south.
+  terrainTile(4, 2, 4),
+  terrainTile(5, 2, 4),
+  terrainTile(5, 3, 4, 2),
+  terrainTile(5, 4, 2, 0),
+]);
+
 export const STARTER_CITY: CityDefinition = Object.freeze({
   id: STARTER_CITY_ID,
   name: STARTER_CITY_NAME,
   cellSize: GRID_CELL_SIZE,
   blocks: STARTER_BLOCKS,
   markers: STARTER_MARKERS,
+  terrain: STARTER_TERRAIN,
 });
 
 /**
@@ -120,12 +148,8 @@ export function createStarterCity(): CityDefinition {
     id: STARTER_CITY.id,
     name: STARTER_CITY.name,
     cellSize: STARTER_CITY.cellSize,
-    blocks: STARTER_CITY.blocks.map((placed) => ({
-      x: placed.x,
-      z: placed.z,
-      pieceId: placed.pieceId,
-      rotation: placed.rotation,
-    })),
+    blocks: STARTER_CITY.blocks.map(copyNormalizedBlock),
+    terrain: STARTER_TERRAIN.map((tile) => copyTerrainTile(tile, tile.corners)),
     markers: {
       startFinish:
         STARTER_CITY.markers.startFinish === null

@@ -6,6 +6,7 @@ import {
   type GridCoord,
   type PlacedRoadBlock,
 } from '../city/index.js';
+import type { HeightProfile } from '../city/profile.js';
 import { disableObjectRaycasting } from '../render/autumnScenery.js';
 
 export type PlacementReticleVariant = 'place' | 'erase';
@@ -23,10 +24,9 @@ function pushHorizontalQuad(
   const minZ = cz - halfExtent;
   const maxZ = cz + halfExtent;
 
-  // Triangle 1: NW -> SW -> SE (+Y normal)
-  positions.push(minX, y, minZ, minX, y, maxZ, maxX, y, maxZ);
-  // Triangle 2: NW -> SE -> NE (+Y normal)
-  positions.push(minX, y, minZ, maxX, y, maxZ, maxX, y, minZ);
+  // Split along the same NE–SW diagonal as the terrain surface.
+  positions.push(minX, y, minZ, minX, y, maxZ, maxX, y, minZ);
+  positions.push(maxX, y, maxZ, maxX, y, minZ, minX, y, maxZ);
 
   for (let i = 0; i < 6; i += 1) {
     normals.push(0, 1, 0);
@@ -73,6 +73,29 @@ function pushHorizontalRectOutline(
   );
 }
 
+function terrainCellFacets(
+  profile: HeightProfile,
+  x: number,
+  z: number,
+  cellSize: number,
+) {
+  const west = (x - 0.5) * cellSize;
+  const east = (x + 0.5) * cellSize;
+  const north = (z - 0.5) * cellSize;
+  const south = (z + 0.5) * cellSize;
+  const triangles = profile.terrainTriangles(x, z);
+  type Vertex = (typeof triangles)[number][number];
+  const segments: [Vertex, Vertex][] = [];
+  for (const [a, b, c] of triangles) {
+    for (const [start, end] of [[a, b], [b, c], [c, a]] as const) {
+      const onBorder = (start.x === end.x && (start.x === west || start.x === east)) ||
+        (start.z === end.z && (start.z === north || start.z === south));
+      if (onBorder) segments.push([start, end]);
+    }
+  }
+  return { triangles, segments };
+}
+
 /**
  * Builds the procedural 3D tabletop snapping grid for `workingBounds`, highlighting
  * every unoccupied integer cell as a crisp papercraft target slot while keeping
@@ -82,6 +105,7 @@ export function createPlacementGridContent(
   workingBounds: GridBounds,
   blocks: readonly PlacedRoadBlock[],
   cellSize: number = GRID_CELL_SIZE,
+  profile?: HeightProfile,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'placement-grid-static';
@@ -98,26 +122,16 @@ export function createPlacementGridContent(
   const worldMaxX = (workingBounds.maxX + 0.5) * cellSize;
   const worldMinZ = (workingBounds.minZ - 0.5) * cellSize;
   const worldMaxZ = (workingBounds.maxZ + 0.5) * cellSize;
+  const terrain = profile?.terrainCells.length ? profile : undefined;
 
-  for (let gx = workingBounds.minX; gx <= workingBounds.maxX + 1; gx += 1) {
+  for (let gx = workingBounds.minX; !terrain && gx <= workingBounds.maxX + 1; gx += 1) {
     const x = (gx - 0.5) * cellSize;
     gridLinePositions.push(x, lineY, worldMinZ, x, lineY, worldMaxZ);
   }
-  for (let gz = workingBounds.minZ; gz <= workingBounds.maxZ + 1; gz += 1) {
+  for (let gz = workingBounds.minZ; !terrain && gz <= workingBounds.maxZ + 1; gz += 1) {
     const z = (gz - 0.5) * cellSize;
     gridLinePositions.push(worldMinX, lineY, z, worldMaxX, lineY, z);
   }
-
-  const gridLineGeo = new THREE.BufferGeometry();
-  gridLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridLinePositions, 3));
-  const gridLineMat = new THREE.LineBasicMaterial({
-    color: 0x26314c,
-    transparent: true,
-    opacity: 0.45,
-  });
-  const gridLines = new THREE.LineSegments(gridLineGeo, gridLineMat);
-  gridLines.name = 'placement-grid-lines';
-  group.add(gridLines);
 
   // 2. Merged free-cell snap pads and inner target crosshairs so buildable slots read at a glance.
   const padPositions: number[] = [];
@@ -133,12 +147,45 @@ export function createPlacementGridContent(
   for (let gz = workingBounds.minZ; gz <= workingBounds.maxZ; gz += 1) {
     for (let gx = workingBounds.minX; gx <= workingBounds.maxX; gx += 1) {
       const coord: GridCoord = { x: gx, z: gz };
+      const cell = terrain && terrainCellFacets(terrain, gx, gz, cellSize);
+      if (cell) {
+        for (const [a, b] of cell.segments) {
+          gridLinePositions.push(a.x, a.y + lineY, a.z, b.x, b.y + lineY, b.z);
+        }
+      }
       if (occupiedKeys.has(gridCoordKey(coord))) {
         continue;
       }
       freeCellCount += 1;
       const cx = gx * cellSize;
       const cz = gz * cellSize;
+
+      if (terrain && cell) {
+        // Every facet touches the cell center. Shrink the vertices toward it
+        // so the inset pad and frame stay on the same facets.
+        const cy = terrain.terrainOffset(cx, cz);
+        const scale = 2 * padHalf / cellSize;
+        const inset = ({ x, y, z }: (typeof cell.triangles)[number][number], offset: number) => [
+          THREE.MathUtils.lerp(cx, x, scale),
+          THREE.MathUtils.lerp(cy, y, scale) + offset,
+          THREE.MathUtils.lerp(cz, z, scale),
+        ];
+        for (const triangle of cell.triangles) {
+          for (const vertex of triangle) {
+            padPositions.push(...inset(vertex, padY));
+            padNormals.push(0, 1, 0);
+          }
+        }
+        for (const [a, b] of cell.segments) {
+          slotLinePositions.push(...inset(a, slotLineY), ...inset(b, slotLineY));
+        }
+        for (const [dx, dz] of [[-tickHalf, 0], [tickHalf, 0], [0, -tickHalf], [0, tickHalf]] as const) {
+          const x = cx + dx;
+          const z = cz + dz;
+          slotLinePositions.push(cx, cy + slotLineY, cz, x, terrain.terrainOffset(x, z) + slotLineY, z);
+        }
+        continue;
+      }
 
       pushHorizontalQuad(padPositions, padNormals, cx, padY, cz, padHalf);
       pushHorizontalRectOutline(slotLinePositions, cx, slotLineY, cz, padHalf);
@@ -160,6 +207,17 @@ export function createPlacementGridContent(
       );
     }
   }
+
+  const gridLineGeo = new THREE.BufferGeometry();
+  gridLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridLinePositions, 3));
+  const gridLineMat = new THREE.LineBasicMaterial({
+    color: 0x26314c,
+    transparent: true,
+    opacity: 0.45,
+  });
+  const gridLines = new THREE.LineSegments(gridLineGeo, gridLineMat);
+  gridLines.name = 'placement-grid-lines';
+  group.add(gridLines);
 
   if (freeCellCount > 0) {
     const padGeo = new THREE.BufferGeometry();

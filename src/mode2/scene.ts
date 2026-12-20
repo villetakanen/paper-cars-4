@@ -13,6 +13,7 @@ import {
   planAutumnFoliagePlacements,
   populateAutumnFoliageGroup,
 } from '../render/autumnScenery.js';
+import { createCityTerrain } from '../render/cityTerrain.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
   computeGridSceneBounds,
@@ -24,7 +25,7 @@ import { createProceduralBuilding, styleProceduralBuilding } from '../render/pro
 import { resolveAssetUrl } from '../stage/assets.js';
 import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from '../stage/markers3d.js';
 import {
-  getPiecePlacementTransform,
+  placeCityPiece,
   prepareLoadedPieceModel,
 } from '../stage/pieceRendering.js';
 import { getCarRig } from './carRig.js';
@@ -301,13 +302,6 @@ function cutAwayInterveningBuildings(
   }
 }
 
-function placeRaceBlock(instance: THREE.Object3D, block: PlacedRoadBlock, cellSize: number): void {
-  const { position, yawRadians, scale } = getPiecePlacementTransform(block.pieceId, block, block.rotation, cellSize);
-  instance.position.set(position.x, position.y, position.z);
-  instance.rotation.set(0, yawRadians, 0);
-  instance.scale.setScalar(scale);
-}
-
 /** Attach the loaded blocks and foliage; return only placed-building cutaway candidates. */
 export async function loadRaceBlocks(
   scene: THREE.Scene,
@@ -360,7 +354,7 @@ export async function loadRaceBlocks(
           const descriptor = generateBuildingDescriptor(course.city.id, block, generatedBuildingStyle);
           const root = createProceduralBuilding(descriptor);
           loadedBlockRoots.add(root);
-          placeRaceBlock(root, block, course.city.cellSize);
+          placeCityPiece(root, block, course.city.cellSize, course.heightProfile);
           return root;
         });
         styledTemplates.push({ role: 'structure', isBuilding: true, generated: true, instances });
@@ -392,7 +386,7 @@ export async function loadRaceBlocks(
         const instances: THREE.Object3D[] = [];
         for (const [index, block] of blocks.entries()) {
           const instance = index === 0 ? model : model.clone(true);
-          placeRaceBlock(instance, block, course.city.cellSize);
+          placeCityPiece(instance, block, course.city.cellSize, course.heightProfile);
           instances.push(instance);
         }
         styledTemplates.push({ role: getPieceGraphicRole(piece), isBuilding: piece.category === 'building',
@@ -423,7 +417,8 @@ export async function loadRaceBlocks(
     // Wait for GLBs and foliage before styling so rejected siblings retain their
     // original materials. Cache building paint surfaces before adding noninteractive ink.
     const buildings: RaceBuildingOccluder[] = [];
-    const terrain: THREE.Object3D[] = [];
+    const terrainGroup = createCityTerrain(course.city, course.heightProfile, activeStyle.groundMaterial);
+    const terrain: THREE.Object3D[] = [terrainGroup];
     for (const { role, isBuilding, generated, drivable, instances } of styledTemplates) {
       if (drivable) terrain.push(...instances);
       for (const root of instances) {
@@ -452,14 +447,19 @@ export async function loadRaceBlocks(
       new THREE.Vector3((minX - 0.5) * cellSize, 0, (minZ - 0.5) * cellSize),
       new THREE.Vector3((maxX + 0.5) * cellSize, 0.5 * cellSize, (maxZ + 0.5) * cellSize),
     );
-    const casterBounds = [...blocksGroup.children, ...foliageGroup.children]
+    for (const tree of foliageGroup.children) {
+      tree.position.y += course.heightProfile.terrainOffset(tree.position.x, tree.position.z);
+    }
+    const casterBounds = [...blocksGroup.children, ...terrainGroup.children, ...foliageGroup.children]
       .map((root) => new THREE.Box3().setFromObject(root));
     activeStyle.fitStreetShadows(scene, [track, ...casterBounds]);
 
     blocksGroup.updateMatrixWorld(true);
+    terrainGroup.updateMatrixWorld(true);
     for (const entry of raceSceneMarkers.get(scene) ?? []) entry.seatStructures(terrain);
     if (placedFoliageCount === 0) disposeObject3DResources(loadedFoliage.templateRoots);
     if (blocksGroup.children.length > 0) scene.add(blocksGroup);
+    if (terrainGroup.children.length > 0) scene.add(terrainGroup);
     if (placedFoliageCount > 0) scene.add(foliageGroup);
     attached = true;
     return buildings;

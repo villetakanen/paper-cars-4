@@ -7,6 +7,7 @@ import {
   type BlockRotation,
   type BlockWorldTransform,
   type GridCoord,
+  type PlacedRoadBlock,
   type RoadBlockPieceDefinition,
   type RoadBlockPieceId,
 } from '../city/index.js';
@@ -16,6 +17,7 @@ import {
   disableObjectRaycasting,
   type ApplyKenneyCelEdgeOptions,
 } from '../render/autumnScenery.js';
+import { getTerrainPieceGrade, HEIGHT_STEP, roadHeightOffset, type HeightProfile } from '../city/profile.js';
 import { getPieceGraphicRole } from '../render/graphicStyle.js';
 import { resolveAssetUrl } from './assets.js';
 import {
@@ -75,6 +77,61 @@ export function getPiecePlacementTransform(
     yawRadians: base.yawRadians,
     scale: base.scale,
   };
+}
+
+/**
+ * Shear in world axes so every part of a sloped road tile shares the same grade.
+ * The instance keeps its horizontal footprint, rotation, and original resources.
+ */
+export function applyRoadGrade(object: THREE.Object3D, block: PlacedRoadBlock | undefined, cellSize: number): void {
+  object.matrixAutoUpdate = !block?.slope;
+  if (!block?.slope) return;
+  const x = block.x * cellSize;
+  const z = block.z * cellSize;
+  const delta = cellSize / 4;
+  const center = roadHeightOffset(block, cellSize, x, z);
+  const dx = (roadHeightOffset(block, cellSize, x + delta, z) - center) / delta;
+  const dz = (roadHeightOffset(block, cellSize, x, z + delta) - center) / delta;
+  applyGrade(object, dx, dz, object.position.x, object.position.z);
+}
+
+function applyGrade(object: THREE.Object3D, dx: number, dz: number, pivotX: number, pivotZ: number): void {
+  object.matrixAutoUpdate = false;
+  object.updateMatrix();
+  object.matrix.premultiply(new THREE.Matrix4().set(
+    1, 0, 0, 0,
+    dx, 1, dz, -dx * pivotX - dz * pivotZ,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ));
+}
+
+export function placeCityPiece(
+  object: THREE.Object3D,
+  block: PlacedRoadBlock,
+  cellSize: number,
+  profile: HeightProfile,
+): BlockWorldTransform {
+  const { position, yawRadians, scale } = getPiecePlacementTransform(block.pieceId, block, block.rotation, cellSize);
+  const piece = getRoadBlockPiece(block.pieceId);
+  const x = block.x * cellSize;
+  const z = block.z * cellSize;
+  const terrainGrade = getTerrainPieceGrade(block, cellSize, profile);
+  // Terrain pieces report the seating height at the tile center. The shear accounts
+  // for any model-origin offset from that center, including the gantry's.
+  const height = terrainGrade ? terrainGrade.offset(x, z) : piece?.drivable
+    ? roadHeightOffset(block, cellSize, position.x, position.z)
+    : block.elevation === undefined ? profile.terrainOffset(x, z) : block.elevation * HEIGHT_STEP;
+  const transform = { position: { ...position, y: position.y + height }, yawRadians, scale };
+  object.position.set(transform.position.x, transform.position.y, transform.position.z);
+  object.rotation.set(0, yawRadians, 0);
+  object.scale.setScalar(scale);
+  if (terrainGrade && (terrainGrade.dx !== 0 || terrainGrade.dz !== 0)) {
+    applyGrade(object, terrainGrade.dx, terrainGrade.dz, x, z);
+  } else {
+    applyRoadGrade(object, block, cellSize);
+  }
+  return transform;
 }
 
 export function getPieceEdgeKind(piece: RoadBlockPieceDefinition): PieceEdgeKind {

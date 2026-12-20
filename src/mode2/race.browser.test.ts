@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
-import { ROAD_SURFACE_Y, type CityDefinition } from '../city/index.js';
+import { ROAD_SURFACE_Y, STARTER_CITY, type CityDefinition } from '../city/index.js';
 import {
   CAMERA_BACK_DISTANCE,
   CAMERA_CLOSE_FOV,
@@ -125,6 +125,62 @@ function observeCheckpointPaint(onDraw?: () => void) {
   });
   return { panes, limeCenters, activeCues, get scene() { return drawnScene; }, restore: () => spy.mockRestore() };
 }
+
+test.each(['time-trial', 'split-screen'] as const)(
+  'keeps the starter slope and followed car in view in %s',
+  { timeout: 20_000 },
+  async (kind) => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    const approach: CityDefinition = { ...STARTER_CITY, markers: { ...STARTER_CITY.markers,
+      startFinish: { x: 0, z: 0 } } };
+    const mode = mountMode2(root, approach, { mode: kind, onLeave: () => {} });
+    const slopedShadows = new Set<THREE.Mesh>();
+    const crested = new Set<number>();
+    const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene) => {
+      if (!renderer.domElement.matches('.mode2__canvas')) return;
+      for (const [player, car] of mode.getRaceState().cars.entries()) {
+        if (car!.z < -2.55 && car!.y >= ROAD_SURFACE_Y + 0.19 && car!.grounded) crested.add(player);
+      }
+      const shadows = scene.getObjectsByProperty('name', 'car-contact-shadow') as THREE.Mesh[];
+      for (const shadow of shadows) {
+        const vertices = shadow.geometry.getAttribute('position');
+        for (let i = 0; i < vertices.count; i += 1) {
+          if (Math.abs(vertices.getY(i)) > 0.001) slopedShadows.add(shadow);
+        }
+      }
+    });
+    const keys = kind === 'time-trial' ? ['KeyW'] : ['KeyW', 'ArrowUp'];
+    function expectFollowedCarsInView() {
+      for (const [player, pose] of mode.getCameraPoses().entries()) {
+        const car = mode.getRaceState().cars[player]!;
+        const camera = new THREE.PerspectiveCamera(pose!.fov, kind === 'time-trial' ? 1.6 : 0.8, 0.1, 80);
+        camera.position.set(pose!.position.x, pose!.position.y, pose!.position.z);
+        camera.lookAt(pose!.target.x, pose!.target.y, pose!.target.z);
+        camera.updateMatrixWorld();
+        const point = new THREE.Vector3(car.x, car.y + 0.1, car.z).project(camera);
+        expect(Math.max(Math.abs(point.x), Math.abs(point.y))).toBeLessThan(0.85);
+      }
+    }
+    try {
+      await startRace(mode);
+      await keyboard('keydown', ...keys);
+      await waitForGo(mode);
+      await expect.poll(() => mode.getRaceState().cars.every((car) => car!.z < -1.75), { timeout: 5000 }).toBe(true);
+      const { cars } = mode.getRaceState();
+      expect(cars.every((car) => car!.grounded && car!.y > ROAD_SURFACE_Y + 0.035)).toBe(true);
+      expectFollowedCarsInView();
+      await expect.poll(() => crested.size, { timeout: 5000 }).toBe(cars.length);
+      expect(slopedShadows.size).toBe(cars.length);
+      expectFollowedCarsInView();
+    } finally {
+      await keyboard('keyup', ...keys);
+      draw.mockRestore();
+      mode.dispose();
+      root.remove();
+    }
+  },
+);
 
 test('drives both split-screen cars with independent checkpoint paint, finishes, and leaves', { tags: ['smoke'], timeout: 20_000 }, async () => {
   const root = document.createElement('div');

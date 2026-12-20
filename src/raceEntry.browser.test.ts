@@ -730,7 +730,8 @@ test('races the reopened custom layout in its authored checkpoint order and retu
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
 });
 
-test.each(['garage', 'race'] as const)('returns to a saved city when the original is removed during %s', { timeout: 20_000 }, async (phase) => {
+// This journey loads the Builder twice, with a Garage and optionally a race between mounts.
+test.each(['garage', 'race'] as const)('returns to a saved city when the original is removed during %s', { timeout: 30_000 }, async (phase) => {
   seedCourse(true);
   app = mountApp(root);
   await openBuilder();

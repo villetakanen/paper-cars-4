@@ -7,6 +7,7 @@ import {
   type GridCoord,
 } from '../city/index.js';
 import { CAR_ARCHETYPES, type CarId } from './cars.js';
+import { createHeightProfile, type HeightProfile } from '../city/profile.js';
 import { resolveContacts, type CollisionField } from './collision.js';
 import { createCourseGeometry, type CarChoices } from './courseGeometry.js';
 import { DEFAULT_TUNING, type RaceTuning } from './handling.js';
@@ -68,6 +69,7 @@ export interface RaceCourse extends CollisionField {
   readonly start: GridCoord;
   readonly checkpoints: readonly GridCoord[];
   readonly bounds: GridBounds;
+  readonly heightProfile: HeightProfile;
   readonly sampleGround: SampleGround;
   readonly resolveStart: ReturnType<ReturnType<typeof createCourseGeometry>['startResolver']>;
 }
@@ -95,10 +97,12 @@ export function prepareRaceCourse(source: CityDefinition): RaceCourse {
   if (!validation.valid || !start) {
     throw new Error(validation.errors[0]?.message ?? 'This city is not race-ready.');
   }
-  const { bounds, field, startResolver } = createCourseGeometry(city.blocks, city.cellSize, city.id);
+  const heightProfile = createHeightProfile(city);
+  const { bounds, field, startResolver } = createCourseGeometry(city.blocks, city.cellSize, city.id,
+    heightProfile, city.terrain);
   if (!bounds || !field) throw new Error('This city is not race-ready.');
-  return { city, start, checkpoints: city.markers.routeCheckpoints, bounds, ...field,
-    sampleGround: createGroundSampler(city.blocks, city.cellSize), resolveStart: startResolver(start) };
+  return { city, start, checkpoints: city.markers.routeCheckpoints, bounds, ...field, heightProfile,
+    sampleGround: createGroundSampler(city.blocks, city.cellSize, heightProfile.offset), resolveStart: startResolver(start) };
 }
 
 export function createRaceState(course: RaceCourse, choices?: readonly [CarId, CarId]):
