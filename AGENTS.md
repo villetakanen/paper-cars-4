@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.1-terra
-  at: "2026-12-18T12:51:05Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-20T08:17:52Z"
 verified: []
 ---
 
@@ -41,6 +41,19 @@ mentions or multi-step requests do not activate it.
 Specs in `specs/` describe expected behaviour; implementation and observation
 establish actual behaviour. Discrepancies require a human decision about which
 to revise.
+
+### Branches and delivery
+
+`dev` is the living branch. Start from the latest `origin/dev` by default.
+Work on `dev` or any suitable branch or worktree. Check the current branch and
+how it differs from `origin/dev` before starting, especially in shared checkouts.
+
+When asked to commit and push or merge work, always land it on `origin/dev`
+unless the user explicitly names another destination. Integrate changes from
+other branches with the current `dev`, verify the combined result, and push
+`dev` or merge into it. Confirm the result on the remote before reporting
+delivery. A pushed topic branch or open pull request alone is still pending.
+If delivery is blocked, report what remains and where the work is saved.
 
 ## Planning
 
