@@ -629,6 +629,17 @@ test('holding steering reaches lock in 100 ms and reversing crosses centre befor
   expect(run(course, neutral, [forwardRight], 12).cars[0].steeringLevel).toBe(1);
 });
 
+test('analog input eases toward partial lock and takes precedence over arrows', () => {
+  const course = prepareRaceCourse(city);
+  const start = atGo(createRaceState(course, ['family']));
+  const input = { ...forwardLeft, steer: 0.4 };
+  expect(run(course, start, [input], 1).cars[0].steeringLevel).toBeCloseTo(1 / 12);
+  const settled = run(course, start, [input], 12);
+  expect(settled.cars[0].steeringLevel).toBe(0.4);
+  expect(run(course, settled, [{ ...input, steer: 0 }], 12).cars[0].steeringLevel).toBe(0);
+  expect(run(course, start, [{ ...input, steer: 5 }], 12).cars[0].steeringLevel).toBe(1);
+});
+
 test.each(CAR_IDS)('%s turns less per tick at high forward speed than at mid speed with settled steering', (id) => {
   const course = prepareRaceCourse(openCity);
   const start = atGo(createRaceState(course, [id]));

@@ -20,6 +20,8 @@ export interface DriveInput {
   readonly brake: boolean;
   readonly left: boolean;
   readonly right: boolean;
+  /** Analog steering target from full left (-1) to full right (1). */
+  readonly steer?: number;
   readonly handbrake?: boolean;
 }
 
@@ -139,7 +141,9 @@ function cellAt(x: number, z: number, cellSize: number): GridCoord {
 }
 
 function proposeDrive(car: RaceCar, input: DriveInput, tuning: RaceTuning) {
-  const target = Number(input.right) - Number(input.left);
+  const target = input.steer !== undefined && Number.isFinite(input.steer)
+    ? clamp(input.steer, -1, 1)
+    : Number(input.right) - Number(input.left);
   const delta = target - car.steeringLevel;
   // Snap away floating-point residue at lock and when crossing centre.
   const eased = Math.abs(delta) <= STEERING_STEP + 1e-12 ? target

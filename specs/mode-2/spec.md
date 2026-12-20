@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T08:17:15Z"
+  at: "2026-12-20T08:30:16Z"
 verified: []
 ---
 
@@ -18,6 +18,8 @@ A low chase view brings drivers closer to the street. Following forward travel r
 The countdown gives drivers time to read the grid and a common signal for when control and timing begin. Results close the replay loop over the street they just raced: players can retry the same run directly or go to Garage to change cars. The countdown and results use the Rally Chrome guidance in [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system).
 
 A standalone Chrome specimen lets reviewers compare Garage controls and Rally HUD legibility over a dusk street capture without starting a race or altering the player-facing screens. [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system) guides the specimens.
+
+On phones and tablets, tilt steering lets the player steer while keeping their thumbs on the pedals. A neutral angle set to the player’s grip and a preview before the clock starts let them settle into a comfortable position. Touch steering keeps the run available when the browser cannot supply motion input.
 
 ## Blueprint
 
@@ -39,6 +41,8 @@ Each archetype is visually distinct; see the [Mode 2 car design notes](../../doc
 
 ### Driving and contact
 
+Keyboard controls apply in split-screen and when Keyboard is selected in Time Trial.
+
 | Player | Driving | Handbrake / drift |
 | --- | --- | --- |
 | Player 1 (including Time Trial) | WASD | Left Shift or Space |
@@ -48,7 +52,7 @@ In both race modes, grounded lateral grip eases away progressively under sustain
 
 Before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
 
-Each car starts with centred steering. On each active driving tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
+Each car starts with centred steering. On each active driving tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held full-strength input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
 
 At settled full lock, the steering-induced heading change per tick is smaller at high forward speed than at mid forward speed for the same car under otherwise matching conditions. The same steering direction turns the body in the opposite direction when reversing. Steering alone does not pivot a stationary car, but the car can turn as it pulls away.
 
@@ -65,6 +69,15 @@ The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the plac
 Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
 
 Asphalt is the reference handling surface. Grass and sand slow the car and reduce grip compared with asphalt. Dirt has less grip than asphalt and remains driftable. When crossing between surfaces with different handling, the response eases toward the new surface in either direction without abrupt changes in speed or heading. [Grid](../city-builder/grid/spec.md#constraints) defines where the ground material comes from.
+
+### Time Trial controls
+
+- The Time Trial garage offers Tilt, Touch, and Keyboard and remembers the selection locally across visits and browser sessions. Without a saved selection, it defaults to Tilt on phones and tablets and Keyboard on desktop.
+- Start race requests motion permission only when Tilt is selected and the browser requires a request. If motion input is unavailable, permission is denied, or no usable readings arrive during setup, the run starts with Touch and the saved garage selection is preserved.
+- With Tilt or Touch active, Time Trial waits for landscape and prompts the player to rotate when held in portrait. After setup, all control schemes use the same 3–2–1–GO! countdown, including on rematches. Gas held through GO! takes effect on the first driving tick.
+- Tilt setup prompts the player to hold the device comfortably and automatically captures that angle as neutral at the start of the countdown. A live front-wheel preview shows the steering response during the countdown while the car is staged. During a Tilt run, the player can recenter from their current holding angle. Small movements around neutral produce no steering, deliberate tilts build steering progressively, and a modest tilt reaches full lock in either direction.
+- Touch shows left and right steering arrows. Tilt and Touch both show large Gas and Brake controls and accept simultaneous steering and pedal input. Holding both pedals applies the handbrake with throttle for drifting. Releasing Brake while holding Gas resumes ordinary acceleration. Brake by itself uses the standard braking and reverse behaviour.
+- Released or cancelled touch inputs stop affecting driving. Losing focus, hiding the page, or leaving the race clears held inputs so driving cannot resume with a stuck pedal or steering arrow.
 
 ### Race progress and presentation
 
@@ -133,7 +146,8 @@ Feature: Mode 2 racing
   Scenario Outline: Start driving and timing together on GO!
     Given race setup for <mode> has finished and the cars are on the starting grid
     When the prestart begins
-    Then the live street and each participating player's chase view remain visible behind the skewed Rally Chrome countdown cue
+    Then the live street remains visible behind the skewed Rally Chrome countdown cue
+    And the camera shows the chase view except during the Tilt wheel preview, which returns to chase view at GO!
     And the cue shows 3, 2, and 1 in order, for one second each
     And even if players use driving controls during those three seconds, every car's driving state stays at its grid values until GO!, including position, heading, centred steering, and zero velocity
     And no checkpoint progress or race time accrues during those three seconds
@@ -155,6 +169,28 @@ Feature: Mode 2 racing
     And the logical transition to GO!, driving control, and run timing occurs three seconds after prestart begins in both launches
     And neither launch counts any prestart time as race time
     And both process the same active driving ticks due for the same elapsed time after GO!, including ticks due from the post-GO! portion of the interval that spans the boundary
+
+  Scenario: Start a mobile Time Trial with Tilt
+    Given the player starts Time Trial with Tilt selected and usable motion readings
+    And the player holds the device comfortably as prompted
+    When the countdown starts and the player tilts left from their captured neutral angle
+    Then the staged car's front wheels show left steering while the car stays at Start / Finish
+    And the player gains driving control and the clock starts together after the 3–2–1 countdown
+    When the player recentres at a different holding angle during the race
+    Then holding that angle commands centred steering
+
+  Scenario: Start with Touch when motion permission is denied
+    Given the Time Trial garage has Tilt selected and the browser requires motion permission
+    When the player selects Start race and declines the motion request
+    Then the run uses Touch steering arrows
+    And the garage still has Tilt selected the next time it opens
+
+  Scenario: Drift with the mobile pedals and release the handbrake
+    Given the player is steering through a bend with Gas held
+    When the player also holds Brake
+    Then the car applies the handbrake with throttle
+    When the player releases Brake while still holding Gas
+    Then the handbrake releases and ordinary acceleration resumes
 
   Scenario: Launch with the poses used to validate Start / Finish on newly supported geometry
     Given a race-ready snapshot has Start / Finish on newly supported road geometry
@@ -513,9 +549,9 @@ Feature: Mode 2 racing
     Then the body turns less during the tap than it would with immediate full left lock under the same conditions
     When the player releases left
     Then the steering returns to centre without restoring the body's earlier heading
-    When the player holds left
+    When the player holds a full-strength left input
     Then the steering builds to full left lock
-    When the player switches directly from holding left to holding right
+    When the player switches directly to a full-strength right input
     Then the steering crosses neutral before building to full right lock
 
   Scenario: Keep Player 2's steering independent of Player 1
