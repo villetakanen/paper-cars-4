@@ -85,6 +85,44 @@ describe('Headless editable grid & saved-city library', () => {
     expect(listCityMarkers(starter!.markers)).toEqual(listCityMarkers(STARTER_CITY.markers));
   });
 
+  it('records canonical edit snapshots and only restores them against the matching current save', () => {
+    const storage = createMemoryStorage();
+    const library = openCityLibrary(storage);
+    const otherHandle = openCityLibrary(storage);
+    const city = library.create('history-course', 'History Course');
+    const first = { x: 0, z: 0 };
+    const second = { x: 1, z: 0 };
+    const third = { x: 2, z: 0 };
+
+    otherHandle.placeBlock(city.id, 'pavement-road', first, 90);
+    const edit = library.applyEdit(city.id, { kind: 'place', pieceId: 'grass-road', coord: second, rotation: 180 })!;
+    expect(edit.before.blocks).toEqual([{ ...first, pieceId: 'pavement-road', rotation: 90 }]);
+    expect(edit.after.blocks).toEqual([...edit.before.blocks, { ...second, pieceId: 'grass-road', rotation: 180 }]);
+
+    const writes = storage.setCalls;
+    const identical = library.applyEdit(city.id, {
+      kind: 'place', pieceId: 'grass-road', coord: second, rotation: 180, replace: edit.after.blocks[1],
+    });
+    expect(identical).toBeUndefined();
+    expect(storage.setCalls).toBe(writes);
+
+    const invalid = { ...edit.before, blocks: [...edit.before.blocks, ...edit.before.blocks] };
+    expect(() => library.restoreLayout(edit.after, invalid)).toThrow(CityLibraryError);
+    expect(storage.setCalls).toBe(writes);
+
+    const restore = () => library.restoreLayout(edit.after, edit.before);
+    const unrelated = otherHandle.create('unrelated', 'Unrelated City');
+    expect(restore()).toEqual(edit.before);
+    expect(library.get(unrelated.id)).toEqual(unrelated);
+
+    expect(library.restoreLayout(edit.before, edit.after)).toEqual(edit.after);
+    otherHandle.placeBlock(city.id, 'pavement-road', third);
+    const externalState = otherHandle.get(city.id);
+    expect(restore()).toBeUndefined();
+    expect(library.get(city.id)).toEqual(externalState);
+    expect(library.list().map(({ id }) => id)).toEqual([STARTER_CITY_ID, city.id, unrelated.id]);
+  });
+
   it('migrates only legacy houses when reading an edited starter or custom city, including direct race entry', () => {
     const aliases = [
       ['building-type-a', 'building-rowhouse'], ['building-type-c', 'building-shopfront'],

@@ -31,6 +31,10 @@
   touch-action: manipulation;
 }
 
+.city-stage:is([data-placement-mode='piece'], [data-placement-mode='erase']) .city-stage__canvas {
+  touch-action: pinch-zoom;
+}
+
 .city-stage__atmosphere {
   position: absolute;
   inset: 0;

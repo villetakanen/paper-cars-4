@@ -746,10 +746,9 @@ body {
   border-radius: 999px;
 }
 
-/* Tool Action Row: Rotate (R), Erase, Deselect */
 .road-toolbar__actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, auto));
+  grid-template-columns: repeat(5, auto);
   gap: 6px;
   min-width: 0;
 }
@@ -1484,7 +1483,7 @@ h4.road-toolbar__road-group-title {
   }
 
   .road-toolbar__actions {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 4px;
   }
 
@@ -1498,7 +1497,7 @@ h4.road-toolbar__road-group-title {
   }
 }
 
-@media (max-width: 350px) {
+@media (max-width: 450px) {
   .road-toolbar__top {
     grid-template-columns: 1fr;
   }

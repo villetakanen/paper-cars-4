@@ -142,6 +142,171 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     hostEl.remove();
   });
 
+  function sendPaintPointer(
+    handle: CityStageHandle,
+    snapshot: ReturnType<CityStageHandle['getSnapshot']>,
+    type: string,
+    coord: GridCoord,
+    pointer: PointerEventInit = {},
+  ): void {
+    const rect = handle.canvas.getBoundingClientRect();
+    const point = projectGridCellToViewport(snapshot, coord);
+    handle.canvas.dispatchEvent(new PointerEvent(type, {
+      bubbles: true,
+      pointerType: 'mouse',
+      pointerId: 1,
+      isPrimary: true,
+      button: type === 'pointermove' ? -1 : 0,
+      buttons: type === 'pointerdown' || type === 'pointermove' ? 1 : 0,
+      clientX: rect.left + point.x,
+      clientY: rect.top + point.y,
+      ...pointer,
+    }));
+  }
+
+  it('leaves a two-finger gesture free of paint and applies a single touch on release', async () => {
+    const target = vi.fn();
+    const start = vi.fn();
+    const end = vi.fn();
+    stage = mountCityStage(hostEl, createEmptyCity(), {
+      onTargetCell: target, onStrokeStart: start, onStrokeEnd: end,
+    });
+    const handle = stage;
+    await handle.waitForReady();
+    handle.setPlacementMode('piece');
+    handle.setPlacementPreview('pavement-road', 90);
+    const snapshot = handle.getSnapshot();
+    const origin = { x: 0, z: 0 };
+    const touch = { pointerType: 'touch' };
+    sendPaintPointer(handle, snapshot, 'pointerdown', origin, touch);
+    expect(target).not.toHaveBeenCalled();
+    sendPaintPointer(handle, snapshot, 'pointerdown', { x: 1, z: 0 }, {
+      ...touch, pointerId: 2, isPrimary: false,
+    });
+    sendPaintPointer(handle, snapshot, 'pointermove', { x: -1, z: 0 }, touch);
+    sendPaintPointer(handle, snapshot, 'pointerup', origin, touch);
+    expect(target).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(end).not.toHaveBeenCalled();
+
+    sendPaintPointer(handle, snapshot, 'pointerdown', origin, touch);
+    expect(target).not.toHaveBeenCalled();
+    sendPaintPointer(handle, snapshot, 'pointerup', origin, touch);
+    expect(target).toHaveBeenCalledExactlyOnceWith(origin, {
+      kind: 'place',
+      plan: { candidate: { ...origin, pieceId: 'pavement-road', rotation: 90 } },
+    });
+    expect(start).toHaveBeenCalledOnce();
+    expect(end).toHaveBeenCalledOnce();
+  });
+
+  it('fills a fast paint path, respects an interactive overlay, and deduplicates a return pass', async () => {
+    const actions: string[] = [];
+    stage = mountCityStage(hostEl, createEmptyCity(), {
+      onStrokeStart: () => actions.push('start'),
+      onStrokeEnd: () => actions.push('end'),
+      onTargetCell: ({ x, z }, edit) => {
+        expect(edit).toMatchObject({ kind: 'place', plan: { candidate: { rotation: 90 } } });
+        actions.push(`${x},${z}`);
+      },
+    });
+    const handle = stage;
+    await handle.waitForReady();
+    handle.setPlacementMode('piece');
+    handle.setPlacementPreview('pavement-road', 90);
+    const snapshot = handle.getSnapshot();
+    const left = projectWorldPointToViewport(snapshot, { x: -0.51 * GRID_CELL_SIZE, y: 0, z: 0 });
+    const right = projectWorldPointToViewport(snapshot, { x: 0.51 * GRID_CELL_SIZE, y: 0, z: 0 });
+    const canvasRect = handle.canvas.getBoundingClientRect();
+    const covering = document.createElement('button');
+    Object.assign(covering.style, {
+      position: 'fixed', top: '0', height: '100vh', width: `${right.x - left.x}px`,
+      left: `${canvasRect.left + left.x}px`, zIndex: '2147483647',
+    });
+    hostEl.append(covering);
+
+    sendPaintPointer(handle, snapshot, 'pointerdown', { x: 0, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointermove', { x: -3, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointerup', { x: -3, z: 0 });
+    expect(actions).toEqual([]);
+
+    sendPaintPointer(handle, snapshot, 'pointerdown', { x: -3, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointermove', { x: 3, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointermove', { x: -3, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointerup', { x: -3, z: 0 });
+
+    expect(actions).toEqual(['start', '-3,0', '-2,0', '-1,0', '1,0', '2,0', '3,0', 'end']);
+  });
+
+  it.each(['pointercancel', 'lostpointercapture'])('ends an erase stroke on %s and keeps completed cells', async (interruption) => {
+    const blocks = [-1, 0, 1].map((x) => ({ x, z: 0, pieceId: 'pavement-road', rotation: 0 }) as const);
+    let city = { ...createEmptyCity(), blocks };
+    const actions: string[] = [];
+    stage = mountCityStage(hostEl, city, {
+      onStrokeStart: () => actions.push('start'),
+      onStrokeEnd: () => actions.push('end'),
+      onTargetCell: ({ x }, edit) => {
+        expect(edit).toMatchObject({ kind: 'erase', target: { x, z: 0 } });
+        actions.push(String(x));
+        city = { ...city, blocks: city.blocks.filter((block) => block.x !== x) };
+        void stage!.updateCity(city);
+      },
+    });
+    const handle = stage;
+    await handle.waitForReady();
+    handle.setPlacementMode('erase');
+    const snapshot = handle.getSnapshot();
+    sendPaintPointer(handle, snapshot, 'pointerdown', { x: -1, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointermove', { x: 0, z: 0 });
+    sendPaintPointer(handle, snapshot, interruption, { x: 0, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointermove', { x: 1, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointerup', { x: 1, z: 0 });
+
+    expect(actions).toEqual(['start', '-1', '0', 'end']);
+    expect(handle.getSnapshot().blocks.map(({ x }) => x)).toEqual([1]);
+  });
+
+  it('finishes a released path after an uncached piece has loaded', async () => {
+    let city = createEmptyCity();
+    const actions: string[] = [];
+    const updates: Promise<void>[] = [];
+    stage = mountCityStage(hostEl, city, {
+      onStrokeStart: () => actions.push('start'),
+      onStrokeEnd: () => actions.push('end'),
+      onTargetCell: ({ x }, edit) => {
+        if (edit?.kind !== 'place') throw new Error('Expected a piece edit');
+        actions.push(String(x));
+        city = { ...city, blocks: [...city.blocks, edit.plan.candidate] };
+        updates.push(stage!.updateCity(city));
+      },
+    });
+    const handle = stage;
+    await handle.waitForReady();
+    const originalLoadAsync = GLTFLoader.prototype.loadAsync;
+    let release!: () => void;
+    const assetGate = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(async function (this: GLTFLoader, url) {
+      if (url.endsWith('/pavement-road.glb')) await assetGate;
+      return originalLoadAsync.call(this, url);
+    });
+    handle.setPlacementMode('piece');
+    handle.setPlacementPreview('pavement-road', 90);
+    const snapshot = handle.getSnapshot();
+    sendPaintPointer(handle, snapshot, 'pointerdown', { x: -2, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointermove', { x: 2, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointerup', { x: 2, z: 0 });
+
+    expect(actions).toEqual(['start', '-2']);
+    expect(handle.element.dataset.stageBusy).toBe('true');
+    release();
+    await updates[0];
+    await vi.waitFor(() => {
+      expect(actions).toEqual(['start', '-2', '-1', '0', '1', '2', 'end']);
+      expect(handle.getSnapshot().renderedBlockCount).toBe(5);
+      expect(handle.element.dataset.stageBusy).toBe('false');
+    });
+  });
+
   it('renders an empty new city without grid in inspect mode, reveals a usable snapping grid when placement is enabled, and maps clicks to integer coordinates', async () => {
     const targeted: GridCoord[] = [];
     const emptyCity = createEmptyCity();

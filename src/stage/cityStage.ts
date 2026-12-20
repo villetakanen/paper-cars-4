@@ -120,12 +120,16 @@ export interface MountCityStageOptions {
   /** Retain the WebGL drawing buffer after presentation for `readPixels` verification (defaults to `false`). */
   readonly preserveDrawingBuffer?: boolean;
   /**
-   * Invoked with snapped coordinates on primary (left) click when Stage is ready and idle.
+   * Invoked with snapped coordinates on primary click or while painting with Piece or Erase.
    * - `'road'` mode (legacy): targets empty cells only.
    * Piece and erase modes also supply the validated placement or the resolved piece to remove.
    * Marker mode reports the cell being marked, independently of any block's anchor.
    */
   readonly onTargetCell?: (coord: GridCoord, edit?: CityStageBlockEdit) => void;
+  /** Bracket all primary-button Piece or Erase targets in one gesture. */
+  readonly onStrokeStart?: () => void;
+  /** Called after release or interruption and after the last requested city update settles. */
+  readonly onStrokeEnd?: () => void;
   /** Invoked with the targeted piece on right-click when Stage is ready, idle and erasing is enabled. */
   readonly onEraseCell?: (coord: GridCoord, target: PlacedRoadBlock) => void;
   /**
@@ -192,6 +196,22 @@ type PointerTargetResolution =
 
 const TABLETOP_GROUND_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const POINTER_DRAG_SLOP_PX = 12;
+const STROKE_SAMPLE_SPACING_PX = 3;
+
+interface PointerPosition {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface PaintStroke {
+  readonly pointerId: number;
+  readonly touch: boolean;
+  readonly visited: Set<string>;
+  readonly pending: PointerPosition[];
+  lastPoint: PointerPosition;
+  collecting: boolean;
+  started: boolean;
+}
 
 class StageDisposedError extends Error {
   constructor() {
@@ -560,7 +580,11 @@ export function mountCityStage(
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
   const planeHitVec = new THREE.Vector3();
-  let pointerDownClientPos: { readonly x: number; readonly y: number } | null = null;
+  let pointerDownClientPos: PointerPosition | null = null;
+  let clickMoved = false;
+  let stroke: PaintStroke | null = null;
+  let drainingStroke = false;
+  let strokeFrame: number | null = null;
   let rightPointerDownClientPos: { readonly x: number; readonly y: number } | null = null;
 
   function isBusy(): boolean {
@@ -746,13 +770,13 @@ export function mountCityStage(
     }
     if (placementMode === 'erase') {
       if (targetStatus === 'free' && hoveredFreeCoord !== null) {
-        placementTextEl.textContent = `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click to erase`;
+        placementTextEl.textContent = `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click or drag to erase`;
         return;
       }
       placementTextEl.textContent =
         activeCity.blocks.length === 0
           ? 'No placed pieces on grid to erase'
-          : 'Erase mode · Click an occupied tile to remove';
+          : 'Click or drag over placed pieces to erase';
       return;
     }
     if (placementMode === 'piece') {
@@ -760,18 +784,18 @@ export function mountCityStage(
         const isReplacing = hoveredEdit?.kind === 'place' && hoveredEdit.plan.target !== undefined;
         const rotLabel = previewPieceId !== null ? ` (${previewRotation}°)` : '';
         placementTextEl.textContent = isReplacing
-          ? `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z})${rotLabel} · Click to replace`
-          : `Snap cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z})${rotLabel} · Click to place`;
+          ? `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z})${rotLabel} · Click or drag to replace`
+          : `Snap cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z})${rotLabel} · Click or drag to place`;
         return;
       }
       placementTextEl.textContent =
         activeCity.blocks.length === 0
-          ? 'Empty tabletop grid · Tap any cell to start building'
+          ? 'Empty grid · Click or drag to place'
           : targetStatus === 'occupied'
             ? 'Piece does not fit here · Choose clear ground or rotate'
             : previewPieceId === 'overhead-lights'
               ? 'Snap grid active · Place the gantry where both posts fit'
-              : 'Snap grid active · Click any grid cell to place or replace';
+              : 'Click or drag to place or replace';
       return;
     }
     if (targetStatus === 'free' && hoveredFreeCoord !== null) {
@@ -783,7 +807,7 @@ export function mountCityStage(
       return;
     }
     if (activeCity.blocks.length === 0) {
-      placementTextEl.textContent = 'Empty tabletop grid · Tap any cell to start building';
+      placementTextEl.textContent = 'Empty grid · Click or drag to place';
       return;
     }
     placementTextEl.textContent = 'Snap grid active · Tap an open cell to place road';
@@ -869,13 +893,17 @@ export function mountCityStage(
     safeArea = measured.safeArea;
     if (builder) stageEl.style.setProperty('--stage-tray-inset', `${safeArea.bottom}px`);
 
-    currentFrame = computeTabletopCameraFrame(
-      getFramingBounds(),
-      activeCity.cellSize,
-      viewportWidth,
-      viewportHeight,
-      safeArea,
-    );
+    // A stroke can expand or shrink the board. Preserve the same screen-to-world
+    // mapping for the queued points and keep the view under the pointer stable.
+    if (!stroke) {
+      currentFrame = computeTabletopCameraFrame(
+        getFramingBounds(),
+        activeCity.cellSize,
+        viewportWidth,
+        viewportHeight,
+        safeArea,
+      );
+    }
 
     camera.fov = currentFrame.fovDegrees;
     camera.aspect = currentFrame.aspect;
@@ -928,6 +956,10 @@ export function mountCityStage(
   }
 
   function renderFrame(finishGl: boolean = false): void {
+    if (drainingStroke) {
+      requestStrokeFrame();
+      return;
+    }
     if (disposed || !renderer || !postProcessing) {
       return;
     }
@@ -1329,8 +1361,7 @@ export function mountCityStage(
     );
   }
 
-  function castCanvasPointerRay(clientX: number, clientY: number): 'off-canvas' | 'dom-occluded' | 'ok' {
-    const rect = canvas.getBoundingClientRect();
+  function checkCanvasPointer(clientX: number, clientY: number, rect = canvas.getBoundingClientRect()): 'off-canvas' | 'dom-occluded' | 'ok' {
     if (
       rect.width <= 0 ||
       rect.height <= 0 ||
@@ -1350,13 +1381,23 @@ export function mountCityStage(
       }
     }
 
+    return 'ok';
+  }
+
+  function castCanvasPointerRay(clientX: number, clientY: number): ReturnType<typeof checkCanvasPointer> {
+    const rect = canvas.getBoundingClientRect();
+    const status = checkCanvasPointer(clientX, clientY, rect);
+    if (status !== 'ok') return status;
+
+    setPointerRay(clientX, clientY, rect);
+    return 'ok';
+  }
+
+  function setPointerRay(clientX: number, clientY: number, rect: DOMRect): void {
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
     const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
-
     pointerNdc.set(ndcX, ndcY);
-    camera.updateMatrixWorld(true);
     raycaster.setFromCamera(pointerNdc, camera);
-    return 'ok';
   }
 
   function readPointerSurfaces(purpose: 'erase' | 'replace' | 'blocks-only') {
@@ -1506,24 +1547,208 @@ export function mountCityStage(
     clearHoverState(state === 'ready');
   }
 
+  function reportTarget(resolution: PointerTargetResolution): void {
+    if (resolution.kind !== 'free') return;
+    const { x, z } = resolution.coord;
+    if (resolution.edit) options.onTargetCell?.({ x, z }, resolution.edit);
+    else options.onTargetCell?.({ x, z });
+  }
+
+  function requestStrokeFrame(): void {
+    if (strokeFrame !== null || disposed) return;
+    strokeFrame = requestAnimationFrame(() => {
+      strokeFrame = null;
+      if (stroke) renderFrame();
+    });
+  }
+
+  function drainStroke(): void {
+    if (drainingStroke || isBusy() || !stroke) return;
+    if (!stroke.started) {
+      if (!stroke.collecting) closeStroke();
+      return;
+    }
+    const activeStroke = stroke;
+    drainingStroke = true;
+    try {
+      while (activeStroke.pending.length && !isBusy()) {
+        const { x, y } = activeStroke.pending.shift()!;
+        const resolution = resolvePointerTarget(x, y);
+        if (resolution.kind !== 'free') continue;
+        const key = gridCoordKey(resolution.coord);
+        if (activeStroke.visited.has(key)) continue;
+        activeStroke.visited.add(key);
+        reportTarget(resolution);
+      }
+    } finally {
+      drainingStroke = false;
+      if (!activeStroke.collecting && activeStroke.pending.length === 0 && !isBusy()) {
+        closeStroke();
+      }
+    }
+  }
+
+  function closeStroke(): void {
+    if (!stroke) return;
+    const { pointerId, started } = stroke;
+    stroke = null;
+    if (strokeFrame !== null) {
+      cancelAnimationFrame(strokeFrame);
+      strokeFrame = null;
+    }
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (!disposed && !resourcesReleased && state === 'ready') {
+      applyCameraAndProjection();
+      refreshHoverTarget();
+      renderFrame();
+    }
+    if (started) options.onStrokeEnd?.();
+  }
+
+  function groundStrokeSamples(from: PointerPosition, to: PointerPosition, rect: DOMRect): number[] {
+    const start = new THREE.Vector3();
+    const end = new THREE.Vector3();
+    setPointerRay(from.x, from.y, rect);
+    if (!raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, start)) return [];
+    setPointerRay(to.x, to.y, rect);
+    if (!raycaster.ray.intersectPlane(TABLETOP_GROUND_PLANE, end)) return [];
+
+    // Sample the middle of every crossed ground cell, including narrow slices
+    // near grid corners that evenly spaced screen samples can miss.
+    const { cellSize } = activeCity;
+    const bounds = computeWorkingGridBounds(activeCity.blocks);
+    const crossings = new Set([0, 1]);
+    for (const [axis, min, max] of [
+      ['x', bounds.minX, bounds.maxX], ['z', bounds.minZ, bounds.maxZ],
+    ] as const) {
+      const first = start[axis] / cellSize;
+      const last = end[axis] / cellSize;
+      const firstBoundary = Math.max(min - 1, Math.ceil(Math.min(first, last) - 0.5));
+      const lastBoundary = Math.min(max, Math.floor(Math.max(first, last) - 0.5));
+      if (first === last) continue;
+      for (let cell = firstBoundary; cell <= lastBoundary; cell += 1) {
+        const t = (cell + 0.5 - first) / (last - first);
+        if (t > 0 && t < 1) crossings.add(t);
+      }
+    }
+
+    const cuts = [...crossings].sort((a, b) => a - b);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const lengthSquared = dx * dx + dy * dy;
+    return cuts.slice(1).map((cut, index) => {
+      projectVec.copy(start).lerp(end, (cuts[index]! + cut) / 2).project(camera);
+      const screenX = rect.left + (projectVec.x + 1) * rect.width / 2;
+      const screenY = rect.top + (1 - projectVec.y) * rect.height / 2;
+      return ((screenX - from.x) * dx + (screenY - from.y) * dy) / lengthSquared;
+    });
+  }
+
+  function queueStrokePoint(activeStroke: PaintStroke, point: PointerPosition): void {
+    const from = activeStroke.lastPoint;
+    const dx = point.x - from.x;
+    const dy = point.y - from.y;
+    const count = Math.ceil(Math.hypot(dx, dy) / STROKE_SAMPLE_SPACING_PX);
+    if (!count) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const fractions = groundStrokeSamples(from, point, rect);
+    // Geometry can change the target before the ray crosses a ground cell
+    // boundary, so also sample along the screen path itself.
+    for (let i = 1; i <= count; i += 1) fractions.push(i / count);
+    for (const fraction of fractions.sort((a, b) => a - b)) {
+      const sample = { x: from.x + dx * fraction, y: from.y + dy * fraction };
+      // Check the actual DOM hit even with pointer capture. Check again at
+      // dispatch if asset loading delayed this sample.
+      if (checkCanvasPointer(sample.x, sample.y, rect) === 'ok') activeStroke.pending.push(sample);
+    }
+    activeStroke.lastPoint = point;
+  }
+
+  function interruptStroke(): void {
+    if (!stroke) return;
+    stroke.collecting = false;
+    stroke.pending.length = 0;
+    if (canvas.hasPointerCapture(stroke.pointerId)) canvas.releasePointerCapture(stroke.pointerId);
+    drainStroke();
+  }
+
+  function startStroke(activeStroke: PaintStroke): void {
+    if (!activeStroke.started) {
+      activeStroke.started = true;
+      options.onStrokeStart?.();
+    }
+  }
+
+  const onAdditionalTouch = (event: PointerEvent): void => {
+    if (stroke?.collecting && stroke.touch && event.pointerType === 'touch' && event.pointerId !== stroke.pointerId) {
+      interruptStroke();
+    }
+  };
+
   const onCanvasPointerDown = (event: PointerEvent): void => {
+    const point = { x: event.clientX, y: event.clientY };
     if (event.button === 2) {
-      rightPointerDownClientPos =
-        canInterceptErase() && !isBusy() ? { x: event.clientX, y: event.clientY } : null;
+      rightPointerDownClientPos = canInterceptErase() && !isBusy() && !stroke ? point : null;
       return;
     }
-    if (event.button !== 0 || placementMode === null || disposed || state !== 'ready' || isBusy()) {
-      pointerDownClientPos = null;
+    pointerDownClientPos = null;
+    clickMoved = false;
+    if (event.button !== 0 || placementMode === null || disposed || state !== 'ready' || isBusy() || stroke) {
       return;
     }
-    pointerDownClientPos = { x: event.clientX, y: event.clientY };
+    if (checkCanvasPointer(point.x, point.y) !== 'ok') return;
+    const paints = placementMode === 'piece' || placementMode === 'erase';
+    if (!paints || (event.buttons & 1) === 0) {
+      pointerDownClientPos = point;
+      return;
+    }
+    if (!event.isPrimary || event.buttons !== 1) return;
+
+    stroke = {
+      pointerId: event.pointerId,
+      touch: event.pointerType === 'touch',
+      collecting: true,
+      started: false,
+      visited: new Set<string>(),
+      pending: [point],
+      lastPoint: point,
+    };
+    if (event.isTrusted) canvas.setPointerCapture(event.pointerId);
+    hoverPointer = point;
+    if (!stroke.touch) {
+      startStroke(stroke);
+      drainStroke();
+    }
   };
 
   const onCanvasPointerMove = (event: PointerEvent): void => {
-    if (placementMode === null || disposed) {
+    if (placementMode === null || disposed) return;
+
+    const point = { x: event.clientX, y: event.clientY };
+    if (stroke) {
+      const activeStroke = stroke;
+      if (!activeStroke.collecting || event.pointerId !== activeStroke.pointerId) return;
+      if (event.buttons !== 1) {
+        interruptStroke();
+        return;
+      }
+      if (!activeStroke.started && Math.hypot(
+        point.x - activeStroke.lastPoint.x, point.y - activeStroke.lastPoint.y,
+      ) <= POINTER_DRAG_SLOP_PX) return;
+      hoverPointer = point;
+      for (const sample of event.getCoalescedEvents?.() ?? []) {
+        queueStrokePoint(activeStroke, { x: sample.clientX, y: sample.clientY });
+      }
+      queueStrokePoint(activeStroke, point);
+      startStroke(activeStroke);
+      drainStroke();
       return;
     }
-    hoverPointer = { x: event.clientX, y: event.clientY };
+    if (pointerDownClientPos && Math.hypot(
+      point.x - pointerDownClientPos.x, point.y - pointerDownClientPos.y,
+    ) > POINTER_DRAG_SLOP_PX) clickMoved = true;
+    hoverPointer = point;
     refreshHoverTarget();
   };
 
@@ -1535,41 +1760,55 @@ export function mountCityStage(
     hoverPointer = null;
     pointerDownClientPos = null;
     rightPointerDownClientPos = null;
-    if (placementMode === null || disposed) {
-      return;
-    }
+    if (placementMode === null || disposed) return;
     clearHoverState(state === 'ready');
+  };
+
+  const onCanvasPointerUp = (event: PointerEvent): void => {
+    if (!stroke?.collecting || event.pointerId !== stroke.pointerId || event.button !== 0) return;
+    const activeStroke = stroke;
+    hoverPointer = { x: event.clientX, y: event.clientY };
+    if (activeStroke.started) queueStrokePoint(activeStroke, hoverPointer);
+    else activeStroke.pending[0] = hoverPointer;
+    activeStroke.collecting = false;
+    startStroke(activeStroke);
+    drainStroke();
+  };
+
+  const onCanvasPointerCancel = (event: PointerEvent): void => {
+    onCanvasPointerLeave();
+    if (stroke?.collecting && event.pointerId === stroke.pointerId) interruptStroke();
+  };
+
+  const onCanvasLostPointerCapture = (event: PointerEvent): void => {
+    if (stroke?.collecting && event.pointerId === stroke.pointerId) onCanvasPointerCancel(event);
   };
 
   const onCanvasClick = (event: MouseEvent): void => {
     const downPos = pointerDownClientPos;
     pointerDownClientPos = null;
 
-    if (event.button !== 0 || placementMode === null || disposed || state !== 'ready' || isBusy()) {
+    if (event.button !== 0 || placementMode === null || disposed || state !== 'ready' || isBusy() || stroke) {
       return;
     }
-    if (
-      downPos &&
-      Math.hypot(event.clientX - downPos.x, event.clientY - downPos.y) > POINTER_DRAG_SLOP_PX
-    ) {
-      return;
-    }
+    // Real pointer clicks need an eligible down event. Painting handles its
+    // own press/release, while synthetic and keyboard clicks still use targeting.
+    if (event.isTrusted && event.detail !== 0 && !downPos) return;
+    if (clickMoved || (downPos && Math.hypot(
+      event.clientX - downPos.x, event.clientY - downPos.y,
+    ) > POINTER_DRAG_SLOP_PX)) return;
 
     hoverPointer = { x: event.clientX, y: event.clientY };
     const resolution = resolvePointerTarget(event.clientX, event.clientY);
     applyHoverResolution(resolution);
-    if (resolution.kind === 'free') {
-      const coord = { x: resolution.coord.x, z: resolution.coord.z };
-      if (resolution.edit) options.onTargetCell?.(coord, resolution.edit);
-      else options.onTargetCell?.(coord);
-    }
+    reportTarget(resolution);
   };
 
   const onCanvasContextMenu = (event: MouseEvent): void => {
     const downPos = rightPointerDownClientPos;
     rightPointerDownClientPos = null;
 
-    if (!canInterceptErase()) {
+    if (!canInterceptErase() || stroke) {
       return;
     }
 
@@ -1591,10 +1830,13 @@ export function mountCityStage(
     options.onEraseCell?.({ x: target.x, z: target.z }, target);
   };
 
+  window.addEventListener('pointerdown', onAdditionalTouch, true);
   canvas.addEventListener('pointerdown', onCanvasPointerDown);
   canvas.addEventListener('pointermove', onCanvasPointerMove);
   canvas.addEventListener('pointerleave', onCanvasPointerLeave);
-  canvas.addEventListener('pointercancel', onCanvasPointerLeave);
+  canvas.addEventListener('pointerup', onCanvasPointerUp);
+  canvas.addEventListener('pointercancel', onCanvasPointerCancel);
+  canvas.addEventListener('lostpointercapture', onCanvasLostPointerCapture);
   canvas.addEventListener('click', onCanvasClick);
   canvas.addEventListener('contextmenu', onCanvasContextMenu);
 
@@ -1702,6 +1944,7 @@ export function mountCityStage(
   function setPlacementMode(mode: CityStagePlacementMode): void {
     if (disposed || mode === placementMode) return;
 
+    interruptStroke();
     placementMode = mode;
     stageEl.dataset.placementEnabled = String(mode !== null);
     stageEl.dataset.placementMode = mode ?? 'none';
@@ -1750,6 +1993,7 @@ export function mountCityStage(
       return;
     }
 
+    if (pieceChanged || rotationChanged) interruptStroke();
     previewPieceId = normalizedPieceId;
     previewRotation = normalizedRotation;
     stageEl.dataset.previewPiece = previewPieceId ?? '';
@@ -1921,7 +2165,15 @@ export function mountCityStage(
         syncBusyState();
         syncPlacementOverlayUI();
       }
+      if (stroke) interruptStroke();
       throw cause;
+    } finally {
+      const waitingStroke = stroke;
+      if (waitingStroke && !drainingStroke) {
+        queueMicrotask(() => {
+          if (stroke === waitingStroke) drainStroke();
+        });
+      }
     }
   }
 
@@ -1968,11 +2220,16 @@ export function mountCityStage(
       return;
     }
     disposed = true;
+    if (strokeFrame !== null) cancelAnimationFrame(strokeFrame);
+    closeStroke();
 
+    window.removeEventListener('pointerdown', onAdditionalTouch, true);
     canvas.removeEventListener('pointerdown', onCanvasPointerDown);
     canvas.removeEventListener('pointermove', onCanvasPointerMove);
     canvas.removeEventListener('pointerleave', onCanvasPointerLeave);
-    canvas.removeEventListener('pointercancel', onCanvasPointerLeave);
+    canvas.removeEventListener('pointerup', onCanvasPointerUp);
+    canvas.removeEventListener('pointercancel', onCanvasPointerCancel);
+    canvas.removeEventListener('lostpointercapture', onCanvasLostPointerCapture);
     canvas.removeEventListener('click', onCanvasClick);
     canvas.removeEventListener('contextmenu', onCanvasContextMenu);
 

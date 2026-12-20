@@ -76,6 +76,8 @@ export {
 } from './grid.js';
 
 export {
+  areCityDefinitionsEqual,
+  areCityLayoutsEqual,
   canPlaceMarkerAt,
   clearMarkerAt,
   eraseCityBlock,
@@ -107,6 +109,8 @@ export {
   CityLibraryError,
   cloneCityDefinition,
   openCityLibrary,
+  type CityEdit,
+  type CityEditAction,
   type CityLibrary,
   type CityLibraryErrorCode,
   type CityLibraryHandle,

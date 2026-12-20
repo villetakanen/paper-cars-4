@@ -16,6 +16,7 @@ import {
   type PlacedRoadBlock,
 } from './grid.js';
 import {
+  areCityDefinitionsEqual,
   canPlaceMarkerAt,
   eraseCityBlock,
   listCityMarkers,
@@ -35,10 +36,30 @@ export interface CityLibraryStorage {
   setItem(key: string, value: string): void;
 }
 
+export interface CityEdit {
+  readonly before: CityDefinition;
+  readonly after: CityDefinition;
+}
+
+export type CityEditAction =
+  | {
+      readonly kind: 'place';
+      readonly pieceId: RoadBlockPieceId;
+      readonly coord: GridCoord;
+      readonly rotation: BlockRotation;
+      readonly replace?: PlacedRoadBlock | null;
+    }
+  | { readonly kind: 'erase'; readonly target: GridCoord | PlacedRoadBlock }
+  | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: GridCoord };
+
 export interface CityLibrary {
   list(): readonly CityDefinition[];
   get(id: string): CityDefinition | undefined;
   create(id: string, name: string): CityDefinition;
+  /** Commit a changed layout and return the saved snapshots surrounding the edit. */
+  applyEdit(id: string, action: CityEditAction): CityEdit | undefined;
+  /** Restore a snapshot in place if its expected current save still matches. */
+  restoreLayout(expected: CityDefinition, target: CityDefinition): CityDefinition | undefined;
   placeBlock(
     id: string,
     pieceId: RoadBlockPieceId,
@@ -383,18 +404,41 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
   function editCity(
     id: string,
     edit: (city: CityDefinition) => CityDefinition | undefined,
-  ): CityDefinition | undefined {
+  ): CityEdit | undefined {
     const cities = readLatestCities();
     const index = cities.findIndex((city) => city.id === id);
     if (index === -1) return undefined;
-    const updated = edit(cities[index]!);
-    if (!updated) return undefined;
-    cities[index] = updated;
+    const before = cities[index]!;
+    const after = edit(before);
+    if (!after || areCityDefinitionsEqual(before, after)) return undefined;
+    cities[index] = after;
     persist(cities);
-    return cloneCityDefinition(updated);
+    return { before: cloneCityDefinition(before), after: cloneCityDefinition(after) };
+  }
+
+  function applyEdit(id: string, action: CityEditAction): CityEdit | undefined {
+    return editCity(id, (city) => {
+      switch (action.kind) {
+        case 'place':
+          return placeCityBlock(city, action.pieceId, action.coord, action.rotation, action.replace);
+        case 'erase':
+          return eraseCityBlock(city, action.target);
+        case 'marker':
+          return placeRaceMarker(city, action.type, action.coord);
+      }
+    });
   }
 
   return {
+    applyEdit,
+
+    restoreLayout(expected, target) {
+      return editCity(expected.id, (city) => {
+        if (!areCityDefinitionsEqual(city, expected) || target.id !== city.id) return undefined;
+        return parseStoredCity({ ...city, blocks: target.blocks, markers: target.markers }, 0, new Set());
+      })?.after;
+    },
+
     list(): readonly CityDefinition[] {
       return readLatestCities().map((city) => cloneCityDefinition(city));
     },
@@ -452,11 +496,11 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
       rotation: BlockRotation = DEFAULT_BLOCK_ROTATION,
       replace?: PlacedRoadBlock | null,
     ): CityDefinition | undefined {
-      return editCity(id, (city) => placeCityBlock(city, pieceId, coord, rotation, replace));
+      return applyEdit(id, { kind: 'place', pieceId, coord, rotation, replace })?.after;
     },
 
     eraseBlock(id: string, target: GridCoord | PlacedRoadBlock): CityDefinition | undefined {
-      return editCity(id, (city) => eraseCityBlock(city, target));
+      return applyEdit(id, { kind: 'erase', target })?.after;
     },
 
     placeRoadBlock(
@@ -465,12 +509,12 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
       coord: GridCoord,
     ): CityDefinition | undefined {
       return isDrivableRoadBlockPieceId(pieceId)
-        ? editCity(id, (city) => placeCityBlock(city, pieceId, coord, DEFAULT_BLOCK_ROTATION, null))
+        ? applyEdit(id, { kind: 'place', pieceId, coord, rotation: DEFAULT_BLOCK_ROTATION, replace: null })?.after
         : undefined;
     },
 
     placeMarker(id, type, coord) {
-      return editCity(id, (city) => placeRaceMarker(city, type, coord));
+      return applyEdit(id, { kind: 'marker', type, coord })?.after;
     },
   };
 }

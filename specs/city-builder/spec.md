@@ -1,10 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.3-astra
-  at: "2026-12-18T09:01:32.340Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-20T04:27:19Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-18T06:51:51Z"
+    at: "2026-12-20T04:58:21Z"
 ---
 
 # City builder
@@ -13,6 +13,8 @@ verified:
 
 Paper Cars pairs city construction with open-city racing: players build miniature streets with intersections and shortcuts rather than a single fixed track corridor, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
 
+Undo and redo let players revise recent layout and course edits without rebuilding them. Grouping a paint stroke into one edit lets players reverse the gesture as a whole.
+
 ## Blueprint
 
 City builder (Mode 1) composes five child capabilities:
@@ -20,7 +22,7 @@ City builder (Mode 1) composes five child capabilities:
 | Child spec | Responsibility |
 | --- | --- |
 | [Stage](stage/spec.md) | Presents the current city layout and marker locations, and targets placement on the grid |
-| [Toolbar](toolbar/spec.md) | Selects tools and placement rotation from the build palette |
+| [Toolbar](toolbar/spec.md) | Selects tools and placement rotation from the build palette and exposes edit history controls |
 | [Grid](grid/spec.md) | Owns headless grid-snapped block placement and layout editing |
 | [Race markers](race-markers/spec.md) | Owns headless Start/Finish, ordered route checkpoint, and repair slot placement and rules |
 | [Saved cities](saved-cities/spec.md) | Manages the local library of saved cities, including the preloaded starter city and automatic in-place persistence across sessions |
@@ -29,6 +31,7 @@ City builder (Mode 1) composes five child capabilities:
 
 - Headless domain logic ([Grid](grid/spec.md), [Race markers](race-markers/spec.md), [Saved cities](saved-cities/spec.md)) stays decoupled from Three.js scene/mesh rendering and browser input/UI ([Stage](stage/spec.md), [Toolbar](toolbar/spec.md)).
 - [Mode 2 racing](../mode-2/spec.md) owns the race receiver, car selection, and in-race presentation. The shell selects and validates the saved city snapshot it passes to that receiver using the existing [Grid](grid/spec.md) and [Race markers](race-markers/spec.md) prerequisites.
+- Edit history is held in memory. Autosaving edits and restoring their results use the existing saved-city format.
 - Custom 3D model authoring tools beyond grid-snapped modular block placement are out of scope for v1.
 
 ## Scenarios
@@ -123,6 +126,64 @@ Feature: City builder
         | the starter city        | Split-screen |
         | a non-starter saved city | Time Trial   |
         | a non-starter saved city | Split-screen |
+
+  Rule: Edit history applies to the open city's layout and race markers
+
+    Successful placements, replacements, erasures and marker edits each form one
+    reversible edit, including any marker changes caused by the block edit. A
+    completed [Stage paint stroke](stage/spec.md#scenarios) groups all its changes
+    into one reversible edit. Tool selection and rotation of the placement preview
+    leave history untouched.
+
+    Scenario: Reverse several edits and reapply them in order
+      Given the player placed a road at 90°, replaced it with a different road at 180°, and added a Repair slot
+      When the player undoes the last two edits
+      Then the Repair slot is removed and the first road is restored at 90°
+      When the player redoes those two edits
+      Then the replacement returns at 180° and the Repair slot is restored
+      And the displayed Stage and race readiness reflect each saved edit
+
+    Scenario: Restore markers in their original order with their supporting road
+      Given a race-ready city has two route checkpoints on separate roads and its only Repair slot on a third road
+      When the player erases the road supporting checkpoint 1 and then erases the road supporting the Repair slot
+      Then the remaining checkpoint is now numbered 1 and the city is no longer race-ready
+      When the player undoes those two erasures
+      Then both roads return with their original rotations, both route checkpoints have their original positions and numbers, and the Repair slot returns
+      And the city is race-ready again
+      When the player redoes both erasures
+      Then both roads and their markers are removed again, the remaining checkpoint is numbered 1, and the city is no longer race-ready
+
+    Scenario: Reverse a completed paint stroke as one edit
+      Given the last edit was a completed paint stroke that changed several cells
+      When the player undoes once
+      Then every block and marker change from that stroke is reversed together
+      When the player redoes once
+      Then all changes from that stroke return together
+
+    Scenario: Auto-save a restored snapshot in place
+      Given the city library contains the open city and at least one other city
+      When the player undoes or redoes an edit
+      Then the restored layout and ordered markers are auto-saved under the open city's existing identity
+      And reopening the saved city shows that restored layout and the same marker order
+      And the library contains each city exactly once and the other cities keep their saved contents
+
+    Scenario: Clear redo only after a new successful edit
+      Given the player has undone an edit and can redo it
+      When the player attempts an edit that leaves the city unchanged
+      Then undo and redo availability are unchanged
+      When the player makes a new successful edit
+      Then that edit can be undone and the earlier edit can no longer be redone
+
+    Scenario Outline: Start with empty history when another city opens
+      Given the open city has edits available to undo and redo
+      When the player <action>
+      Then the open city has no edits available to undo or redo
+      And the previously open city's saved state is preserved
+
+      Examples:
+        | action                             |
+        | switches to a different saved city |
+        | creates and opens a new city       |
 
   Rule: Every race entry refuses an unavailable city or any failure of the Grid or Race markers prerequisites without substituting a course or altering saves
 

@@ -1,10 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T06:48:12Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-20T04:17:28Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-18T06:51:51Z"
+    at: "2026-12-20T04:58:21Z"
 ---
 
 # Toolbar
@@ -77,10 +77,37 @@ Feature: Toolbar
     When the player selects the Repair slot marker type
     Then the active placement selection becomes the Repair slot marker
 
-  Scenario: Do not paint by dragging
-    Given a building style or other block tool is selected on an editable Stage
-    When the player drags across eligible cells without clicking them individually
-    Then no blocks are placed or replaced by the drag
+  Rule: Undo and Redo controls reflect the open city's edit history
+
+    Scenario: Show compact history controls
+      Given a city is open for editing
+      When the player views the editing controls
+      Then compact Undo and Redo controls are visible
+      And each control is disabled whenever its corresponding history is empty
+
+    Scenario Outline: Invoke edit history from the controls or keyboard
+      Given the relevant edit is available and the city is open for editing
+      And no sheet or chooser is open and focus is outside editable fields
+      When the player uses <input>
+      Then City Builder <result>
+
+      Examples:
+        | input                                | result                         |
+        | Undo control                         | undoes the latest edit         |
+        | Cmd+Z or Ctrl+Z                      | undoes the latest edit         |
+        | Redo control                         | redoes the last undone edit    |
+        | Cmd+Shift+Z or Ctrl+Shift+Z or Ctrl+Y | redoes the last undone edit    |
+
+    Scenario Outline: Leave history shortcuts to the focused editable field
+      Given edit history is available and <field> has focus
+      When the player presses a keyboard shortcut for Undo or Redo
+      Then City Builder leaves the keystroke to the field and the city stays unchanged
+
+      Examples:
+        | field                       |
+        | the palette search field    |
+        | the new-city name field     |
+        | another editable text field |
 
   Rule: Search filters by case-insensitive partial display name in the active category without changing the category or active tool
 

@@ -416,3 +416,52 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
 export function hasMarkerPrerequisites(city: CityDefinition): boolean {
   return validateCityMarkerPrerequisites(city).valid;
 }
+
+function sameOptionalCoord(a: GridCoord | null, b: GridCoord | null): boolean {
+  if (a === null || b === null) {
+    return a === b;
+  }
+  return a.x === b.x && a.z === b.z;
+}
+
+function sameCoordList(a: readonly GridCoord[], b: readonly GridCoord[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i]!.x !== b[i]!.x || a[i]!.z !== b[i]!.z) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function areCityLayoutsEqual(a: CityDefinition, b: CityDefinition): boolean {
+  if (a.id !== b.id || a.cellSize !== b.cellSize) {
+    return false;
+  }
+  if (a.blocks.length !== b.blocks.length) {
+    return false;
+  }
+  for (let i = 0; i < a.blocks.length; i += 1) {
+    const blockA = a.blocks[i]!;
+    const blockB = b.blocks[i]!;
+    if (
+      blockA.x !== blockB.x ||
+      blockA.z !== blockB.z ||
+      blockA.pieceId !== blockB.pieceId ||
+      blockA.rotation !== blockB.rotation
+    ) {
+      return false;
+    }
+  }
+  return (
+    sameOptionalCoord(a.markers.startFinish, b.markers.startFinish) &&
+    sameCoordList(a.markers.routeCheckpoints, b.markers.routeCheckpoints) &&
+    sameCoordList(a.markers.repairSlots, b.markers.repairSlots)
+  );
+}
+
+export function areCityDefinitionsEqual(a: CityDefinition, b: CityDefinition): boolean {
+  return a.name === b.name && areCityLayoutsEqual(a, b);
+}

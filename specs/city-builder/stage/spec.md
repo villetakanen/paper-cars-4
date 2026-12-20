@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-19T14:41:57Z"
+  at: "2026-12-20T04:27:19Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-19T14:42:04Z"
+    at: "2026-12-20T04:58:21Z"
 ---
 
 # Stage
@@ -166,6 +166,51 @@ Feature: Stage
       | location                                                                   |
       | inside the placed piece's bounding rectangle                               |
       | outside that rectangle but in a cell touched by the placed piece           |
+
+  Scenario Outline: Paint with a primary-button drag on the editable Stage
+    Given <tool> is selected on the editable Stage
+    And the drag path contains several cells eligible for that tool
+    When the player presses the primary pointer button on the Stage, drags across those cells including a return to one earlier cell, and releases
+    Then eligible snapped cells are edited as the pointer visits them
+    And fast strokes fill intervening eligible cells along the pointer path using the same occlusion checks
+    And each snapped cell is edited at most once in the stroke
+    And each edit uses the same targeting and validation as a click with that tool
+    And the released stroke is one [City Builder history edit](../spec.md#scenarios) if it changed the city
+
+    Examples:
+      | tool                                        |
+      | a placeable piece at the displayed rotation |
+      | Erase                                       |
+
+  Scenario Outline: Protect ineligible locations during clicks and painting
+    Given the Stage is editable
+    When the player clicks, starts a drag or continues a stroke over <location>
+    Then no edit occurs at that location or through it
+    And a press on an interactive overlay cannot start a stroke
+
+    Examples:
+      | location                                                 |
+      | a position outside the canvas or grid                    |
+      | an area covered by a toolbar or other interactive overlay |
+      | a cell hidden behind 3D geometry under normal targeting   |
+      | a target rejected by the Grid                            |
+
+  Scenario: Interrupt a stroke
+    Given a stroke has already changed two cells
+    When the pointer is cancelled or capture is lost before release
+    Then painting stops and the two changes remain saved as one undoable edit
+
+  Scenario: Use a click to place a race marker
+    Given a race marker tool is selected on the editable Stage
+    When the player makes a primary-button drag across cells eligible for that marker
+    Then no marker is placed or moved
+    When the player clicks an eligible cell
+    Then the marker is placed there under the Race markers rules
+
+  Scenario: Keep camera gestures from painting
+    Given a placeable piece or Erase is selected
+    When the player performs a supported camera gesture
+    Then the gesture moves the camera as usual and leaves the city unchanged
 
   Scenario: Draw the approved flat kit and scenery with their shared ink treatments
     Given a city contains connected flat road and terrain blocks and approved foliage, rocks, and Racing Kit props

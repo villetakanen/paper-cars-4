@@ -67,6 +67,8 @@ export interface RoadPiecesToolbarOptions {
   readonly initialRotation?: BlockRotation;
   readonly onSelectTool: (tool: PlacementTool | null) => void;
   readonly onRotate?: () => void;
+  readonly onUndo?: () => void;
+  readonly onRedo?: () => void;
   readonly onFocusStage: () => void;
   /** Resolves undefined when the queued card is no longer visible; rejects on render failure. */
   readonly renderThumbnail?: (pieceId: RoadBlockPieceId, isVisible: () => boolean) => Promise<string | undefined>;
@@ -77,6 +79,7 @@ export interface RoadPiecesToolbarHandle {
   setSelectedTool(tool: PlacementTool | null): void;
   setRotation(rotation: BlockRotation): void;
   setDisabled(disabled: boolean): void;
+  setHistoryAvailable(undo: boolean, redo: boolean): void;
   setStageFocusAvailable(available: boolean): void;
   dispose(): void;
 }
@@ -142,7 +145,15 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   erase.dataset.testid = 'erase-tool-button';
   const deselect = button('road-toolbar__action road-toolbar__deselect', 'Deselect');
   deselect.dataset.testid = 'deselect-road-piece';
-  actions.append(rotate, erase, deselect);
+  const undo = button('road-toolbar__action', 'Undo');
+  undo.dataset.testid = 'undo-button';
+  undo.setAttribute('aria-keyshortcuts', 'Meta+Z Control+Z');
+  undo.disabled = true;
+  const redo = button('road-toolbar__action', 'Redo');
+  redo.dataset.testid = 'redo-button';
+  redo.setAttribute('aria-keyshortcuts', 'Meta+Shift+Z Control+Shift+Z Control+Y');
+  redo.disabled = true;
+  actions.append(rotate, erase, deselect, undo, redo);
 
   const searchRow = element('div', 'road-toolbar__search');
   const search = element('input', 'road-toolbar__search-input');
@@ -407,6 +418,8 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   }, listenerOptions);
   focusStage.addEventListener('click', () => { if (!interactionBlocked()) options.onFocusStage(); }, listenerOptions);
   rotate.addEventListener('click', () => { if (!disabled && !interactionBlocked()) options.onRotate?.(); }, listenerOptions);
+  undo.addEventListener('click', () => { if (!undo.disabled && !interactionBlocked()) options.onUndo?.(); }, listenerOptions);
+  redo.addEventListener('click', () => { if (!redo.disabled && !interactionBlocked()) options.onRedo?.(); }, listenerOptions);
   deselect.addEventListener('click', () => {
     if (disabled || interactionBlocked() || selectedTool === null) return;
     selectedTool = null;
@@ -423,6 +436,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     setSelectedTool(tool) { selectedTool = tool; syncSelection(); },
     setRotation(nextRotation) { rotation = nextRotation; syncRotation(); },
     setDisabled(nextDisabled) { disabled = nextDisabled; syncSelection(); },
+    setHistoryAvailable(canUndo, canRedo) { undo.disabled = !canUndo; redo.disabled = !canRedo; },
     setStageFocusAvailable(available) { focusStage.disabled = !available; },
     dispose() {
       disposed = true;
