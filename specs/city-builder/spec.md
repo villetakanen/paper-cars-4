@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T05:08:40Z"
+  at: "2026-12-21T16:29:38Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-20T04:58:21Z"
@@ -23,9 +23,9 @@ City builder (Mode 1) composes five child capabilities:
 | --- | --- |
 | [Stage](stage/spec.md) | Presents the current city layout and marker locations, and targets placement on the grid |
 | [Toolbar](toolbar/spec.md) | Selects tools and placement rotation from the build palette and exposes edit history controls |
-| [Grid](grid/spec.md) | Owns headless grid-snapped block placement, terrain paint, and layout editing |
+| [Grid](grid/spec.md) | Owns headless grid-snapped block placement, terrain editing, and layout validation |
 | [Race markers](race-markers/spec.md) | Owns headless Start/Finish, ordered route checkpoint, and repair slot placement and rules |
-| [Saved cities](saved-cities/spec.md) | Manages the local library of saved cities, including the preloaded starter city and automatic in-place persistence across sessions on the same spec revision |
+| [Saved cities](saved-cities/spec.md) | Manages the local library of saved cities, including the preloaded starter city and automatic in-place persistence across sessions |
 
 ### Constraints
 
@@ -127,7 +127,7 @@ Feature: City builder
         | a non-starter saved city | Time Trial   |
         | a non-starter saved city | Split-screen |
 
-  Rule: Edit history applies to the open city's layout, terrain paint, and race markers
+  Rule: Edit history applies to the open city's layout, terrain heights and paint, and race markers
 
     Successful placements, replacements, erasures, ground paint edits, and marker edits each form one
     reversible edit, including any marker changes caused by the block edit. A
@@ -159,6 +159,16 @@ Feature: City builder
       Then every change from that stroke is reversed together, including any block, terrain paint, or marker changes
       When the player redoes once
       Then all changes from that stroke return together
+
+    Scenario: Save and reverse a completed terrain sculpting stroke as one edit
+      Given the player is editing a saved city
+      When the player releases a valid terrain sculpting stroke that changes several tiles
+      Then all new heights are auto-saved together under the same city identity
+      When the player undoes once
+      Then all pre-stroke heights are restored and auto-saved together
+      When the player redoes once
+      Then all post-stroke heights are restored and auto-saved together
+      And reopening the city shows the restored heights
 
     Scenario: Auto-save a restored snapshot in place
       Given the city library contains the open city and at least one other city

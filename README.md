@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T12:13:39Z"
+  at: "2026-12-21T16:31:18Z"
 verified: []
 ---
 
@@ -46,6 +46,8 @@ pnpm exec playwright install chromium
    - Check the **Start / Finish** gantry at `(-1, 3)`, checkpoints 1–4 at `(0, 1)`, `(3, -1)`, `(-1, -3)`, and `(-3, 1)` in order, and repair slots at `(2, 3)` and `(0, -1)`.
    - Check DevTools → Application → Local Storage to confirm `localStorage` remains empty while simply inspecting the unmodified starter city.
 
+See [height in Builder and split-screen](docs/design-notes/terrain-at-racing-speed.md#height-in-paper-harbor-commons) for the crossing from above and from both roads.
+
 ### 2. Independent Saved Cities & In-Place Auto-Save
 
 1. Type a name in **New city name** (for example `Harbor Loop`) and click **Create city** to open a blank miniature city.
@@ -55,16 +57,16 @@ pnpm exec playwright install chromium
    - Confirm each city opens its own independent street layout.
    - Select a road piece on **Paper Harbor Commons** and place a road block on an open perimeter cell (for example `(0, 4)`), confirming the block count updates in place without creating a duplicate saved-city option and all starter markers (`S/F`, checkpoints `1`–`4`, and both `+ PIT` bays) remain intact.
 5. In **Autumn Scenery & Terrain**, select **Paint Pavement** and drag over several cells, including one with a road. Confirm pavement appears around the road. Undo and redo the stroke, then erase the road and confirm the pavement remains. Use **Paint Grass** to restore grass.
-6. Reload the browser tab on the same spec revision, click **City Builder**, and switch through **Saved cities** to confirm the layouts and ground paint persisted under `paper-cars-4.saved-cities`.
+6. Reload the browser tab, click **City Builder**, and switch through **Saved cities** to confirm the layouts and ground paint persisted under `paper-cars-4.saved-cities`.
 
-During pre-alpha, any change under [specs/](specs/) resets the entire saved-city library on the next launch. The game opens with a fresh **Paper Harbor Commons**, and unrelated local storage keys keep their values.
+Pre-alpha saves have no compatibility guarantee. The game opens compatible cities across releases and spec edits. An unsupported format starts with fresh **Paper Harbor Commons**. A retired block piece affects only the city that uses it. Opening the game leaves storage untouched. The next edit saves the playable cities. Corrupt storage and access errors still surface in Builder.
 
 ### 3. Race Markers and Checkpoint Order
 
 1. Open a saved city with roads. Select **Start / Finish**, then click an unmarked road tile. Click another unmarked road tile to move the single `S/F` marker.
 2. Select **Repair slot** and click a different unmarked road tile to add a `+ PIT` marker. Clicking an empty cell does not add a marker or a road.
 3. Select **Route checkpoint** and click two distinct unmarked road tiles. Their badges show the next two numbers in click order. Existing checkpoints keep their numbers; there is no reorder or remove control.
-4. Reload on the same spec revision and reopen the city. Confirm the marker locations and checkpoint numbers are unchanged. A city without Start / Finish, at least one route checkpoint, or at least one repair slot remains a draft even when saved.
+4. Reload and reopen the city. Confirm the marker locations and checkpoint numbers are unchanged. A city without Start / Finish, at least one route checkpoint, or at least one repair slot remains a draft even when saved.
 
 ### 4. Race the Starter or a Saved City
 

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-19T14:41:57Z"
+  at: "2026-12-21T15:19:02Z"
 verified: []
 ---
 
@@ -21,6 +21,24 @@ Three pillars anchor the look:
 1. **Northern Dusk Atmosphere** ([northern-dusk-mood.jpeg](docs/design-notes/references/northern-dusk-mood.jpeg)) — Low rose-gold sunset (`22°` sun elevation), layered misty distant hills, long crisp shadows cutting across cool asphalt, warm pools of light from headlights, crimson tail lights, streetlamps, and storefronts, plus energetic drift smoke.
 2. **Town Craft & Street Energy** ([shirow-ghibli-street.jpg](docs/design-notes/references/shirow-ghibli-street.jpg)) — Sunlit warm-ivory buildings with disciplined vermilion and verdigris accents, crisp architectural craft (overhanging pitched roofs, striped awnings, recessed doorways and framed windows, compact rooftop AC/vents, red/white racing curbs, truss start-light gantries), and fiery autumn foliage contrasting against deep evergreens.
 3. **Classic-Anime Cel Finish** — Restrained high-contrast colour blocking, razor-clean outer silhouettes paired with fine interior panel seams that explain structure without clutter, stepped cel lighting bands with grounded crevice contrast, selective emissive bloom, and crisp atmospheric perspective.
+
+### Terrain at racing speed
+
+See the [terrain design note](docs/design-notes/terrain-at-racing-speed.md) for the visual studies and how to judge the same bend in Look-Dev, Builder and a race.
+
+**Ordinary cars doing extraordinary things** works because the world takes the cars seriously. Give a bridge enough weight to carry a truck. Then let the player jump the gap. The miniature scale comes from the Builder camera. Keep the proportions of the road, structures and vehicles convincing all the way down to chase height.
+
+Use the [rock cutting](docs/design-notes/references/rock-cut-cel-study.png) as the **cel rendering reference**. A few large planes carry the weight of the rock. Deep fractures interrupt its silhouette. A thin strip of sunset catches the top edges. The bright guardrail and repeating chevrons lead the eye through the bend before the driver can see the exit. Keep that graphic clarity when borrowing from the three mood references below.
+
+| Mood reference | What to carry into the game |
+| --- | --- |
+| [Harbour jump](docs/design-notes/references/harbour-jump.jpg) | **Scale and play.** Heavy concrete decks frame the empty space under the airborne pickup. Cranes and pinpricks of light far below tell you how high it is. |
+| [Autumn rally descent](docs/design-notes/references/autumn-rally-descent.jpg) | **The shape of the drive.** The road drops away and reappears across the slope. Low rock cuts, poles and rails trace the next bends. Let the tyres throw a few leaves. Leave the pastoral nostalgia out. |
+| [Blue-hour truss bridge](docs/design-notes/references/blue-hour-truss-bridge.jpg) | **Rhythm and light.** Repeated steel diagonals and pools of amber light give the driver a sense of speed. Against the cool span, a distant pair of tail lights is enough to pick out a rival. |
+
+Let grass follow broad slopes and expose broken rock on steep faces. Where a road cuts into a bank, show what holds it up. A concrete wall can taper into exposed bedrock as the grade changes. From above, the player should be able to trace the climb. From the car, the same bank should tell them where the road turns.
+
+The rock cutting is a generated concept. The other three images were supplied as visual references. All four are art direction studies. Vehicle designs and liveries follow the [car design notes](docs/design-notes/mode-2-car-design.md).
 
 ---
 

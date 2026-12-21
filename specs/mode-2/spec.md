@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T11:49:36Z"
+  at: "2026-12-21T16:29:38Z"
 verified: []
 ---
 
@@ -223,7 +223,7 @@ Feature: Mode 2 racing
     And those positions and headings match the road-aligned poses used to validate Start / Finish for those choices
 
   Scenario: Refuse a saved course whose marker cell is ineligible
-    Given a saved city on the current spec revision has all its required marker types
+    Given a saved city has all its required marker types
     And its Start / Finish cell fails the marker prerequisites for safe starting poses
     When the player attempts to race that saved snapshot
     Then no race starts and no other city is substituted

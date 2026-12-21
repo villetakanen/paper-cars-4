@@ -5,7 +5,6 @@ import { mountApp, type AppController } from './app.js';
 import { palettePieceLabel } from './roadToolbar.js';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
-  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   DEFAULT_BLOCK_ROTATION,
   GRID_CELL_SIZE,
@@ -162,58 +161,27 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     window.sessionStorage.clear();
   });
 
-  it('discards the previous spec revision on launch and keeps current saves on remount', { timeout: 45_000 }, async () => {
-    window.localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
-      version: CITY_LIBRARY_FORMAT_VERSION,
-      specRevision: 'previous-spec-revision',
-      cities: [{ ...STARTER_CITY, name: 'Previous Starter' }],
-    }));
-    window.localStorage.setItem('test-unrelated-preference', 'keep');
-    let currentApp = remountFreshApp();
-    expect(JSON.parse(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!)).toEqual({
-      version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, reset: true,
+  it('opens a compatible library from another spec without rewriting it and saves edits normally', { timeout: 45_000 }, async () => {
+    const starter = { ...STARTER_CITY, name: 'My crossing' };
+    const raw = JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION, specRevision: 'previous-spec-revision', cities: [starter],
     });
-    expect(window.localStorage.getItem('test-unrelated-preference')).toBe('keep');
-
+    window.localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, raw);
+    let currentApp = remountFreshApp();
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
-    await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
+    await waitForStageIdle(currentApp, starter.blocks.length);
+    expect(currentApp.getActiveCity()).toEqual(starter);
+    expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
     await openSheet();
-    expect(sheetCityNames(page)).toEqual([STARTER_CITY.name]);
-    await createSavedCity('New Revision City');
+    await createSavedCity('New city');
     await waitForStageIdle(currentApp, 0);
+    expect(JSON.parse(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!)).not.toHaveProperty('specRevision');
 
     currentApp = remountFreshApp();
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
-    await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
+    await waitForStageIdle(currentApp, starter.blocks.length);
     await openSheet();
-    expect(sheetCityNames(page)).toEqual([STARTER_CITY.name, 'New Revision City']);
-  });
-
-  it('keeps a stale tab read-only when another revision resets and saves its library', async () => {
-    remountFreshApp();
-    const revision = { version: CITY_LIBRARY_FORMAT_VERSION, specRevision: 'next-spec-revision' };
-
-    function publishFromOtherTab(payload: string): void {
-      const oldValue = window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
-      window.localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, payload);
-      window.dispatchEvent(new StorageEvent('storage', {
-        key: CITY_LIBRARY_STORAGE_KEY, oldValue, newValue: payload, storageArea: window.localStorage,
-      }));
-    }
-
-    const reset = JSON.stringify({ ...revision, reset: true });
-    publishFromOtherTab(reset);
-    expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(reset);
-    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
-    await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/Reload the page/);
-    await expect.element(page.getByTestId('city-summary-badge')).toMatchTextContent(/Read-only/);
-
-    const saved = JSON.stringify({ ...revision, cities: [{ ...STARTER_CITY, name: 'New Revision City' }] });
-    publishFromOtherTab(saved);
-    await page.getByTestId('retry-storage-button').click();
-    await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/Reload the page/);
-    await expect.element(page.getByTestId('city-summary-badge')).toMatchTextContent(/Read-only/);
-    expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
+    expect(sheetCityNames(page)).toEqual([starter.name, 'New city']);
   });
 
   it('auto-saves a gantry over a road, then erases its post owner without erasing the road', { tags: ['smoke'] }, async () => {
@@ -769,8 +737,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     window.localStorage.setItem(
       CITY_LIBRARY_STORAGE_KEY,
       JSON.stringify({
-        version: 1,
-        specRevision: CITY_LIBRARY_SPEC_REVISION,
+        version: CITY_LIBRARY_FORMAT_VERSION,
         cities: [
           {
             id: STARTER_CITY_ID,

@@ -91,7 +91,7 @@ const hdrLuminance = /* glsl */`
 
 type SourceMaterial = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
 type HullRole = Exclude<GraphicRole, 'ground'>;
-type CelSurface = 'hero' | 'structure' | 'prop' | 'foliage' | 'glass' | 'glow' | 'ground' | 'single-wound-ground';
+type CelSurface = 'hero' | 'structure' | 'prop' | 'foliage' | 'glass' | 'glow' | 'ground' | 'single-wound-ground' | 'turf';
 
 /** Road Block GLBs export the outward triangle first, then its coplanar reverse.
  * Restore one winding only for a fully paired, single-material surface. Leave
@@ -465,6 +465,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
     glow: new WeakMap(),
     ground: new WeakMap(),
     'single-wound-ground': new WeakMap(),
+    turf: new WeakMap(),
   };
   const singleWoundGround = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry | null>();
   const smoothFoliageCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -569,7 +570,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
     const cache = materialCaches[surface];
     const cached = cache.get(source);
     if (cached) return cached;
-    const isGround = surface === 'ground' || surface === 'single-wound-ground';
+    const isGround = surface === 'ground' || surface === 'single-wound-ground' || surface === 'turf';
     const isFoliage = surface === 'foliage';
     const isHero = surface === 'hero';
     const isStructure = surface === 'structure';
@@ -626,6 +627,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       shader.uniforms.uSurfaceFlags = surfaceFlags;
       shader.uniforms.uGradePavement = gradePavement;
       shader.uniforms.uHdrScene = hdrScene;
+      if (surface === 'turf') shader.uniforms.uSunDir = sunDir;
       shader.uniforms.uCarFinish = { value: new THREE.Vector2(source.userData.carEnamel ? 1 : 0, source.userData.cabinGlass ? 1 : 0) };
 
       shader.vertexShader = shader.vertexShader
@@ -664,6 +666,10 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           uniform float uHdrScene;
           ${hdrLuminance}
           ${calibratedDusk ? '#define CALIBRATED_DUSK' : ''}
+          ${surface === 'turf' ? '#define TURF' : ''}
+          #ifdef TURF
+            uniform vec3 uSunDir;
+          #endif
 
           #ifdef CALIBRATED_DUSK
             float celGlint(vec3 normal, vec3 lightDir, vec3 viewDir, float facing) {
@@ -741,6 +747,23 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
             vec3 topTint = mix(vec3(1.0), vec3(1.10, 1.07, 1.00), gradStr);
             lightBand *= mix(bottomTint, topTint, hNorm);
           }
+
+          #ifdef TURF
+            // Use the horizontal sun direction so shallow grades remain legible at dusk.
+            // The broad transitions follow the interpolated slope across cell boundaries.
+            vec3 turfNormal = normalize(vCelWorldNormal);
+            float bankFacing = dot(turfNormal.xz, normalize(uSunDir.xz));
+            float sunwardBank = smoothstep(0.085, 0.12, bankFacing);
+            // A slope nearly side-on to the sun needs a cooler flank even if
+            // its upward-facing normal still falls into the lit cel band.
+            float shadedBank = smoothstep(0.018, 0.046, 0.46 * length(turfNormal.xz) - bankFacing);
+            float height = max(vCelWorldPos.y, 0.0);
+            float heightLift = height / (height + 0.34);
+            float sunlight = mix(0.16, 1.0, rawShadow);
+            vec3 litTurf = vec3(1.0) + max(heightLift, sunwardBank)
+              * vec3(0.88, 0.65, 0.27) * sunlight;
+            lightBand *= mix(litTurf, vec3(0.36, 0.54, 0.80), shadedBank * 0.92);
+          #endif
 
           vec3 viewDir = normalize(vViewPosition);
           vec3 outgoingLight;
@@ -980,7 +1003,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
   const groundGeometry = own(new THREE.PlaneGeometry(1, 1, 64, 64).rotateX(-Math.PI / 2));
   // Rich, sunlit deep emerald-pine meadow (alive, Ghibli/Art-of-Rally energy, zero brown, zero neon lime).
   const groundSource = new THREE.MeshLambertMaterial({ color: 0x4b7454 });
-  const groundMaterial = celMaterial(groundSource, 'ground');
+  const groundMaterial = celMaterial(groundSource, 'turf');
   groundSource.dispose();
   const pavementSource = new THREE.MeshLambertMaterial({ color: PAVEMENT_COLOR });
   const pavementMaterial = celMaterial(pavementSource, 'ground');

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T11:49:36Z"
+  at: "2026-12-21T16:31:18Z"
 verified: []
 ---
 
@@ -9,14 +9,14 @@ verified: []
 
 ## Context
 
-Players should be able to race or start editing immediately on launch without building from scratch, maintain multiple saved cities across browser sessions on the same spec revision, and keep edits automatically without manual save steps ([City builder](../spec.md)). Names and current layout thumbnails help players recognize the city they want to reopen. Separating persistence from rendering and UI keeps storage behaviour testable in isolation. During pre-alpha the library starts fresh when any spec changes.
+Players should be able to race or start editing immediately on launch without building from scratch, maintain multiple saved cities across browser sessions, and keep edits automatically without manual save steps ([City builder](../spec.md)). Names and current layout thumbnails help players recognize the city they want to reopen. Separating persistence from rendering and UI keeps storage behaviour testable in isolation. During pre-alpha, compatible saves remain usable across changes to the game. There is no guarantee of backwards compatibility and no migration requirement.
 
 ## Blueprint
 
-- City builder stores the local library under `paper-cars-4.saved-cities`. The library is bound to the exact set of paths and contents under [specs/](../../).
+- City builder stores the local library under `paper-cars-4.saved-cities`. Compatibility depends on the stored format and the game’s ability to read the layout. Editing specs never resets cities.
 - On first launch, the library includes a race-ready preloaded starter city containing placed road blocks from [Grid](../grid/spec.md) and a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot from [Race markers](../race-markers/spec.md), so players can jump straight into racing or start editing right away.
 - Edits to an open city auto-save in place to that city, replacing its previous saved state rather than creating a copy.
-- Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations, terrain heights and paint, and all [Race markers](../race-markers/spec.md) with route-checkpoint order across sessions on the same spec revision. A block replacement or erase and its marker changes are saved together.
+- Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations, terrain heights and paint, and all [Race markers](../race-markers/spec.md) with route-checkpoint order across sessions. A block replacement or erase and its marker changes are saved together.
 - Persistence logic is headless and decoupled from Three.js rendering and browser UI.
 
 ## Scenarios
@@ -53,26 +53,34 @@ Feature: Saved cities
     And the starter's race markers occupy eligible road cells outside the stacked crossing
     And the layout includes expanded flat roads, approved scenery and generated buildings
 
-  Rule: During pre-alpha each spec revision resets the entire saved-city library
+  Rule: Use compatible saves as they are during pre-alpha
 
-    Scenario Outline: Discard saves from a different spec revision
-      Given local storage contains an edited starter, custom cities, and unrelated keys
-      When the game next launches and the library initializes <revision_condition>
-      Then the library contains only the fresh race-ready starter for the running revision
-      And the old saved-city library is removed from local storage, including all edits to the starter and every custom city
-      And unrelated keys keep their values
+    Scenario: Reopen a compatible library after a game or spec change
+      Given local storage contains an edited starter and custom cities that the game can read
+      When the game opens the library
+      Then all cities keep their saved identities, layouts and markers
+      And opening the library does not write to storage
 
-      Examples:
-        | revision_condition                                                       |
-        | with a change, addition, or removal under specs/ since the last save     |
-        | with a save that has no recorded spec revision                            |
+    Scenario: Start fresh with an incompatible library
+      Given the stored library uses an unsupported format
+      When the game opens the library
+      Then the player can build and race with the fresh starter
+      And the old library remains untouched until the player saves a change
+      And that save replaces only the saved-city library
 
-    Scenario: Preserve the library on the same spec revision
-      Given local storage contains an edited starter and custom cities saved on the current spec revision
-      When the game is launched again on that revision
-      Then the edited starter and all custom cities open with their saved identities and contents
+    Scenario: Open a library that includes a retired piece
+      Given one city uses a retired block piece and other cities still load
+      When the game opens the library
+      Then the incompatible city is skipped and the other cities keep their saved layouts
+      And if the incompatible city was the starter, the fresh starter takes its place
+      And opening the library does not write to storage
 
-  Rule: Saved edits round-trip within the same spec revision
+    Scenario: Avoid overwriting changes from another tab
+      Given the player has the library open
+      When another tab writes an incompatible library
+      Then the open tab refuses to overwrite it
+
+  Rule: Saved edits round-trip across sessions
 
     Scenario: Auto-save edits in place to an existing city across sessions
       Given a player opens an existing saved city from the library
@@ -99,9 +107,9 @@ Feature: Saved cities
 
   Rule: Elevation round-trips with the city layout
 
-    Scenario: Reopen the edited starter crossing on the same spec revision
+    Scenario: Reopen the edited starter crossing
       Given the player paints the terrain beneath the starter's crossing and the edit auto-saves
-      When the player reopens the starter in a later session on the same spec revision
+      When the player reopens the starter in a later session
       Then the terrain retains its new paint and both road decks keep their original heights and joins
       And the starter keeps its identity and race markers in their saved order
 

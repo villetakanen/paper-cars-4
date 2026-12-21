@@ -27,7 +27,8 @@ import {
   type CityMarkers,
   type RaceMarkerType,
 } from './markers.js';
-import { createStarterCity } from './starterCity.js';
+import { createStarterCity, STARTER_CITY_ID } from './starterCity.js';
+import { planSculpt, type SculptStroke } from './sculpt.js';
 import {
   copyTerrainTile, editTerrainTile, isTerrainCorners, isTerrainPaint, paintTerrainTile,
   type TerrainCorners, type TerrainPaint, type TerrainTile,
@@ -35,15 +36,12 @@ import {
 import { createCourseGeometry } from '../mode2/courseGeometry.js';
 
 export const CITY_LIBRARY_STORAGE_KEY = 'paper-cars-4.saved-cities';
-declare const __CITY_LIBRARY_SPEC_REVISION__: string;
-export const CITY_LIBRARY_SPEC_REVISION = __CITY_LIBRARY_SPEC_REVISION__;
 const LEGACY_CITY_LIBRARY_FORMAT_VERSION = 1;
 export const CITY_LIBRARY_FORMAT_VERSION = 2;
 
 export interface CityLibraryStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
-  removeItem?(key: string): void;
 }
 
 export interface CityEdit {
@@ -61,6 +59,7 @@ export type CityEditAction =
       readonly height?: BlockHeight;
     }
   | { readonly kind: 'terrain'; readonly coord: GridCoord; readonly corners: TerrainCorners }
+  | { readonly kind: 'sculpt'; readonly stroke: SculptStroke }
   | { readonly kind: 'paint'; readonly coord: GridCoord; readonly paint: TerrainPaint }
   | { readonly kind: 'erase'; readonly target: GridCoord | PlacedRoadBlock }
   | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: GridCoord };
@@ -96,7 +95,7 @@ export type CityLibraryErrorCode =
   | 'invalid-storage'
   | 'malformed-storage-data'
   | 'unsupported-storage-version'
-  | 'stale-spec-revision'
+  | 'unsupported-storage-piece'
   | 'invalid-city-id'
   | 'duplicate-city-id'
   | 'invalid-city-name';
@@ -110,11 +109,6 @@ export class CityLibraryError extends Error {
     this.code = code;
   }
 }
-
-type PersistedCityLibraryEnvelope = {
-  readonly version: typeof CITY_LIBRARY_FORMAT_VERSION;
-  readonly specRevision: string;
-} & ({ readonly reset: true } | { readonly cities: readonly CityDefinition[] });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -161,16 +155,6 @@ function parseCoordArray(value: unknown, context: string): GridCoord[] {
     );
   }
   return value.map((item, index) => parseGridCoord(item, `${context}[${index}]`));
-}
-
-function migrateStoredPieceId(value: unknown): unknown {
-  switch (value) {
-    case 'building-type-a': return 'building-rowhouse';
-    case 'building-type-c': return 'building-shopfront';
-    case 'building-type-h': return 'building-cottage';
-    case 'building-type-i': return 'building-corner-house';
-    default: return value;
-  }
 }
 
 function parseTerrain(value: unknown, cityId: string): readonly TerrainTile[] | undefined {
@@ -260,11 +244,10 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
     }
 
     const coord = parseGridCoord(rawBlock, `city "${id}" block[${blockIndex}]`);
-    // Canonicalize in memory so reads (including direct race entry) never need a write.
-    const pieceId = migrateStoredPieceId(rawBlock['pieceId']);
+    const pieceId = rawBlock['pieceId'];
     if (typeof pieceId !== 'string' || !isRoadBlockPieceId(pieceId)) {
       throw new CityLibraryError(
-        'malformed-storage-data',
+        typeof pieceId === 'string' ? 'unsupported-storage-piece' : 'malformed-storage-data',
         `Unknown block piece "${String(pieceId)}" in city "${id}" at (${coord.x}, ${coord.z}).`,
       );
     }
@@ -352,7 +335,7 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
   };
 }
 
-function parseStoredCities(raw: string): CityDefinition[] | undefined {
+function parseStoredCities(raw: string, opening = false): CityDefinition[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -371,8 +354,6 @@ function parseStoredCities(raw: string): CityDefinition[] | undefined {
     );
   }
 
-  if (parsed['specRevision'] !== CITY_LIBRARY_SPEC_REVISION) return undefined;
-
   const version = parsed['version'];
   if (typeof version !== 'number' || !Number.isInteger(version)) {
     throw new CityLibraryError(
@@ -382,6 +363,7 @@ function parseStoredCities(raw: string): CityDefinition[] | undefined {
   }
 
   if (version !== CITY_LIBRARY_FORMAT_VERSION && version !== LEGACY_CITY_LIBRARY_FORMAT_VERSION) {
+    if (opening) return [createStarterCity()];
     throw new CityLibraryError(
       'unsupported-storage-version',
       `Unsupported saved cities storage version ${version}; expected ${LEGACY_CITY_LIBRARY_FORMAT_VERSION} or ${CITY_LIBRARY_FORMAT_VERSION}.`,
@@ -389,7 +371,7 @@ function parseStoredCities(raw: string): CityDefinition[] | undefined {
   }
 
   const rawCities = parsed['cities'];
-  // A reset claims this revision without saving a copy of the starter.
+  // Empty libraries from earlier builds have no saved cities yet.
   if (version === CITY_LIBRARY_FORMAT_VERSION && parsed['reset'] === true && rawCities === undefined) {
     return [createStarterCity()];
   }
@@ -401,16 +383,17 @@ function parseStoredCities(raw: string): CityDefinition[] | undefined {
   }
 
   const seenIds = new Set<string>();
-  return rawCities.map((rawCity, index) => parseStoredCity(rawCity, index, seenIds));
-}
-
-function serializeCities(cities: readonly CityDefinition[] | null): string {
-  const envelope: PersistedCityLibraryEnvelope = {
-    version: CITY_LIBRARY_FORMAT_VERSION,
-    specRevision: CITY_LIBRARY_SPEC_REVISION,
-    ...(cities === null ? { reset: true } : { cities: cities.map((city) => cloneCityDefinition(city)) }),
-  };
-  return JSON.stringify(envelope);
+  const cities: CityDefinition[] = [];
+  for (const [index, rawCity] of rawCities.entries()) {
+    try {
+      cities.push(parseStoredCity(rawCity, index, seenIds));
+    } catch (error) {
+      // A retired piece makes only its own city incompatible.
+      if (!opening || !(error instanceof CityLibraryError) || error.code !== 'unsupported-storage-piece') throw error;
+      if (rawCity.id === STARTER_CITY_ID) cities.push(createStarterCity());
+    }
+  }
+  return cities.length ? cities : [createStarterCity()];
 }
 
 function assertValidStorage(storage: CityLibraryStorage): void {
@@ -430,41 +413,29 @@ function assertValidStorage(storage: CityLibraryStorage): void {
 /**
  * Opens a headless saved-cities library backed by synchronous key-value storage.
  *
- * Reads and validates the latest persisted envelope on every query and immediately
- * before every mutation so multiple open tabs or library handles do not clobber
- * each other's saved cities with a stale cached envelope. Note that Web Storage has
+ * Reads storage on every query and immediately before every mutation. Reuse
+ * the opening layout only while the stored bytes match. Web Storage has
  * no cross-process atomic compare-and-swap transaction, so truly simultaneous writes
  * at the exact same instant remain last-write-wins at the browser storage layer.
  */
 export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
   assertValidStorage(storage);
 
-  let stale = false;
+  // Only the library present at launch may fall back to a clean starter.
+  // Never apply that fallback to a different payload written by another tab.
+  const initial = storage.getItem(CITY_LIBRARY_STORAGE_KEY);
+  let opened = initial === null ? undefined : { raw: initial, cities: parseStoredCities(initial, true) };
 
   function readLatestCities(): CityDefinition[] {
-    if (!stale) {
-      const raw = storage.getItem(CITY_LIBRARY_STORAGE_KEY);
-      if (raw === null) return [createStarterCity()];
-      const cities = parseStoredCities(raw);
-      if (cities !== undefined) return cities;
-      stale = true;
-    }
-    throw new CityLibraryError(
-      'stale-spec-revision',
-      'Another version of the game has opened saved cities. Reload the page to continue.',
-    );
+    const raw = storage.getItem(CITY_LIBRARY_STORAGE_KEY);
+    if (opened && raw === opened.raw) return opened.cities.slice();
+    opened = undefined;
+    return raw === null ? [createStarterCity()] : parseStoredCities(raw);
   }
 
-  function persist(nextCities: readonly CityDefinition[]): void {
-    const payload = serializeCities(nextCities);
-    storage.setItem(CITY_LIBRARY_STORAGE_KEY, payload);
-  }
-
-  // Only initialization may replace a different revision. Keep a revision marker
-  // after a reset so older open handles see the change before the first new save.
-  const initial = storage.getItem(CITY_LIBRARY_STORAGE_KEY);
-  if (initial !== null && parseStoredCities(initial) === undefined) {
-    storage.setItem(CITY_LIBRARY_STORAGE_KEY, serializeCities(null));
+  function persist(cities: readonly CityDefinition[]): void {
+    storage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities }));
+    opened = undefined;
   }
 
   function editCity(
@@ -490,6 +461,10 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
         case 'terrain': {
           const terrain = editTerrainTile(city.terrain ?? [], action.coord, action.corners);
           return terrain && { ...city, terrain };
+        }
+        case 'sculpt': {
+          const { terrain, reason } = planSculpt(city, action.stroke);
+          return !reason && terrain !== city.terrain && terrain.length > 0 ? { ...city, terrain } : undefined;
         }
         case 'paint': {
           const terrain = paintTerrainTile(city.terrain ?? [], action.coord, action.paint);

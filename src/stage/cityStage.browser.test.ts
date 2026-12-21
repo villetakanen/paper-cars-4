@@ -27,6 +27,7 @@ import {
 import { GHOST_PREVIEW_OPACITY } from './pieceRendering.js';
 import type { CityStageBlockEdit } from './cityStage.js';
 import { HEIGHT_STEP } from '../city/profile.js';
+import { planSculpt } from '../city/sculpt.js';
 
 function observeStageScene(): () => THREE.Scene {
   const update = THREE.Scene.prototype.updateMatrixWorld;
@@ -162,6 +163,216 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
       ...pointer,
     }));
   }
+
+  it('previews lowered terrain and neighbouring facets, cancels cleanly, and submits a returned sculpt stroke once', async () => {
+    const readScene = observeStageScene();
+    const actions: string[] = [];
+    const commit = vi.fn(() => actions.push('commit'));
+    const corners = { northwest: 2, northeast: 2, southwest: 2, southeast: 2 };
+    const terrain = [-1, 0, 1].flatMap(x => [-1, 0, 1].map(z => ({ x, z, corners })));
+    stage = mountCityStage(hostEl, { ...createEmptyCity(), terrain }, {
+      onSculpt: commit, onStrokeStart: () => actions.push('start'), onStrokeEnd: () => actions.push('end'),
+    });
+    const handle = stage;
+    await handle.waitForReady();
+    handle.setPlacementMode('sculpt');
+    handle.setSculptTool('lower', 0);
+    const snapshot = handle.getSnapshot();
+    const origin = { x: 0, z: 0 };
+    const east = { x: 1, z: 0 };
+    const dispatch = (type: string, coord: GridCoord, pointerOptions?: PointerEventInit) => {
+      const elevated = projectWorldPointToViewport(snapshot, { ...coord, y: 2 * HEIGHT_STEP });
+      const rect = handle.canvas.getBoundingClientRect();
+      sendPaintPointer(handle, snapshot, type, coord, {
+        clientX: rect.left + elevated.x, clientY: rect.top + elevated.y, ...pointerOptions,
+      });
+    };
+
+    const pill = page.getByTestId('stage-placement-pill');
+    dispatch('pointermove', origin, { buttons: 0 });
+    await expect.element(pill).toHaveTextContent('Lower · Step 2 → 1');
+    handle.setSculptTool('raise', 0);
+    await expect.element(pill).toHaveTextContent('Raise · Step 2 → 3');
+    handle.setSculptTool('flatten', 4);
+    await expect.element(pill).toHaveTextContent('Flatten · Step 2 → 4');
+    handle.setSculptTool('lower', 0);
+    dispatch('pointerdown', origin);
+    await expect.element(pill).toHaveTextContent('Lower · Step 2 → 1');
+    await vi.waitFor(() => {
+      const scene = readScene();
+      const original = scene.getObjectByName('city-terrain')!.getObjectByName('terrain-grass-facets') as THREE.Mesh;
+      const preview = scene.getObjectByName('sculpt-preview')!;
+      const facets = preview.getObjectByName('terrain-grass-facets') as THREE.Mesh;
+      const outline = preview.getObjectByName('sculpt-affected-cells') as THREE.LineSegments;
+      const verticalRay = new THREE.Raycaster(new THREE.Vector3(0, 10, 0), new THREE.Vector3(0, -1, 0));
+      expect(original.visible).toBe(false);
+      expect(verticalRay.intersectObject(original)[0]?.point.y).toBeCloseTo(2 * HEIGHT_STEP);
+      // The centre reflects the lowered corner step after blending the four touching tiles.
+      expect(verticalRay.intersectObject(facets)[0]?.point.y).toBeCloseTo(1.75 * HEIGHT_STEP);
+      outline.geometry.computeBoundingBox();
+      expect(outline.geometry.boundingBox!.max.x).toBeGreaterThan(0.5);
+    });
+    expect(commit).not.toHaveBeenCalled();
+    dispatch('pointercancel', origin);
+    expect(readScene().getObjectByName('sculpt-preview')).toBeUndefined();
+    expect(actions).toEqual(['start', 'end']);
+
+    dispatch('pointerdown', origin);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    dispatch('pointerup', origin);
+    expect(commit).not.toHaveBeenCalled();
+    expect(actions).toEqual(['start', 'end', 'start', 'end']);
+
+    dispatch('pointerdown', origin);
+    dispatch('pointermove', east);
+    dispatch('pointermove', origin);
+    expect(commit).not.toHaveBeenCalled();
+    dispatch('pointerup', origin);
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'lower', height: 0, cells: [origin, east] }, undefined);
+    expect(actions).toEqual(['start', 'end', 'start', 'end', 'start', 'commit', 'end']);
+    expect(readScene().getObjectByName('sculpt-preview')).toBeUndefined();
+  });
+
+  it('keeps the ground visible and the frame stable when extending the board with a sculpt stroke', async () => {
+    const readScene = observeStageScene();
+    const city = createEmptyCity();
+    stage = mountCityStage(hostEl, city, {
+      onSculpt: (stroke, reason) => {
+        expect(reason).toBeUndefined();
+        void stage!.updateCity({ ...city, terrain: planSculpt(city, stroke).terrain });
+      },
+    });
+    const handle = stage;
+    await handle.waitForReady();
+    handle.setPlacementMode('sculpt');
+    handle.setSculptTool('flatten', 5);
+    const before = handle.getSnapshot();
+    const outerCell = { x: 3, z: 0 };
+    const scene = readScene();
+    const workingGrid = scene.getObjectByName('placement-grid')!;
+    const gridHeight = (grid: THREE.Object3D) => {
+      const lines = grid.getObjectByName('sculpt-grid-lines') as THREE.LineSegments;
+      lines.geometry.computeBoundingBox();
+      return lines.geometry.boundingBox!.max.y;
+    };
+
+    expect(workingGrid.getObjectByName('placement-free-cell-pads')).toBeUndefined();
+    expect(workingGrid.getObjectByName('placement-free-cell-frames')).toBeUndefined();
+    expect(gridHeight(workingGrid)).toBeCloseTo(0);
+    sendPaintPointer(handle, before, 'pointermove', outerCell, { buttons: 0 });
+    await expect.element(page.getByTestId('stage-placement-pill')).toHaveTextContent('Flatten · Step 0 → 5');
+    expect(workingGrid.getObjectByName('sculpt-hover-outline')).toBeInstanceOf(THREE.LineSegments);
+
+    sendPaintPointer(handle, before, 'pointerdown', outerCell);
+    await vi.waitFor(() => {
+      const proposed = scene.getObjectByName('sculpt-preview')!;
+      expect(gridHeight(proposed)).toBeCloseTo(5 * HEIGHT_STEP);
+      expect(workingGrid.visible).toBe(false);
+    });
+    expect(handle.getSnapshot().cameraPosition).toEqual(before.cameraPosition);
+    sendPaintPointer(handle, before, 'pointerup', outerCell);
+    await vi.waitFor(() => {
+      expect(scene.getObjectByName('sculpt-preview')).toBeUndefined();
+      expect(gridHeight(workingGrid)).toBeCloseTo(5 * HEIGHT_STEP);
+    });
+    expect(computeWorkingGridBounds([], 1, [outerCell]).maxX).toBe(4);
+    expect(hostEl.querySelector('[data-grid-bounds]')?.getAttribute('data-grid-bounds')).toMatch(/^-3,4,/);
+    expect(handle.getSnapshot().cameraPosition).toEqual(before.cameraPosition);
+    const trees = () => scene.getObjectByName('autumn-foliage')!.children.map(tree => tree.position.toArray());
+    const afterStroke = trees();
+    handle.setPlacementMode(null);
+    expect(workingGrid.visible).toBe(false);
+    expect(trees()).toEqual(afterStroke);
+    expect(handle.getSnapshot().cameraPosition).toEqual(before.cameraPosition);
+    expect(handle.getSnapshot().cameraTarget).toEqual(before.cameraTarget);
+
+    handle.setPlacementMode('piece');
+    expect(workingGrid.getObjectByName('placement-free-cell-pads')).toBeInstanceOf(THREE.Mesh);
+    expect(workingGrid.getObjectByName('sculpt-grid-lines')).toBeUndefined();
+  });
+
+  it('submits a road-obstructed sculpt click with a rejection reason and keeps the rendered city', async () => {
+    const readScene = observeStageScene();
+    const commit = vi.fn();
+    const target = vi.fn();
+    const road = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 } as const;
+    stage = mountCityStage(hostEl, { ...createEmptyCity(), blocks: [road] }, {
+      onSculpt: commit, onTargetCell: target,
+    });
+    await stage.waitForReady();
+    stage.setPlacementMode('sculpt');
+    stage.setSculptTool('flatten', 6);
+    const snapshot = stage.getSnapshot();
+    const position = projectWorldPointToViewport(snapshot, { x: 0, y: ROAD_SURFACE_Y, z: 0 });
+    const rect = stage.canvas.getBoundingClientRect();
+    sendPaintPointer(stage, snapshot, 'pointermove', { x: 0, z: 0 }, {
+      buttons: 0, clientX: rect.left + position.x, clientY: rect.top + position.y,
+    });
+    await expect.element(page.getByTestId('stage-placement-pill')).toMatchTextContent(/road/);
+    await page.getByTestId('city-stage-canvas').click({ position });
+
+    expect(commit).toHaveBeenCalledExactlyOnceWith(
+      { tool: 'flatten', height: 6, cells: [{ x: 0, z: 0 }] },
+      expect.stringMatching(/road/i),
+    );
+    expect(target).not.toHaveBeenCalled();
+    expect(stage.getSnapshot().renderedBlockCount).toBe(1);
+    expect(readScene().getObjectByName('sculpt-preview')).toBeUndefined();
+  });
+
+  it('shows Smooth steps and snapped endpoints for changed, unchanged, and rejected strips', async () => {
+    const readScene = observeStageScene();
+    const commit = vi.fn();
+    const corners = { northwest: 4, northeast: 4, southeast: 4, southwest: 4 };
+    stage = mountCityStage(hostEl, { ...createEmptyCity(), terrain: [{ x: 4, z: 0, corners }] }, {
+      onSculpt: commit,
+    });
+    const handle = stage;
+    await handle.waitForReady();
+    handle.setPlacementMode('sculpt');
+    handle.setSculptTool('smooth', 0);
+    expect(getComputedStyle(handle.canvas).touchAction).toBe('pinch-zoom');
+    const snapshot = handle.getSnapshot();
+    const pill = page.getByTestId('stage-placement-pill');
+    const origin = { x: 0, z: 0 };
+    const pointer = { x: 4, z: 1 };
+    const dispatch = (type: string, cell: GridCoord, pointerOptions?: PointerEventInit) =>
+      sendPaintPointer(handle, snapshot, type, cell, pointerOptions);
+    const endpointCenter = (name: 'start' | 'end') => {
+      const marker = readScene().getObjectByName(`sculpt-smooth-${name}`) as THREE.Mesh;
+      marker.geometry.computeBoundingBox();
+      return marker.geometry.boundingBox!.getCenter(new THREE.Vector3());
+    };
+
+    dispatch('pointermove', origin, { buttons: 0 });
+    await expect.element(pill).toHaveTextContent('Smooth · Step 0 · Drag to grade');
+    dispatch('pointerdown', origin);
+    await expect.element(pill).toHaveTextContent('Smooth · Step 0 · Drag farther to smooth this approach without a cliff.');
+    dispatch('pointermove', { x: 1, z: 0 });
+    await expect.element(pill).toHaveTextContent('Smooth · Steps 0 → 0');
+    expect(endpointCenter('start').x).toBeCloseTo(0);
+    expect(endpointCenter('end').x).toBeCloseTo(GRID_CELL_SIZE);
+
+    dispatch('pointermove', pointer);
+    await expect.element(pill).toHaveTextContent('Smooth · Steps 0 → 1 → 2 → 3 → 4 · Snapped');
+    expect(endpointCenter('end').x).toBeCloseTo(4 * GRID_CELL_SIZE);
+    expect(endpointCenter('end').z).toBeCloseTo(0);
+    expect(commit).not.toHaveBeenCalled();
+    dispatch('pointerup', pointer);
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'smooth', height: 0, cells: [origin, pointer] }, undefined);
+
+    const touch = { pointerType: 'touch' };
+    dispatch('pointerdown', { x: 3, z: 0 }, touch);
+    const high = projectWorldPointToViewport(snapshot, { x: 4 * GRID_CELL_SIZE, z: 0, y: 4 * HEIGHT_STEP });
+    const rect = handle.canvas.getBoundingClientRect();
+    dispatch('pointermove', { x: 4, z: 0 }, { ...touch, clientX: rect.left + high.x, clientY: rect.top + high.y });
+    await expect.element(pill).toHaveTextContent('Smooth · Steps 0 → 4 · Drag farther to smooth this approach without a cliff.');
+    expect(endpointCenter('start').x).toBeCloseTo(3 * GRID_CELL_SIZE);
+    expect(endpointCenter('end').x).toBeCloseTo(4 * GRID_CELL_SIZE);
+    dispatch('pointerdown', origin, { ...touch, pointerId: 2, isPrimary: false });
+    expect(readScene().getObjectByName('sculpt-preview')).toBeUndefined();
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
 
   it('leaves a two-finger gesture free of paint and applies a single touch on release', async () => {
     const target = vi.fn();

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T15:02:30Z"
+  at: "2026-12-21T16:29:38Z"
 verified: []
 ---
 
@@ -41,6 +41,10 @@ mentions or multi-step requests do not activate it.
 Specs in `specs/` describe expected behaviour; implementation and observation
 establish actual behaviour. Discrepancies require a human decision about which
 to revise.
+
+During pre-alpha, let compatible saves load normally. Skip migrations,
+recovery tooling and compatibility guarantees. A spec edit alone is never
+a reason to invalidate saved cities.
 
 ### Branches and delivery
 

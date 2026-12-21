@@ -9,7 +9,7 @@ import {
 import { PAVEMENT_HEIGHT, type HeightProfile } from '../city/profile.js';
 import { disableObjectRaycasting } from '../render/autumnScenery.js';
 
-export type PlacementReticleVariant = 'place' | 'erase';
+export type PlacementReticleVariant = 'place' | 'erase' | 'sculpt';
 
 function pushHorizontalQuad(
   positions: number[],
@@ -94,6 +94,102 @@ function terrainCellFacets(
     }
   }
   return { triangles, segments };
+}
+
+export function createSculptGrid(
+  bounds: GridBounds,
+  profile: HeightProfile,
+  cellSize: number,
+  paved: ReadonlySet<string>,
+): THREE.LineSegments {
+  const positions: number[] = [];
+  const drawn = new Set<string>();
+  for (let z = bounds.minZ; z <= bounds.maxZ; z += 1) {
+    for (let x = bounds.minX; x <= bounds.maxX; x += 1) {
+      const lift = (paved.has(gridCoordKey({ x, z })) ? PAVEMENT_HEIGHT : 0) + 0.004 * cellSize;
+      for (const [a, b] of terrainCellFacets(profile, x, z, cellSize).segments) {
+        const [start, end] = a.x < b.x || a.z < b.z ? [a, b] : [b, a];
+        const edge = `${start.x},${start.y + lift},${start.z}:${end.x},${end.y + lift},${end.z}`;
+        // Blend a shared edge once. Separate edges at a cliff or curb remain visible.
+        if (drawn.has(edge)) continue;
+        drawn.add(edge);
+        positions.push(start.x, start.y + lift, start.z, end.x, end.y + lift, end.z);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
+    color: 0x182b2b,
+    transparent: true,
+    opacity: 0.30,
+    depthWrite: false,
+  }));
+  lines.name = 'sculpt-grid-lines';
+  disableObjectRaycasting(lines);
+  return lines;
+}
+
+export function createSculptOutline(
+  profile: HeightProfile,
+  cells: readonly GridCoord[],
+  cellSize: number,
+  paved: ReadonlySet<string>,
+  authored: ReadonlySet<string>,
+  rejected: boolean,
+): THREE.LineSegments {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const authoredColor = new THREE.Color(rejected ? 0xff917a : 0xffdc87);
+  const neighbourColor = new THREE.Color(rejected ? 0xd27567 : 0x9bd6cc);
+  for (const cell of cells) {
+    const key = gridCoordKey(cell);
+    const changed = authored.has(key);
+    const color = changed ? authoredColor : neighbourColor;
+    const lift = (paved.has(key) ? PAVEMENT_HEIGHT : 0) + (changed ? 0.014 : 0.012) * cellSize;
+    for (const [a, b] of terrainCellFacets(profile, cell.x, cell.z, cellSize).segments) {
+      positions.push(a.x, a.y + lift, a.z, b.x, b.y + lift, b.z);
+      colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const outline = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+  }));
+  outline.name = 'sculpt-affected-cells';
+  outline.renderOrder = 2;
+  disableObjectRaycasting(outline);
+  return outline;
+}
+
+export function createSmoothEndpoint(
+  profile: HeightProfile,
+  cell: GridCoord,
+  cellSize: number,
+  paved: ReadonlySet<string>,
+  endpoint: 'start' | 'end',
+): THREE.Mesh {
+  const lift = (paved.has(gridCoordKey(cell)) ? PAVEMENT_HEIGHT : 0) + 0.01 * cellSize;
+  const positions: number[] = [];
+  for (const triangle of profile.terrainTriangles(cell.x, cell.z)) {
+    for (const { x, y, z } of triangle) positions.push(x, y + lift, z);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const marker = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color: endpoint === 'start' ? 0x7ceadf : 0xffdc87,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+  }));
+  marker.name = `sculpt-smooth-${endpoint}`;
+  marker.renderOrder = 1;
+  disableObjectRaycasting(marker);
+  return marker;
 }
 
 /**
@@ -261,6 +357,7 @@ export function createPlacementHoverReticle(
   const group = new THREE.Group();
   group.name = 'placement-hover-reticle';
   group.visible = false;
+  if (variant === 'sculpt') return group;
 
   const fillPositions: number[] = [];
   const fillNormals: number[] = [];

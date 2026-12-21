@@ -31,7 +31,7 @@
   touch-action: manipulation;
 }
 
-.city-stage:is([data-placement-mode='piece'], [data-placement-mode='erase']) .city-stage__canvas {
+.city-stage:is([data-placement-mode='piece'], [data-placement-mode='erase'], [data-placement-mode='sculpt']) .city-stage__canvas {
   touch-action: pinch-zoom;
 }
 

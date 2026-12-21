@@ -22,7 +22,11 @@ import {
   type GraphicRole,
 } from '../render/graphicStyle.js';
 import { builderAtmosphere, chaseAtmosphere, type PostProcessingAtmosphere } from '../render/postProcessing.js';
+import { createCityTerrain } from '../render/cityTerrain.js';
+import { extractRoadSurface } from '../render/roadSurface.js';
 import { resolveAssetUrl } from '../stage/assets.js';
+import { placeCityPiece } from '../stage/pieceRendering.js';
+import { createBendDressing, createBendMarkings, createBendPine, makeTerrainBend, terrainBendId } from './terrainBend.js';
 import {
   NATURE_KIT_ASSET_BASE_URL,
   NATURE_KIT_CATALOG,
@@ -359,7 +363,7 @@ function createRacingCurbs(zStart: number, zEnd: number): THREE.Group {
 
 export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
   const styleOf = (scene: THREE.Scene) =>
-    scene.name === 'builder-overview' || scene.name === 'low-chase' ? duskStyle : referenceStyle;
+    ['builder-overview', 'low-chase', terrainBendId].includes(scene.name) ? duskStyle : referenceStyle;
   const loader = new GLTFLoader();
   // The unmodified comparison GLBs reference the same colormap as the vendored roads.
   const foliageLoader = new GLTFLoader().setResourcePath(resolveAssetUrl(`${ROAD_BLOCK_ASSET_BASE_URL}/`));
@@ -371,6 +375,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
   const resourceRoots = () => [...templates.values(), ...facades.values(), ...specimens.map(({ scene }) => scene)];
   const assets = [
     ...GROUND_TILES.map((id) => ROAD_BLOCK_CATALOG[id]),
+    ROAD_BLOCK_CATALOG['pavement-road-corner-large'],
     ...NATURE_MODELS.map((id) => NATURE_KIT_CATALOG[id]),
     ...RACING_MODELS.map((id) => RACING_KIT_CATALOG[id]),
   ];
@@ -421,19 +426,20 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     prop(scene, RACING_KIT_CATALOG[id], at, scale, yaw,
       id === 'grand-stand-covered' || id === 'overhead-lights' ? 'structure' : 'prop');
 
-  function car(scene: THREE.Scene, archetype: CarId, paint: 0 | 1, at: Point, yaw = 0, withHeadlights = true) {
-    const root = createCarModel(CAR_PAINTS[archetype][paint].color, archetype);
+  function car(scene: THREE.Scene, archetype: CarId, paint: number, at: Point, yaw = 0, withHeadlights = true, pitch = 0) {
+    const color = paint === 0 || paint === 1 ? CAR_PAINTS[archetype][paint].color : paint;
+    const root = createCarModel(color, archetype);
     // The production model's legacy ink is replaced only on this new scene instance.
     const legacyInk = root.getObjectsByProperty('name', 'ink-creases');
     disposeObject3DResources(legacyInk);
     for (const line of legacyInk) line.removeFromParent();
     const bounds = new THREE.Box3().setFromObject(root);
-    root.position.set(at[0], at[1] - bounds.min.y, at[2]);
-    root.rotation.y = yaw; // Stock paper model points down -Z; +Z is behind it.
+    root.position.set(at[0], at[1] - bounds.min.y * Math.cos(pitch), at[2]);
+    root.rotation.set(pitch, yaw, 0); // Stock paper model points down -Z; +Z is behind it.
     add(scene, root, 'hero');
     const contact = createCarContactShadow(bounds);
     contact.position.set(at[0], at[1] + 0.002, at[2]);
-    contact.rotation.y = yaw;
+    contact.rotation.copy(root.rotation);
     scene.add(contact);
     if (withHeadlights) {
       const headlights = createCarGlowRig(bounds, { tailHalos: false });
@@ -472,6 +478,75 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     specimens.push({ id, title, description, scene, style, views });
     style.setupScene(scene, radius);
     return scene;
+  }
+
+  function terrainBend() {
+    const bend = makeTerrainBend();
+    const { city, profile, position, carY, pitch, low } = bend;
+    const at: Point = [position.x, carY, position.z];
+    const scene = specimen(terrainBendId, 'Cutbank Bend',
+      'A descending left turn between a rock cutting and a drop, with a paved retaining edge beyond the apex.',
+      8,
+      perspective(low.fov, [low.position.x, low.position.y, low.position.z],
+        [low.target.x, low.target.y, low.target.z], at),
+      perspective(46, [1.09, carY + 0.91, 2.98], [0.54, carY - 0.02, 0.85], at),
+      orthographic(6.6, [-4.4, 8.6, 8.8], [-0.7, 1.0, 0.3]));
+    const lighting = new Set(scene.children);
+    const terrain = createCityTerrain(city, profile, duskStyle.groundMaterial, duskStyle.pavementMaterial);
+    scene.add(terrain);
+
+    const deckTemplates = new Map<string, THREE.Object3D>();
+    for (const block of city.blocks) {
+      const piece = ROAD_BLOCK_CATALOG[block.pieceId];
+      let template = deckTemplates.get(piece.modelUrl);
+      if (!template) {
+        template = templates.get(piece.modelUrl)!.clone(true);
+        // Surface extraction disposes the source geometries, which the legacy tiles still use.
+        template.traverse(object => {
+          if (object instanceof THREE.Mesh) object.geometry = object.geometry.clone();
+        });
+        deckTemplates.set(piece.modelUrl, template);
+        scene.add(template);
+        extractRoadSurface(template, piece);
+      }
+      const root = template.clone(true);
+      placeCityPiece(root, block, city.cellSize, profile);
+      add(scene, root, 'ground');
+    }
+    for (const template of deckTemplates.values()) template.removeFromParent();
+
+    add(scene, createBendMarkings(bend), 'ground');
+    add(scene, createBendDressing(bend), 'prop');
+    for (const [x, z, scale, yaw] of [
+      [-0.96, 2.45, 0.93, 0.6], [-1.57, 1.95, 1.22, 1.0], [-1.14, 1.45, 0.68, 0.2],
+      [-2.44, 1.66, 0.92, 0.7], [-2.92, 2.27, 1.18, 0.9], [-3.23, 1.45, 0.72, 0.3],
+      [-4.8, 1.4, 0.9, 0.8], [-3.9, -1.32, 0.94, 1.3], [-3.44, -1.68, 0.7, 0.2],
+      [-2.48, -1.51, 1.16, 0.7], [-1.63, -1.36, 0.98, 1.2], [-0.88, -1.32, 1.1, 0.5],
+      [-0.33, -1.17, 0.79, 0.8], [0.22, -1.47, 1.17, 1.1], [1.15, -1.41, 0.88, 0.3],
+      [2.03, -0.66, 1.12, 0.9], [1.86, 0.43, 0.72, 0.3], [2.33, 1.17, 1.12, 0.6],
+    ] as const) {
+      const pine = createBendPine(x * 3.4 + z * 2.1);
+      pine.position.set(x, profile.terrainOffset(x, z), z);
+      pine.scale.setScalar(scale);
+      pine.rotation.y = yaw;
+      add(scene, pine, 'foliage');
+    }
+    car(scene, 'rally', 0xf6f1e8, at, 0.17, false, pitch);
+
+    // Orient the cutting toward the shared sun while preserving all relative camera positions.
+    const set = new THREE.Group();
+    for (const object of [...scene.children]) {
+      if (!lighting.has(object)) set.add(object);
+    }
+    const yaw = Math.PI / 2;
+    set.rotation.y = yaw;
+    scene.add(set);
+    const axis = new THREE.Vector3(0, 1, 0);
+    for (const { camera } of specimens[specimens.length - 1]!.views) {
+      camera.position.applyAxisAngle(axis, yaw);
+      camera.rotateOnWorldAxis(axis, yaw);
+      camera.updateMatrixWorld();
+    }
   }
 
   try {
@@ -607,6 +682,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     gantryGlow.position.set(0, CURB_SURFACE_Y + 0.44, -4.42);
     gantryGlow.scale.set(0.42, 0.20, 1);
     chase.add(gantryGlow);
+    terrainBend();
     return { specimens, resourceRoots: resourceRoots() };
   } catch (error) {
     disposeObject3DResources(resourceRoots());

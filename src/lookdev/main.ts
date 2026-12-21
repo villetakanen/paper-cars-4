@@ -5,6 +5,8 @@ import { createGraphicStyle, defaultGraphicPreset, legacyLookDevPreset, type Gra
 import {
   createPostProcessing, northernDuskPostProcessingPreset, type PostProcessingPreset,
 } from '../render/postProcessing.js';
+import bendReference from '../../docs/design-notes/references/rock-cut-cel-study.png?url';
+import { bendCameraLabels, terrainBendId } from './terrainBend.js';
 import { buildSpecimens, type LookDevSpecimen, type LookDevView } from './specimens.js';
 
 type DraftPreset = GraphicPreset & PostProcessingPreset;
@@ -165,6 +167,7 @@ interface Tile {
   copy: CanvasRenderingContext2D;
   revision: number;
   ortho: Array<OrthoBounds | undefined>;
+  cameraIndex?: number;
 }
 
 type OrthoBounds = Pick<THREE.OrthographicCamera, 'left' | 'right' | 'top' | 'bottom'>;
@@ -204,7 +207,7 @@ function addSpeedLines(frame: HTMLElement, caption: HTMLElement, signal: AbortSi
   caption.append(label);
 }
 
-function createTile(specimen: LookDevSpecimen, index: number, chase: boolean, signal: AbortSignal): Tile {
+function createTile(specimen: LookDevSpecimen, index: number, signal: AbortSignal, refresh: () => void): Tile {
   const article = document.createElement('article');
   article.className = 'tile';
   article.dataset.specimen = specimen.id;
@@ -227,12 +230,54 @@ function createTile(specimen: LookDevSpecimen, index: number, chase: boolean, si
   const description = document.createElement('p');
   description.textContent = specimen.description;
   caption.append(heading, description);
-  if (chase) addSpeedLines(frame, caption, signal);
+  if (specimen.id === 'low-chase') addSpeedLines(frame, caption, signal);
   article.append(frame, caption);
   const ortho = specimen.views.map(({ camera }) => camera instanceof THREE.OrthographicCamera
     ? { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom }
     : undefined);
-  return { specimen, frame, canvas, copy, revision: -1, ortho };
+  const tile: Tile = { specimen, frame, canvas, copy, revision: -1, ortho };
+  if (specimen.id === terrainBendId) {
+    tile.cameraIndex = 0;
+    const label = document.createElement('label');
+    label.className = 'bend-camera';
+    label.htmlFor = 'terrain-bend-camera';
+    label.textContent = 'Camera';
+    const select = document.createElement('select');
+    select.id = label.htmlFor;
+    for (const [i, name] of bendCameraLabels.entries()) select.add(new Option(name, String(i)));
+    function describeView() {
+      canvas.setAttribute('aria-label', `${specimen.title}, ${bendCameraLabels[tile.cameraIndex!]}`);
+    }
+    describeView();
+    select.addEventListener('change', () => {
+      tile.cameraIndex = select.selectedIndex;
+      tile.revision = -1;
+      describeView();
+      refresh();
+    }, { signal });
+    const comparison = document.createElement('div');
+    comparison.className = 'bend-comparison';
+    const live = document.createElement('figure');
+    const liveCaption = document.createElement('figcaption');
+    liveCaption.append(label, select);
+    live.append(frame, liveCaption);
+    const reference = document.createElement('figure');
+    const link = document.createElement('a');
+    link.href = bendReference;
+    const image = new Image();
+    image.src = bendReference;
+    image.alt = 'Rock-cut cel study of a white rally car approaching a left bend between a guardrail and a fractured rock wall';
+    image.width = 1672;
+    image.height = 941;
+    image.loading = 'lazy';
+    link.append(image);
+    const credit = document.createElement('figcaption');
+    credit.textContent = 'Rock-cut concept study';
+    reference.append(link, credit);
+    comparison.append(live, reference);
+    article.replaceChildren(caption, comparison);
+  }
+  return tile;
 }
 
 function resizeCamera(camera: LookDevView['camera'], aspect: number, bounds?: OrthoBounds) {
@@ -267,6 +312,7 @@ function start() {
   const { signal } = lifecycle;
   const status = element('lookdev-status');
   const board = element('lookdev-tiles');
+  const liveStatus = 'Live · 10 specimens · Draft preset';
   // Keep the approved reference (Tile 05) and other specimens on their existing baseline.
   const referenceStyle = createGraphicStyle({ legacyLookDev: true });
   const duskStyle = createGraphicStyle();
@@ -357,14 +403,14 @@ function start() {
       const { specimens } = built;
       resourceRoots = built.resourceRoots;
       if (signal.aborted) return;
-      if (specimens.length !== 9 || specimens.some(specimen => !specimen.views.length)) {
-        throw new Error('Expected nine specimens with at least one view each');
+      if (specimens.length !== 10 || specimens.some(specimen => !specimen.views.length)) {
+        throw new Error('Expected ten specimens with at least one view each');
       }
-      tiles = specimens.map((specimen, i) => createTile(specimen, i, i === specimens.length - 1, signal));
-      board.replaceChildren(...tiles.map(tile => tile.frame.parentElement!));
+      tiles = specimens.map((specimen, i) => createTile(specimen, i, signal, schedule));
+      board.replaceChildren(...tiles.map(tile => tile.frame.closest('article')!));
       board.setAttribute('aria-busy', 'false');
       setBenchReady(true);
-      if (!contextLost) report('9 specimens loaded · Scroll to inspect the live previews');
+      if (!contextLost) report('10 specimens loaded · Scroll to inspect the live previews');
       for (const { frame: target } of tiles) {
         intersections.observe(target);
         sizes.observe(target);
@@ -404,7 +450,7 @@ function start() {
         const rect = tile.frame.getBoundingClientRect();
         const width = Math.round(rect.width * dpr);
         const height = Math.round(rect.height * dpr);
-        return width >= tile.specimen.views.length && height > 0 && (
+        return width >= (tile.cameraIndex === undefined ? tile.specimen.views.length : 1) && height > 0 && (
           tile.revision !== revision || tile.canvas.width !== width || tile.canvas.height !== height
         ) ? [{ tile, width, height }] : [];
       });
@@ -420,7 +466,7 @@ function start() {
       renderer.autoClear = true;
       renderer.shadowMap.autoUpdate = false;
       for (const item of dirty) drawTile(renderer, item.tile, item.width, item.height, dpr);
-      if (status.textContent !== 'Live · 9 specimens · Draft preset') report('Live · 9 specimens · Draft preset');
+      if (status.textContent !== liveStatus) report(liveStatus);
     } catch (error) {
       if (renderer.getContext().isContextLost()) return; // Let the context-loss handlers recover.
       fail(error instanceof LookDevShaderError
@@ -431,16 +477,17 @@ function start() {
 
   function drawTile(gpu: THREE.WebGLRenderer, tile: Tile, width: number, height: number, dpr: number) {
     const { canvas, copy, specimen, ortho } = tile;
-    const weights = viewWeights(specimen.views);
+    const views = tile.cameraIndex === undefined ? specimen.views : [specimen.views[tile.cameraIndex]!];
+    const weights = viewWeights(views);
     const total = weights.reduce((sum, weight) => sum + weight, 0);
     let x = 0;
     let consumed = 0;
     gpu.shadowMap.needsUpdate = true;
-    specimen.views.forEach(({ camera, atmosphere }, i) => {
+    views.forEach(({ camera, atmosphere }, i) => {
       consumed += weights[i]!;
       const end = Math.min(width - (weights.length - i - 1), Math.max(x + 1, Math.round(width * consumed / total)));
       const pane = end - x;
-      resizeCamera(camera, pane / height, ortho[i]);
+      resizeCamera(camera, pane / height, ortho[tile.cameraIndex ?? i]);
       gpu.setViewport(x, 0, pane, height);
       gpu.setScissor(x, 0, pane, height);
       // The buffer is device pixels, but the tunable ink widths are CSS pixels.

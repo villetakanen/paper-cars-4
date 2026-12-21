@@ -59,11 +59,28 @@ input { accent-color: var(--accent); }
 
 @media (min-width: 56rem) {
   .bench { position: sticky; top: 0.75rem; max-height: calc(100dvh - 1.5rem); overflow: auto; }
-  .tile:nth-last-child(-n + 2) { grid-column: 1 / -1; }
-  .tile:nth-last-child(-n + 2) .tile-frame { aspect-ratio: 2 / 1; }
+  :is([data-specimen="builder-overview"], [data-specimen="low-chase"]) { grid-column: 1 / -1; }
+  :is([data-specimen="builder-overview"], [data-specimen="low-chase"]) .tile-frame { aspect-ratio: 2 / 1; }
 }
 @media (max-width: 55.99rem) {
   .workspace { grid-template-columns: 1fr; }
   .bench, .gallery { grid-area: auto; }
 }
 @media (max-width: 35rem) { .tiles { grid-template-columns: 1fr; } }
+
+[data-specimen="terrain-bend"] { grid-column: 1 / -1; }
+.bend-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border-top: 1px solid var(--border);
+}
+.bend-comparison figure { margin: 0; min-width: 0; background: var(--paper); }
+.bend-comparison figcaption { display: flex; align-items: center; gap: 0.6rem; min-height: 3rem; padding: 0.65rem 0.85rem; font-size: 0.85rem; }
+.bend-comparison a { display: block; }
+.bend-comparison a:focus-visible { outline-offset: -3px; }
+.bend-comparison img { display: block; width: 100%; height: auto; }
+@media (max-width: 42rem) {
+  .bend-comparison { grid-template-columns: 1fr; }
+}

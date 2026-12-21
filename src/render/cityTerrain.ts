@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { gridCoordKey, isDrivableBlock, type CityDefinition, type GridCoord, type PlacedRoadBlock } from '../city/index.js';
+import { gridCoordKey, type CityDefinition } from '../city/index.js';
 import type { GroundPolygon } from '../city/catalog.js';
-import { getPlacedRoadSurface } from '../city/footprints.js';
 import { PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from '../city/profile.js';
+import { addTerrainCliffs } from './terrainCliffs.js';
+import { createTerrainGrassNormals } from './terrainGrassNormals.js';
+import { indexRoads } from './terrainRoadIndex.js';
 
 type SurfaceVertex = ReturnType<HeightProfile['terrainTriangles']>[number][number];
 const CLIP_EPSILON = 1e-10;
@@ -51,26 +53,6 @@ function subtractRoad(
   return outside;
 }
 
-function indexRoads(blocks: readonly PlacedRoadBlock[]) {
-  const index = new Map<string, { coord: GridCoord; clips: { block: PlacedRoadBlock; polygon: GroundPolygon }[] }>();
-  for (const block of blocks) {
-    for (const polygon of getPlacedRoadSurface(block)?.polygons ?? []) {
-      const xs = polygon.map(([x]) => x + 0.5);
-      const zs = polygon.map(([, z]) => z + 0.5);
-      for (let x = Math.floor(Math.min(...xs)); x < Math.ceil(Math.max(...xs)); x += 1) {
-        for (let z = Math.floor(Math.min(...zs)); z < Math.ceil(Math.max(...zs)); z += 1) {
-          const key = gridCoordKey({ x, z });
-          const entry = { block, polygon };
-          const bucket = index.get(key);
-          if (bucket) bucket.clips.push(entry);
-          else index.set(key, { coord: { x, z }, clips: [entry] });
-        }
-      }
-    }
-  }
-  return index;
-}
-
 export function createCityTerrain(
   city: Pick<CityDefinition, 'blocks' | 'cellSize' | 'terrain'>,
   profile: HeightProfile,
@@ -80,12 +62,11 @@ export function createCityTerrain(
   const group = new THREE.Group();
   group.name = 'city-terrain';
   const turf: number[] = [];
+  const turfNormals: number[] = [];
   const pavement: number[] = [];
   const curbs: number[] = [];
-  const soil: number[] = [];
-  const rock: number[] = [];
-  const masonry: number[] = [];
-  const roads = new Set(city.blocks.filter(isDrivableBlock).map(gridCoordKey));
+  const grassNormals = profile.terrainCells.length ? createTerrainGrassNormals(profile, city.cellSize) : undefined;
+  const normal = new THREE.Vector3();
   const lawns = new Set(city.blocks.filter(({ pieceId }) => pieceId === 'terrain-grass').map(gridCoordKey));
   const painted = (city.terrain ?? []).filter(({ paint }) => paint === 'pavement');
   const paved = new Set(painted.map(gridCoordKey));
@@ -98,6 +79,7 @@ export function createCityTerrain(
     if (!isPaved && lawns.has(key)) continue;
     const lift = isPaved ? PAVEMENT_HEIGHT : 0;
     const top = isPaved ? pavement : turf;
+    const cellNormals = isPaved ? undefined : grassNormals?.(x, z);
     for (const triangle of profile.terrainTriangles(x, z)) {
       let facets: readonly (readonly SurfaceVertex[])[] = [triangle];
       for (const { block, polygon } of roadCells.get(key)?.clips ?? []) {
@@ -105,10 +87,15 @@ export function createCityTerrain(
         if (triangle.every((p) => roadHeightOffset(block, city.cellSize, p.x, p.z) > p.y + lift + CLIP_EPSILON)) continue;
         facets = facets.flatMap((facet) => subtractRoad(facet, polygon, city.cellSize));
       }
+      const sampleNormal = facets.length ? cellNormals?.(triangle) : undefined;
       for (const facet of facets) {
         for (let i = 1; i < facet.length - 1; i += 1) {
           for (const p of [facet[0]!, facet[i]!, facet[i + 1]!]) {
             top.push(p.x, p.y + lift, p.z);
+            if (sampleNormal) {
+              sampleNormal(p, normal);
+              turfNormals.push(normal.x, normal.y, normal.z);
+            }
           }
         }
         if (!isPaved) continue;
@@ -124,49 +111,13 @@ export function createCityTerrain(
     }
   }
 
-  for (const { x1, z1, x2, z2, a1, a2, b1, b2, cellX, cellZ } of profile.cliffs) {
-    const east = x1 === x2;
-    const roadside = roads.has(gridCoordKey({ x: cellX, z: cellZ })) ||
-      roads.has(gridCoordKey({ x: cellX + Number(east), z: cellZ + Number(!east) }));
-
-    function appendFace(
-      px: number, pz: number, qx: number, qz: number,
-      pa: number, pb: number, qa: number, qb: number,
-    ): void {
-      const lowP = Math.min(pa, pb);
-      const lowQ = Math.min(qa, qb);
-      const highP = Math.max(pa, pb);
-      const highQ = Math.max(qa, qb);
-      const joinP = THREE.MathUtils.lerp(lowP, highP, 0.72);
-      const joinQ = THREE.MathUtils.lerp(lowQ, highQ, 0.8);
-      function strip(positions: number[], pLow: number, qLow: number, pHigh: number, qHigh: number): void {
-        if (pLow < pHigh) positions.push(px, pHigh, pz, px, pLow, pz, qx, qHigh, qz);
-        if (qLow < qHigh) positions.push(qx, qHigh, qz, px, pLow, pz, qx, qLow, qz);
-      }
-      if (roadside) strip(masonry, lowP, lowQ, highP, highQ);
-      else {
-        strip(rock, lowP, lowQ, joinP, joinQ);
-        strip(soil, joinP, joinQ, highP, highQ);
-      }
-    }
-
-    // An edge with changing high sides tapers to zero at the intersection.
-    if ((a1 - b1) * (a2 - b2) < 0) {
-      const t = (a1 - b1) / (a1 - b1 - a2 + b2);
-      const mx = THREE.MathUtils.lerp(x1, x2, t);
-      const mz = THREE.MathUtils.lerp(z1, z2, t);
-      const my = THREE.MathUtils.lerp(a1, a2, t);
-      appendFace(x1, z1, mx, mz, a1, b1, my, my);
-      appendFace(mx, mz, x2, z2, my, my, a2, b2);
-    } else {
-      appendFace(x1, z1, x2, z2, a1, b1, a2, b2);
-    }
-  }
-
-  function addMesh(name: string, positions: number[], material: THREE.Material, castShadow = true): void {
+  function addMesh(
+    name: string, positions: number[], material: THREE.Material, castShadow = true, normals?: number[],
+  ): void {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.computeVertexNormals();
+    if (normals?.length) geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    else geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = name;
     mesh.receiveShadow = true;
@@ -175,25 +126,14 @@ export function createCityTerrain(
   }
 
   if (turf.length) {
-    addMesh('terrain-grass-facets', turf, groundMaterial ?? new THREE.MeshLambertMaterial({ color: 0x4b7454 }));
+    addMesh('terrain-grass-facets', turf, groundMaterial ?? new THREE.MeshLambertMaterial({ color: 0x4b7454 }),
+      true, turfNormals);
   }
   if (pavement.length) {
     const material = pavementMaterial ?? new THREE.MeshLambertMaterial({ color: PAVEMENT_COLOR });
     addMesh('terrain-pavement', pavement, material);
     addMesh('terrain-pavement-curbs', curbs, material, false);
   }
-  if (rock.length) addMesh('terrain-cliff-rock', rock, cliffMaterial(0x827667));
-  if (soil.length) addMesh('terrain-cliff-soil', soil, cliffMaterial(0x8e6748));
-  if (masonry.length) addMesh('terrain-retaining-walls', masonry, cliffMaterial(0x9b8e79));
+  addTerrainCliffs(group, city, profile, roadCells);
   return group;
-}
-
-function cliffMaterial(color: number): THREE.Material {
-  return new THREE.MeshStandardMaterial({
-    color,
-    emissive: color,
-    emissiveIntensity: 0.12,
-    roughness: 0.92,
-    side: THREE.DoubleSide,
-  });
 }

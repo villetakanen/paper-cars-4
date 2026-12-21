@@ -10,6 +10,7 @@ import {
   openCityLibrary,
   type GridCoord,
 } from './city/index.js';
+import { HEIGHT_STEP } from './city/profile.js';
 import { projectGridCellToViewport } from './stage/index.js';
 
 const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -68,6 +69,79 @@ describe('City Builder edit history', () => {
     await expect.element(button('Undo'))[undo ? 'toBeEnabled' : 'toBeDisabled']();
     await expect.element(button('Redo'))[redo ? 'toBeEnabled' : 'toBeDisabled']();
   }
+
+  it('sculpts and reopens a saved approach and preserves redo after rejecting a stroke over a road', { timeout: 35_000 }, async () => {
+    const library = openCityLibrary(localStorage);
+    const city = library.create('sculpt-bay', 'Sculpt Bay');
+    const roadCell = { x: 0, z: 2 };
+    library.placeBlock(city.id, 'pavement-road', roadCell, 90);
+    const savedCity = () => openCityLibrary(localStorage).get(city.id)!;
+    const strip = [-2, -1, 0, 1, 2].map((x) => ({ x, z: 0 }));
+    const summit = { x: 2, z: 0 };
+    const cornerSteps = (cell: GridCoord) => {
+      const tile = savedCity().terrain?.find(({ x, z }) => x === cell.x && z === cell.z);
+      return tile ? Object.values(tile.corners) : [0, 0, 0, 0];
+    };
+    const expectSteps = (steps: number[]) => expect(strip.map(cornerSteps)).toEqual(steps.map((step) => Array(4).fill(step)));
+    const status = page.getByTestId('builder-status');
+
+    await enterBuilder();
+    await openCity(city.id, city.name);
+    await button('Autumn Scenery & Terrain').click();
+    await button('Flatten').click();
+    const picker = page.getByTestId('flatten-height-picker');
+    await expect.element(picker).toHaveAccessibleName('Flatten height');
+    expect(picker.getByRole('option').elements().map((option) => (option as HTMLOptionElement).value))
+      .toEqual(Array.from({ length: 21 }, (_, index) => String(index)));
+    await picker.selectOptions('4');
+    await expect.element(button('Rotate 90° clockwise (R), current 0°')).toBeDisabled();
+    await canvas().click({ position: position(summit) });
+    await expect.element(status).toMatchTextContent(/Sculpted terrain.*Auto-saved/);
+    expectSteps([0, 0, 0, 0, 4]);
+    const plateau = savedCity();
+
+    await button('Smooth').click();
+    await expect.element(picker).not.toBeVisible();
+    await userEvent.dragAndDrop(canvas(), canvas(), {
+      sourcePosition: position({ x: -2, z: 0 }),
+      targetPosition: position(summit, 4 * HEIGHT_STEP),
+    });
+    await expect.element(status).toMatchTextContent(/Sculpted terrain.*Auto-saved/);
+    expectSteps([0, 1, 2, 3, 4]);
+    expect(savedCity().terrain).toHaveLength(4);
+    const approach = savedCity();
+
+    await button('Undo').click();
+    await expect.element(status).toMatchTextContent(/Undid edit/);
+    expect(savedCity()).toEqual(plateau);
+    await expectHistory({ undo: true, redo: true });
+
+    await button('Raise').click();
+    await drag({ x: -1, z: 2 }, { x: 1, z: 2 });
+    await expect.element(status).toMatchTextContent(/Cannot sculpt terrain.*road/i);
+    expect(savedCity()).toEqual(plateau);
+    await expectHistory({ undo: true, redo: true });
+
+    await button('Redo').click();
+    await expect.element(status).toMatchTextContent(/Redid edit/);
+    expect(savedCity()).toEqual(approach);
+    app?.dispose();
+    await enterBuilder();
+    await openCity(city.id, city.name);
+    expect(app?.getActiveCity()).toEqual(approach);
+    await expectHistory({ undo: false, redo: false });
+
+    await button('Autumn Scenery & Terrain').click();
+    const exposedTile = { x: -2, z: -2 };
+    await button('Raise').click();
+    await canvas().click({ position: position(exposedTile) });
+    await expect.element(status).toMatchTextContent(/Sculpted terrain.*Auto-saved/);
+    expect(cornerSteps(exposedTile)).toEqual([1, 1, 1, 1]);
+    await button('Lower').click();
+    await canvas().click({ position: position(exposedTile, HEIGHT_STEP) });
+    await expect.element(status).toMatchTextContent(/Sculpted terrain.*Auto-saved/);
+    expect(cornerSteps(exposedTile)).toEqual([0, 0, 0, 0]);
+  });
 
   it('paints and erases intervening cells in one edit per primary drag', { timeout: 35_000 }, async () => {
     const city = openCityLibrary(localStorage).create('paint-bay', 'Paint Bay');

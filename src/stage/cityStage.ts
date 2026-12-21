@@ -25,6 +25,8 @@ import {
   type WorldPoint3D,
 } from '../city/index.js';
 import { resolvePlacementHeight } from '../city/placementHeight.js';
+import { planSculpt, smoothStrip, type SculptStroke, type SculptTool } from '../city/sculpt.js';
+import { sameTerrain, type TerrainCorners } from '../city/terrain.js';
 import { sameBlockHeight } from '../city/elevation.js';
 import { createHeightProfile, HEIGHT_STEP, isSuspendedStraight, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
 import { createBridgeStructure } from '../render/bridgeStructure.js';
@@ -73,12 +75,15 @@ import {
 import {
   createPlacementGridContent,
   createPlacementHoverReticle,
+  createSculptOutline,
+  createSculptGrid,
+  createSmoothEndpoint,
   setPlacementHoverReticleVariant,
 } from './placementGrid3d.js';
 
 export type CityStageState = 'loading' | 'ready' | 'error';
 
-export type CityStagePlacementMode = 'road' | 'piece' | 'marker' | 'erase' | 'paint' | null;
+export type CityStagePlacementMode = 'road' | 'piece' | 'marker' | 'erase' | 'paint' | 'sculpt' | null;
 
 export interface RenderedBlockSummary {
   readonly pieceId: RoadBlockPieceId;
@@ -134,7 +139,9 @@ export interface MountCityStageOptions {
    * Marker mode reports the cell being marked, independently of any block's anchor.
    */
   readonly onTargetCell?: (coord: GridCoord, edit?: CityStageBlockEdit) => void;
-  /** Bracket all primary-button Piece or Erase targets in one gesture. */
+  /** Submit the proposed terrain stroke and any rejection reason on release. */
+  readonly onSculpt?: (stroke: SculptStroke, reason?: string) => void;
+  /** Called when a primary-button edit stroke starts. */
   readonly onStrokeStart?: () => void;
   /** Called after release or interruption and after the last requested city update settles. */
   readonly onStrokeEnd?: () => void;
@@ -162,6 +169,7 @@ export interface CityStageHandle {
    */
   setPlacementEnabled(enabled: boolean): void;
   setPlacementMode(mode: CityStagePlacementMode): void;
+  setSculptTool(tool: SculptTool, height: number): void;
   setMarkerPlacementType(type: RaceMarkerType): void;
   /**
    * Configures the active catalog piece and quarter-turn clockwise rotation for translucent
@@ -220,6 +228,9 @@ interface PaintStroke {
   lastPoint: PointerPosition;
   collecting: boolean;
   started: boolean;
+  readonly sculpt?: SculptStroke & { readonly cells: GridCoord[] };
+  sculptPlan?: ReturnType<typeof planSculpt>;
+  submitSculpt: boolean;
 }
 
 class StageDisposedError extends Error {
@@ -414,6 +425,8 @@ export function mountCityStage(
   let activeCity: CityDefinition = cloneCityDefinition(city);
   let heightProfile = createHeightProfile(activeCity);
   let placementMode: CityStagePlacementMode = null;
+  let sculptTool: SculptTool = 'raise';
+  let sculptHeight = 0;
   let eraseEnabled = options.eraseEnabled ?? true;
   let previewPieceId: RoadBlockPieceId | null = null;
   let previewRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
@@ -528,6 +541,8 @@ export function mountCityStage(
     return terrain;
   }
   let terrainGroup = buildTerrain();
+  let sculptPreview: THREE.Group | null = null;
+  let sculptPreviewText: string | undefined;
   const initialBounds = computeGridSceneBounds(getFramingBounds(), activeCity.cellSize);
   graphicStyle.setupScene(scene, initialBounds.radius);
   graphicStyle.syncSceneBounds(scene, initialBounds.center, initialBounds.radius);
@@ -554,9 +569,10 @@ export function mountCityStage(
   placementPreviewGroup.name = 'placement-preview';
   placementPreviewGroup.visible = false;
 
-  let staticGridContentGroup: THREE.Group | null = null;
+  let staticGridContent: THREE.Object3D | null = null;
   let hoverReticleGroup: THREE.Group = createPlacementHoverReticle(activeCity.cellSize);
   let hoverReticleCellSize = activeCity.cellSize;
+  let hoverReticleIsSculpt = false;
   placementGridGroup.add(hoverReticleGroup);
   let activeGhost: (TranslucentGhostInstance & {
     readonly generated?: { key: string; template: GeneratedBuildingInstance };
@@ -595,7 +611,7 @@ export function mountCityStage(
   }
 
   function usesWorkingGridBounds(mode: CityStagePlacementMode): boolean {
-    return mode === 'road' || mode === 'piece' || mode === 'paint';
+    return mode === 'road' || mode === 'piece' || mode === 'paint' || mode === 'sculpt';
   }
 
   function getWorkingBounds(): GridBounds {
@@ -738,6 +754,18 @@ export function mountCityStage(
 
   function positionHoverReticle(coord: GridCoord): void {
     const size = activeCity.cellSize;
+    if (placementMode === 'sculpt') {
+      disposeObject3DResources(hoverReticleGroup.children);
+      hoverReticleGroup.clear();
+      const key = gridCoordKey(coord);
+      const rejected = sculptTool !== 'smooth' && Boolean(
+        planSculpt(activeCity, { tool: sculptTool, height: sculptHeight, cells: [coord] }).reason,
+      );
+      const outline = createSculptOutline(heightProfile, [coord], size, pavedCells, new Set([key]), rejected);
+      outline.name = 'sculpt-hover-outline';
+      hoverReticleGroup.add(outline);
+      return;
+    }
     const x = coord.x * size;
     const z = coord.z * size;
     const block = placementMode === 'paint' ? undefined
@@ -769,8 +797,9 @@ export function mountCityStage(
       placementTextEl.textContent = 'Updating city grid…';
       return;
     }
-    if (placementReason) {
-      placementTextEl.textContent = placementReason;
+    const feedback = sculptPreviewText ?? placementReason;
+    if (feedback) {
+      placementTextEl.textContent = feedback;
       return;
     }
     if (placementMode === 'marker') {
@@ -783,6 +812,20 @@ export function mountCityStage(
       placementTextEl.textContent = targetStatus === 'free' && hoveredFreeCoord !== null
         ? `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click or drag to paint`
         : 'Click or drag over the ground to paint';
+      return;
+    }
+    if (placementMode === 'sculpt') {
+      const cell = hoveredFreeCoord;
+      if (!cell) {
+        placementTextEl.textContent = sculptTool === 'smooth'
+          ? 'Smooth · Drag between two terrain heights'
+          : 'Click or drag over the ground to sculpt';
+      } else if (sculptTool === 'smooth') {
+        placementTextEl.textContent = `Smooth · Step ${terrainStepAt(activeCity.terrain, cell)} · Drag to grade`;
+      } else {
+        const plan = planSculpt(activeCity, { tool: sculptTool, height: sculptHeight, cells: [cell] });
+        placementTextEl.textContent = tileSculptFeedback(sculptTool, cell, plan);
+      }
       return;
     }
     if (placementMode === 'erase') {
@@ -891,7 +934,7 @@ export function mountCityStage(
     inFlightPieceLoads.clear();
     foliageTemplates = new Map();
     scene.clear();
-    staticGridContentGroup = null;
+    staticGridContent = null;
 
     postProcessing?.dispose();
     postProcessing = null;
@@ -904,7 +947,40 @@ export function mountCityStage(
     canvas.height = 1;
   }
 
-  function applyCameraAndProjection(measured = measureViewport()): void {
+  function* sculptFramingPoints(): Generator<WorldPoint3D> {
+    const { cellSize } = activeCity;
+    const bounds = getFramingBounds();
+    if (bounds) {
+      for (const x of [bounds.minX - 0.5, bounds.maxX + 0.5]) {
+        for (const z of [bounds.minZ - 0.5, bounds.maxZ + 0.5]) {
+          yield { x: x * cellSize, y: 0, z: z * cellSize };
+        }
+      }
+    }
+    for (const cell of heightProfile.terrainCells) {
+      const lift = pavedCells.has(gridCoordKey(cell)) ? PAVEMENT_HEIGHT : 0;
+      for (const facet of heightProfile.terrainTriangles(cell.x, cell.z)) {
+        for (const point of facet) yield { ...point, y: point.y + lift };
+      }
+    }
+  }
+
+  function sculptGroundFits(measured: ReturnType<typeof measureViewport>): boolean {
+    if (measured.width !== viewportWidth || measured.height !== viewportHeight ||
+      measured.safeArea.top !== safeArea.top || measured.safeArea.bottom !== safeArea.bottom) return false;
+    const top = 1 - (2 * safeArea.top) / viewportHeight;
+    const bottom = -1 + (2 * safeArea.bottom) / viewportHeight;
+    for (const { x, y, z } of sculptFramingPoints()) {
+      viewPoint.set(x, y, z).project(camera);
+      if (Math.abs(viewPoint.x) > 1 || viewPoint.y > top || viewPoint.y < bottom || Math.abs(viewPoint.z) > 1) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function applyCameraAndProjection(measured = measureViewport(), preserveSculptFrame = false): void {
+    const keepFrame = preserveSculptFrame && sculptGroundFits(measured);
     viewportWidth = measured.width;
     viewportHeight = measured.height;
     safeArea = measured.safeArea;
@@ -912,7 +988,7 @@ export function mountCityStage(
 
     // A stroke can expand or shrink the board. Preserve the same screen-to-world
     // mapping for the queued points and keep the view under the pointer stable.
-    if (!stroke) {
+    if (!stroke && !keepFrame) {
       currentFrame = computeTabletopCameraFrame(
         getFramingBounds(),
         activeCity.cellSize,
@@ -938,6 +1014,29 @@ export function mountCityStage(
       camera.clearViewOffset();
     }
     camera.updateMatrixWorld(true);
+
+    if (!stroke && !keepFrame && (placementMode === 'sculpt' || preserveSculptFrame)) {
+      // The standard tabletop fit covers the working board and ordinary pieces.
+      // Dolly back along the same sight line if a tall bank needs more room.
+      const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const safeHeight = Math.max(1, viewportHeight - safeArea.top - safeArea.bottom);
+      const maxX = 0.97 * camera.aspect * tanHalfFov;
+      const maxY = 0.95 * (safeHeight / viewportHeight) * tanHalfFov;
+      let dolly = 0;
+      for (const { x, y, z } of sculptFramingPoints()) {
+        viewPoint.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+        dolly = Math.max(dolly, Math.abs(viewPoint.x) / maxX + viewPoint.z,
+          Math.abs(viewPoint.y) / maxY + viewPoint.z, camera.near + viewPoint.z);
+      }
+      if (dolly > 0) {
+        camera.translateZ(dolly);
+        camera.far = Math.max(camera.far, distanceToFrameTarget(currentFrame) * 4 + dolly * 4);
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld(true);
+        const { x, y, z } = camera.position;
+        currentFrame = { ...currentFrame, position: { x, y, z }, far: camera.far };
+      }
+    }
 
     if (builderFog && scene.fog instanceof THREE.Fog) {
       // Fog uses camera-space depth. Compensate for responsive dolly-out so the
@@ -1088,12 +1187,14 @@ export function mountCityStage(
       return;
     }
 
-    const reticleVariant = placementMode === 'erase' ? 'erase' : 'place';
-    if (hoverReticleCellSize !== activeCity.cellSize) {
+    const sculpting = placementMode === 'sculpt';
+    const reticleVariant = sculpting ? 'sculpt' : placementMode === 'erase' ? 'erase' : 'place';
+    if (hoverReticleCellSize !== activeCity.cellSize || hoverReticleIsSculpt !== sculpting) {
       placementGridGroup.remove(hoverReticleGroup);
       disposeObject3DResources([hoverReticleGroup]);
       hoverReticleGroup = createPlacementHoverReticle(activeCity.cellSize, reticleVariant);
       hoverReticleCellSize = activeCity.cellSize;
+      hoverReticleIsSculpt = sculpting;
       placementGridGroup.add(hoverReticleGroup);
     } else {
       setPlacementHoverReticleVariant(hoverReticleGroup, reticleVariant);
@@ -1101,7 +1202,7 @@ export function mountCityStage(
 
     if (placementMode === 'marker' || placementMode === 'erase') {
       placementGridGroup.visible = true;
-      if (staticGridContentGroup) staticGridContentGroup.visible = false;
+      if (staticGridContent) staticGridContent.visible = false;
       if (targetStatus === 'free' && hoveredFreeCoord !== null && !isBusy()) {
         positionHoverReticle(hoveredFreeCoord);
         hoverReticleGroup.visible = true;
@@ -1112,25 +1213,21 @@ export function mountCityStage(
       return;
     }
 
-    const nextGridSignature = serializePlacementGridSignature(workingBounds, activeCity);
-    if (nextGridSignature !== currentPlacementGridSignature || !staticGridContentGroup) {
-      if (staticGridContentGroup) {
-        placementGridGroup.remove(staticGridContentGroup);
-        disposeObject3DResources([staticGridContentGroup]);
+    const nextGridSignature = `${sculpting}:${serializePlacementGridSignature(workingBounds, activeCity)}`;
+    if (nextGridSignature !== currentPlacementGridSignature || !staticGridContent) {
+      if (staticGridContent) {
+        placementGridGroup.remove(staticGridContent);
+        disposeObject3DResources([staticGridContent]);
       }
-      staticGridContentGroup = createPlacementGridContent(
-        workingBounds,
-        activeCity.blocks,
-        activeCity.cellSize,
-        heightProfile,
-        pavedCells,
-      );
-      placementGridGroup.add(staticGridContentGroup);
+      staticGridContent = sculpting
+        ? createSculptGrid(workingBounds, heightProfile, activeCity.cellSize, pavedCells)
+        : createPlacementGridContent(workingBounds, activeCity.blocks, activeCity.cellSize, heightProfile, pavedCells);
+      placementGridGroup.add(staticGridContent);
       currentPlacementGridSignature = nextGridSignature;
     }
 
     placementGridGroup.visible = true;
-    staticGridContentGroup!.visible = true;
+    staticGridContent.visible = true;
     if (targetStatus === 'free' && hoveredFreeCoord) {
       positionHoverReticle(hoveredFreeCoord);
       hoverReticleGroup.visible = !isBusy();
@@ -1348,7 +1445,111 @@ export function mountCityStage(
     }
   }
 
+  function terrainStepLabel(corners?: TerrainCorners): string {
+    if (!corners) return '0';
+    const steps = Object.values(corners);
+    const low = Math.min(...steps);
+    const high = Math.max(...steps);
+    return low === high ? String(low) : `${low}–${high}`;
+  }
+
+  function terrainStepAt(terrain: CityDefinition['terrain'], cell: GridCoord): string {
+    return terrainStepLabel(terrain?.find(tile => sameGridCoord(tile, cell))?.corners);
+  }
+
+  function tileSculptFeedback(tool: SculptTool, cell: GridCoord, plan: ReturnType<typeof planSculpt>): string {
+    if (plan.reason) return plan.reason;
+    const label = tool[0]!.toUpperCase() + tool.slice(1);
+    const before = terrainStepAt(activeCity.terrain, cell);
+    const after = terrainStepAt(plan.terrain, cell);
+    return `${label} · Step ${before === after ? before : `${before} → ${after}`}`;
+  }
+
+  function smoothPreviewText(strip: readonly GridCoord[], pointer: GridCoord, plan: ReturnType<typeof planSculpt>): string {
+    const tiles = new Map(plan.terrain.map(tile => [gridCoordKey(tile), tile]));
+    const steps = strip.map(cell => terrainStepLabel(tiles.get(gridCoordKey(cell))?.corners));
+    const summary = steps.length <= 5 ? steps.join(' → ') : `${steps[0]} → … → ${steps.at(-1)} (${steps.length} tiles)`;
+    const snapped = !sameGridCoord(strip.at(-1)!, pointer);
+    return [
+      `Smooth · ${steps.length === 1 ? 'Step' : 'Steps'} ${summary}`,
+      snapped ? 'Snapped' : undefined,
+      plan.reason,
+    ].filter(Boolean).join(' · ');
+  }
+
+  function clearSculptPreview(): void {
+    const hadFeedback = sculptPreviewText !== undefined;
+    sculptPreviewText = undefined;
+    if (!sculptPreview) {
+      if (hadFeedback) syncPlacementOverlayUI();
+      return;
+    }
+    sculptPreview.removeFromParent();
+    disposeObject3DResources([sculptPreview], sharedTerrainMaterials);
+    sculptPreview = null;
+    for (const part of terrainGroup.children) {
+      if (part instanceof THREE.Mesh) part.visible = true;
+    }
+    placementGridGroup.visible = placementMode !== null;
+    placementReason = undefined;
+    syncPlacementOverlayUI();
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
+
+  function showSculptPreview(plan: ReturnType<typeof planSculpt>, sculpt: SculptStroke): void {
+    const hadPreview = sculptPreview !== null;
+    clearSculptPreview();
+    const strip = sculpt.tool === 'smooth' ? smoothStrip(sculpt.cells) : [];
+    sculptPreviewText = strip.length
+      ? smoothPreviewText(strip, sculpt.cells.at(-1)!, plan)
+      : tileSculptFeedback(sculpt.tool, sculpt.cells.at(-1)!, plan);
+    if (!strip.length && !plan.affected.length && !plan.reason) {
+      syncPlacementOverlayUI();
+      if (hadPreview) renderFrame(true);
+      return;
+    }
+    const proposedCity = { ...activeCity, terrain: plan.terrain };
+    const proposedProfile = createHeightProfile(proposedCity);
+    const originalTiles = new Map((activeCity.terrain ?? []).map(tile => [gridCoordKey(tile), tile]));
+    const authored = new Set(plan.terrain.filter(tile => {
+      const before = originalTiles.get(gridCoordKey(tile));
+      return !before || (before !== tile && !sameTerrain([before], [tile]));
+    }).map(gridCoordKey));
+    const strokeCells = strip.length ? strip : sculpt.cells;
+    const outlined = new Map(plan.affected.map(cell => [gridCoordKey(cell), cell]));
+    for (const cell of strokeCells) {
+      const key = gridCoordKey(cell);
+      outlined.set(key, cell);
+      authored.add(key);
+    }
+    sculptPreview = createCityTerrain(proposedCity, proposedProfile, groundMaterial, pavementMaterial);
+    sculptPreview.name = 'sculpt-preview';
+    sculptPreview.add(createSculptGrid(getWorkingBounds(), proposedProfile, activeCity.cellSize, pavedCells));
+    sculptPreview.add(createSculptOutline(
+      proposedProfile, [...outlined.values()], activeCity.cellSize, pavedCells, authored, Boolean(plan.reason),
+    ));
+    if (strip.length) {
+      const { cellSize } = activeCity;
+      const start = strip[0]!;
+      sculptPreview.add(createSmoothEndpoint(proposedProfile, start, cellSize, pavedCells, 'start'));
+      if (strip.length > 1) {
+        sculptPreview.add(createSmoothEndpoint(proposedProfile, strip.at(-1)!, cellSize, pavedCells, 'end'));
+      }
+    }
+    // Continue targeting the canonical terrain so the preview cannot move the pointer's target.
+    for (const part of terrainGroup.children) {
+      if (part instanceof THREE.Mesh) part.visible = false;
+    }
+    scene.add(sculptPreview);
+    placementGridGroup.visible = false;
+    placementReason = plan.reason;
+    syncPlacementOverlayUI();
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+    renderFrame(true);
+  }
+
   function applyCanonicalCity(nextCity: CityDefinition, revision: number): void {
+    clearSculptPreview();
     activeCity = nextCity;
     heightProfile = createHeightProfile(activeCity);
     pavedCells = indexPaving(activeCity);
@@ -1499,6 +1700,9 @@ export function mountCityStage(
       : placementMode === 'piece' && !addOnlyGantry ? 'replace' : 'blocks-only');
     const owner = resolveBlockOwner(surfaces);
     const snapped = pointerCell(surfaces);
+    if (placementMode === 'sculpt') {
+      return snapped ? { kind: 'free', coord: snapped } : { kind: 'off-grid' };
+    }
     if (placementMode === 'paint') {
       const terrainCell = surfaces.surface && !isDrivableBlock(surfaces.surface.block)
         ? pointerCell({ ...surfaces, surface: undefined }) : snapped;
@@ -1641,9 +1845,34 @@ export function mountCityStage(
           continue;
         }
         const key = gridCoordKey(resolution.coord);
+        const sculpt = activeStroke.sculpt;
+        if (sculpt?.tool === 'smooth') {
+          const first = sculpt.cells[0];
+          const last = sculpt.cells.at(-1);
+          if (!first) sculpt.cells.push(resolution.coord);
+          else if (last && sameGridCoord(last, resolution.coord)) continue;
+          else sculpt.cells[1] = resolution.coord;
+          activeStroke.sculptPlan = undefined;
+          continue;
+        }
         if (activeStroke.visited.has(key)) continue;
         activeStroke.visited.add(key);
-        reportTarget(resolution);
+        if (sculpt) {
+          sculpt.cells.push(resolution.coord);
+          activeStroke.sculptPlan = undefined;
+        } else {
+          reportTarget(resolution);
+        }
+      }
+      if (activeStroke.sculpt?.cells.length) {
+        if (activeStroke.submitSculpt) {
+          activeStroke.submitSculpt = false;
+          const plan = activeStroke.sculptPlan ?? planSculpt(activeCity, activeStroke.sculpt);
+          options.onSculpt?.(activeStroke.sculpt, plan.reason);
+        } else if (activeStroke.collecting && !activeStroke.sculptPlan) {
+          activeStroke.sculptPlan = planSculpt(activeCity, activeStroke.sculpt);
+          showSculptPreview(activeStroke.sculptPlan, activeStroke.sculpt);
+        }
       }
     } finally {
       drainingStroke = false;
@@ -1655,15 +1884,16 @@ export function mountCityStage(
 
   function closeStroke(): void {
     if (!stroke) return;
-    const { pointerId, started } = stroke;
+    const { pointerId, started, sculpt } = stroke;
     stroke = null;
+    clearSculptPreview();
     if (strokeFrame !== null) {
       cancelAnimationFrame(strokeFrame);
       strokeFrame = null;
     }
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     if (!disposed && !resourcesReleased && state === 'ready') {
-      applyCameraAndProjection();
+      applyCameraAndProjection(measureViewport(), Boolean(sculpt));
       refreshHoverTarget();
       renderFrame();
     }
@@ -1733,6 +1963,7 @@ export function mountCityStage(
   function interruptStroke(): void {
     if (!stroke) return;
     stroke.collecting = false;
+    stroke.submitSculpt = false;
     stroke.pending.length = 0;
     if (canvas.hasPointerCapture(stroke.pointerId)) canvas.releasePointerCapture(stroke.pointerId);
     drainStroke();
@@ -1751,6 +1982,12 @@ export function mountCityStage(
     }
   };
 
+  const onSculptEscape = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && !event.repeat && stroke?.collecting && stroke.sculpt) {
+      interruptStroke();
+    }
+  };
+
   const onCanvasPointerDown = (event: PointerEvent): void => {
     const point = { x: event.clientX, y: event.clientY };
     if (event.button === 2) {
@@ -1763,7 +2000,8 @@ export function mountCityStage(
       return;
     }
     if (checkCanvasPointer(point.x, point.y) !== 'ok') return;
-    const paints = placementMode === 'piece' || placementMode === 'erase' || placementMode === 'paint';
+    const paints = placementMode === 'piece' || placementMode === 'erase' || placementMode === 'paint'
+      || placementMode === 'sculpt';
     if (!paints || (event.buttons & 1) === 0) {
       pointerDownClientPos = point;
       return;
@@ -1775,6 +2013,8 @@ export function mountCityStage(
       touch: event.pointerType === 'touch',
       collecting: true,
       started: false,
+      submitSculpt: false,
+      sculpt: placementMode === 'sculpt' ? { tool: sculptTool, height: sculptHeight, cells: [] } : undefined,
       visited: new Set<string>(),
       pending: [point],
       lastPoint: point,
@@ -1829,7 +2069,7 @@ export function mountCityStage(
     hoverPointer = null;
     pointerDownClientPos = null;
     rightPointerDownClientPos = null;
-    if (disposed) return;
+    if (disposed || stroke?.sculpt) return;
     clearHoverState(state === 'ready');
   };
 
@@ -1840,6 +2080,7 @@ export function mountCityStage(
     if (activeStroke.started) queueStrokePoint(activeStroke, hoverPointer);
     else activeStroke.pending[0] = hoverPointer;
     activeStroke.collecting = false;
+    activeStroke.submitSculpt = Boolean(activeStroke.sculpt);
     startStroke(activeStroke);
     drainStroke();
   };
@@ -1857,7 +2098,8 @@ export function mountCityStage(
     const downPos = pointerDownClientPos;
     pointerDownClientPos = null;
 
-    if (event.button !== 0 || placementMode === null || disposed || state !== 'ready' || isBusy() || stroke) {
+    if (event.button !== 0 || placementMode === null || placementMode === 'sculpt'
+      || disposed || state !== 'ready' || isBusy() || stroke) {
       return;
     }
     // Real pointer clicks need an eligible down event. Painting handles its
@@ -1908,6 +2150,7 @@ export function mountCityStage(
   };
 
   window.addEventListener('pointerdown', onAdditionalTouch, true);
+  window.addEventListener('keydown', onSculptEscape, true);
   canvas.addEventListener('pointerdown', onCanvasPointerDown);
   canvas.addEventListener('pointermove', onCanvasPointerMove);
   canvas.addEventListener('pointerleave', onCanvasPointerLeave);
@@ -2021,6 +2264,7 @@ export function mountCityStage(
   function setPlacementMode(mode: CityStagePlacementMode): void {
     if (disposed || mode === placementMode) return;
 
+    const leavingSculpt = placementMode === 'sculpt' && mode === null;
     interruptStroke();
     placementMode = mode;
     stageEl.dataset.placementEnabled = String(mode !== null);
@@ -2029,10 +2273,11 @@ export function mountCityStage(
     clearHoverState(false);
 
     if (state === 'ready' && !resourcesReleased) {
-      syncTabletopAndLighting();
+      // Hiding the sculpt grid must not move the trees or change the light over the edit.
+      if (!leavingSculpt) syncTabletopAndLighting();
       syncPlacementGrid();
       syncPlacementOverlayUI();
-      applyCameraAndProjection();
+      applyCameraAndProjection(measureViewport(), leavingSculpt);
       renderFrame(true);
     } else {
       syncPlacementOverlayUI();
@@ -2043,6 +2288,20 @@ export function mountCityStage(
     if (type !== markerPlacementType) {
       markerPlacementType = type;
       if (placementMode === 'marker') refreshHoverTarget();
+    }
+  }
+
+  function setSculptTool(tool: SculptTool, height: number): void {
+    if (disposed || (tool === sculptTool && height === sculptHeight)) return;
+    if (stroke?.sculpt) interruptStroke();
+    sculptTool = tool;
+    sculptHeight = height;
+    if (placementMode === 'sculpt') {
+      if (hoverReticleGroup.visible && hoveredFreeCoord) {
+        positionHoverReticle(hoveredFreeCoord);
+        renderFrame(true);
+      }
+      syncPlacementOverlayUI();
     }
   }
 
@@ -2196,6 +2455,7 @@ export function mountCityStage(
     if (disposed || resourcesReleased) {
       return;
     }
+    if (stroke?.sculpt && stroke.collecting) interruptStroke();
 
     const myRevision = ++latestRevision;
 
@@ -2301,6 +2561,7 @@ export function mountCityStage(
     closeStroke();
 
     window.removeEventListener('pointerdown', onAdditionalTouch, true);
+    window.removeEventListener('keydown', onSculptEscape, true);
     canvas.removeEventListener('pointerdown', onCanvasPointerDown);
     canvas.removeEventListener('pointermove', onCanvasPointerMove);
     canvas.removeEventListener('pointerleave', onCanvasPointerLeave);
@@ -2336,6 +2597,7 @@ export function mountCityStage(
     getSnapshot,
     setPlacementEnabled: (enabled) => setPlacementMode(enabled ? 'road' : null),
     setPlacementMode,
+    setSculptTool,
     setMarkerPlacementType,
     setPlacementPreview,
     setEraseEnabled,

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 
-const live = 'Live · 9 specimens · Draft preset';
+const live = 'Live · 10 specimens · Draft preset';
 let importShimId: string;
 
 beforeAll(async () => {
@@ -114,12 +114,32 @@ it('loads the dev page, paints each specimen on scroll and tunes a resettable dr
     await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
     const doc = iframe.contentDocument!;
     const canvases = [...doc.querySelectorAll<HTMLCanvasElement>('.tile-frame canvas')];
-    expect(canvases).toHaveLength(9);
+    expect(canvases).toHaveLength(10);
     for (const canvas of canvases) {
       canvas.scrollIntoView({ block: 'center' });
       await expect.poll(() => sampleColors(canvas), { timeout: 3_000 }).toBeGreaterThan(5);
       expect(canvas.width).toBe(Math.round(canvas.getBoundingClientRect().width * iframe.contentWindow!.devicePixelRatio));
     }
+
+    // Compare the same preset throughout the camera cycle, before any slider edits.
+    const bend = doc.querySelector<HTMLElement>('[data-specimen="terrain-bend"]')!;
+    const bendCanvas = bend.querySelector('canvas')!;
+    const cameraPicker = bend.querySelector<HTMLSelectElement>('#terrain-bend-camera')!;
+    const reference = bend.querySelector<HTMLImageElement>('figure img')!;
+    expect([...cameraPicker.options].map(option => option.text)).toEqual([
+      'Low chase', 'Elevated chase', 'Builder height',
+    ]);
+    bendCanvas.scrollIntoView({ block: 'center' });
+    await expect.poll(() => reference.complete && reference.naturalWidth > 0).toBe(true);
+    expect(bendCanvas.getAttribute('aria-label')).toBe('Cutbank Bend, Low chase');
+    const lowFrame = bendCanvas.toDataURL();
+    for (const [value, name] of [['1', 'Elevated chase'], ['2', 'Builder height'], ['0', 'Low chase']] as const) {
+      const before = bendCanvas.toDataURL();
+      setInput(cameraPicker, value, 'change');
+      expect(bendCanvas.getAttribute('aria-label')).toBe(`Cutbank Bend, ${name}`);
+      await expect.poll(() => bendCanvas.toDataURL() !== before, { timeout: 5_000 }).toBe(true);
+    }
+    expect(bendCanvas.toDataURL() === lowFrame).toBe(true);
 
     const hero = doc.querySelector<HTMLCanvasElement>('[data-specimen="hero-car"] canvas')!;
     assertHeroFillAndShadow(hero);
@@ -152,7 +172,7 @@ it('loads the dev page, paints each specimen on scroll and tunes a resettable dr
     expect(toggles).toHaveLength(1);
     expect(doc.querySelectorAll('.speed-lines[data-active]')).toHaveLength(0);
     toggles[0]!.click();
-    expect(doc.querySelector('[data-specimen]:last-child .speed-lines[data-active]')).not.toBeNull();
+    expect(doc.querySelector('[data-specimen="low-chase"] .speed-lines[data-active]')).not.toBeNull();
   } finally {
     iframe.remove();
   }

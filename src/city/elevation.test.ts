@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { PlacedRoadBlock } from './grid.js';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
-  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
   openCityLibrary,
@@ -22,7 +21,7 @@ function openLibrary(storage = createStorage()) {
 }
 
 function savedCities(cities: readonly unknown[], version: number = CITY_LIBRARY_FORMAT_VERSION): string {
-  return JSON.stringify({ version, specRevision: CITY_LIBRARY_SPEC_REVISION, cities });
+  return JSON.stringify({ version, cities });
 }
 
 const startFinish = { x: -4, z: 0 };
@@ -195,8 +194,8 @@ describe('Saved city elevation', () => {
     expect(() => openLibrary(createStorage(savedCities([STARTER_CITY, invalid])))).toThrow(CityLibraryError);
   });
 
-  it('opens legacy roads and migrated houses at zero while keeping their city and checkpoint order', () => {
-    const house = { x: -3, z: 0, pieceId: 'building-type-c', rotation: 270 } as const;
+  it('opens flat roads and houses at zero while keeping their city and checkpoint order', () => {
+    const house = { x: -3, z: 0, pieceId: 'building-shopfront', rotation: 270 } as const;
     const legacy = {
       id: 'legacy-valley',
       name: 'Old Valley',
@@ -213,18 +212,13 @@ describe('Saved city elevation', () => {
     const raw = savedCities([storedStarter, legacy], 1);
     const storage = createStorage(raw);
     const library = openLibrary(storage);
-    const expected = {
-      ...legacy,
-      blocks: [...flatRoads, { ...house, pieceId: 'building-shopfront' }],
-    };
-
-    expect(library.list()).toEqual([storedStarter, expected]);
+    expect(library.list()).toEqual([storedStarter, legacy]);
     const opened = library.get(legacy.id)!;
     expect(opened.blocks.map(({ elevation }) => elevation ?? 0)).toEqual([0, 0, 0, 0, 0]);
     expect(storage.get(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
     const replacement = { ...house, pieceId: 'building-cottage', rotation: 180 } as const;
     expect(library.placeBlock(legacy.id, replacement.pieceId, replacement, replacement.rotation))
-      .toEqual({ ...expected, blocks: [...flatRoads, replacement] });
+      .toEqual({ ...legacy, blocks: [...flatRoads, replacement] });
     expect(JSON.parse(storage.get(CITY_LIBRARY_STORAGE_KEY)!).version).toBe(CITY_LIBRARY_FORMAT_VERSION);
     expect(openLibrary(storage).get(STARTER_CITY.id)).toEqual(storedStarter);
   });

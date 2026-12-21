@@ -893,6 +893,21 @@ body {
   border-color: var(--shell-accent-line);
 }
 
+.road-toolbar__sculpt-height {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--shell-accent);
+}
+
+.road-toolbar__sculpt-height .city-library-select {
+  width: auto;
+  min-height: 27px;
+  padding: 2px 6px;
+}
+
 .road-toolbar__body {
   flex: 1 1 auto;
   padding: 8px 10px 10px;
@@ -1000,6 +1015,22 @@ body {
   min-width: 0;
 }
 
+.road-toolbar__terrain-tools {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.75rem), 1fr));
+}
+
+.road-toolbar__terrain-tools .road-piece-button {
+  min-height: 36px;
+  padding: 3px 6px;
+  gap: 5px;
+}
+
+.road-toolbar__terrain-tools .tool-thumbnail {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+}
+
 .road-toolbar__marker-icon {
   flex: 0 0 auto;
   display: grid;
@@ -1100,6 +1131,19 @@ body {
 
 .road-toolbar__swatch--pavement {
   background: #c3b9ab;
+}
+
+.road-toolbar__sculpt-icon {
+  color: #d7edca;
+  background: #294239;
+}
+
+.road-toolbar__sculpt-icon path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .road-piece-button__icon--rotatable {
@@ -1492,6 +1536,10 @@ body {
 @media (max-width: 450px) {
   .road-toolbar__top {
     grid-template-columns: 1fr;
+  }
+
+  .road-toolbar__terrain-tools {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

@@ -5,7 +5,6 @@ import { mountApp, type AppController } from './app.js';
 import {
   CITY_KIT_SUBURBAN_ASSET_BASE_URL,
   CITY_LIBRARY_FORMAT_VERSION,
-  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   GRID_CELL_SIZE,
   ROAD_SURFACE_Y,
@@ -89,19 +88,19 @@ function seedCourse(ready: boolean): void {
   if (ready) library.placeMarker('custom', 'repair-slot', { x, z: 7 });
 }
 
-function seedLegacyStarter(): { city: CityDefinition; raw: string } {
+function seedEditedStarter(): { city: CityDefinition; raw: string } {
   const houses = [
-    { x: 13, z: 4, rotation: 90, oldId: 'building-type-a', pieceId: 'building-rowhouse' },
-    { x: 13, z: 5, rotation: 270, oldId: 'building-type-c', pieceId: 'building-shopfront' },
-    { x: 13, z: 6, rotation: 180, oldId: 'building-type-h', pieceId: 'building-cottage' },
-    { x: 13, z: 7, rotation: 0, oldId: 'building-type-i', pieceId: 'building-corner-house' },
+    { x: 13, z: 4, rotation: 90, pieceId: 'building-rowhouse' },
+    { x: 13, z: 5, rotation: 270, pieceId: 'building-shopfront' },
+    { x: 13, z: 6, rotation: 180, pieceId: 'building-cottage' },
+    { x: 13, z: 7, rotation: 0, pieceId: 'building-corner-house' },
   ] as const;
   const roads = [4, 5, 6, 7].map((z) => ({ x: 12, z, pieceId: 'grass-road', rotation: 180 } as const));
   const city: CityDefinition = {
     id: STARTER_CITY_ID,
     name: 'Old Harbor Avenue',
     cellSize: GRID_CELL_SIZE,
-    blocks: [...roads, ...houses.map(({ x, z, rotation, pieceId }) => ({ x, z, rotation, pieceId }))],
+    blocks: [...roads, ...houses],
     markers: {
       startFinish: { x: 12, z: 6 },
       // The nearer checkpoint must not clear before the farther one.
@@ -111,13 +110,8 @@ function seedLegacyStarter(): { city: CityDefinition; raw: string } {
   };
   const raw = JSON.stringify({
     version: CITY_LIBRARY_FORMAT_VERSION,
-    specRevision: CITY_LIBRARY_SPEC_REVISION,
-    cities: [{
-      ...city,
-      blocks: [...roads, ...houses.map(({ x, z, rotation, oldId }) => ({ x, z, rotation, pieceId: oldId }))],
-    }],
+    cities: [city],
   });
-  // Write the historical save envelope directly, not through the canonicalizing library.
   localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, raw);
   return { city, raw };
 }
@@ -332,7 +326,7 @@ test('launch renders the current starter independently of the latest saved solo 
 });
 
 test('keeps the live backdrop for unrelated saves and starter renames, but refreshes starter layout edits', async () => {
-  seedLegacyStarter();
+  seedEditedStarter();
   app = mountApp(root);
   const canvas = () => root.querySelector('.entry-backdrop canvas');
   await expect.poll(canvas, { timeout: 10_000 }).not.toBeNull();
@@ -484,8 +478,8 @@ test('2 Player and City Builder preserve saved edits to the starter city', { tim
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(savedPayload);
 });
 
-test.each(['1 Player', '2 Player'] as const)('%s drives the legacy edited starter and exits results to the menu', { timeout: 25_000 }, async (name) => {
-  const { city, raw } = seedLegacyStarter();
+test.each(['1 Player', '2 Player'] as const)('%s drives the edited starter and exits results to the menu', { timeout: 25_000 }, async (name) => {
+  const { city, raw } = seedEditedStarter();
   // Deliberately faster than this fixture's route: a slower finish must not replace it.
   localStorage.setItem(starterBestKey, '0.5');
   const loads = vi.spyOn(GLTFLoader.prototype, 'loadAsync');
@@ -542,8 +536,8 @@ test.each(['1 Player', '2 Player'] as const)('%s drives the legacy edited starte
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
 });
 
-test('reopens the legacy starter and autosaves a searched building at its chosen rotation', { timeout: 25_000 }, async () => {
-  const { city, raw } = seedLegacyStarter();
+test('reopens the edited starter and autosaves a searched building at its chosen rotation', { timeout: 25_000 }, async () => {
+  const { city, raw } = seedEditedStarter();
   app = mountApp(root);
   await openBuilder();
 
@@ -594,7 +588,7 @@ test('reopens the legacy starter and autosaves a searched building at its chosen
 });
 
 test('locks Builder interactions during the race handoff and restores the active tool after refusal', async () => {
-  const { city } = seedLegacyStarter();
+  const { city } = seedEditedStarter();
   app = mountApp(root);
   await openBuilder();
   await page.getByRole('button', { name: 'Repair slot', exact: true }).click();
@@ -619,7 +613,7 @@ test('locks Builder interactions during the race handoff and restores the active
   expect(toolbar.dataset.rotation).toBe('0');
 
   const refusedSave = JSON.stringify({
-    version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [{ ...city, markers: { ...city.markers, repairSlots: [] } }],
+    version: CITY_LIBRARY_FORMAT_VERSION, cities: [{ ...city, markers: { ...city.markers, repairSlots: [] } }],
   });
   localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, refusedSave);
   await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/not race-ready.*Repair slot/);

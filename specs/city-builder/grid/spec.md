@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T11:49:36Z"
+  at: "2026-12-21T12:50:18Z"
 verified: []
 ---
 
@@ -12,6 +12,8 @@ verified: []
 Grid-snapped placement lets players assemble miniature streets, neighborhoods, and parks in [City builder](../spec.md) using modular Kenney pieces and generated buildings. Keeping grid data and validation headless allows core layout rules to be tested without Three.js or browser UI.
 
 Independent ground paint lets players change the verge and surrounding ground without rebuilding the street. Separate terrain and road heights let a bridge keep a level deck across a valley and let roads cross at different heights in the same cell.
+
+Sculpting lets players shape a plateau and grade one approach while preserving cliffs around the rest of the plateau.
 
 ## Blueprint
 
@@ -31,6 +33,9 @@ For edits involving only ordinary single-cell blocks, a valid placement targetin
 
 ```gherkin
 Feature: Grid
+
+  Terrain sculpting changes terrain heights while preserving ground paint, placed
+  pieces, road shapes, rotations, deck heights, joins, and race markers.
 
   Scenario: Snap an ordinary single-cell road block to the grid
     Given a city grid is open for an ordinary single-cell edit
@@ -139,6 +144,58 @@ Feature: Grid
       Given a road deck rises from step 3 to step 4 toward the east
       When the layout is read
       Then the deck has a low endpoint at 3, a high endpoint at 4, and an eastward uphill direction
+
+  Rule: Terrain sculpting authors only the tiles in the stroke
+
+    Scenario Outline: Change each touched tile by one step
+      Given each touched tile can safely move one step in the intended direction
+      When the player completes a <tool> stroke that revisits one of those tiles
+      Then every corner of each touched tile moves <change> exactly once
+
+      Examples:
+        | tool  | change   |
+        | Raise | up       |
+        | Lower | down     |
+
+    Scenario Outline: Flatten touched tiles to the selected height
+      Given a stroke across empty terrain is safe at step <height>
+      When the player completes a Flatten stroke at step <height>
+      Then all four corners of every touched tile are at step <height>
+
+      Examples:
+        | height |
+        | 0      |
+        | 20     |
+
+    Scenario: Grade one straight approach between fixed endpoints
+      Given five tiles lie in a straight strip with the first tile flat at step 0 and the last flat at step 4
+      When the player completes a safe Smooth drag from the first tile to the last
+      Then the strip has tile heights 0, 1, 2, 3, 4 in drag order
+      And the endpoint heights and all stored heights outside the strip are unchanged
+      And the surrounding hills and cliffs still follow the shared-edge rules
+
+  Rule: A sculpting stroke must preserve existing placements and routes throughout the affected area
+
+    Scenario Outline: Reject the entire stroke when any part is unsafe
+      Given a sculpting stroke includes otherwise safe terrain changes
+      When the player releases the stroke and any proposed change <conflict>
+      Then Builder explains the conflict
+      And all terrain heights and paint, placed pieces, race markers, edit history, and the saved city remain as they were before the stroke
+
+      Examples:
+        | conflict                                      |
+        | changes ground occupied by a ground road      |
+        | changes ground occupied by a building or prop |
+        | would bury a road or obstruct a route         |
+        | would break a road join                       |
+        | would invalidate a placed piece's foundation  |
+        | would leave an existing bridge unsupported    |
+
+    Scenario: Sculpt exposed terrain under an existing bridge
+      Given the proposed changes beneath an existing bridge leave ground roads, buildings, and props undisturbed
+      And bridge supports can refit to the proposed terrain while both routes and their exits stay clear
+      When the player completes the sculpting stroke
+      Then the new terrain heights take effect and the supports fit that terrain
 
   Rule: Expanded kit pieces occupy their rotated ground footprint
 

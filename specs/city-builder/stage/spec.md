@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T11:49:36Z"
+  at: "2026-12-21T15:26:12Z"
 verified: []
 ---
 
@@ -12,6 +12,8 @@ verified: []
 In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. Presenting the city in a **Northern Dusk × Shirow-Ghibli graphic cel** miniature scene — crisp pale stone pavements, luminous twilight shadows, directional cast shadows, smooth silhouette-outlined autumn foliage, and a sunset sky fading into deep emerald parkland without a kraft-board base — gives the miniature city a modern, cohesive arcade look, while keeping the stage strictly as a presentation and targeting surface prevents Three.js rendering and browser input from absorbing headless city state.
 
 The approved [Look-Dev Tile 05 façade and street canyon](../../../docs/design-notes/references/lookdev-05-street-canyon.png) anchors generated architecture so the city reads as well at chase distance as it does from above.
+
+Readable banks and cuts let players trace the grade from above and anticipate the bend from the car. The [terrain art direction](../../../DESIGN.md#terrain-at-racing-speed) guides their treatment.
 
 Selective bloom gives dusk lights a soft halo while preserving the contrast of pale stone and ink. Atmospheric perspective gives the miniature city a sense of depth while keeping streets and structures crisp for editing.
 
@@ -56,9 +58,19 @@ Feature: Stage
   Scenario: Inspect elevated streets and terrain in Builder and racing
     Given the city has a plateau with sloping roads and a cliff
     When the player views the same terrain in Builder and a race
-    Then faceted grass follows the hills and the road surface meets the plateau without cracks or duplicate faces
+    Then grass follows connected hills without visible tile seams or alternating triangle bands
+    And the road surface meets the plateau without cracks or duplicate faces
     And natural cliff faces show exposed rock and soil and urban cuts show concrete retaining walls
+    And the lane, usable shoulder and approach to the bend remain readable
     And props and race markers sit at their supporting heights
+    And the same terrain detail appears after reopening the city without changing placement targets or driving contact
+
+  Scenario: Compare one terrain bend at driving and Builder heights in Look-Dev
+    Given Look-Dev shows a bend with a graded approach, a rock cutting, a short retaining edge and a drop
+    And the specimen uses the game’s car, road, terrain and shared dusk rendering
+    When the designer views the same bend at low chase, elevated chase and Builder height
+    Then the road edge leads through the turn from both chase views and the grade is visible from above
+    And the designer can compare the live frame with the rock-cut reference alongside it
 
   Scenario: Render road surfaces and ground paint together
     Given a road crosses level ground with grass on one side and pavement on the other
@@ -228,6 +240,18 @@ Feature: Stage
       | Paint Grass                                 |
       | Paint Pavement                              |
 
+  Scenario: Preview the whole proposed terrain sculpting stroke
+    Given Raise, Lower, Flatten, or Smooth is selected on the editable Stage
+    Then fine grid lines follow the ground and leave the terrain visible between them
+    When the player drags with the primary pointer button held
+    Then the Stage previews the proposed heights across the stroke and the resulting surface on every affected neighbouring tile
+    And the stroke is distinct from affected neighbours, with both ends of a Smooth approach marked
+    And the player can tell when a proposal will be rejected
+    And the city keeps its original heights throughout the drag
+    When the player releases the stroke
+    Then the Stage submits the whole proposal for a single edit under the [Grid sculpting rules](../grid/spec.md#scenarios)
+    And a valid stroke keeps the proposal framing on release when the edited ground still fits
+
   Scenario Outline: Protect ineligible locations during clicks and painting
     Given the Stage is editable
     When the player clicks, starts a drag or continues a stroke over <location>
@@ -241,8 +265,8 @@ Feature: Stage
       | a cell hidden behind 3D geometry under normal targeting   |
       | a target rejected by the Grid                            |
 
-  Scenario: Interrupt a stroke
-    Given a stroke has already changed two cells
+  Scenario: Interrupt a paint stroke
+    Given a paint stroke has already changed two cells
     When the pointer is cancelled or capture is lost before release
     Then painting stops and the two changes remain saved as one undoable edit
 

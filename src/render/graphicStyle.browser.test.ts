@@ -45,6 +45,49 @@ function contrast(a: Uint8ClampedArray, b: Uint8ClampedArray) {
 }
 
 describe('Northern Dusk shader', () => {
+  it('distinguishes raised turf and opposing banks while preserving the level meadow tone', () => {
+    withGraphicScene(({ renderer, scene, style, camera, draw }) => {
+      camera.position.set(0, 3, 3);
+      camera.lookAt(0, 0, 0);
+      renderer.shadowMap.enabled = false;
+      const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      const source = new THREE.MeshLambertMaterial({ color: style.groundMaterial.color });
+      const mesh = new THREE.Mesh(geometry, source);
+      style.style(mesh, 'ground');
+      const standardGround = mesh.material;
+      scene.add(mesh);
+
+      const sample = (height: number, tilt: number) => {
+        mesh.position.y = height;
+        const normals = geometry.getAttribute('normal');
+        for (let i = 0; i < normals.count; i++) {
+          normals.setXYZ(i, 0.8 * tilt, Math.sqrt(1 - tilt * tilt), 0.6 * tilt);
+        }
+        normals.needsUpdate = true;
+        mesh.material = standardGround;
+        const ordinary = draw()(mesh.position);
+        mesh.material = style.groundMaterial;
+        const turf = draw()(mesh.position);
+        return { ordinary, turf };
+      };
+
+      try {
+        const level = sample(0, 0);
+        expect(contrast(level.turf, level.ordinary)).toBeLessThan(2);
+        const high = sample(0.8, 0);
+        const sunward = sample(0, 0.12);
+        const leeward = sample(0, -0.12);
+        expect(high.turf[1]! - high.ordinary[1]!).toBeGreaterThan(7);
+        expect(sunward.turf[1]! - sunward.ordinary[1]!).toBeGreaterThan(5);
+        expect(leeward.ordinary[1]! - leeward.turf[1]!).toBeGreaterThan(5);
+        expect(leeward.turf[2]! / leeward.turf[1]!).toBeGreaterThan(leeward.ordinary[2]! / leeward.ordinary[1]!);
+      } finally {
+        geometry.dispose();
+        source.dispose();
+      }
+    });
+  });
+
   it('reserves HDR scene radiance for tagged lights and the sun disc', () => {
     withGraphicScene(({ renderer, scene, style, camera, draw }) => {
       camera.position.set(0, 1, 4);

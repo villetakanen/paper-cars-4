@@ -5,7 +5,6 @@ import {
   BLOCK_ROTATIONS,
   BUILDING_BLOCK_PIECES,
   CITY_LIBRARY_FORMAT_VERSION,
-  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
   DRIVABLE_ROAD_BLOCK_PIECES,
@@ -17,7 +16,6 @@ import {
   STARTER_CITY_NAME,
   canPlaceRoadBlockAt,
   getBlockAt,
-  getRoadBlockPiece,
   hasMarkerPrerequisites,
   isDrivableRoadBlockPieceId,
   listCityMarkers,
@@ -56,9 +54,6 @@ function createMemoryStorage(initialValue?: string): MemoryStorage {
       storage.setCalls += 1;
       data.set(key, value);
     },
-    removeItem(key: string): void {
-      data.delete(key);
-    },
   };
   return storage;
 }
@@ -69,51 +64,94 @@ function catalogCoord(index: number): GridCoord {
 }
 
 describe('Headless editable grid & saved-city library', () => {
-  it.each([undefined, 'previous-spec-revision'])('discards city saves from revision %s only', (specRevision) => {
-    const storage = createMemoryStorage(JSON.stringify({
-      version: CITY_LIBRARY_FORMAT_VERSION, specRevision, cities: [{ ...STARTER_CITY, name: 'Old name' }],
-    }));
-    storage.data.set('unrelated', 'keep');
+  it('saves, restores and reloads a whole sculpt stroke and never saves an unsafe stroke', () => {
+    const storage = createMemoryStorage();
     const library = openCityLibrary(storage);
+    const coord = { x: 30, z: 30 };
+    const another = { x: 31, z: 30 };
+    library.applyEdit(STARTER_CITY_ID, { kind: 'paint', coord, paint: 'pavement' });
+    const before = library.get(STARTER_CITY_ID)!;
+    const previousWrites = storage.setCalls;
+    const stroke = { tool: 'raise', cells: [coord, another, coord], height: 0 } as const;
+    const edit = library.applyEdit(STARTER_CITY_ID, { kind: 'sculpt', stroke })!;
+    expect(storage.setCalls).toBe(previousWrites + 1);
+    expect(edit.before).toEqual(before);
+    expect(edit.after.blocks).toEqual(before.blocks);
+    expect(edit.after.markers).toEqual(before.markers);
+    expect(edit.after.terrain?.slice(-2)).toEqual([
+      { ...coord, paint: 'pavement', corners: { northwest: 1, northeast: 1, southeast: 1, southwest: 1 } },
+      { ...another, corners: { northwest: 1, northeast: 1, southeast: 1, southwest: 1 } },
+    ]);
 
-    expect(library.list()).toEqual([STARTER_CITY]);
-    expect(storage.data.get('unrelated')).toBe('keep');
-    expect(JSON.parse(storage.getItem(CITY_LIBRARY_STORAGE_KEY)!)).toEqual({
-      version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, reset: true,
+    const reopened = openCityLibrary(storage);
+    expect(reopened.get(STARTER_CITY_ID)).toEqual(edit.after);
+    const rejection = reopened.applyEdit(STARTER_CITY_ID, {
+      kind: 'sculpt', stroke: { ...stroke, cells: [coord, { x: -9, z: 0 }] },
     });
-    expect(storage.setCalls).toBe(1);
+    expect(rejection).toBeUndefined();
+    expect(storage.setCalls).toBe(previousWrites + 1);
+    expect(reopened.get(STARTER_CITY_ID)).toEqual(edit.after);
+    expect(reopened.restoreLayout(edit.after, edit.before)).toEqual(before);
+    expect(reopened.restoreLayout(edit.before, edit.after)).toEqual(edit.after);
+  });
 
-    const city = library.create('paint-test', 'Paint Test');
-    expect(openCityLibrary(storage).get(city.id)).toEqual(city);
+  it.each([undefined, 'previous-spec-revision'])('loads compatible cities without writing for spec metadata %s', (specRevision) => {
+    const edited = { ...STARTER_CITY, name: 'My crossing' };
+    const custom = { ...edited, id: 'custom', name: 'Hill climb' };
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, specRevision, cities: [edited, custom] });
+    const storage = createMemoryStorage(raw);
+    const library = openCityLibrary(storage);
+    expect(library.list()).toEqual([edited, custom]);
+    expect(storage.setCalls).toBe(0);
+    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+    const next = library.create('new', 'New city');
+    expect(JSON.parse(storage.getItem(CITY_LIBRARY_STORAGE_KEY)!)).toEqual({
+      version: CITY_LIBRARY_FORMAT_VERSION, cities: [edited, custom, next],
+    });
   });
 
   it.each([
-    { state: 'reset marker', payload: { reset: true } },
-    { state: 'saved cities', payload: { cities: [{ ...STARTER_CITY, name: 'New Revision Starter' }] } },
-  ])('stops an open library from replacing another revision with $state', ({ payload }) => {
+    { version: CITY_LIBRARY_FORMAT_VERSION + 1, cities: [STARTER_CITY] },
+    { version: CITY_LIBRARY_FORMAT_VERSION, cities: [{ ...STARTER_CITY, blocks: [
+      { x: 0, z: 0, pieceId: 'retired-piece', rotation: 0 },
+    ] }] },
+  ])('starts fresh for an incompatible library and replaces it only on save (case %#)', (payload) => {
+    const raw = JSON.stringify(payload);
+    const storage = createMemoryStorage(raw);
+    storage.data.set('unrelated', 'keep');
+    const library = openCityLibrary(storage);
+    expect(library.list()).toEqual([STARTER_CITY]);
+    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+    expect(storage.setCalls).toBe(0);
+    const city = library.create('new', 'New city');
+    expect(openCityLibrary(storage).list()).toEqual([STARTER_CITY, city]);
+    expect(storage.setCalls).toBe(1);
+    expect(storage.data.get('unrelated')).toBe('keep');
+  });
+
+  it('skips a city with a retired piece without losing compatible neighbours', () => {
+    const edited = { ...STARTER_CITY, name: 'My crossing' };
+    const retired = { ...STARTER_CITY, id: 'old', blocks: [
+      { x: 0, z: 0, pieceId: 'building-type-c', rotation: 0 },
+    ] };
+    const custom = { ...STARTER_CITY, id: 'custom' };
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [edited, retired, custom] });
+    const storage = createMemoryStorage(raw);
+    const library = openCityLibrary(storage);
+    expect(library.list()).toEqual([edited, custom]);
+    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+    const added = library.create('new', 'New city');
+    expect(openCityLibrary(storage).list()).toEqual([edited, custom, added]);
+  });
+
+  it('refuses to overwrite an incompatible save published by another tab', () => {
     const storage = createMemoryStorage();
     const library = openCityLibrary(storage);
-    const secondHandle = openCityLibrary(storage);
-    library.create('old-city', 'Old City');
-    const newerPayload = JSON.stringify({
-      version: CITY_LIBRARY_FORMAT_VERSION,
-      specRevision: 'next-spec-revision',
-      ...payload,
-    });
-    storage.setItem(CITY_LIBRARY_STORAGE_KEY, newerPayload);
-    const writes = storage.setCalls;
-    const staleError = { code: 'stale-spec-revision' };
-
-    expect(() => library.list()).toThrow(expect.objectContaining(staleError));
-    expect(() => library.create('stale-city', 'Stale City')).toThrow(expect.objectContaining(staleError));
-    expect(() => secondHandle.placeBlock(STARTER_CITY_ID, 'pavement-road', { x: 99, z: 99 }))
-      .toThrow(expect.objectContaining(staleError));
-    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(newerPayload);
-
-    storage.removeItem?.(CITY_LIBRARY_STORAGE_KEY);
-    expect(() => library.create('stale-city', 'Stale City')).toThrow(expect.objectContaining(staleError));
-    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
-    expect(storage.setCalls).toBe(writes);
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION + 1, cities: [STARTER_CITY] });
+    storage.data.set(CITY_LIBRARY_STORAGE_KEY, raw);
+    expect(() => library.create('new', 'New city')).toThrow(CityLibraryError);
+    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+    expect(storage.setCalls).toBe(0);
   });
 
   it('saves paint independently of terrain heights, blocks, and markers and restores it in either direction', () => {
@@ -207,23 +245,7 @@ describe('Headless editable grid & saved-city library', () => {
     expect(library.list().map(({ id }) => id)).toEqual([STARTER_CITY_ID, city.id, unrelated.id]);
   });
 
-  it('migrates only legacy houses when reading an edited starter or custom city, including direct race entry', () => {
-    const aliases = [
-      ['building-type-a', 'building-rowhouse'], ['building-type-c', 'building-shopfront'],
-      ['building-type-h', 'building-cottage'], ['building-type-i', 'building-corner-house'],
-    ] as const;
-    function props(legacy: boolean, x: number, z: number) {
-      return aliases.map(([oldId, style], i) => ({
-        x: x + i, z, pieceId: legacy ? oldId : style, rotation: BLOCK_ROTATIONS[i]!,
-      }));
-    }
-    function starter(legacy: boolean) {
-      return { ...STARTER_CITY, blocks: [
-        ...STARTER_CITY.blocks.map((block) => getRoadBlockPiece(block.pieceId)?.generatedBuildingStyle
-          ? { ...block, pieceId: 'terrain-sand-block', rotation: 0 } : block),
-        ...props(legacy, 4, 0),
-      ] };
-    }
+  it('races saved layouts without writing and edits one building independently of its neighbours', () => {
     const customRoads: CityDefinition = {
       id: 'legacy-custom', name: 'Legacy Custom', cellSize: GRID_CELL_SIZE,
       blocks: [-2, -1, 0, 1].map((z) => ({ x: 0, z, pieceId: 'pavement-road', rotation: 0 })),
@@ -232,21 +254,17 @@ describe('Headless editable grid & saved-city library', () => {
         repairSlots: [{ x: 0, z: 1 }],
       },
     };
-    function custom(legacy: boolean) {
-      return { ...customRoads, blocks: [
-        ...customRoads.blocks, ...props(legacy, 2, 0),
-        { x: 2, z: 1, pieceId: 'terrain-sand-block', rotation: 270 },
-        { x: 3, z: 1, pieceId: 'tree-oak-fall', rotation: 180 },
-      ] };
-    }
+    const custom: CityDefinition = { ...customRoads, blocks: [
+      ...customRoads.blocks,
+      { x: 2, z: 0, pieceId: 'building-rowhouse', rotation: 0 },
+      { x: 3, z: 0, pieceId: 'building-shopfront', rotation: 90 },
+    ] };
     const sibling = { ...customRoads, id: 'untouched' };
-    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [starter(true), custom(true), sibling] });
+    const expected = [STARTER_CITY, custom, sibling];
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: expected });
     const storage = createMemoryStorage(raw);
     const library = openCityLibrary(storage);
-    const expected = [starter(false), custom(false), sibling];
     expect(library.list()).toEqual(expected);
-    expect(openCityLibrary(storage).list()).toEqual(expected);
-    for (const [id] of aliases) expect(getRoadBlockPiece(id)).toBeUndefined();
 
     const starterCourse = prepareRaceCourse(library.get(STARTER_CITY_ID)!);
     expect(starterCourse.city).toEqual(expected[0]);
@@ -276,13 +294,11 @@ describe('Headless editable grid & saved-city library', () => {
     expect(getBlockAt(replaced.blocks, adjacent)).toEqual(adjacent);
     library.eraseBlock(customRoads.id, cell);
     const reopened = openCityLibrary(storage);
-    const canonicalCustom = custom(false);
     expect(reopened.get(customRoads.id)).toEqual({
-      ...canonicalCustom, blocks: canonicalCustom.blocks.filter(({ x, z }) => x !== cell.x || z !== cell.z),
+      ...custom, blocks: custom.blocks.filter(({ x, z }) => x !== cell.x || z !== cell.z),
     });
-    expect(reopened.get(STARTER_CITY_ID)).toEqual(starter(false));
+    expect(reopened.get(STARTER_CITY_ID)).toEqual(STARTER_CITY);
     expect(reopened.get(sibling.id)).toEqual(sibling);
-    for (const [id] of aliases) expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).not.toContain(id);
   });
 
   it('places all catalog drivable roads at unbounded integer coordinates with default rotation', () => {
@@ -483,7 +499,7 @@ describe('Headless editable grid & saved-city library', () => {
       markers: { startFinish: start, routeCheckpoints: [checkpoint], repairSlots: [] },
     };
     expect(validateCityMarkerPrerequisites(legacy).errors.map(({ code }) => code)).toContain('ineligible-start-finish');
-    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [legacy, STARTER_CITY] });
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [legacy, STARTER_CITY] });
     const storage = createMemoryStorage(raw);
     const library = openCityLibrary(storage);
     expect(library.get(legacy.id)).toEqual(legacy);
@@ -606,47 +622,29 @@ describe('Headless editable grid & saved-city library', () => {
     expect(library.get(STARTER_CITY_ID)!.name).toBe(STARTER_CITY_NAME);
   });
 
-  it('refuses to silently overwrite stored data on malformed JSON, unsupported versions, or invalid city payloads', () => {
-    const unsupportedFutureSave = JSON.stringify({
-      version: CITY_LIBRARY_FORMAT_VERSION + 1,
-      specRevision: CITY_LIBRARY_SPEC_REVISION,
-      cities: [STARTER_CITY],
-    });
-    const futureStorage = createMemoryStorage(unsupportedFutureSave);
-    expect(() => openCityLibrary(futureStorage)).toThrowError(CityLibraryError);
-    try {
-      openCityLibrary(futureStorage);
-    } catch (error) {
-      expect(error).toBeInstanceOf(CityLibraryError);
-      expect((error as CityLibraryError).code).toBe('unsupported-storage-version');
-    }
-    expect(futureStorage.setCalls).toBe(0);
-    expect(futureStorage.data.get(CITY_LIBRARY_STORAGE_KEY)).toBe(unsupportedFutureSave);
-
+  it('refuses to silently overwrite malformed JSON or invalid city data', () => {
     const malformedPayloads: string[] = [
       '',
       '{not-valid-json',
       'null',
       '[]',
-      JSON.stringify({ specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [STARTER_CITY] }),
-      JSON.stringify({ version: '1', specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [STARTER_CITY] }),
-      JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [] }),
+      JSON.stringify({ cities: [STARTER_CITY] }),
+      JSON.stringify({ version: '1', cities: [STARTER_CITY] }),
+      JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [] }),
       // Duplicate city IDs
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
-        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [STARTER_CITY, STARTER_CITY],
       }),
       // Invalid block piece
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
-        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'bad-piece',
             name: 'Bad Piece',
             cellSize: GRID_CELL_SIZE,
-            blocks: [{ x: 0, z: 0, pieceId: 'not-a-piece', rotation: 0 }],
+            blocks: [{ x: 0, z: 0, pieceId: null, rotation: 0 }],
             markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
           },
         ],
@@ -654,7 +652,6 @@ describe('Headless editable grid & saved-city library', () => {
       // Invalid block rotation
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
-        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'bad-rot',
@@ -668,7 +665,6 @@ describe('Headless editable grid & saved-city library', () => {
       // Duplicate block coordinate
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
-        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'dup-cell',
@@ -685,7 +681,6 @@ describe('Headless editable grid & saved-city library', () => {
       // Marker on empty cell
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
-        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'bad-marker',
@@ -703,7 +698,6 @@ describe('Headless editable grid & saved-city library', () => {
       // Marker on non-drivable scenery block
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
-        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'scenery-marker',
@@ -721,7 +715,6 @@ describe('Headless editable grid & saved-city library', () => {
       // Duplicate marker cell
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
-        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'dup-marker',
@@ -793,7 +786,7 @@ describe('Headless editable grid & saved-city library', () => {
     expect(openCityLibrary(writerStorage).get(city.id)).toEqual(placed);
 
     const overlapping = { ...placed, blocks: [curve, { ...arcCell, pieceId: 'building-cottage', rotation: 0 }] };
-    const payload = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [overlapping] });
+    const payload = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [overlapping] });
     const invalidStorage = createMemoryStorage(payload);
     expect(() => openCityLibrary(invalidStorage)).toThrow(/Overlapping block/);
     expect(invalidStorage.setCalls).toBe(0);

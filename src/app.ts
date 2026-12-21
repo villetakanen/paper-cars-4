@@ -2,7 +2,6 @@ import './styles.css';
 import { version } from '../package.json';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
-  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
   DEFAULT_BLOCK_ROTATION,
@@ -24,6 +23,7 @@ import {
   type PlacedRoadBlock,
   type RoadBlockPieceId,
 } from './city/index.js';
+import type { SculptStroke } from './city/sculpt.js';
 import type { Mode2Handle, Mode2Options } from './mode2/mountMode2.js';
 import {
   createRoadPiecesToolbar,
@@ -31,9 +31,11 @@ import {
   isMarkerTool,
   isPaintTool,
   isPieceTool,
+  isSculptTool,
   isThumbnailInView,
   MARKER_TOOL_LABELS,
   PAINT_TOOL_LABELS,
+  SCULPT_TOOL_LABELS,
   palettePieceLabel,
   type PlacementTool,
   type RoadPiecesToolbarHandle,
@@ -79,6 +81,7 @@ function toolLabel(tool: PlacementTool): string {
   }
   if (isMarkerTool(tool)) return MARKER_TOOL_LABELS[tool];
   if (isPaintTool(tool)) return PAINT_TOOL_LABELS[tool];
+  if (isSculptTool(tool)) return SCULPT_TOOL_LABELS[tool];
   const piece = getRoadBlockPiece(tool);
   return piece ? palettePieceLabel(piece) : tool;
 }
@@ -120,9 +123,6 @@ function createBrowserLocalStorageAdapter(): CityLibraryStorage {
       }
       window.localStorage.setItem(key, value);
     },
-    removeItem(key: string): void {
-      window.localStorage.removeItem(key);
-    },
   };
 }
 
@@ -132,7 +132,6 @@ function createSeededMemoryStorage(initialCity: CityDefinition): CityLibraryStor
     CITY_LIBRARY_STORAGE_KEY,
     JSON.stringify({
       version: CITY_LIBRARY_FORMAT_VERSION,
-      specRevision: CITY_LIBRARY_SPEC_REVISION,
       cities: [initialCity],
     }),
   );
@@ -282,6 +281,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
   let selectedTool: PlacementTool | null = null;
   let selectedRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
+  let sculptHeight = 0;
 
   function syncStageTool(handle: CityStageHandle | null = stageHandle): void {
     if (!handle) return;
@@ -293,7 +293,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     let mode: CityStagePlacementMode = null;
     if (tool !== null) {
       if (isPaintTool(tool)) mode = 'paint';
-      else if (isEraseTool(tool)) mode = 'erase';
+      else if (isSculptTool(tool)) {
+        handle.setSculptTool(tool, sculptHeight);
+        mode = 'sculpt';
+      } else if (isEraseTool(tool)) mode = 'erase';
       else mode = piece ? 'piece' : 'marker';
     }
     handle.setPlacementMode(mode);
@@ -764,6 +767,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         if (isPaintTool(selectedTool)) {
           return `Selected ${toolLabel(selectedTool)} · Click or drag over the ground to paint and auto-save.`;
         }
+        if (isSculptTool(selectedTool)) {
+          if (selectedTool === 'flatten') return `Flatten to step ${sculptHeight} · Click or drag over terrain.`;
+          if (selectedTool === 'smooth') return 'Smooth · Drag in a straight line between two heights.';
+          return `${toolLabel(selectedTool)} · Click or drag over terrain to move it one step.`;
+        }
         const action = selectedTool === 'overhead-lights' ? 'place' : 'place or replace';
         return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click or drag to ${action} and auto-save. Press R to rotate.`;
       }
@@ -831,7 +839,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) {
         return;
       }
-      if (selectedTool !== null && isPaintTool(selectedTool)) return;
+      if (selectedTool !== null && (isPaintTool(selectedTool) || isSculptTool(selectedTool))) return;
       selectedRotation = nextBlockRotation(selectedRotation);
       toolbarHandle?.setRotation(selectedRotation);
       clearAppError();
@@ -848,10 +856,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     toolbarHandle = createRoadPiecesToolbar({
       idSuffix: instanceId,
       initialRotation: selectedRotation,
+      initialSculptHeight: sculptHeight,
       renderThumbnail: (pieceId, isVisible) => getThumbnailRenderer().piece(pieceId, isVisible),
       onSelectTool: (nextTool) => {
         if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
         selectedTool = nextTool;
+        clearAppError();
+        syncStageTool();
+        setStatus(buildDefaultStatusForCurrentState());
+      },
+      onSculptHeightChange: (height) => {
+        if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
+        sculptHeight = height;
         clearAppError();
         syncStageTool();
         setStatus(buildDefaultStatusForCurrentState());
@@ -1026,6 +1042,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
 
       const tool = selectedTool;
+      if (isSculptTool(tool)) return;
       const cityName = activeCity.name;
       if (isPaintTool(tool)) {
         saveStageEdit({ kind: 'paint', coord, paint: tool }, {
@@ -1054,6 +1071,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         failed: `Save failed for "${cityName}" — placement was not applied.`,
         rejected: `Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose ${target}.`,
         saved: `Placed ${pieceLabel} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`,
+      });
+    }
+
+    function handleStageSculpt(stroke: SculptStroke, reason?: string): void {
+      if (!activeCity || !library || isStageUnavailableForPlacement()) return;
+      if (reason) {
+        clearAppError();
+        setStatus(`Cannot sculpt terrain · ${reason}`);
+        return;
+      }
+      const { name } = activeCity;
+      saveStageEdit({ kind: 'sculpt', stroke }, {
+        error: `Could not auto-save terrain in "${name}"`,
+        failed: `Save failed for "${name}" · Terrain is unchanged.`,
+        rejected: 'Terrain is unchanged.',
+        saved: `Sculpted terrain · Auto-saved to "${name}".`,
       });
     }
 
@@ -1125,6 +1158,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         },
         onStrokeEnd: () => {
           if (mountedHandle !== null && mountedHandle === stageHandle) finishStroke();
+        },
+        onSculpt: (stroke, reason) => {
+          if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) return;
+          handleStageSculpt(stroke, reason);
+          options.onSculpt?.(stroke, reason);
         },
         onTargetCell: (coord, edit) => {
           if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
@@ -1299,7 +1337,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
       let pieceNote = 'Select a piece in Road pieces to edit streets.';
       if (selectedTool !== null) {
-        pieceNote = isPaintTool(selectedTool)
+        pieceNote = isPaintTool(selectedTool) || isSculptTool(selectedTool)
           ? `Selected ${toolLabel(selectedTool)}.`
           : `Ready to place ${toolLabel(selectedTool)}.`;
       }
@@ -1370,7 +1408,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       closeOverlay();
       let pieceNote = 'Select a piece in the palette to place your first road.';
       if (selectedTool !== null) {
-        if (isPaintTool(selectedTool)) pieceNote = `Selected ${toolLabel(selectedTool)}.`;
+        if (isPaintTool(selectedTool) || isSculptTool(selectedTool)) pieceNote = `Selected ${toolLabel(selectedTool)}.`;
         else if (isPieceTool(selectedTool)) {
           pieceNote = `Click or drag to place ${toolLabel(selectedTool)} (${selectedRotation}°).`;
         }

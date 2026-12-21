@@ -97,6 +97,26 @@ it('cuts paving around a rotated street on a slope and restores the paint when t
     .toBeCloseTo(erasedProfile.terrainOffset(0.1, 0) + PAVEMENT_HEIGHT, 6);
 });
 
+it('retains the upper terrace beneath a large corner road beyond its anchor cell', () => {
+  const terraceHeight = 4;
+  const road = { x: 0, z: 0, rotation: 0, pieceId: 'pavement-road-corner-large', elevation: terraceHeight } as const;
+  const city = {
+    blocks: [road],
+    cellSize: 1,
+    terrain: [0, 1].flatMap((x) => [0, 1].map((z) => ({
+      x,
+      z,
+      corners: { northwest: terraceHeight, northeast: terraceHeight, southeast: terraceHeight, southwest: terraceHeight },
+    }))),
+  } satisfies Pick<CityDefinition, 'blocks' | 'cellSize' | 'terrain'>;
+  const terrain = createCityTerrain(city, createHeightProfile(city));
+  const wall = terrain.getObjectByName('terrain-retaining-walls') as THREE.Mesh;
+  expect(wall).toBeInstanceOf(THREE.Mesh);
+  const face = wall.geometry.getAttribute('position');
+  // The road's south mouth occupies cell (1, 1). Its anchor is at (0, 0).
+  expect(Array.from({ length: face.count }, (_, i) => [face.getX(i), face.getZ(i)])).toContainEqual([1, 1.5]);
+});
+
 it('matches the starter bend and checkpoint approach to the terrain at their road edges', () => {
   const { blocks, cellSize } = STARTER_CITY;
   const profile = createHeightProfile(STARTER_CITY);
@@ -109,4 +129,31 @@ it('matches the starter bend and checkpoint approach to the terrain at their roa
       expect(profile.terrainOffset(x, z)).toBeCloseTo(roadHeightOffset(block, cellSize, x, z), 6);
     }
   }
+});
+
+it('keeps the grass shoulder at the same grade when a sloped road cuts through the facets', () => {
+  const city = {
+    blocks: [{ x: 0, z: 0, rotation: 90, pieceId: 'pavement-road', elevation: 0,
+      slope: { uphill: 'east', highElevation: 1 } }],
+    cellSize: 1,
+    terrain: [-1, 0, 1].flatMap((z) => [-1, 0, 1].map((x) => ({
+      x,
+      z,
+      corners: { northwest: x <= 0 ? 0 : 1, northeast: x < 0 ? 0 : 1,
+        southeast: x < 0 ? 0 : 1, southwest: x <= 0 ? 0 : 1 },
+    }))),
+  } satisfies Pick<CityDefinition, 'blocks' | 'cellSize' | 'terrain'>;
+  const noRoad = { ...city, blocks: [] };
+  const profile = createHeightProfile(city);
+  const grass = (layout: typeof city | typeof noRoad, heightProfile: typeof profile) =>
+    createCityTerrain(layout, heightProfile).getObjectByName('terrain-grass-facets')!;
+  const clipped = grass(city, profile);
+  const whole = grass(noRoad, createHeightProfile(noRoad));
+  const downAt = (x: number, z: number) =>
+    new THREE.Raycaster(new THREE.Vector3(x, 2, z), new THREE.Vector3(0, -1, 0));
+  expect(downAt(0.1, 0).intersectObject(clipped)).toHaveLength(0);
+  const shoulder = downAt(0.1, 0.4).intersectObject(clipped)[0]!;
+  const before = downAt(0.1, 0.4).intersectObject(whole)[0]!;
+  expect(shoulder.point.y).toBeCloseTo(profile.terrainOffset(0.1, 0.4), 6);
+  expect(shoulder.normal!.normalize().dot(before.normal!.normalize())).toBeCloseTo(1, 6);
 });
