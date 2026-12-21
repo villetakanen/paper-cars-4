@@ -25,7 +25,9 @@ import {
   type WorldPoint3D,
 } from '../city/index.js';
 import { resolvePlacementHeight } from '../city/placementHeight.js';
-import { createHeightProfile, HEIGHT_STEP, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
+import { sameBlockHeight } from '../city/elevation.js';
+import { createHeightProfile, HEIGHT_STEP, isSuspendedStraight, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
+import { createBridgeStructure } from '../render/bridgeStructure.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
 import { getPlacedGroundPolygons, groundContainsPoint, isSingleCellFootprint } from '../city/footprints.js';
@@ -203,6 +205,7 @@ type PointerTargetResolution =
 const TABLETOP_GROUND_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const POINTER_DRAG_SLOP_PX = 12;
 const STROKE_SAMPLE_SPACING_PX = 3;
+const STACKED_ROAD_REASON = 'This cell has multiple road decks.';
 
 interface PointerPosition {
   readonly x: number;
@@ -515,7 +518,16 @@ export function mountCityStage(
     (city.terrain ?? []).filter(({ paint }) => paint === 'pavement').map(gridCoordKey),
   );
   let pavedCells = indexPaving(activeCity);
-  let terrainGroup = createCityTerrain(activeCity, heightProfile, groundMaterial, pavementMaterial);
+  function buildTerrain(): THREE.Group {
+    const terrain = createCityTerrain(activeCity, heightProfile, groundMaterial, pavementMaterial);
+    const bridge = createBridgeStructure(activeCity, heightProfile, graphicStyle);
+    if (bridge.children.length) {
+      bridge.traverse((part) => { if (part instanceof THREE.Mesh) part.raycast = () => {}; });
+      terrain.add(bridge);
+    }
+    return terrain;
+  }
+  let terrainGroup = buildTerrain();
   const initialBounds = computeGridSceneBounds(getFramingBounds(), activeCity.cellSize);
   graphicStyle.setupScene(scene, initialBounds.radius);
   graphicStyle.syncSceneBounds(scene, initialBounds.center, initialBounds.radius);
@@ -728,7 +740,8 @@ export function mountCityStage(
     const size = activeCity.cellSize;
     const x = coord.x * size;
     const z = coord.z * size;
-    const block = hoveredEdit ? editOwner(hoveredEdit) : getGroundBlockAt(activeCity.blocks, coord);
+    const block = placementMode === 'paint' ? undefined
+      : hoveredEdit ? editOwner(hoveredEdit) : getGroundBlockAt(activeCity.blocks, coord);
     const piece = block && getRoadBlockPiece(block.pieceId);
     const groundY = heightProfile.terrainOffset(x, z);
     let y = groundY;
@@ -746,7 +759,7 @@ export function mountCityStage(
   }
 
   function syncPlacementOverlayUI(): void {
-    const showOverlay = placementMode !== null && state === 'ready' && !disposed;
+    const showOverlay = (placementMode !== null || placementReason !== undefined) && state === 'ready' && !disposed;
     placementOverlayEl.hidden = !showOverlay;
     if (!showOverlay) {
       return;
@@ -1341,7 +1354,7 @@ export function mountCityStage(
     pavedCells = indexPaving(activeCity);
     terrainGroup.removeFromParent();
     disposeObject3DResources([terrainGroup], sharedTerrainMaterials);
-    terrainGroup = createCityTerrain(activeCity, heightProfile, groundMaterial, pavementMaterial);
+    terrainGroup = buildTerrain();
     scene.add(terrainGroup);
     settledRevision = revision;
     syncBusyState();
@@ -1453,6 +1466,21 @@ export function mountCityStage(
       : undefined);
   }
 
+  function canEraseBlock(block: PlacedRoadBlock, surfaces: ReturnType<typeof readPointerSurfaces>): boolean {
+    return surfaces.surface?.block === block || !isSuspendedStraight(block, activeCity.cellSize, heightProfile);
+  }
+
+  function hasStackedRoads(coord: GridCoord | null | undefined): boolean {
+    if (!coord) return false;
+    const roads = activeCity.blocks.filter((block) => isDrivableBlock(block) && sameGridCoord(block, coord));
+    return roads.some((road) => (road.elevation ?? 0) !== (roads[0]!.elevation ?? 0));
+  }
+
+  function pointerCell(surfaces: ReturnType<typeof readPointerSurfaces>): GridCoord | null {
+    const point = surfaces.surface?.point ?? surfaces.ground;
+    return point ? snapWorldPointToGridCell(point.x, point.z, getWorkingBounds(), activeCity.cellSize) : null;
+  }
+
   function resolvePointerTarget(clientX: number, clientY: number): PointerTargetResolution {
     if (disposed || resourcesReleased || placementMode === null || state !== 'ready' || isBusy()) {
       return { kind: 'blocked' };
@@ -1470,17 +1498,11 @@ export function mountCityStage(
     const surfaces = readPointerSurfaces(placementMode === 'erase' ? 'erase'
       : placementMode === 'piece' && !addOnlyGantry ? 'replace' : 'blocks-only');
     const owner = resolveBlockOwner(surfaces);
-    if (placementMode === 'erase') {
-      return owner ? { kind: 'free', coord: owner, edit: { kind: 'erase', target: owner } } : { kind: 'off-grid' };
-    }
-
-    const point = placementMode === 'paint' && surfaces.surface && !isDrivableBlock(surfaces.surface.block)
-      ? surfaces.ground : surfaces.surface?.point ?? surfaces.ground;
-    const snapped = point ? snapWorldPointToGridCell(
-      point.x, point.z, getWorkingBounds(), activeCity.cellSize,
-    ) : null;
+    const snapped = pointerCell(surfaces);
     if (placementMode === 'paint') {
-      return snapped ? { kind: 'free', coord: snapped } : { kind: 'off-grid' };
+      const terrainCell = surfaces.surface && !isDrivableBlock(surfaces.surface.block)
+        ? pointerCell({ ...surfaces, surface: undefined }) : snapped;
+      return terrainCell ? { kind: 'free', coord: terrainCell } : { kind: 'off-grid' };
     }
     if (placementMode === 'marker') {
       return snapped && (!owner || isDrivableBlock(owner)) && canPlaceMarkerAt(
@@ -1488,19 +1510,35 @@ export function mountCityStage(
       ) ? { kind: 'free', coord: snapped } : { kind: 'occupied', coord: snapped };
     }
 
+    if (hasStackedRoads(snapped) || hasStackedRoads(owner)) {
+      return { kind: 'occupied', coord: snapped, reason: STACKED_ROAD_REASON };
+    }
+    if (placementMode === 'erase') {
+      return owner && canEraseBlock(owner, surfaces)
+        ? { kind: 'free', coord: owner, edit: { kind: 'erase', target: owner } }
+        : { kind: 'off-grid' };
+    }
     if (placementMode === 'road' && owner) return { kind: 'occupied', coord: owner };
     const replace = placementMode === 'piece' && !addOnlyGantry ? owner ?? null : null;
     const coord = replace ?? snapped;
     if (!coord) return { kind: 'off-grid' };
     if (!previewPieceId) return { kind: 'free', coord };
 
-    const plan = planBlockPlacement(activeCity.blocks, previewPieceId, coord, previewRotation, replace);
-    if (!plan) return { kind: 'occupied', coord };
-    const resolution = resolvePlacementHeight(activeCity, plan.candidate);
+    const { x, z } = coord;
+    const piece = getRoadBlockPiece(previewPieceId);
+    const resolution = resolvePlacementHeight(activeCity, {
+      x, z, pieceId: previewPieceId, rotation: previewRotation,
+      elevation: replace?.elevation, slope: piece?.drivable ? replace?.slope : undefined,
+    }, heightProfile);
     if (resolution.height === undefined) return { kind: 'occupied', coord, reason: resolution.reason };
-    const { x, z, pieceId, rotation } = plan.candidate;
-    const candidate = { x, z, pieceId, rotation, ...resolution.height };
-    return { kind: 'free', coord: candidate, edit: { kind: 'place', plan: { ...plan, candidate } } };
+    const suspended = activeCity.blocks.find((block) => sameGridCoord(block, coord)
+      && isSuspendedStraight(block, activeCity.cellSize, heightProfile));
+    if (suspended && (suspended !== surfaces.surface?.block || suspended !== replace
+      || !sameBlockHeight(suspended, resolution.height))) {
+      return { kind: 'occupied', coord, reason: 'Choose ground outside the suspended road span.' };
+    }
+    const plan = planBlockPlacement(activeCity.blocks, previewPieceId, coord, previewRotation, replace, resolution.height);
+    return plan ? { kind: 'free', coord: plan.candidate, edit: { kind: 'place', plan } } : { kind: 'occupied', coord };
   }
 
   function applyHoverResolution(resolution: PointerTargetResolution): void {
@@ -1598,7 +1636,10 @@ export function mountCityStage(
       while (activeStroke.pending.length && !isBusy()) {
         const { x, y } = activeStroke.pending.shift()!;
         const resolution = resolvePointerTarget(x, y);
-        if (resolution.kind !== 'free') continue;
+        if (resolution.kind !== 'free') {
+          if (resolution.kind === 'occupied' && resolution.reason) applyHoverResolution(resolution);
+          continue;
+        }
         const key = gridCoordKey(resolution.coord);
         if (activeStroke.visited.has(key)) continue;
         activeStroke.visited.add(key);
@@ -1747,7 +1788,11 @@ export function mountCityStage(
   };
 
   const onCanvasPointerMove = (event: PointerEvent): void => {
-    if (placementMode === null || disposed) return;
+    if (disposed) return;
+    if (placementMode === null) {
+      clearHoverState(state === 'ready');
+      return;
+    }
 
     const point = { x: event.clientX, y: event.clientY };
     if (stroke) {
@@ -1784,7 +1829,7 @@ export function mountCityStage(
     hoverPointer = null;
     pointerDownClientPos = null;
     rightPointerDownClientPos = null;
-    if (placementMode === null || disposed) return;
+    if (disposed) return;
     clearHoverState(state === 'ready');
   };
 
@@ -1841,8 +1886,12 @@ export function mountCityStage(
       event.preventDefault();
       return;
     }
-    const target = resolveBlockOwner(readPointerSurfaces('erase'));
-    if (!target) return;
+    const surfaces = readPointerSurfaces('erase');
+    const owner = resolveBlockOwner(surfaces);
+    const snapped = pointerCell(surfaces);
+    const stacked = hasStackedRoads(owner) || hasStackedRoads(snapped);
+    const target = owner && canEraseBlock(owner, surfaces) ? owner : undefined;
+    if (!target && !stacked) return;
     event.preventDefault();
     if (
       downPos &&
@@ -1851,7 +1900,11 @@ export function mountCityStage(
       return;
     }
 
-    options.onEraseCell?.({ x: target.x, z: target.z }, target);
+    if (stacked) {
+      applyHoverResolution({ kind: 'occupied', coord: snapped, reason: STACKED_ROAD_REASON });
+      return;
+    }
+    if (target) options.onEraseCell?.({ x: target.x, z: target.z }, target);
   };
 
   window.addEventListener('pointerdown', onAdditionalTouch, true);

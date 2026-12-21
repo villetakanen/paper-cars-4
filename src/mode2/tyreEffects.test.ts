@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { STARTER_CITY } from '../city/index.js';
 import { attachCarRig } from './carRig.js';
 import { createRaceState, prepareRaceCourse } from './race.js';
-import type { Surface } from './surfaces.js';
+import type { HeightOffset, SampleGround, Surface } from './surfaces.js';
 import { createTyreEffects } from './tyreEffects.js';
 
 const initial = {
@@ -11,7 +11,11 @@ const initial = {
   x: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0, grounded: true,
 };
 
-function setup(surface: Surface, offset = (_x: number, _z: number) => 0) {
+function setup(
+  surface: Surface,
+  offset: HeightOffset = () => 0,
+  sampleGround: SampleGround = (x, z) => ({ surface, y: 0.2 + offset(x, z) }),
+) {
   const scene = new THREE.Scene();
   const model = new THREE.Group();
   for (const z of [-0.15, 0.15]) {
@@ -23,7 +27,7 @@ function setup(surface: Surface, offset = (_x: number, _z: number) => 0) {
     }
   }
   attachCarRig(model);
-  const effects = createTyreEffects(scene, [model], (x, z) => ({ surface, y: 0.2 + offset(x, z) }), offset);
+  const effects = createTyreEffects(scene, [model], sampleGround, offset);
   const puffs = scene.getObjectByName('tyre-puff-clouds') as THREE.InstancedMesh;
   const skids = scene.getObjectByName('tyre-skid-strips') as THREE.InstancedMesh;
   return { effects, puffs, skids };
@@ -121,4 +125,30 @@ test.each([60, 240])('rear slip uses the simulated tick duration at %i Hz', (ref
   const sliding = { ...turning, velocityX: turning.velocityX - 0.15 };
   effects.step([initial], [sliding], 1 / refreshRate, simulatedElapsed);
   expect(puffs.count).toBe(6);
+});
+
+test('tyre effects stay on the car’s deck and do not join skid strips across levels', () => {
+  const offset: HeightOffset = (_x, _z, height) => (height ?? 1.4) > 1 ? 1.4 : 0.6;
+  const { effects, puffs, skids } = setup('road', offset,
+    (x, z, height) => ({ surface: 'road', y: offset(x, z, height) }));
+  const lower = { ...initial, x: -0.02, y: 0.6, velocityX: 0.8 };
+  effects.step([initial], [lower], 1 / 60, 1 / 60);
+  const matrix = new THREE.Matrix4();
+  const point = new THREE.Vector3();
+  puffs.getMatrixAt(0, matrix);
+  expect(point.setFromMatrixPosition(matrix).y).toBeGreaterThan(lower.y);
+  expect(point.y).toBeLessThan(0.7);
+  const lowerNext = { ...lower, x: 0 };
+  effects.step([lower], [lowerNext], 1 / 60, 1 / 60);
+  skids.getMatrixAt(0, matrix);
+  expect(point.setFromMatrixPosition(matrix).y).toBeCloseTo(0.602);
+  expect(skids.count).toBe(2);
+
+  const upper = { ...lowerNext, x: 0.02, y: 1.4 };
+  effects.step([lowerNext], [upper], 1 / 60, 1 / 60);
+  expect(skids.count).toBe(2);
+  effects.step([upper], [{ ...upper, x: 0.04 }], 1 / 60, 1 / 60);
+  expect(skids.count).toBe(4);
+  skids.getMatrixAt(2, matrix);
+  expect(point.setFromMatrixPosition(matrix).y).toBeCloseTo(1.402);
 });

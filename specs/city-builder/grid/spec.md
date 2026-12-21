@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T05:08:40Z"
+  at: "2026-12-21T11:49:36Z"
 verified: []
 ---
 
@@ -98,10 +98,11 @@ Feature: Grid
       And any road keeps its piece, deck height, rotation, surface material, footprint, and joins
 
       Examples:
-        | contents                            | paint    |
-        | exposed grass with no placed piece  | Pavement |
-        | a sloped road over grass            | Pavement |
+        | contents                           | paint    |
+        | exposed grass with no placed piece | Pavement |
+        | a sloped road over grass           | Pavement |
         | a rotated road over pavement       | Grass    |
+        | two stacked road decks             | Pavement |
 
     Scenario: Keep ground paint when placing and erasing a road
       Given an empty cell is painted with Pavement
@@ -121,6 +122,18 @@ Feature: Grid
       Given a cell has a level road deck at step 3
       When the layout records a second level road deck at step 7 in that cell
       Then both decks retain their individual heights, pieces, and rotations at the same cell coordinate
+
+    Scenario Outline: Reject a road edit that requires choosing a deck
+      Given two drivable decks occupy the targeted cell and the Builder tools have no deck selection
+      When the player attempts to <edit> a road there
+      Then the edit is rejected and the Builder explains that the cell has multiple road decks
+      And both decks, the terrain, the markers, and edit history are unchanged
+
+      Examples:
+        | edit    |
+        | place   |
+        | replace |
+        | erase   |
 
     Scenario: Record the direction and endpoints of a slope
       Given a road deck rises from step 3 to step 4 toward the east

@@ -20,6 +20,7 @@ import {
   type GridCoord,
   type PlacedRoadBlock,
 } from './city/index.js';
+import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from './city/profile.js';
 import {
   projectGridCellToViewport,
   projectWorldPointToViewport,
@@ -29,15 +30,19 @@ import {
 import { getPiecePlacementTransform } from './stage/pieceRendering.js';
 
 function toRenderedBlocks(blocks: readonly PlacedRoadBlock[], starter = false): RenderedBlockSummary[] {
+  const profile = starter ? createHeightProfile({ ...STARTER_CITY, blocks }) : undefined;
   return blocks.map((block) => {
     const transform = getPiecePlacementTransform(block.pieceId, block, block.rotation);
+    const { x, z } = transform.position;
+    const height = getRoadBlockPiece(block.pieceId)?.drivable
+      ? roadHeightOffset(block, GRID_CELL_SIZE, x, z)
+      : block.elevation === undefined ? profile?.terrainOffset(block.x, block.z) ?? 0 : block.elevation * HEIGHT_STEP;
     return {
       pieceId: block.pieceId,
       x: block.x,
       z: block.z,
       rotation: block.rotation,
-      position: { ...transform.position, y: transform.position.y +
-        (starter && block.z === -3 ? 0.2 : starter && block.z === -2 ? 0.1 : 0) },
+      position: { ...transform.position, y: transform.position.y + height },
       yawRadians: transform.yawRadians,
       scale: transform.scale,
     };
@@ -400,7 +405,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
   it('shows distinct decoded thumbnails for current saved layouts and a placeholder for an empty city', { timeout: 35_000 }, async () => {
     const library = openCityLibrary(localStorage);
-    const editedStarter = { x: -4, z: 0, pieceId: 'tunnel-open', rotation: 90 } as const;
+    const editedStarter = { x: 4, z: 0, pieceId: 'tunnel-open', rotation: 90 } as const;
     library.placeBlock(STARTER_CITY_ID, editedStarter.pieceId, editedStarter, editedStarter.rotation);
     library.create('thumbnail-city', 'Thumbnail City');
     library.placeBlock('thumbnail-city', 'pavement-road', { x: 0, z: 0 }, 0);

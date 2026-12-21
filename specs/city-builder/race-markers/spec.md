@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T05:08:40Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-17T21:16:56Z"
+  at: "2026-12-21T11:49:36Z"
+verified: []
 ---
 
 # Race markers
@@ -119,6 +117,21 @@ Feature: Race markers
     When the player drives a valid close approach to the underpass in a race
     Then the checkered marker remains recognizable from the chase camera, with its painted line aligned to the underpass road
     And cars can drive through the underpass without being obstructed by the marker
+
+  Rule: A cell-based race marker requires an unambiguous driving height
+
+    Scenario Outline: Reject markers where cars can pass at two heights
+      Given cars can drive through the same cell at two heights
+      When the player attempts to place <marker> there
+      Then the placement is rejected and existing markers are unchanged
+      When race readiness is checked for a layout that already records <marker> there
+      Then the layout is rejected for racing and cannot use that marker for starting poses or race progress
+
+      Examples:
+        | marker             |
+        | Start / Finish     |
+        | a route checkpoint |
+        | a Repair slot      |
 
   Rule: Start / Finish requires safe starting poses on drivable road for every selectable solo car and every selectable split-screen pairing
 

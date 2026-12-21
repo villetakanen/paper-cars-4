@@ -1,9 +1,10 @@
 import { type CardinalDirection, type GroundPoint, type GroundPolygon } from '../city/catalog.js';
+import { createBridgeSpans } from '../city/bridge.js';
 import {
   getPlacedGroundPolygons, getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap,
 } from '../city/footprints.js';
 import {
-  getGridBounds, getPlacedBlockConnections, sameGridCoord, type GridBounds, type GridCoord, type PlacedRoadBlock,
+  getGridBounds, getPlacedBlockConnections, gridCoordKey, sameGridCoord, type GridBounds, type GridCoord, type PlacedRoadBlock,
 } from '../city/grid.js';
 import type { HeightProfile } from '../city/profile.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
@@ -189,7 +190,23 @@ export function createCourseGeometry(
     return surface ? [{ block, polygons: surface.polygons }] : [];
   });
   const bounds = drivingBounds(blocks, terrain);
-  const field = bounds && createCollisionField(blocks, bounds, cellSize, cityId, profile?.cliffs);
+  const spans = profile ? createBridgeSpans(blocks, cellSize, profile) : [];
+  const bridges = new Set(spans.map(({ block }) => gridCoordKey(block)));
+  const deckHeights = new Map<string, number>();
+  for (const { block } of road) {
+    const key = gridCoordKey(block);
+    const elevation = block.elevation ?? 0;
+    const first = deckHeights.get(key);
+    if (first === undefined) deckHeights.set(key, elevation);
+    else if (first !== elevation) bridges.add(key);
+  }
+  const field = bounds && createCollisionField(blocks, bounds, cellSize, cityId, profile?.cliffs,
+    spans.flatMap(({ slab, guardrails, pillars }) => [{ ...slab, deck: true }, ...guardrails, ...pillars]),
+    profile?.sampleGround);
+
+  function isBridgeCell(coord: GridCoord): boolean {
+    return bridges.has(gridCoordKey(coord));
+  }
 
   function roadsInCell(coord: GridCoord): readonly CellRoad[] {
     const cell = rectangle(coord.x - 0.5, coord.x + 0.5, coord.z - 0.5, coord.z + 0.5);
@@ -198,7 +215,7 @@ export function createCourseGeometry(
 
   function startResolver(coord: GridCoord): (choices: CarChoices) => StartPoses | undefined {
     const supporting = roadsInCell(coord);
-    if (!field || supporting.length === 0) return () => undefined;
+    if (!field || isBridgeCell(coord) || supporting.length === 0) return () => undefined;
     // Include neighbouring road surfaces if a car's body overhangs its start cell.
     const reach = 0.5 + Math.max(...CAR_IDS.map((id) => Math.hypot(CAR_ARCHETYPES[id].width,
       CAR_ARCHETYPES[id].length) / (2 * cellSize)));
@@ -241,7 +258,7 @@ export function createCourseGeometry(
   }
 
   function isCheckpointCell(coord: GridCoord): boolean {
-    if (!field) return false;
+    if (!field || isBridgeCell(coord)) return false;
     const surface = roadsInCell(coord).flatMap(({ polygons }) => polygons);
     if (surface.length === 0) return false;
     const { width } = CAR_ARCHETYPES.sports;
@@ -265,7 +282,7 @@ export function createCourseGeometry(
     return false;
   }
 
-  return { bounds, field, roadsInCell, startResolver, isCheckpointCell };
+  return { bounds, field, roadsInCell, isBridgeCell, startResolver, isCheckpointCell };
 }
 
 export function supportsEveryStart(resolve: ReturnType<ReturnType<typeof createCourseGeometry>['startResolver']>) {

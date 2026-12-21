@@ -32,9 +32,9 @@ type TerrainTriangle = readonly [TerrainVertex, TerrainVertex, TerrainVertex];
 type Edge = 'north' | 'east' | 'south' | 'west';
 
 export interface HeightProfile {
-  sampleGround(x: number, z: number): { surface: 'grass' | 'pavement' | 'road' | 'dirt'; y: number };
+  sampleGround(x: number, z: number, referenceY?: number): { surface: 'grass' | 'pavement' | 'road' | 'dirt'; y: number };
   /** Driving height above the original flat reference plane. */
-  offset(x: number, z: number): number;
+  offset(x: number, z: number, referenceY?: number): number;
   terrainOffset(x: number, z: number): number;
   /** Resolved world height offsets at the corners of the selected cell. */
   terrainCorners(cellX: number, cellZ: number): TerrainCorners;
@@ -54,6 +54,16 @@ export function roadHeightOffset(block: PlacedRoadBlock, cellSize: number, x: nu
 }
 
 type TerrainSurface = Pick<HeightProfile, 'terrainCorners' | 'terrainTriangles' | 'terrainOffset'>;
+
+export function isSuspendedStraight(
+  block: PlacedRoadBlock, cellSize: number, terrain: Pick<HeightProfile, 'terrainOffset'>,
+): boolean {
+  if (block.slope || getRoadBlockPiece(block.pieceId)?.roadShape !== 'straight') return false;
+  const x = block.x * cellSize;
+  const z = block.z * cellSize;
+  return roadHeightOffset(block, cellSize, x, z) - terrain.terrainOffset(x, z) >= HEIGHT_STEP - 1e-8;
+}
+
 interface TerrainPieceGrade {
   readonly dx: number;
   readonly dz: number;
@@ -263,7 +273,11 @@ export function createHeightProfile({
   const paved = new Set(terrain.filter(tile => tile.paint === 'pavement').map(gridCoordKey));
   const terrainSurface = { terrainOffset, terrainCorners, terrainTriangles };
   const lawns = new Map<string, (x: number, z: number) => number>();
-  const roads = new Map<string, { block: PlacedRoadBlock; polygons: readonly GroundPolygon[] }[]>();
+  const roads = new Map<string, {
+    block: PlacedRoadBlock;
+    polygons: readonly GroundPolygon[];
+    suspended: boolean;
+  }[]>();
   const indexTolerance = 1e-10;
   for (const block of blocks) {
     if (block.pieceId === 'terrain-grass') {
@@ -279,7 +293,7 @@ export function createHeightProfile({
     const maxX = Math.floor(Math.max(...xs) + indexTolerance);
     const minZ = Math.floor(Math.min(...zs) - indexTolerance);
     const maxZ = Math.floor(Math.max(...zs) + indexTolerance);
-    const road = { block, polygons: surface.polygons };
+    const road = { block, polygons: surface.polygons, suspended: isSuspendedStraight(block, cellSize, terrainSurface) };
     for (let dz = 0; dz <= maxZ - minZ; dz += 1) {
       for (let dx = 0; dx <= maxX - minX; dx += 1) {
         const key = gridCoordKey({ x: minX + dx, z: minZ + dz });
@@ -289,26 +303,38 @@ export function createHeightProfile({
       }
     }
   }
-  const sampleGround: HeightProfile['sampleGround'] = (x, z) => {
+  const sampleGround: HeightProfile['sampleGround'] = (x, z, referenceY) => {
     const grid = { x: x / cellSize, z: z / cellSize };
     const key = gridCoordKey({ x: Math.floor(grid.x + 0.5), z: Math.floor(grid.z + 0.5) });
+    const ground = () => paved.has(key)
+      ? { surface: 'pavement' as const, y: terrainOffset(x, z) + PAVEMENT_HEIGHT }
+      : { surface: 'grass' as const, y: (lawns.get(key) ?? terrainOffset)(x, z) };
     let deck: PlacedRoadBlock | undefined;
+    let suspended = false;
     let y = Number.NEGATIVE_INFINITY;
-    for (const { block, polygons } of roads.get(key) ?? []) {
+    let distance = Number.POSITIVE_INFINITY;
+    for (const road of roads.get(key) ?? []) {
+      const { block, polygons } = road;
       if (!groundContainsPoint(polygons, grid)) continue;
       const height = roadHeightOffset(block, cellSize, x, z);
-      if (height > y) {
+      const error = referenceY === undefined ? -height : Math.abs(height - referenceY);
+      if (error < distance || (error === distance && height > y)) {
         deck = block;
         y = height;
+        distance = error;
+        suspended = road.suspended;
       }
     }
+    if (suspended && referenceY !== undefined) {
+      const below = ground();
+      if (y - below.y > PAVEMENT_HEIGHT && Math.abs(below.y - referenceY) < distance) return below;
+    }
     if (deck) return { surface: getRoadBlockPiece(deck.pieceId)?.surface === 'dirt' ? 'dirt' : 'road', y };
-    if (paved.has(key)) return { surface: 'pavement', y: terrainOffset(x, z) + PAVEMENT_HEIGHT };
-    return { surface: 'grass', y: (lawns.get(key) ?? terrainOffset)(x, z) };
+    return ground();
   };
   return {
     sampleGround,
-    offset: (x, z) => sampleGround(x, z).y,
+    offset: (x, z, referenceY) => sampleGround(x, z, referenceY).y,
     ...terrainSurface,
     terrainCells: [...cells.values()].filter((cell) => resolved.has(gridCoordKey(cell))),
     cliffs,

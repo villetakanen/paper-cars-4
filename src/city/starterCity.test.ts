@@ -14,17 +14,19 @@ import {
   getRoadBlockPiece,
   gridCoordKey,
   hasMarkerPrerequisites,
+  isDrivableBlock,
   isOccupiedRoadCell,
   listCityMarkers,
+  oppositeCardinalDirection,
   rotateLocalPointXZ,
   validateCityMarkerPrerequisites,
   validateRoadNetworkConnectivity,
   type CityDefinition,
   type RoadBlockPieceId,
 } from './index.js';
-import { getPlacedRoadOpenings } from './footprints.js';
+import { getPlacedRoadOpenings, sameOpeningSegment } from './footprints.js';
 import { planBlockPlacement } from './grid.js';
-import { createHeightProfile, HEIGHT_STEP } from './profile.js';
+import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from './profile.js';
 import { CAR_IDS } from '../mode2/cars.js';
 import { isCarPoseClear } from '../mode2/collision.js';
 import type { CarChoices } from '../mode2/courseGeometry.js';
@@ -226,19 +228,21 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     });
   });
 
-  it('builds a coherent 7x7 miniature city with rotated streets, intersections, and city blocks', () => {
+  it('builds a connected city with rotated streets, intersections, and city blocks', () => {
     const bounds = getGridBounds(STARTER_CITY.blocks);
     expect(bounds).toEqual({
-      minX: -3,
+      minX: -12,
       maxX: 3,
       minZ: -3,
-      maxZ: 3,
-      width: 7,
-      depth: 7,
+      maxZ: 5,
+      width: 16,
+      depth: 9,
     });
-    for (const [index, { pieceId, x, z, rotation }] of STARTER_CITY.blocks.entries()) {
-      expect(planBlockPlacement(STARTER_CITY.blocks.slice(0, index), pieceId, { x, z }, rotation, null),
-        `${pieceId} at ${x},${z}`).not.toBeNull();
+    for (const [index, block] of STARTER_CITY.blocks.entries()) {
+      const { pieceId, x, z, rotation, elevation, slope } = block;
+      const plan = planBlockPlacement(STARTER_CITY.blocks.slice(0, index), pieceId, { x, z }, rotation, null,
+        { elevation, slope });
+      expect(plan?.candidate, `${pieceId} at ${x},${z}, step ${elevation ?? 0}`).toEqual(block);
     }
 
     const usedRotations = new Set(STARTER_CITY.blocks.map((block) => block.rotation));
@@ -262,7 +266,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     const connectivity = validateRoadNetworkConnectivity(STARTER_CITY.blocks);
     expect(connectivity).toEqual({
       valid: true,
-      drivableCellCount: 33,
+      drivableCellCount: 65,
       componentCount: 1,
       disconnectedOpenings: [],
     });
@@ -274,7 +278,40 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     }
     const undirectedEdges = directedEdges / 2;
     const independentCycles = undirectedEdges - connectivity.drivableCellCount + 1;
-    expect(independentCycles).toBeGreaterThanOrEqual(4);
+    expect(independentCycles).toBeGreaterThanOrEqual(5);
+  });
+
+  it('crosses two level streets at independent heights with matched road openings', () => {
+    const crossing = STARTER_CITY.blocks.filter(({ x, z }) => x === -9 && z === 0)
+      .sort((a, b) => (a.elevation ?? 0) - (b.elevation ?? 0));
+    expect(crossing).toEqual([
+      { x: -9, z: 0, pieceId: 'pavement-road', elevation: 3, rotation: 90 },
+      { x: -9, z: 0, pieceId: 'pavement-road', elevation: 7, rotation: 0 },
+    ]);
+
+    const profile = createHeightProfile(STARTER_CITY);
+    expect(profile.terrainOffset(-9, 0)).toBeCloseTo(3 * HEIGHT_STEP);
+    const roadY = (block: (typeof crossing)[number], x: number, z: number) =>
+      roadHeightOffset(block, STARTER_CITY.cellSize, x * STARTER_CITY.cellSize, z * STARTER_CITY.cellSize);
+    for (const step of [3, 7]) {
+      const y = step * HEIGHT_STEP;
+      expect(profile.sampleGround(-9, 0, y)).toEqual({ surface: 'road', y });
+    }
+
+    // Test both opening endpoints so every ramp and flat approach meets its neighbour flush.
+    const roads = STARTER_CITY.blocks.filter(isDrivableBlock)
+      .map((block) => ({ block, openings: getPlacedRoadOpenings(block) }));
+    for (const { block, openings } of roads.filter(({ block }) =>
+      block.x < -3 || (block.x === -3 && (block.z === -1 || block.z === 0)))) {
+      for (const opening of openings) {
+        const joined = roads.filter((other) => other.block !== block && other.openings.some((mouth) =>
+          mouth.direction === oppositeCardinalDirection(opening.direction) && sameOpeningSegment(opening, mouth)));
+        expect(joined, `${gridCoordKey(block)} step ${block.elevation ?? 0} ${opening.direction}`).toHaveLength(1);
+        for (const [x, z] of [opening.from, opening.to]) {
+          expect(roadY(block, x, z)).toBeCloseTo(roadY(joined[0]!.block, x, z), 8);
+        }
+      }
+    }
   });
 
   it('uses all four generated building styles and places ordered markers on distinct roads', () => {
@@ -375,6 +412,55 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       if (cars.length === 1) {
         expect(state.finishSeconds).toBeGreaterThan(0);
       } else {
+        expect(state.winner).toBe(0);
+        expect(state.cars[1]?.checkpointsCleared).toBe(0);
+      }
+    },
+  );
+
+  it.each([
+    ['Time Trial', ['family'], 'underpass first'],
+    ['Time Trial', ['family'], 'bridge first'],
+    ['split-screen', ['family', 'jeep'], 'underpass first'],
+    ['split-screen', ['family', 'jeep'], 'bridge first'],
+  ] as const)(
+    'drives the west loop from the original start and finishes in %s with %j, %s', (_mode, cars, direction) => {
+      const course = prepareRaceCourse(STARTER_CITY);
+      let state = createRaceState(course, cars);
+      const westLoop: Array<readonly [number, number, number?]> = [
+        [-3, 0], [-9, 0, 3], [-12, 0], [-12, 5], [-9, 5],
+        [-9, 0, 7], [-9, -3], [-4, -3], [-4, -1], [-3, -1], [-3, 0],
+      ];
+      // The loop starts and ends at the same east-side junction in either direction.
+      if (direction === 'bridge first') westLoop.reverse();
+      const waypoints = [[0, 3], [0, 0], ...westLoop, [0, 0], [3, 0], [3, -3], [-3, -3], [-3, 3], [-1, 3]] as const;
+      state = stepRace(course, state, [], state.prestartRemainingSeconds);
+
+      let waypoint = 0;
+      for (let tick = 0; tick < 18000 && state.finishSeconds === null; tick += 1) {
+        const car = state.cars[0];
+        const [x, z, deck] = waypoints[waypoint]!;
+        const distance = Math.hypot(x - car.x, z - car.z);
+        const crossingDeck = deck ?? waypoints[waypoint - 1]?.[2];
+        if (crossingDeck !== undefined && Math.abs(car.x + 9) < 0.5 && Math.abs(car.z) < 0.5) {
+          expect(car.grounded).toBe(true);
+          expect(car.surface).toBe('road');
+          expect(car.y).toBeCloseTo(crossingDeck * HEIGHT_STEP, 6);
+        }
+        if (waypoint < waypoints.length - 1 && distance < (deck === undefined ? 0.4 : 0.15)) {
+          waypoint += 1;
+          continue;
+        }
+        const target = Math.atan2(x - car.x, car.z - z);
+        const error = Math.atan2(Math.sin(target - car.heading), Math.cos(target - car.heading));
+        state = stepRace(course, state, [{
+          accelerate: car.speed < 0.7, brake: false, left: error < -0.07, right: error > 0.07,
+        }], 1 / 120);
+      }
+      expect(waypoint, `at ${waypoints[waypoint]}: ${JSON.stringify(state.cars[0])}`).toBe(waypoints.length - 1);
+      expect(state.cars[0].checkpointsCleared).toBe(course.checkpoints.length);
+      expect(state.finishSeconds).toBeGreaterThan(0);
+      if (cars.length === 2) {
         expect(state.winner).toBe(0);
         expect(state.cars[1]?.checkpointsCleared).toBe(0);
       }

@@ -4,5 +4,5 @@ export interface GroundSample {
   readonly surface: Surface;
   readonly y: number;
 }
-export type SampleGround = (x: number, z: number) => GroundSample;
-export type HeightOffset = (x: number, z: number) => number;
+export type SampleGround = (x: number, z: number, referenceY?: number) => GroundSample;
+export type HeightOffset = (x: number, z: number, referenceY?: number) => number;

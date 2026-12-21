@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "run_id": "9d3e6bf1-7a3b-45a7-821d-52d899acfedf",
+  "recorded_at": "2026-12-21T12:47:08Z",
+  "loop": "Paper Cars 4 #43 — Drive over and under the Paper Harbor Commons bridge",
+  "worked": [
+    "Agreeing on edge protection, marker eligibility and the saved-city reset before implementation gave the specialists shared rules for the crossing.",
+    "Driving two cars through the crossing at the same time let me check contact and visibility in both panes. I also drove the loop through the finish in Time Trial.",
+    "Independent review caught an unintended erase from ground beside a span and a gap in automatic recovery coverage. Focused tests and a fresh full run of 569 tests passed after the fixes."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "The issue and the newer saved-city rules from #48 described different outcomes for older edited cities.",
+      "effect": "I needed a decision about the library reset before changing the starter revision.",
+      "interpretation": "I suspect the issue still reflected the save policy from before #48."
+    },
+    {
+      "area": "harness",
+      "observation": "The first starter layout assignment stalled before returning the requested result.",
+      "effect": "I interrupted the assignment and split the remaining work across fresh sessions.",
+      "interpretation": null
+    },
+    {
+      "area": "project",
+      "observation": "A rotated-corner browser test used a cell next to the new cliff, and the first full suite overlapped the last review fixes.",
+      "effect": "I moved the placement check to clear ground, checked the affected cases and repeated the full suite on a fixed revision of the changes.",
+      "interpretation": "I suspect the test depended on that part of the starter layout remaining flat."
+    },
+    {
+      "area": "harness",
+      "observation": "I batched the close-loop skill read with delivery checks and a directory listing before reading its tool boundary.",
+      "effect": "I saw earlier report filenames during closeout. I did not read their contents or use them in the assessment.",
+      "interpretation": "I should have read the skill separately and left delivery checks until after writing this report."
+    }
+  ]
+}

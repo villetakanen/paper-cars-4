@@ -77,6 +77,7 @@ export type CityValidationErrorCode =
   | 'invalid-marker-coord'
   | 'marker-on-empty-cell'
   | 'marker-on-non-road-cell'
+  | 'marker-on-bridge-cell'
   | 'ineligible-start-finish'
   | 'ineligible-route-checkpoint'
   | 'duplicate-marker-cell';
@@ -157,12 +158,12 @@ export function getMarkerAt(
 type CourseGeometry = ReturnType<typeof createCourseGeometry>;
 
 function markerGeometry({ id, blocks, terrain }: Pick<CityDefinition, 'id' | 'blocks' | 'terrain'>) {
-  const profile = terrain?.length ? createHeightProfile({ blocks, cellSize: GRID_CELL_SIZE, terrain }) : undefined;
+  const profile = createHeightProfile({ blocks, cellSize: GRID_CELL_SIZE, terrain });
   return createCourseGeometry(blocks, GRID_CELL_SIZE, id, profile, terrain);
 }
 
 function isEligible(geometry: CourseGeometry, coord: GridCoord, type: RaceMarkerType): boolean {
-  if (!isIntegerGridCoord(coord)) return false;
+  if (!isIntegerGridCoord(coord) || geometry.isBridgeCell(coord)) return false;
   switch (type) {
     case 'start-finish': return supportsEveryStart(geometry.startResolver(coord));
     case 'route-checkpoint': return geometry.isCheckpointCell(coord);
@@ -408,7 +409,13 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
     }
 
     const key = gridCoordKey(coord);
-    if (geometry.roadsInCell(coord).length === 0) {
+    if (geometry.isBridgeCell(coord)) {
+      errors.push({
+        code: 'marker-on-bridge-cell',
+        message: `Marker "${marker.type}" at (${marker.x}, ${marker.z}) requires a single driving height.`,
+        coord,
+      });
+    } else if (geometry.roadsInCell(coord).length === 0) {
       const occupied = getGroundBlockAt(usableBlocks, coord) !== undefined;
       errors.push({
         code: occupied ? 'marker-on-non-road-cell' : 'marker-on-empty-cell',

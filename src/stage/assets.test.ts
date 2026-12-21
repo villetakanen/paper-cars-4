@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  ROAD_SURFACE_Y,
   STARTER_CITY,
   getBlockAt,
   getBlockWorldTransform,
@@ -9,6 +8,7 @@ import {
   getRoadBlockPiece,
   listCityMarkers,
 } from '../city/index.js';
+import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from '../city/profile.js';
 import {
   computeTabletopCameraFrame,
   computeWorkingGridBounds,
@@ -64,9 +64,10 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
     expect(narrowDistance).toBeGreaterThan(wideDistance);
   });
 
-  it('keeps the tabletop plinth, all 49 starter city tiles, and projected marker badges inside the Stage frustum across desktop, mobile portrait, and short viewports', () => {
+  it('keeps the tabletop plinth, starter city blocks, and projected marker badges inside the Stage frustum across desktop, mobile portrait, and short viewports', () => {
     const bounds = getGridBounds(STARTER_CITY.blocks);
     const plinth = getTabletopPlinthBounds(bounds, STARTER_CITY.cellSize);
+    const profile = createHeightProfile(STARTER_CITY);
     const markers = listCityMarkers(STARTER_CITY.markers).map((marker) =>
       createRaceMarker3D(
         marker,
@@ -118,6 +119,9 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
       for (const block of STARTER_CITY.blocks) {
         const piece = getRoadBlockPiece(block.pieceId)!;
         const transform = getBlockWorldTransform(block, STARTER_CITY.cellSize);
+        const height = block.elevation === undefined
+          ? profile.terrainOffset(transform.position.x, transform.position.z)
+          : block.elevation * HEIGHT_STEP;
         const [minLx, minLy, minLz] = piece.bounds.min;
         const [maxLx, maxLy, maxLz] = piece.bounds.max;
 
@@ -127,7 +131,9 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
               projectPoint
                 .set(
                   transform.position.x + lx,
-                  transform.position.y + ly,
+                  transform.position.y + ly + (piece.drivable
+                    ? roadHeightOffset(block, STARTER_CITY.cellSize, transform.position.x + lx, transform.position.z + lz)
+                    : height),
                   transform.position.z + lz,
                 )
                 .project(camera);
@@ -141,7 +147,7 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
       // 3. Every marker's road anchor and overhead callout badge footprint in viewport pixels.
       for (const entry of markers) {
         projectPoint
-          .set(entry.worldPosition.x, ROAD_SURFACE_Y, entry.worldPosition.z)
+          .set(entry.worldPosition.x, entry.worldPosition.y, entry.worldPosition.z)
           .project(camera);
         expect(Math.abs(projectPoint.x), `${vp.label} marker base ndcX`).toBeLessThan(0.92);
         expect(Math.abs(projectPoint.y), `${vp.label} marker base ndcY`).toBeLessThan(0.92);
@@ -196,14 +202,14 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
       depth: 7,
     });
 
-    // Full 7x7 starter city expands to 9x9 [-4..4] x [-4..4] so all 4 sides expose free extension cells.
-    expect(computeWorkingGridBounds(STARTER_CITY.blocks)).toEqual({
-      minX: -4,
-      maxX: 4,
-      minZ: -4,
-      maxZ: 4,
-      width: 9,
-      depth: 9,
+    // Include the terrain around the west loop when exposing the editable margin.
+    expect(computeWorkingGridBounds(STARTER_CITY.blocks, 1, STARTER_CITY.terrain)).toEqual({
+      minX: -14,
+      maxX: 6,
+      minZ: -5,
+      maxZ: 7,
+      width: 21,
+      depth: 13,
     });
 
     // Far off-origin layouts stay compact (7x7 around the placed block) without stretching back to origin.

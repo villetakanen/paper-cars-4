@@ -1,4 +1,5 @@
 import { generateBuildingDescriptor } from '../city/buildings.js';
+import type { BridgeBox } from '../city/bridge.js';
 import { getRoadBlockPiece, type GroundPoint, type RoadBlockPieceDefinition } from '../city/catalog.js';
 import { getPlacedGroundPolygons } from '../city/footprints.js';
 import {
@@ -9,6 +10,7 @@ import {
   type PlacedRoadBlock,
 } from '../city/grid.js';
 import { CAR_ARCHETYPES, type CarId } from './cars.js';
+import type { SampleGround } from './surfaces.js';
 
 export interface Footprint {
   readonly minX: number;
@@ -17,19 +19,29 @@ export interface Footprint {
   readonly maxZ: number;
 }
 
+interface BridgeStructure extends BridgeBox { readonly deck?: boolean }
+
 export interface CollisionField {
   readonly board: Footprint;
   readonly obstacles: ReadonlyMap<string, Footprint>;
-  readonly cliffs?: readonly Footprint[];
+  readonly cliffs?: readonly CliffWall[];
+  readonly bridgeStructures?: readonly BridgeStructure[];
+  readonly collisionGround?: SampleGround;
 }
 
-interface CliffEdge { readonly x1: number; readonly z1: number; readonly x2: number; readonly z2: number }
+interface CliffEdge {
+  readonly x1: number; readonly z1: number; readonly x2: number; readonly z2: number;
+  readonly a1?: number; readonly a2?: number; readonly b1?: number; readonly b2?: number;
+}
+
+interface CliffWall extends Footprint { readonly edge?: CliffEdge }
 
 export interface CarPose {
   readonly archetype: CarId;
   readonly x: number;
   readonly z: number;
   readonly heading: number;
+  readonly y?: number;
 }
 
 export interface CarBody extends CarPose {
@@ -69,6 +81,7 @@ const SKIN = 1e-8;
 const GENTLE_CONTACT_SPEED = 0.18;
 const MAX_IMPACT_SPIN = 4;
 const FULL_IMPACT_SPEED_CHANGE = 2.8;
+const CAR_CONTACT_HEIGHT = 0.18;
 
 export function boardFootprint(bounds: GridBounds, cellSize: number): Footprint {
   return {
@@ -103,7 +116,7 @@ export function placedFootprint(
 
 export function createCollisionField(
   blocks: readonly PlacedRoadBlock[], bounds: GridBounds, cellSize: number, cityId: string,
-  edges: readonly CliffEdge[] = [],
+  edges: readonly CliffEdge[] = [], bridgeStructures: readonly BridgeStructure[] = [], collisionGround?: SampleGround,
 ): CollisionField {
   const obstacles = new Map<string, Footprint>();
   for (const block of blocks) {
@@ -125,11 +138,11 @@ export function createCollisionField(
       obstacles.set(key, placedFootprint(block, piece, cellSize, cityId));
     }
   }
-  const cliffs = edges.map(({ x1, z1, x2, z2 }) => ({
-    minX: Math.min(x1, x2), maxX: Math.max(x1, x2),
-    minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2),
+  const cliffs = edges.map((edge) => ({
+    minX: Math.min(edge.x1, edge.x2), maxX: Math.max(edge.x1, edge.x2),
+    minZ: Math.min(edge.z1, edge.z2), maxZ: Math.max(edge.z1, edge.z2), edge,
   }));
-  return { board: boardFootprint(bounds, cellSize), obstacles, cliffs };
+  return { board: boardFootprint(bounds, cellSize), obstacles, cliffs, bridgeStructures, collisionGround };
 }
 
 function carBox(car: CarPose): Box {
@@ -174,7 +187,32 @@ export function carCorners(pose: CarPose): readonly GroundPoint[] {
 
 export function isCarPoseClear(field: CollisionField, pose: CarPose, other?: CarPose): boolean {
   return staticContacts(field, pose).next().done === true
-    && (!other || !boxContact(carBox(pose), carBox(other)));
+    && (!other || !pairContact(field, pose, other));
+}
+
+function contactHeight(field: CollisionField, car: CarPose): number {
+  return field.collisionGround?.(car.x, car.z, car.y).y ?? car.y ?? 0;
+}
+
+function pairContact(field: CollisionField, a: CarPose, b: CarPose): Contact | undefined {
+  const contact = boxContact(carBox(a), carBox(b));
+  if (contact && Math.abs(contactHeight(field, a) - contactHeight(field, b)) < CAR_CONTACT_HEIGHT) return contact;
+  return undefined;
+}
+
+function roadContinuesAcrossCliff(field: CollisionField, car: CarPose, wall: CliffWall, across: Axis): boolean {
+  const { edge } = wall;
+  if (!field.collisionGround || edge?.a1 === undefined || edge.a2 === undefined
+    || edge.b1 === undefined || edge.b2 === undefined) return false;
+  const x = Math.min(wall.maxX, Math.max(wall.minX, car.x));
+  const z = Math.min(wall.maxZ, Math.max(wall.minZ, car.z));
+  const t = across === X ? (z - edge.z1) / (edge.z2 - edge.z1) : (x - edge.x1) / (edge.x2 - edge.x1);
+  const wallTop = Math.max(edge.a1 + t * (edge.a2 - edge.a1), edge.b1 + t * (edge.b2 - edge.b1));
+  const d = 1e-6;
+  const before = field.collisionGround(x - across.x * d, z - across.z * d, car.y);
+  const after = field.collisionGround(x + across.x * d, z + across.z * d, car.y);
+  return (before.surface === 'road' || before.surface === 'dirt') && (after.surface === 'road' || after.surface === 'dirt')
+    && Math.abs(before.y - after.y) < d * 10 && Math.min(before.y, after.y) >= wallTop - d * 10;
 }
 
 function* staticContacts(field: CollisionField, car: CarPose, previous?: CarPose): Generator<Contact> {
@@ -196,13 +234,38 @@ function* staticContacts(field: CollisionField, car: CarPose, previous?: CarPose
     if (contact) yield contact;
   }
 
+  for (const bridge of field.bridgeStructures ?? []) {
+    // Keep the approach height during projection so a contact cannot knock
+    // the car down to the road below the rail it just struck.
+    const y = car.y ?? contactHeight(field, car);
+    if (y + CAR_CONTACT_HEIGHT <= bridge.minY + EPSILON || y >= bridge.maxY - EPSILON) continue;
+    if (box.x !== car.x || box.z !== car.z) box = { ...box, x: car.x, z: car.z };
+    if (box.x + rx <= bridge.minX || box.x - rx >= bridge.maxX
+      || box.z + rz <= bridge.minZ || box.z - rz >= bridge.maxZ) continue;
+    if (bridge.deck && field.collisionGround) {
+      // The leading end may reach the slab before the car's centre leaves
+      // a rising approach. A drivable continuation at the slab top is clear.
+      const reachX = Math.min(bridge.maxX - 1e-6, Math.max(bridge.minX + 1e-6, car.x));
+      const reachZ = Math.min(bridge.maxZ - 1e-6, Math.max(bridge.minZ + 1e-6, car.z));
+      const deck = field.collisionGround(reachX, reachZ, y);
+      if (Math.abs(deck.y - bridge.maxY) < EPSILON) continue;
+    }
+    const contact = boxContact(box, staticBox(bridge));
+    if (contact) yield contact;
+  }
+
   for (const edge of field.cliffs ?? []) {
     if (box.x !== car.x || box.z !== car.z) box = { ...box, x: car.x, z: car.z };
+    if (Math.max(box.x, previous?.x ?? box.x) + rx < edge.minX
+      || Math.min(box.x, previous?.x ?? box.x) - rx > edge.maxX
+      || Math.max(box.z, previous?.z ?? box.z) + rz < edge.minZ
+      || Math.min(box.z, previous?.z ?? box.z) - rz > edge.maxZ) continue;
     const wall = staticBox(edge);
     // A cliff is a two-sided, zero-thickness wall. A competing contact can
     // displace the centre beyond it. In that case recover to the approach side.
     const across = edge.minX === edge.maxX ? X : Z;
     const along = across === X ? Z : X;
+    if (roadContinuesAcrossCliff(field, car, edge, across)) continue;
     if (previous) {
       const before = (previous.x - wall.x) * across.x + (previous.z - wall.z) * across.z;
       const after = (box.x - wall.x) * across.x + (box.z - wall.z) * across.z;
@@ -310,7 +373,7 @@ function solve(field: CollisionField, cars: Bodies, previous: Bodies) {
   }
   // Check the proposed poses too: static projection could move the bodies apart before
   // the first pair resolution, but those proposals aren't safe to roll back independently.
-  let pairTouched = Boolean(b && boxContact(carBox(a), carBox(b)));
+  let pairTouched = Boolean(b && pairContact(field, a, b));
   let contacted = false;
   for (let iteration = 0; iteration < 24; iteration += 1) {
     contacted = false;
@@ -322,7 +385,7 @@ function solve(field: CollisionField, cars: Bodies, previous: Bodies) {
         contacted = true;
       }
     }
-    const pair = b && boxContact(carBox(a), carBox(b));
+    const pair = b && pairContact(field, a, b);
     if (b && pair) {
       const impact = resolvePair(a, b, pair);
       record(0, impact?.[0]);
@@ -346,12 +409,17 @@ function solve(field: CollisionField, cars: Bodies, previous: Bodies) {
     !staticContacts(field, a, previous[0]).next().done,
     Boolean(b && !staticContacts(field, b, previous[1]).next().done),
   ] as const;
-  if (blocked.some(Boolean) || (b && boxContact(carBox(a), carBox(b)))) return { blocked, pairTouched };
+  if (blocked.some(Boolean) || (b && pairContact(field, a, b))) return { blocked, pairTouched };
   return undefined;
 }
 
 /** Certify separation for the whole accepted motion against a car that stays put. */
-function clearsParkedCar(from: CarBody, to: CarBody, parked: CarBody): boolean {
+function clearsParkedCar(field: CollisionField, from: CarBody, to: CarBody, parked: CarBody): boolean {
+  const parkedY = contactHeight(field, parked);
+  const fromHeight = contactHeight(field, from) - parkedY;
+  const toHeight = contactHeight(field, to) - parkedY;
+  if (Math.min(fromHeight, toHeight) >= CAR_CONTACT_HEIGHT
+    || Math.max(fromHeight, toHeight) <= -CAR_CONTACT_HEIGHT) return true;
   const start = carBox(from);
   const fixed = carBox(parked);
   // Any corner's projection can grow by at most its distance from the center times
@@ -401,7 +469,7 @@ export function resolveContacts(
     const parked = previous[clear === 0 ? 1 : 0];
     const from = previous[clear];
     const to = cars[clear];
-    if (parked && from && to && clearsParkedCar(from, to, parked)) keep = clear;
+    if (parked && from && to && clearsParkedCar(field, from, to, parked)) keep = clear;
   }
   for (const player of BODY_INDICES) {
     if (player === keep) continue;

@@ -19,7 +19,6 @@ import {
 } from './grid.js';
 import {
   areCityDefinitionsEqual,
-  canPlaceMarkerAt,
   eraseCityBlock,
   listCityMarkers,
   placeCityBlock,
@@ -33,6 +32,7 @@ import {
   copyTerrainTile, editTerrainTile, isTerrainCorners, isTerrainPaint, paintTerrainTile,
   type TerrainCorners, type TerrainPaint, type TerrainTile,
 } from './terrain.js';
+import { createCourseGeometry } from '../mode2/courseGeometry.js';
 
 export const CITY_LIBRARY_STORAGE_KEY = 'paper-cars-4.saved-cities';
 declare const __CITY_LIBRARY_SPEC_REVISION__: string;
@@ -322,11 +322,11 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
   };
 
   const occupiedMarkerCells = new Set<string>();
-  const noMarkers: CityMarkers = { startFinish: null, routeCheckpoints: [], repairSlots: [] };
+  const geometry = createCourseGeometry(blocks, cellSize, id);
   for (const marker of listCityMarkers(markers)) {
     const key = gridCoordKey(marker);
-    // Legacy saves may lack today's type-specific clearance, but still need road support.
-    if (!canPlaceMarkerAt(blocks, noMarkers, marker, 'repair-slot', id)) {
+    // Keep saved markers editable even when they fail current race eligibility.
+    if (geometry.roadsInCell(marker).length === 0) {
       throw new CityLibraryError(
         'malformed-storage-data',
         `Marker "${marker.type}" at (${marker.x}, ${marker.z}) in city "${id}" has no drivable road support.`,

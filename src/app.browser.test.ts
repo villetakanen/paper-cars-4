@@ -8,6 +8,7 @@ import {
   ROAD_SURFACE_Y,
   STARTER_CITY,
   createStarterCity,
+  getBlockAt,
   getGridBounds,
   getRoadBlockPiece,
   gridCoordToWorldPosition,
@@ -16,6 +17,7 @@ import {
   type CityDefinition,
   type GridCoord,
 } from './city/index.js';
+import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from './city/profile.js';
 import {
   getTabletopPlinthBounds,
   mountCityStage,
@@ -271,15 +273,19 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     expect(window.sessionStorage.length).toBe(0);
 
     // 1. Every starter city block is placed with its exact piece, grid cell, rotation, and 3D world transform.
+    const heightProfile = createHeightProfile(STARTER_CITY);
     const expectedBlocks = STARTER_CITY.blocks.map((block) => {
       const transform = getPiecePlacementTransform(block.pieceId, block, block.rotation, STARTER_CITY.cellSize);
+      const { x, z } = transform.position;
+      const height = getRoadBlockPiece(block.pieceId)?.drivable
+        ? roadHeightOffset(block, STARTER_CITY.cellSize, x, z)
+        : block.elevation === undefined ? heightProfile.terrainOffset(block.x, block.z) : block.elevation * HEIGHT_STEP;
       return {
         pieceId: block.pieceId,
         x: block.x,
         z: block.z,
         rotation: block.rotation,
-        position: { ...transform.position, y: transform.position.y +
-          (block.z === -3 ? 0.2 : block.z === -2 ? 0.1 : 0) },
+        position: { ...transform.position, y: transform.position.y + height },
         yawRadians: transform.yawRadians,
         scale: transform.scale,
       };
@@ -291,10 +297,11 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     expect(snapshot.markers.map((entry) => entry.marker)).toEqual(expectedMarkers);
 
     for (const entry of snapshot.markers) {
+      const underlyingBlock = getBlockAt(STARTER_CITY.blocks, entry.marker)!;
       const expectedWorld = gridCoordToWorldPosition(
         entry.marker,
         STARTER_CITY.cellSize,
-        ROAD_SURFACE_Y + (entry.marker.z === -3 ? 0.2 : 0),
+        ROAD_SURFACE_Y + roadHeightOffset(underlyingBlock, STARTER_CITY.cellSize, entry.marker.x, entry.marker.z),
       );
       expect(entry.worldPosition).toEqual(expectedWorld);
       expect(Math.abs(entry.labelAnchor.x - expectedWorld.x)).toBeLessThan(STARTER_CITY.cellSize / 2);
@@ -925,7 +932,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     await expect.poll(() => corner.element().querySelector('img')?.naturalWidth ?? 0, { timeout: 5000 })
       .toBeGreaterThan(32);
     await userEvent.keyboard('r');
-    const cell = { x: -4, z: 0 };
+    const cell = { x: 4, z: 0 };
     await page.getByTestId('city-stage-canvas').click({
       position: projectGridCellToViewport(app.getStage()!.getSnapshot(), cell),
     });

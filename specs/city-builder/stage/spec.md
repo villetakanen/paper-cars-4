@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T05:08:40Z"
+  at: "2026-12-21T11:49:36Z"
 verified: []
 ---
 
@@ -73,6 +73,25 @@ Feature: Stage
     Then the Stage highlights the snapped terrain cell beneath that point
     When the player clicks
     Then the selected paint is applied to that terrain cell
+
+  Scenario: Target terrain through a bridge crossing
+    Given a ground paint tool is selected over two stacked road decks
+    When the player points at the crossing and paints
+    Then the preview and paint target the terrain cell beneath both decks
+    And the paint is visible on the exposed terrain below the span
+
+  Scenario Outline: Fit the bridge structure to the current layout
+    Given an elevated road spans a lower road
+    When the layout is <event>
+    Then Builder and racing show supports reaching the current terrain
+    And guardrails protect exposed deck edges
+    And supports and guardrails leave the lower lane and both routes' connected exits clear
+
+    Examples:
+      | event                     |
+      | opened for the first time |
+      | changed by a valid edit   |
+      | reopened from a save      |
 
   Scenario: Target a road on the elevated boulevard
     Given the player is editing the elevated starter

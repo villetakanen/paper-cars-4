@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T05:09:11Z"
+  at: "2026-12-21T12:13:39Z"
 verified: []
 ---
 
@@ -39,11 +39,11 @@ pnpm exec playwright install chromium
 
 2. Open the printed local URL (typically `http://localhost:5173/`) in a **new private/incognito window** (or clear site storage for the origin in DevTools → Application → Storage) so no prior browser storage exists.
 3. Confirm the dark translucent launch menu presents **1 Player**, **2 Player**, and **City Builder** stacked in order:
-   - Clicking **1 Player** shows an inline notice that Time Trial is coming while keeping the menu usable and without creating or modifying saved data.
+   - Choose **1 Player** to open the Time Trial garage, then return to the menu.
    - Click **City Builder** to open the starter city for editing.
-4. Verify **Paper Harbor Commons** (`Race-ready · 49 blocks`) opens immediately on the warm autumn miniature city **Stage**:
-   - 7×7 miniature streets, intersections, parkside boulevard, building blocks, and covered underpass from Kenney's Road Block Kit (CC0), rendered with subtle outlines, non-interactive decorative Kenney Nature autumn foliage off-grid around the city, and no kraft-board base.
-   - Clearly distinguishable **Start / Finish** (`S/F` checkered gantry at `(-1, 3)`), **ordered Route Checkpoints** (`1` at `(-3, 1)`, `2` at `(-1, -3)`, `3` at `(3, -1)`, `4` at `(0, 1)`), and **Repair Slots** (`+ PIT` at `(2, 3)` and `(0, -1)`), paired with the **Course Legend**.
+4. Verify that **Paper Harbor Commons** opens race-ready in Builder.
+   - Look for the raised north boulevard and the loop west of downtown. At `(-9, 0)` the north–south bridge crosses Market Street. Both lanes should be clear of supports.
+   - Check the **Start / Finish** gantry at `(-1, 3)`, checkpoints 1–4 at `(0, 1)`, `(3, -1)`, `(-1, -3)`, and `(-3, 1)` in order, and repair slots at `(2, 3)` and `(0, -1)`.
    - Check DevTools → Application → Local Storage to confirm `localStorage` remains empty while simply inspecting the unmodified starter city.
 
 ### 2. Independent Saved Cities & In-Place Auto-Save
@@ -68,7 +68,15 @@ During pre-alpha, any change under [specs/](specs/) resets the entire saved-city
 
 ### 4. Race the Starter or a Saved City
 
-Choose **2 Player** from launch, or open a race-ready saved city in City Builder and choose **Race this city**. Player 1 uses **WASD**, and Player 2 uses the **arrow keys**. Clear the numbered checkpoints in order and return to **Start / Finish**. **Leave race** returns to where you started without changing saved data. Trying to race a draft shows why it is not ready instead of starting another city.
+Choose **2 Player** from launch, or open a race-ready saved city in City Builder and choose **Race**. Player 1 uses **WASD**, and Player 2 uses the **arrow keys**. Clear the numbered checkpoints in order and return to **Start / Finish**. **Leave race** returns to where you started without changing saved data. Trying to race a draft shows why it is not ready instead of starting another city.
+
+To try the starter bridge, turn left at the first junction after the start.
+Pass checkpoint 1, then turn left onto Market Street. Continue west under
+the bridge at elevation step 3. Follow the road around the bend and up the hill to
+cross the same spot at elevation step 7. To drive the loop in reverse, turn north at
+the last downtown crossroads and take the first left. In split-screen,
+take opposite routes and meet at the crossing. Each car should stay on its
+own road without hitting the other.
 
 ## Assets & Credits (CC0 Kenney Kits)
 

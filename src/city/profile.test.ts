@@ -123,4 +123,23 @@ describe('city height profile', () => {
     expect(profile.offset(2, -1.02)).toBe(0);
     expect(profile.terrainOffset(2, -2)).toBe(0);
   });
+
+  it('keeps paint and lower road materials available to a car below a span', () => {
+    const upper = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: 7 } as const;
+    const lower = { x: 0, z: 0, pieceId: 'dirt-path-straight', rotation: 90, elevation: 3 } as const;
+    const terrain = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((z) => ({
+      ...flatTile(x, z, 3), paint: 'pavement' as const,
+    })));
+    const span = createHeightProfile({ blocks: [upper], cellSize: 1, terrain });
+    const paint = span.sampleGround(0, 0, 0.6);
+    expect(paint.surface).toBe('pavement');
+    expect(paint.y).toBeCloseTo(0.61);
+    expect(span.sampleGround(0, 0, 1.4).surface).toBe('road');
+    for (const blocks of [[upper, lower], [lower, upper]]) {
+      const crossing = createHeightProfile({ blocks, cellSize: 1, terrain });
+      expect(crossing.sampleGround(0, 0, 0.6).surface).toBe('dirt');
+      expect(crossing.offset(0, 0, 0.6)).toBeCloseTo(0.6);
+      expect(crossing.offset(0, 0)).toBeCloseTo(1.4);
+    }
+  });
 });

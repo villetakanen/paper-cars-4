@@ -129,24 +129,27 @@ export function getRaceCameraPose(
   state: FollowCameraState,
   car: Pick<RaceCar, 'x' | 'y' | 'z' | 'impact'>,
   terrainOffset?: HeightOffset,
+  roadOffset: HeightOffset | undefined = terrainOffset,
 ): FollowCameraPose {
   const { position, target, fov } = getFollowCameraPose(state, car, car.y);
   // Keep the eye above a crest behind the car, including when descending at speed.
   let eyeLift = 0;
   let aimDrop = 0;
   if (terrainOffset) {
-    const ground = terrainOffset(car.x, car.z);
+    const ground = Math.max(car.y, terrainOffset(car.x, car.z));
     const dx = (position.x - car.x) / 4;
     const dz = (position.z - car.z) / 4;
-    const nearBehind = terrainOffset(car.x + dx, car.z + dz);
-    const nearAhead = terrainOffset(car.x - dx, car.z - dz);
-    // The rear drops below the car on a climb. Require a rise on both sides so a
-    // single cliff edge entering the sampled area does not change the aim.
-    aimDrop = Math.max(0, Math.min(CAMERA_MAX_CLIMB_AIM_DROP, ground - nearBehind, nearAhead - ground));
-    eyeLift = Math.max(0, nearBehind - ground);
-    for (const t of [2, 3, 4]) {
+    for (const t of [1, 2, 3, 4]) {
       const behind = terrainOffset(car.x + dx * t, car.z + dz * t);
       eyeLift = Math.max(eyeLift, behind - ground);
+    }
+    if (roadOffset) {
+      const deck = roadOffset(car.x, car.z, car.y);
+      const nearBehind = roadOffset(car.x + dx, car.z + dz, car.y);
+      const nearAhead = roadOffset(car.x - dx, car.z - dz, car.y);
+      // A genuine climb rises on both sides. A lower lane or drop-off sampled
+      // beyond the shoulder by itself should not pitch the camera.
+      aimDrop = Math.max(0, Math.min(CAMERA_MAX_CLIMB_AIM_DROP, deck - nearBehind, nearAhead - deck));
     }
   }
   const kick = car.impact ** 2;

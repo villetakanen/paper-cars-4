@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T05:09:11Z"
+  at: "2026-12-21T11:49:36Z"
 verified: []
 ---
 
@@ -62,7 +62,7 @@ Steering input does not directly change longitudinal drag or follow-camera setti
 
 At speed, lifting off the accelerator without braking helps the car rotate into a corner while carrying momentum, compared with holding the accelerator through the same turn. From the same forward-driving state, with no contact and all other inputs equal, braking slows the car faster than coasting. With neutral input, the car settles without reversing. Holding the brake brings the car through zero speed into reverse without a second press.
 
-Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised scenery blocks and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface with modest speed loss. A square hit takes away substantial speed, turns the car, and causes a light rebound. Contact keeps car bodies from clipping into obstacles, through the board edge, or into each other. Off-centre impacts can turn a car, and off-centre car-to-car impacts can transfer both linear motion and spin between bodies.
+Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised scenery blocks and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen when their bodies meet at overlapping heights. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface with modest speed loss. A square hit takes away substantial speed, turns the car, and causes a light rebound. Contact keeps car bodies from clipping into obstacles, through the board edge, or into each other. Off-centre impacts can turn a car, and off-centre car-to-car impacts can transfer both linear motion and spin between bodies.
 
 The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the placeable Racing Kit start-light gantry; it is separate from the non-colliding [Start / Finish marker](../city-builder/race-markers/spec.md).
 
@@ -651,6 +651,51 @@ Feature: Mode 2 racing
     Then the active simulation uses the adjusted value
     When the developer clicks export once
     Then the panel copies the active tuning values as JSON to the clipboard
+
+  Rule: A bridge crossing provides two independent driving routes
+
+    Scenario Outline: Drive both ways through the starter crossing and finish the race
+      Given a player is racing on the starter city in <mode>
+      When the followed car drives over the bridge and under it from both directions
+      Then the car stays grounded on the road it entered until it takes a connected exit
+      And contact, grip, wheels, shadows, and tyre effects follow that road's height and surface
+      And the chase view keeps the followed car and the route ahead readable through each crossing
+      When a player clears all starter checkpoints in order and returns to Start / Finish
+      Then that player can finish the run
+
+      Examples:
+        | mode         |
+        | Time Trial   |
+        | split-screen |
+
+    Scenario Outline: Keep both routes independent of road storage order
+      Given two snapshots of the same crossing differ only in which deck is stored first
+      When a car enters the <deck> using the same approach and driving inputs in both snapshots
+      Then it follows the entered deck with the same height, grip, and contact in both runs
+
+      Examples:
+        | deck       |
+        | lower deck |
+        | upper deck |
+
+    Scenario: Pass directly above another player without contact
+      Given the players in split-screen approach the crossing on different decks
+      When their car bodies overlap in plan at the crossing
+      Then neither car collides with the other and each continues on its own deck
+      And any camera or visibility adjustment for one pane leaves the other pane's presentation unchanged
+
+    Scenario Outline: Stay on the entered deck through contact and recovery
+      Given the car is driving on the <deck> at a bridge crossing
+      When its body hits <obstacle> and contact is resolved, including any automatic recovery
+      Then the obstacle blocks passage only where physically present
+      And the car remains on the deck it entered
+      And it can continue along the clear lane and through a connected exit
+
+      Examples:
+        | deck        | obstacle                               |
+        | upper deck  | a guardrail along an exposed deck edge |
+        | lower deck  | a support beside the lower lane        |
+        | either deck | the other car on the same deck         |
 
   Rule: Results let players replay, change cars, or return to the originating view
 

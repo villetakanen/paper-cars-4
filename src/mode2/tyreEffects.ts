@@ -125,7 +125,7 @@ ${shader.fragmentShader}`
         const slip = Math.abs(sideSpeed - yawRate * z);
         const worldX = car.x + x * cos - z * sin;
         const worldZ = car.z + x * sin + z * cos;
-        const { surface, y } = sampleGround(worldX, worldZ);
+        const { surface, y } = sampleGround(worldX, worldZ, car.y);
         const loose = surface === 'grass' || surface === 'sand' || surface === 'dirt';
         const point = { x: worldX, y: y + 0.002, z: worldZ };
         const sliding = car.grounded && Math.hypot(car.velocityX, car.velocityZ) > 0.38 &&
@@ -137,10 +137,13 @@ ${shader.fragmentShader}`
         }
         if (!loose) {
           const from = tyre.previousSkid;
-          if (!from || Math.abs((from.y - offset(from.x, from.z)) - (point.y - offset(point.x, point.z))) > 1e-8) {
+          // Each endpoint must be reachable when sampled from the other end's deck.
+          const sameDeck = from && Math.abs(
+            (from.y - offset(from.x, from.z, point.y)) - (point.y - offset(point.x, point.z, from.y)),
+          ) <= 1e-8;
+          if (!sameDeck) {
             tyre.previousSkid = point;
-          }
-          else if (Math.hypot(point.x - from.x, point.z - from.z) >= 0.013) {
+          } else if (Math.hypot(point.x - from.x, point.z - from.z) >= 0.013) {
             if (skids.length === MAX_SKIDS) skids.shift();
             skids.push({ from, to: point, age: 0 });
             tyre.previousSkid = point;
@@ -197,12 +200,13 @@ ${shader.fragmentShader}`
       const width = 0.022 * (1 - THREE.MathUtils.smoothstep(age, SKID_LIFETIME - 0.75, SKID_LIFETIME));
       const x = (from.x + to.x) / 2;
       const z = (from.z + to.z) / 2;
-      transform.position.set(x, (from.y + to.y) / 2, z);
+      const y = (from.y + to.y) / 2;
+      transform.position.set(x, y, z);
       const run = Math.hypot(dx, dz);
       const rise = to.y - from.y;
       const acrossX = dz / run * 0.011;
       const acrossZ = -dx / run * 0.011;
-      const crossRise = offset(x + acrossX, z + acrossZ) - offset(x - acrossX, z - acrossZ);
+      const crossRise = offset(x + acrossX, z + acrossZ, y) - offset(x - acrossX, z - acrossZ, y);
       transform.rotation.set(-Math.atan2(rise, run), Math.atan2(dx, dz), Math.atan2(crossRise, 0.022), 'YXZ');
       transform.scale.set(width, 1, Math.hypot(run, rise) + 0.004);
       transform.updateMatrix();

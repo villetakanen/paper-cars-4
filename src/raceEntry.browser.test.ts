@@ -266,7 +266,7 @@ test('launch renders the current starter independently of the latest saved solo 
   seed.placeMarker('first-course', 'route-checkpoint', routeCheckpoints[0]!);
   seed.placeMarker('first-course', 'repair-slot', repairSlots[0]!);
   seed.placeBlock('custom', 'empty-road-corner-large', { x: 16, z: 5 }, 90);
-  seed.placeBlock(STARTER_CITY_ID, 'tunnel-open', { x: -4, z: 0 }, 90);
+  seed.placeBlock(STARTER_CITY_ID, 'tunnel-open', { x: 4, z: 0 }, 90);
   const starter = seed.get(STARTER_CITY_ID)!;
   app = mountApp(root);
   await openBuilder();

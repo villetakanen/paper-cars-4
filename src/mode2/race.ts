@@ -209,7 +209,7 @@ function drive(car: RaceCar, input: DriveInput, steeringLevel: number, tuning: R
   const velocityX = (longitudinal * sin + lateral * cos) / limit;
   const velocityZ = (-longitudinal * cos + lateral * sin) / limit;
   return { archetype: car.archetype, heading, velocityX, velocityZ, corneringLoad,
-    surfaceGrip, surfaceDrag, impact, angularVelocity,
+    surfaceGrip, surfaceDrag, impact, angularVelocity, y: car.y,
     x: car.x + velocityX * dt, z: car.z + velocityZ * dt };
 }
 
@@ -247,7 +247,7 @@ export function stepRace(
       const car = next[player];
       const old = cars[player];
       if (!car || !old) continue;
-      const { surface, y } = course.sampleGround(car.x, car.z);
+      const { surface, y } = course.sampleGround(car.x, car.z, old.y);
       car.surface = surface;
       car.y = y;
       car.vy = 0;

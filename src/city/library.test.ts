@@ -424,7 +424,7 @@ describe('Headless editable grid & saved-city library', () => {
 
     session2.placeRoadBlock(STARTER_CITY_ID, 'pavement-road', { x: 4, z: 0 });
     const starterEdited = session2.placeRoadBlock(STARTER_CITY_ID, 'grass-road-corner', {
-      x: -4,
+      x: 4,
       z: -3,
     })!;
 
@@ -439,8 +439,8 @@ describe('Headless editable grid & saved-city library', () => {
       pieceId: 'pavement-road',
       rotation: 0,
     });
-    expect(getBlockAt(starterEdited.blocks, { x: -4, z: -3 })).toEqual({
-      x: -4,
+    expect(getBlockAt(starterEdited.blocks, { x: 4, z: -3 })).toEqual({
+      x: 4,
       z: -3,
       elevation: 1,
       pieceId: 'grass-road-corner',

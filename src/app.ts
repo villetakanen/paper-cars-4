@@ -1046,7 +1046,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         if (edit?.kind !== 'place' || edit.plan.candidate.pieceId !== tool) return;
         const { candidate, target: replacement } = edit.plan;
         action = { kind: 'place', pieceId: tool, coord: candidate, rotation: candidate.rotation,
-          replace: replacement ?? null };
+          replace: replacement ?? null, height: candidate };
         target = 'a grid cell';
       }
       saveStageEdit(action, {

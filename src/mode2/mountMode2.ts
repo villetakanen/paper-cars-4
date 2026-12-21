@@ -202,7 +202,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   function getViewPose(player: PlayerIndex): FollowCameraPose {
     const car = race.cars[player]!;
-    const pose = getRaceCameraPose(cameraStates[player]!, car, course.heightProfile.terrainOffset);
+    const pose = getRaceCameraPose(cameraStates[player]!, car,
+      course.heightProfile.terrainOffset, course.heightProfile.offset);
     if (!isTiltPreview()) return pose;
     const { heading, x, y, z } = car;
     const forwardX = Math.sin(heading);

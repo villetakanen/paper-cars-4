@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T05:09:11Z"
+  at: "2026-12-21T11:49:36Z"
 verified: []
 ---
 
@@ -49,6 +49,8 @@ Feature: Saved cities
     Then the library contains a race-ready preloaded starter city with placed road blocks, a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot
     And the north boulevard stands one step above the lower streets with three one-step approaches
     And a separate four-step cliff leaves the checkpoint route open
+    And reachable approaches connect two ordinary roads that cross at steps 3 and 7
+    And the starter's race markers occupy eligible road cells outside the stacked crossing
     And the layout includes expanded flat roads, approved scenery and generated buildings
 
   Rule: During pre-alpha each spec revision resets the entire saved-city library
@@ -96,6 +98,12 @@ Feature: Saved cities
       Then the newly created city is present with the same road blocks and race markers and its route-checkpoint order preserved
 
   Rule: Elevation round-trips with the city layout
+
+    Scenario: Reopen the edited starter crossing on the same spec revision
+      Given the player paints the terrain beneath the starter's crossing and the edit auto-saves
+      When the player reopens the starter in a later session on the same spec revision
+      Then the terrain retains its new paint and both road decks keep their original heights and joins
+      And the starter keeps its identity and race markers in their saved order
 
     Scenario Outline: Reload an elevation layout
       Given a city layout includes <feature>

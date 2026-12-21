@@ -13,6 +13,7 @@ import {
   planAutumnFoliagePlacements,
   populateAutumnFoliageGroup,
 } from '../render/autumnScenery.js';
+import { createBridgeStructure } from '../render/bridgeStructure.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
 import { disposeObject3DResources } from '../render/dispose.js';
@@ -46,7 +47,7 @@ export interface RaceScenery {
   readonly checkpointCues: ReadonlyMap<number, CheckpointCue>;
 }
 
-/** A static placed building and its cached world-space bounds and surface meshes. */
+/** A static occluder and its cached world-space bounds and surface meshes. */
 export interface RaceBuildingOccluder {
   readonly root: THREE.Object3D;
   readonly bounds: THREE.Box3;
@@ -303,7 +304,7 @@ function cutAwayInterveningBuildings(
   }
 }
 
-/** Attach the loaded blocks and foliage; return only placed-building cutaway candidates. */
+/** Attach loaded scenery and return static cutaway candidates. */
 export async function loadRaceBlocks(
   scene: THREE.Scene,
   course: RaceCourse,
@@ -422,6 +423,14 @@ export async function loadRaceBlocks(
     const terrainGroup = createCityTerrain(
       course.city, course.heightProfile, activeStyle.groundMaterial, activeStyle.pavementMaterial,
     );
+    loadedBlockRoots.add(terrainGroup);
+    const bridge = createBridgeStructure(course.city, course.heightProfile, activeStyle);
+    loadedBlockRoots.add(bridge);
+    for (const root of bridge.children) {
+      if (root.name !== 'bridge-support' && root.name !== 'bridge-guardrail') continue;
+      const surfaces = root.children.filter((part): part is THREE.Mesh => part instanceof THREE.Mesh);
+      buildings.push({ root, surfaces, bounds: new THREE.Box3().setFromObject(root) });
+    }
     const terrain: THREE.Object3D[] = [terrainGroup];
     for (const { role, isBuilding, generated, drivable, instances } of styledTemplates) {
       if (drivable) terrain.push(...instances);
@@ -454,7 +463,7 @@ export async function loadRaceBlocks(
     for (const tree of foliageGroup.children) {
       tree.position.y += course.heightProfile.terrainOffset(tree.position.x, tree.position.z);
     }
-    const casterBounds = [...blocksGroup.children, ...terrainGroup.children, ...foliageGroup.children]
+    const casterBounds = [...blocksGroup.children, ...terrainGroup.children, ...bridge.children, ...foliageGroup.children]
       .map((root) => new THREE.Box3().setFromObject(root));
     activeStyle.fitStreetShadows(scene, [track, ...casterBounds]);
 
@@ -464,13 +473,14 @@ export async function loadRaceBlocks(
     if (placedFoliageCount === 0) disposeObject3DResources(loadedFoliage.templateRoots);
     if (blocksGroup.children.length > 0) scene.add(blocksGroup);
     if (terrainGroup.children.length > 0) scene.add(terrainGroup);
+    if (bridge.children.length > 0) scene.add(bridge);
     if (placedFoliageCount > 0) scene.add(foliageGroup);
     attached = true;
     return buildings;
   } finally {
     if (!attached) {
       failed = true;
-      disposeObject3DResources(loadedBlockRoots);
+      disposeObject3DResources(loadedBlockRoots, new Set([activeStyle.groundMaterial, activeStyle.pavementMaterial]));
       ownedStyle?.dispose();
     }
     roadEdgeMaterial.dispose();

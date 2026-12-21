@@ -12,6 +12,7 @@ import {
   type CityDefinition,
 } from './index.js';
 import { createCourseGeometry } from '../mode2/courseGeometry.js';
+import { prepareRaceCourse } from '../mode2/race.js';
 import { CAR_IDS } from '../mode2/cars.js';
 import { carCorners } from '../mode2/collision.js';
 import { getPlacedRoadSurface, groundContainsPoint } from './footprints.js';
@@ -203,4 +204,47 @@ test('clears an already-ineligible start only when an edit removes its last loca
   const expected = { ...city.markers, startFinish: null };
   expect(eraseCityBlock(city, sweeping)?.markers).toEqual(expected);
   expect(placeCityBlock(city, 'pavement-road', origin, 90, sweeping)?.markers).toEqual(expected);
+});
+
+test.each(['stacked roads', 'a span over grass'] as const)('rejects every marker type on %s', (feature) => {
+  const start = { x: -3, z: 0 };
+  const checkpoint = { x: 0, z: -3 };
+  const repair = { x: 3, z: 0 };
+  const lower = { ...origin, pieceId: 'pavement-road', rotation: 90 } as const;
+  const upper = { ...lower, rotation: 0, elevation: 4 } as const;
+  const city = draft([
+    ...[start, checkpoint, repair].map((coord) => ({ ...upper, ...coord, elevation: 0 })),
+    ...(feature === 'stacked roads' ? [lower, upper] : [upper]),
+  ], { startFinish: start, routeCheckpoints: [checkpoint], repairSlots: [repair] });
+  expect(hasMarkerPrerequisites(city)).toBe(true);
+
+  const invalidMarkers = [
+    { type: 'start-finish', markers: { ...city.markers, startFinish: origin } },
+    { type: 'route-checkpoint', markers: { ...city.markers, routeCheckpoints: [origin] } },
+    { type: 'repair-slot', markers: { ...city.markers, repairSlots: [origin] } },
+  ] as const;
+  for (const { type, markers } of invalidMarkers) {
+    expect(placeRaceMarker(city, type, origin)).toBeUndefined();
+    const invalid = { ...city, markers };
+    expect(validateCityMarkerPrerequisites(invalid).errors).toMatchObject([
+      { code: 'marker-on-bridge-cell', coord: origin },
+    ]);
+    expect(() => prepareRaceCourse(invalid)).toThrow('requires a single driving height');
+  }
+});
+
+test('preserves an existing ambiguous marker on reload so its race readiness can be reported', () => {
+  let payload: string | null = null;
+  const storage = {
+    getItem: () => payload,
+    setItem: (_key: string, value: string) => { payload = value; },
+  };
+  const library = openCityLibrary(storage);
+  const base = library.create('bridge-marker', 'Bridge Marker');
+  const lower = { ...origin, pieceId: 'pavement-road', rotation: 90 } as const;
+  const upper = { ...lower, rotation: 0, elevation: 4 } as const;
+  const city = { ...base, blocks: [lower, upper], markers: { ...base.markers, repairSlots: [origin] } };
+  expect(library.restoreLayout(base, city)).toEqual(city);
+  expect(openCityLibrary(storage).get(base.id)).toEqual(city);
+  expect(validateCityMarkerPrerequisites(city).errors.map(({ code }) => code)).toContain('marker-on-bridge-cell');
 });

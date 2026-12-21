@@ -19,11 +19,12 @@ export function createCarGrounding(model: Group, shadow: Mesh, offset: HeightOff
     const { length, width } = CAR_ARCHETYPES[archetype];
     const fore = length * 0.32;
     const side = width * 0.38;
-    const center = offset(x, z);
-    const front = offset(x + fore * sin, z - fore * cos);
-    const rear = offset(x - fore * sin, z + fore * cos);
-    const right = offset(x + side * cos, z + side * sin);
-    const left = offset(x - side * cos, z - side * sin);
+    const atDeck = (sampleX: number, sampleZ: number) => offset(sampleX, sampleZ, y);
+    const center = atDeck(x, z);
+    const front = atDeck(x + fore * sin, z - fore * cos);
+    const rear = atDeck(x - fore * sin, z + fore * cos);
+    const right = atDeck(x + side * cos, z + side * sin);
+    const left = atDeck(x - side * cos, z - side * sin);
     const pitch = Math.atan2(front - rear, 2 * fore);
     const roll = Math.atan2(right - left, 2 * side);
     const support = (front + rear + right + left) * 0.25;
@@ -32,7 +33,7 @@ export function createCarGrounding(model: Group, shadow: Mesh, offset: HeightOff
     const upY = Math.cos(pitch) * Math.cos(roll);
     for (const { pivot, rest } of wheels) {
       rotated.copy(rest).applyQuaternion(model.quaternion);
-      const height = offset(x + rotated.x, z + rotated.z);
+      const height = atDeck(x + rotated.x, z + rotated.z);
       pivot.position.y = rest.y + ((height - support) + (rest.y - rotated.y)) / upY;
     }
 
@@ -41,7 +42,7 @@ export function createCarGrounding(model: Group, shadow: Mesh, offset: HeightOff
     for (let i = 0; i < shadowVertices.count; i += 1) {
       const localX = shadowVertices.getX(i) * shadow.scale.x;
       const localZ = shadowVertices.getZ(i) * shadow.scale.z;
-      shadowVertices.setY(i, offset(x + localX * cos - localZ * sin, z + localX * sin + localZ * cos) - center);
+      shadowVertices.setY(i, atDeck(x + localX * cos - localZ * sin, z + localX * sin + localZ * cos) - center);
     }
     shadowVertices.needsUpdate = true;
   };
