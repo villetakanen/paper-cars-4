@@ -13,7 +13,7 @@ import { generateBuildingDescriptor } from '../city/buildings.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import { createCarModel } from '../mode2/carModel.js';
 import { CAR_PAINTS } from '../mode2/carPaint.js';
-import type { CarId } from '../mode2/cars.js';
+import { CAR_ARCHETYPES, type CarId } from '../mode2/cars.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
   createCarContactShadow,
@@ -482,13 +482,13 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
 
   function terrainBend() {
     const bend = makeTerrainBend();
-    const { city, profile, position, carY, pitch, low } = bend;
+    const { city, profile, position, carY, pitch } = bend;
     const at: Point = [position.x, carY, position.z];
+    // The inside shoulder gives the low view a rear three-quarter angle into the cut.
     const scene = specimen(terrainBendId, 'Cutbank Bend',
       'A descending left turn between a rock cutting and a drop, with a paved retaining edge beyond the apex.',
       8,
-      perspective(low.fov, [low.position.x, low.position.y, low.position.z],
-        [low.target.x, low.target.y, low.target.z], at),
+      perspective(43, [0.89, carY + 0.12, 2.32], [1.11, carY + 0.09, 0.95], at),
       perspective(46, [1.09, carY + 0.91, 2.98], [0.54, carY - 0.02, 0.85], at),
       orthographic(6.6, [-4.4, 8.6, 8.8], [-0.7, 1.0, 0.3]));
     const lighting = new Set(scene.children);
@@ -538,7 +538,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     for (const object of [...scene.children]) {
       if (!lighting.has(object)) set.add(object);
     }
-    const yaw = Math.PI / 2;
+    const yaw = Math.PI * 0.68;
     set.rotation.y = yaw;
     scene.add(set);
     const axis = new THREE.Vector3(0, 1, 0);
@@ -573,11 +573,14 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     nature(cluster, 'tree-fat-fall', [0.79, lawn, -0.63], 0.66);
     building(cluster, 0.90, 1, -Math.PI / 2, 1, lawn);
 
+    // Keep the side profile filling its panel as the body dimensions change.
+    const heroSpan = CAR_ARCHETYPES.family.length * 1.17;
+    const heroAim: Point = [0, CAR_ARCHETYPES.family.height * 0.45, 0];
     const hero = specimen('hero-car', 'Hero Paper Car',
       `The ${CAR_PAINTS.family[0].name} Family Car from three-quarter rear (left) and side (right). Check the folded panels, dark glass and tire-contact shadow.`,
       0.65,
-      orthographic(0.44, [0.38, 0.25, 0.48], [0, 0.055, 0]),
-      orthographic(0.44, [0.57, 0.26, 0], [0, 0.055, 0]));
+      orthographic(heroSpan, [0.38, 0.235, 0.48], heroAim),
+      orthographic(heroSpan, [0.57, 0.245, 0], heroAim));
     car(hero, 'family', 0, [0, 0, 0], 0, false);
 
     const contrast = specimen('car-on-road', 'Cars on Road: Scale & Contrast',

@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import type { CityDefinition } from '../city/index.js';
-import { createHeightProfile, type HeightProfile } from '../city/profile.js';
+import { createHeightProfile, HEIGHT_STEP, type HeightProfile } from '../city/profile.js';
 import { addTerrainCliffs } from './terrainCliffs.js';
 import { indexRoads } from './terrainRoadIndex.js';
 
 type TerrainCity = Pick<CityDefinition, 'blocks' | 'cellSize' | 'terrain'>;
 const EMPTY_CITY: TerrainCity = { blocks: [], cellSize: 1 };
 const CLIFF = { x1: 0.5, z1: -0.5, x2: 0.5, z2: 0.5, a1: 0, a2: 0, b1: 0.8, b2: 0.8, cellX: 0, cellZ: 0 };
+const LOW_ROAD = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: 0 } as const;
 const PAVEMENT = {
   x: 1, z: 0, paint: 'pavement',
   corners: { northwest: 4, northeast: 4, southeast: 4, southwest: 4 },
@@ -97,7 +98,7 @@ it('winds facets toward the lower cell on either axis, including opposite sides 
 });
 
 it('joins the rock crown and retaining trim to their faces without open interior edges', () => {
-  for (const city of [EMPTY_CITY, { ...EMPTY_CITY, terrain: [PAVEMENT] }]) {
+  for (const city of [EMPTY_CITY, { ...EMPTY_CITY, terrain: [PAVEMENT] }, { ...EMPTY_CITY, blocks: [LOW_ROAD] }]) {
     const edges = new Map<string, { count: number; onPerimeter: boolean }>();
     for (const child of render(city).children.slice(1)) {
       const positions = contents(child, 'position');
@@ -140,14 +141,36 @@ it('matches every rock and soil edge segment on a shared cliff panel boundary', 
 });
 
 it('uses concrete for an upper terrace or supported road beside a cliff', () => {
-  const road = { x: 1, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: 4 } as const;
-  const retaining = (city: TerrainCity) => render(city).getObjectByName('terrain-retaining-walls');
+  const retaining = (city: TerrainCity) => render(city, [{ ...CLIFF, b1: 4 * HEIGHT_STEP, b2: 4 * HEIGHT_STEP }])
+    .getObjectByName('terrain-retaining-walls');
+  const upperRoad = { ...LOW_ROAD, x: 1, elevation: 4 };
   expect(retaining({ ...EMPTY_CITY, terrain: [PAVEMENT] })).toBeDefined();
-  expect(retaining({ ...EMPTY_CITY, blocks: [{ ...road, pieceId: 'building-rowhouse' }] })).toBeDefined();
-  expect(retaining({ ...EMPTY_CITY, blocks: [road] })).toBeDefined();
-  expect(retaining({ ...EMPTY_CITY, blocks: [{ ...road, elevation: 6 }] })).toBeUndefined();
-  expect(retaining({ ...EMPTY_CITY, blocks: [{ ...road, x: 0, elevation: 0 }] })).toBeUndefined();
+  expect(retaining({ ...EMPTY_CITY, blocks: [{ ...upperRoad, pieceId: 'building-rowhouse' }] })).toBeDefined();
+  expect(retaining({ ...EMPTY_CITY, blocks: [upperRoad] })).toBeDefined();
+  expect(retaining({ ...EMPTY_CITY, blocks: [{ ...upperRoad, elevation: 6 }] })).toBeUndefined();
   expect(retaining({
     ...EMPTY_CITY, terrain: [{ ...PAVEMENT, x: 0, corners: { northwest: 0, northeast: 0, southeast: 0, southwest: 0 } }],
   })).toBeUndefined();
+});
+
+it('keeps the cliff rocky above grounded roadside concrete and skips concrete under a suspended road', () => {
+  const terrain = render({ ...EMPTY_CITY, blocks: [LOW_ROAD] });
+  const footing = terrain.getObjectByName('terrain-retaining-walls')!;
+  const rock = terrain.getObjectByName('terrain-cliff-rock')!;
+  const heightValues = (mesh: THREE.Object3D) => Array.from(contents(mesh, 'position')).filter((_, i) => i % 3 === 1);
+  const footingHeights = heightValues(footing);
+  expect(Math.min(...footingHeights)).toBe(0);
+  expect(Math.max(...footingHeights)).toBeCloseTo(CLIFF.b1 * 0.23);
+  expect(Math.min(...heightValues(rock))).toBeCloseTo(Math.max(...footingHeights));
+  const suspended = render({ ...EMPTY_CITY, blocks: [{ ...LOW_ROAD, elevation: 1 }] });
+  expect(suspended.getObjectByName(footing.name)).toBeUndefined();
+  expect(Math.min(...heightValues(suspended.getObjectByName(rock.name)!))).toBe(0);
+});
+
+it('recognizes a grounded wide corner across a grass shoulder', () => {
+  const corner = { ...LOW_ROAD, pieceId: 'pavement-road-corner-large' } as const;
+  const cliff = { ...CLIFF, x1: 1.5, x2: 1.5, z1: 0.5, z2: 1.5, cellX: 1, cellZ: 1 };
+  const terrain = render({ ...EMPTY_CITY, blocks: [corner] }, [cliff]);
+  expect(terrain.getObjectByName('terrain-cliff-rock')).toBeDefined();
+  expect(terrain.getObjectByName('terrain-retaining-walls')).toBeDefined();
 });

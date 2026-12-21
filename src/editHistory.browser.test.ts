@@ -87,13 +87,21 @@ describe('City Builder edit history', () => {
 
     await enterBuilder();
     await openCity(city.id, city.name);
-    await button('Autumn Scenery & Terrain').click();
-    await button('Flatten').click();
+    const flatten = button('Flatten');
+    await flatten.click();
+    const scale = page.getByText('16 × 16 m cell · 1.5 m per step');
     const picker = page.getByTestId('flatten-height-picker');
     await expect.element(picker).toHaveAccessibleName('Flatten height');
+    await expect.element(scale).toBeVisible();
+    const tray = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+    expect(flatten.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(tray.top);
+    expect(scale.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(tray.bottom);
+    expect(picker.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(tray.bottom);
     expect(picker.getByRole('option').elements().map((option) => (option as HTMLOptionElement).value))
       .toEqual(Array.from({ length: 21 }, (_, index) => String(index)));
+    await expect.element(picker.getByRole('option', { name: '30 m (step 20)' })).toBeInTheDocument();
     await picker.selectOptions('4');
+    await expect.element(status).toMatchTextContent(/Flatten to 6 m \(step 4\)/);
     await expect.element(button('Rotate 90° clockwise (R), current 0°')).toBeDisabled();
     await canvas().click({ position: position(summit) });
     await expect.element(status).toMatchTextContent(/Sculpted terrain.*Auto-saved/);

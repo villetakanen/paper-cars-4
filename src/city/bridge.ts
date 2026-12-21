@@ -2,6 +2,7 @@ import type { GroundPolygon } from './catalog.js';
 import { getPlacedRoadOpenings, getPlacedRoadSurface, groundPolygonsOverlap } from './footprints.js';
 import { oppositeCardinalDirection, type PlacedRoadBlock } from './grid.js';
 import { isSuspendedStraight, roadHeightOffset, type HeightProfile } from './profile.js';
+import { worldUnits } from './scale.js';
 
 export interface BridgeBox {
   readonly minX: number;
@@ -20,6 +21,8 @@ export interface BridgeSpan {
 }
 
 const EPSILON = 1e-8;
+const SLAB_DEPTH = worldUnits(1.2);
+export const BRIDGE_VEHICLE_CLEARANCE = worldUnits(2);
 
 /** Shared rendered and physical structure for each unsupported straight deck. */
 export function createBridgeSpans(
@@ -37,7 +40,7 @@ export function createBridgeSpans(
     const height = roadHeightOffset(block, cellSize, block.x * cellSize, block.z * cellSize);
     const slab: BridgeBox = {
       minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs),
-      minY: height - 0.075, maxY: height,
+      minY: height - SLAB_DEPTH, maxY: height,
     };
     const alongZ = openings.some(({ direction }) => direction === 'north');
     const minAlong = alongZ ? slab.minZ : slab.minX;

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 
-// Full-size card pattern in millimetre-like units, nose at -Z. Only the
-// plan view scales to the collider; height and tire contact stay road-relative.
+// Card pattern (nose at -Z), scaled to the car's width, length and height.
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const up = v(0, 1, 0), down = v(0, -1, 0), nose = v(0, 0, -1), tail = v(0, 0, 1);
 const mirror = (p: THREE.Vector3) => v(-p.x, p.y, p.z);
@@ -43,11 +42,11 @@ class Cards {
     if (index.length) this.batches.set(mat, index);
   }
 
-  mesh(name: string, width: number, length: number) {
+  mesh(name: string, scale: THREE.Vector3) {
     const geometry = new THREE.BufferGeometry();
-    const scale = [width / 150, .001, length / 375];
+    const factors = scale.toArray();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(
-      this.vertices.map((value, i) => value * scale[i % 3]!), 3,
+      this.vertices.map((value, i) => (i % 3 === 1 ? value - CONTACT : value) * factors[i % 3]!), 3,
     ));
     const indices: number[] = [], materials: Stock[] = [];
     for (const [stock, batch] of this.batches) {
@@ -66,7 +65,7 @@ class Cards {
 // Short front overhang and a long, upright boot. Wheel centres are at
 // 16 and 78 percent of the saloon's length, as in the side references.
 const AXLES = [-127, 104];
-const RADIUS = 28, HUB_Y = RADIUS - 1;
+const ROOF = 121, CONTACT = -1, RADIUS = 28, HUB_Y = RADIUS + CONTACT;
 const SILL = 19, FLOOR = 12, WELL = 40;
 const FRONT = -185, REAR = 185;
 // z, center deck half-span, deck height, shoulder half-span, belt half-span.
@@ -104,7 +103,8 @@ function lipY(z: number) {
   return SILL;
 }
 
-export function createFamilyCar(color: number, width: number, length: number): THREE.Group {
+export function createFamilyCar(color: number, width: number, length: number, height: number): THREE.Group {
+  const scale = v(width / 150, height / (ROOF - CONTACT), length / 375);
   const group = new THREE.Group();
   group.name = 'paper-car-family';
   const silver = stock('silver enamel', 0xa6a9a7);
@@ -127,7 +127,7 @@ export function createFamilyCar(color: number, width: number, length: number): T
   const crimson = stock('crimson lens', 0xcd192a, 'glow');
   const amber = stock('amber marker', 0xba6b30);
   const body = new Cards(), cabin = new Cards(), hardware = new Cards(), print = new Cards();
-  const make = (cards: Cards, name: string) => cards.mesh(name, width, length);
+  const make = (cards: Cards, name: string) => cards.mesh(name, scale);
 
   // The belt trim is a fold in the outer skin. The long lower door and
   // fender face is deliberately plain, with only a mild tuck toward the sill.
@@ -179,7 +179,7 @@ export function createFamilyCar(color: number, width: number, length: number): T
 
   // Narrow roof over a deep glasshouse with a slim, continuous bright surround.
   const A = v(66, 76, -79), B = v(54, 118, -30), C = v(54, 118, 75), D = v(66, 77, 122);
-  const E = v(46, 121, -26), F = v(46, 121, 71);
+  const E = v(46, ROOF, -26), F = v(46, ROOF, 71);
   const across = (p: THREE.Vector3, q: THREE.Vector3, u: number, t: number) =>
     mirror(p).lerp(p, u).lerp(mirror(q).lerp(q, u), t);
   cabin.face(paint, up, mirror(E), E, F, mirror(F));
@@ -448,7 +448,8 @@ export function createFamilyCar(color: number, width: number, length: number): T
   for (const side of [-1, 1]) for (const z of AXLES) {
     const wheel = new Cards();
     const out = v(side, 0, 0);
-    const p = (x: number, r: number, a: number) => v(side * x, HUB_Y + r * RADIUS * Math.cos(a), z + r * RADIUS * Math.sin(a));
+    const p = (x: number, r: number, a: number) =>
+      v(side * x, HUB_Y + r * RADIUS * Math.cos(a), z + r * RADIUS * Math.sin(a) * scale.y / scale.z);
     const rings = [[50, 0, rubber], [50, .87, rubber], [53, 1, rubber], [65, 1, rubber],
       [68, .9, rubber], [68, .68, rubber], [68, .63, alloy], [66.8, .585, alloy],
       [64.5, .55, graphite], [64.5, 0, graphite]] as const;

@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { ROAD_SURFACE_Y, STARTER_CITY, type CityDefinition } from '../city/index.js';
+import { HEIGHT_STEP } from '../city/profile.js';
+import { CAR_ARCHETYPES } from './cars.js';
 import {
   CAMERA_BACK_DISTANCE,
   CAMERA_CLOSE_FOV,
@@ -140,7 +142,7 @@ test.each(['time-trial', 'split-screen'] as const)(
     const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene) => {
       if (!renderer.domElement.matches('.mode2__canvas')) return;
       for (const [player, car] of mode.getRaceState().cars.entries()) {
-        if (car!.z < -2.55 && car!.y >= ROAD_SURFACE_Y + 0.19 && car!.grounded) crested.add(player);
+        if (car!.z < -2.55 && Math.abs(car!.y - HEIGHT_STEP) < 1e-8 && car!.grounded) crested.add(player);
       }
       const shadows = scene.getObjectsByProperty('name', 'car-contact-shadow') as THREE.Mesh[];
       for (const shadow of shadows) {
@@ -158,7 +160,7 @@ test.each(['time-trial', 'split-screen'] as const)(
         camera.position.set(pose!.position.x, pose!.position.y, pose!.position.z);
         camera.lookAt(pose!.target.x, pose!.target.y, pose!.target.z);
         camera.updateMatrixWorld();
-        const point = new THREE.Vector3(car.x, car.y + 0.1, car.z).project(camera);
+        const point = new THREE.Vector3(car.x, car.y + CAR_ARCHETYPES[car.archetype].height / 2, car.z).project(camera);
         expect(Math.max(Math.abs(point.x), Math.abs(point.y))).toBeLessThan(0.85);
       }
     }
@@ -168,7 +170,7 @@ test.each(['time-trial', 'split-screen'] as const)(
       await waitForGo(mode);
       await expect.poll(() => mode.getRaceState().cars.every((car) => car!.z < -1.75), { timeout: 5000 }).toBe(true);
       const { cars } = mode.getRaceState();
-      expect(cars.every((car) => car!.grounded && car!.y > ROAD_SURFACE_Y + 0.035)).toBe(true);
+      expect(cars.every((car) => car!.grounded && car!.y >= HEIGHT_STEP / 4)).toBe(true);
       expectFollowedCarsInView();
       await expect.poll(() => crested.size, { timeout: 5000 }).toBe(cars.length);
       expect(slopedShadows.size).toBe(cars.length);
@@ -563,19 +565,24 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
       expect(pane.aspect).toBe(pane.viewport[2]! / pane.viewport[3]!);
       expect(pane.outline).toEqual(pane.viewport.slice(2).map((dimension) => dimension / 1.5));
     }
-    // Both chase cameras spawn inside the townhouse. Its back-facing ink
-    // can hide either car before the player makes any input.
+    // At the closer chase distance the cameras start clear of the townhouse.
+    // Reverse both cars so its wall actually intervenes in each pane.
     const walls = new THREE.Box3().setFromObject(building!.getObjectByName('building-walls')!);
+    expect(panes.map((pane) => pane.buildingVisible)).toEqual([true, true]);
+    await waitForGo(mode);
+    await keyboard('keydown', 'KeyS', 'ArrowDown');
+    await expect.poll(() => panes.map((pane) => pane.buildingVisible)).toEqual([false, false]);
+    await keyboard('keyup', 'KeyS', 'ArrowDown');
     expect(panes.every(({ eye }) => walls.containsPoint(eye))).toBe(true);
-    expect(panes.map((pane) => pane.buildingVisible)).toEqual([false, false]);
     expect(building?.visible).toBe(true); // The shared root (including its ink) is restored after the draws.
 
-    await waitForGo(mode);
     await keyboard('keydown', 'KeyW');
     await expect.poll(() => panes.map((pane) => pane.buildingVisible)).toEqual([true, false]);
     await expect.poll(() => panes[0]!.fov).toBeGreaterThan(CAMERA_CLOSE_FOV + 1);
     expect(panes[0]!.fov).toBeCloseTo(mode.getCameraPoses()[0].fov);
-    expect(panes[1]!.fov).toBe(CAMERA_CLOSE_FOV);
+    // P2 can still be settling after reversing into the wall.
+    expect(panes[1]!.fov).toBeCloseTo(mode.getCameraPoses()[1]!.fov);
+    expect(panes[1]!.fov).toBeLessThan(panes[0]!.fov);
     expect(panes.map((pane) => pane.buildingVisible)).toEqual([true, false]);
     expect(building?.visible).toBe(true);
 
@@ -593,7 +600,7 @@ test.each(['side-by-side', 'stacked'] as const)('renders low chase framing and p
       dispose.mockRestore();
     }
   } finally {
-    await keyboard('keyup', 'KeyW');
+    await keyboard('keyup', 'KeyW', 'KeyS', 'ArrowDown');
     draw.mockRestore();
     pixelRatio.mockRestore();
     mode.dispose();

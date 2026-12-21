@@ -139,14 +139,14 @@ test.each([0, 90, 180, 270] as const)('keeps Start / Finish eligible on a paveme
   }
 });
 
-test('checks the marker cell, including off-anchor road and cells with only a sliver', () => {
+test('checks whether off-anchor road can support each marker type', () => {
   const sweeping = { ...origin, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
   const city = draft([sweeping]);
   const overhang = { x: 1, z: 1 };
   const sliver = { x: 0, z: 1 };
   expect(placeRaceMarker(city, 'route-checkpoint', overhang)?.markers.routeCheckpoints).toEqual([overhang]);
   expect(placeRaceMarker(city, 'repair-slot', sliver)?.markers.repairSlots).toEqual([sliver]);
-  expect(placeRaceMarker(city, 'route-checkpoint', sliver)).toBeUndefined();
+  expect(placeRaceMarker(city, 'route-checkpoint', sliver)?.markers.routeCheckpoints).toEqual([sliver]);
   expect(placeRaceMarker(city, 'start-finish', sliver)).toBeUndefined();
 });
 

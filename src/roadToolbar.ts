@@ -1,5 +1,6 @@
 import {
   DEFAULT_BLOCK_ROTATION,
+  GRID_CELL_SIZE,
   ROAD_BLOCK_PIECES,
   type BlockRotation,
   type RaceMarkerType,
@@ -8,6 +9,8 @@ import {
   type TerrainPaint,
 } from './city/index.js';
 import { isElevation } from './city/elevation.js';
+import { HEIGHT_STEP } from './city/profile.js';
+import { metres } from './city/scale.js';
 import type { SculptTool } from './city/sculpt.js';
 
 export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SculptTool | 'erase';
@@ -230,11 +233,15 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   addCategory('all', 'All', 'All categories');
   for (const [id, label, name] of CATEGORIES) addCategory(id, label, name);
 
+  const cellMetres = metres(GRID_CELL_SIZE);
+  const sculptControls = element('div', 'road-toolbar__sculpt-controls');
+  const terrainScale = element('span', 'road-toolbar__terrain-scale',
+    `${cellMetres} × ${cellMetres} m cell · ${metres(HEIGHT_STEP)} m per step`);
   const heightField = element('label', 'road-toolbar__sculpt-height', 'Flatten height');
   const heightSelect = element('select', 'city-library-select');
   heightSelect.dataset.testid = 'flatten-height-picker';
   for (let height = 0; isElevation(height); height++) {
-    const option = element('option', '', `Step ${height}`);
+    const option = element('option', '', `${metres(height * HEIGHT_STEP)} m (step ${height})`);
     option.value = String(height);
     heightSelect.append(option);
   }
@@ -244,7 +251,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     options.onSculptHeightChange?.(Number(heightSelect.value));
   }, listenerOptions);
   heightField.append(heightSelect);
-  categoryBar.append(heightField);
+  sculptControls.append(terrainScale, heightField);
   top.append(header, actions, searchRow, categoryBar);
 
   const body = element('div', 'road-toolbar__body');
@@ -316,6 +323,9 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       selectedTool = selectedTool === tool ? null : tool;
       syncSelection();
       options.onSelectTool(selectedTool);
+      if (selectedTool !== null && isSculptTool(selectedTool)) {
+        sculptControls.parentElement?.scrollIntoView({ block: 'nearest' });
+      }
     }, listenerOptions);
   }
   bindTool('erase', erase);
@@ -397,6 +407,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       }
       node.append(list);
     } else if (id === 'scenery') {
+      const tools = element('div', 'road-toolbar__terrain-editing');
       const list = element('div', 'road-toolbar__list road-toolbar__terrain-tools');
       list.setAttribute('role', 'group');
       list.setAttribute('aria-label', 'Terrain tools');
@@ -406,7 +417,8 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       for (const tool of Object.keys(SCULPT_TOOL_LABELS) as SculptTool[]) {
         addChoice(list, choices, tool, SCULPT_TOOL_LABELS[tool], id);
       }
-      node.append(list);
+      tools.append(list, sculptControls);
+      node.append(tools);
       addPieces(node, categoryPieces);
     } else if (categoryPieces.length === 0) {
       node.append(element('p', 'road-toolbar__empty', `No ${id} pieces available.`));
@@ -473,9 +485,11 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       node.dataset.selected = String(selectedTool === tool);
       node.disabled = disabled;
     }
-    const terrainTool = selectedTool !== null && (isPaintTool(selectedTool) || isSculptTool(selectedTool));
+    const sculpting = selectedTool !== null && isSculptTool(selectedTool);
+    const terrainTool = sculpting || (selectedTool !== null && isPaintTool(selectedTool));
     rotate.disabled = disabled || terrainTool;
     readout.hidden = terrainTool;
+    sculptControls.hidden = !sculpting;
     heightField.hidden = selectedTool !== 'flatten';
     heightSelect.disabled = disabled;
     deselect.disabled = disabled || selectedTool === null;

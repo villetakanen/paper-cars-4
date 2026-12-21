@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createHeightProfile, HEIGHT_STEP } from './profile.js';
+import { createBridgeSpans } from './bridge.js';
+import { createHeightProfile, HEIGHT_STEP, PAVEMENT_HEIGHT } from './profile.js';
+import { METRES_PER_WORLD_UNIT } from './scale.js';
 import type { TerrainTile } from './terrain.js';
 
 function flatTile(x: number, z: number, step: number): TerrainTile {
@@ -33,11 +35,42 @@ describe('city height profile', () => {
     expect(profile.cliffs).toEqual([]);
   });
 
+  it.each([1, 2, 3])('rounds an isolated %i-step raise into a hill', (height) => {
+    const profile = createHeightProfile({ blocks: [], cellSize: 1, terrain: [flatTile(0, 0, height)] });
+    const center = profile.terrainOffset(0, 0);
+    const shoulder = profile.terrainOffset(0.25, 0);
+    const edge = profile.terrainOffset(0.5, 0);
+    expect(center).toBeGreaterThan(shoulder);
+    expect(shoulder).toBeGreaterThan(edge);
+    expect(center - shoulder).toBeLessThan(shoulder - edge);
+    expect(edge).toBeGreaterThan(profile.terrainOffset(0.75, 0));
+    expect(profile.terrainOffset(0.5 - 1e-7, 0.25)).toBeCloseTo(profile.terrainOffset(0.5 + 1e-7, 0.25), 6);
+    expect(profile.terrainOffset(1.5, 0)).toBe(0);
+    expect(profile.cliffs).toEqual([]);
+  });
+
+  it('preserves a matching authored ramp and level foundations', () => {
+    const profile = createHeightProfile({
+      blocks: [],
+      cellSize: 1,
+      terrain: [-1, 0, 1].flatMap(x => [
+        flatTile(x, -1, 0),
+        { x, z: 0, corners: { northwest: 0, northeast: 0, southeast: 1, southwest: 1 } },
+        flatTile(x, 1, 1), flatTile(x, 2, 1),
+      ]),
+    });
+    const faces = profile.terrainTriangles(0, 0);
+    expect(faces).toHaveLength(2);
+    expect(profile.terrainOffset(0, -0.25)).toBeCloseTo(HEIGHT_STEP / 4);
+    expect(profile.terrainOffset(0, 0.25)).toBeCloseTo(3 * HEIGHT_STEP / 4);
+    expect(profile.terrainTriangles(0, 1).flat().every(point => point.y === HEIGHT_STEP)).toBe(true);
+  });
+
   it('keeps the two sides of a four-step edge at different heights', () => {
     const profile = createHeightProfile({ blocks: [], cellSize: 2, terrain: [flatTile(1, 0, 4)] });
     expect(profile.cliffs).toContainEqual(expect.objectContaining({ x1: 1, z1: -1, x2: 1, z2: 1 }));
     expect(profile.terrainOffset(1 - 1e-6, 0)).toBe(0);
-    expect(profile.terrainOffset(1 + 1e-6, 0)).toBe(4 * HEIGHT_STEP);
+    expect(profile.terrainOffset(1 + 1e-6, 0) * METRES_PER_WORLD_UNIT).toBe(6);
   });
 
   it('keeps a visible cliff midpoint between corners blended from both ends', () => {
@@ -74,13 +107,16 @@ describe('city height profile', () => {
     });
     const corners = profile.terrainCorners(0, 0);
     expect(corners.northwest).toBe(0);
-    expect(corners.northeast).toBeCloseTo(0.05);
-    expect(corners.southeast).toBeCloseTo(0.15);
-    expect(corners.southwest).toBeCloseTo(0.1);
-    expect(profile.terrainOffset(-0.25, -0.25)).toBeCloseTo((corners.northeast + corners.southwest) / 4);
-    expect(profile.terrainOffset(0.25, 0.25)).toBeCloseTo(
-      corners.southeast / 2 + (corners.northeast + corners.southwest) / 4,
-    );
+    expect(corners.northeast).toBeCloseTo(HEIGHT_STEP / 4);
+    expect(corners.southeast).toBeCloseTo(3 * HEIGHT_STEP / 4);
+    expect(corners.southwest).toBeCloseTo(HEIGHT_STEP / 2);
+    const triangles = profile.terrainTriangles(0, 0);
+    expect(triangles.length).toBeGreaterThan(2);
+    for (const [a, b, c] of triangles) {
+      const x = (a.x + b.x + c.x) / 3;
+      const z = (a.z + b.z + c.z) / 3;
+      expect(profile.terrainOffset(x, z)).toBeCloseTo((a.y + b.y + c.y) / 3, 10);
+    }
     expect(profile.terrainCorners(1, 1).northwest).toBeCloseTo(corners.southeast);
   });
 
@@ -92,9 +128,10 @@ describe('city height profile', () => {
       terrain: [{ x: 0, z: 0, corners: { northwest: 0, northeast: 1, southeast: 3, southwest: 0 } }],
     });
 
-    expect(profile.terrainOffset(0.25, 0.25)).toBeCloseTo(0.0875);
-    expect(profile.offset(-0.25, -0.25)).toBeCloseTo(0.025);
-    expect(profile.offset(0.25, 0.25)).toBeCloseTo(0.025);
+    const seat = profile.terrainOffset(0, 0);
+    expect(profile.terrainOffset(0.25, 0.25)).toBeGreaterThan(seat);
+    expect(profile.offset(-0.25, -0.25)).toBeCloseTo(seat);
+    expect(profile.offset(0.25, 0.25)).toBeCloseTo(seat);
     expect(profile.offset(0.75, 0.25)).toBeCloseTo(profile.terrainOffset(0.75, 0.25));
   });
 
@@ -124,22 +161,27 @@ describe('city height profile', () => {
     expect(profile.terrainOffset(2, -2)).toBe(0);
   });
 
-  it('keeps paint and lower road materials available to a car below a span', () => {
-    const upper = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: 7 } as const;
-    const lower = { x: 0, z: 0, pieceId: 'dirt-path-straight', rotation: 90, elevation: 3 } as const;
+  it.each([0, 3])('clears a truck above step %i and preserves paint and road materials under the span', (base) => {
+    const upper = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: base + 4 } as const;
+    const lower = { x: 0, z: 0, pieceId: 'dirt-path-straight', rotation: 90, elevation: base } as const;
     const terrain = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((z) => ({
-      ...flatTile(x, z, 3), paint: 'pavement' as const,
+      ...flatTile(x, z, base), paint: 'pavement' as const,
     })));
     const span = createHeightProfile({ blocks: [upper], cellSize: 1, terrain });
-    const paint = span.sampleGround(0, 0, 0.6);
+    const lowerHeight = base * HEIGHT_STEP;
+    const upperHeight = (base + 4) * HEIGHT_STEP;
+    const paint = span.sampleGround(0, 0, lowerHeight);
     expect(paint.surface).toBe('pavement');
-    expect(paint.y).toBeCloseTo(0.61);
-    expect(span.sampleGround(0, 0, 1.4).surface).toBe('road');
+    expect(paint.y).toBeCloseTo(lowerHeight + PAVEMENT_HEIGHT);
+    expect(span.sampleGround(0, 0, upperHeight).surface).toBe('road');
     for (const blocks of [[upper, lower], [lower, upper]]) {
       const crossing = createHeightProfile({ blocks, cellSize: 1, terrain });
-      expect(crossing.sampleGround(0, 0, 0.6).surface).toBe('dirt');
-      expect(crossing.offset(0, 0, 0.6)).toBeCloseTo(0.6);
-      expect(crossing.offset(0, 0)).toBeCloseTo(1.4);
+      expect(crossing.sampleGround(0, 0, lowerHeight).surface).toBe('dirt');
+      expect(crossing.offset(0, 0, lowerHeight)).toBeCloseTo(lowerHeight);
+      expect(crossing.offset(0, 0)).toBeCloseTo(upperHeight);
+      const bridge = createBridgeSpans(blocks, 1, crossing).find(({ block }) => block === upper)!;
+      const clearance = bridge.slab.minY - crossing.offset(0, 0, lowerHeight);
+      expect(clearance * METRES_PER_WORLD_UNIT).toBeCloseTo(4.8);
     }
   });
 });

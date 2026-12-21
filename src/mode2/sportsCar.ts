@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 
-// Drawn at 150 × 380 model units (nose at -Z). The factory maps the plan
-// to the collider envelope while retaining the model's height and grounding.
+// Card pattern (nose at -Z), scaled to the car's width, length and height.
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const up = v(0, 1, 0), down = v(0, -1, 0), front = v(0, 0, -1), rear = v(0, 0, 1);
 const mirror = (p: THREE.Vector3, side = -1) => v(p.x * side, p.y, p.z);
@@ -23,7 +22,7 @@ class Panels {
     this.batches.set(stock, batch);
   }
 
-  mesh(name: string, width: number, length: number) {
+  mesh(name: string, scale: THREE.Vector3) {
     const geometry = new THREE.BufferGeometry();
     const positions: number[] = [];
     const materials: THREE.Material[] = [];
@@ -32,7 +31,7 @@ class Panels {
       geometry.addGroup(positions.length / 3, batch.length / 3, materials.length);
       materials.push(stock);
       for (let i = 0; i < batch.length; i += 3) {
-        positions.push(batch[i]! * width / 150, batch[i + 1]! / 1000, batch[i + 2]! * length / 380);
+        positions.push(batch[i]! * scale.x, (batch[i + 1]! - CONTACT) * scale.y, batch[i + 2]! * scale.z);
       }
     }
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -55,7 +54,7 @@ const Z = (fromNose: number) => (fromNose - .5) * 380;
 const AXLES = [Z(.18), Z(.77)] as const;
 const COWL = Z(.32), ROOF_START = Z(.46), ROOF_END = Z(.69), QUARTER_END = Z(.88);
 const HATCH = Z(.934), NOSE = -182, TAIL = 183;
-const CROWN = .307 * 380, RADIUS = 29.2, HUB = RADIUS - 1, SILL = 18.5, WELL = 43;
+const CROWN = .307 * 380, CONTACT = -1, RADIUS = 29.2, HUB = RADIUS + CONTACT, SILL = 18.5, WELL = 43;
 const SIDE_BELT = 74, BELT_START = COWL - 42, ARC = 40, LIP = 33.5;
 const lowerBands = [SILL, 41.8, 45.4, 48] as const;
 
@@ -128,7 +127,8 @@ function flankCuts() {
   return [...new Set(cuts)].sort((a, b) => a - b);
 }
 
-export function createSportsCar(color: number, width: number, length: number): THREE.Group {
+export function createSportsCar(color: number, width: number, length: number, height: number): THREE.Group {
+  const scale = v(width / 150, height / (CROWN - CONTACT), length / 380);
   const group = new THREE.Group();
   group.name = 'paper-car-sports';
   const body = stock('player paint', color);
@@ -159,7 +159,7 @@ export function createSportsCar(color: number, width: number, length: number): T
   const sidewall = stock('tire sidewall', 0x21232a);
   const chassis = new Panels(), cabin = new Panels(), details = new Panels(), bumpers = new Panels();
   const panes = new Panels(), interior = new Panels(), kit = new Panels();
-  const finish = (panels: Panels, name: string) => panels.mesh(name, width, length);
+  const finish = (panels: Panels, name: string) => panels.mesh(name, scale);
 
   const cuts = flankCuts();
   const stocks = [trim, body, trim, body, body];
@@ -459,7 +459,7 @@ export function createSportsCar(color: number, width: number, length: number): T
     const wheel = new Panels();
     const out = v(side, 0, 0);
     const p = (depth: number, r: number, theta: number) =>
-      v(side * (69.5 - depth), HUB + RADIUS * r * Math.cos(theta), z + RADIUS * r * Math.sin(theta));
+      v(side * (69.5 - depth), HUB + RADIUS * r * Math.cos(theta), z + RADIUS * r * Math.sin(theta) * scale.y / scale.z);
     const rings = [
       [22, 0, rubber], [22, .90, rubber], [19, 1, rubber], [3, 1, rubber],
       [0, .90, sidewall], [0, .63, sidewall], [0, .59, machined], [1.4, .55, alloy], [3.8, 0, cavity],

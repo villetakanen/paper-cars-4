@@ -4,7 +4,7 @@ type Station = readonly [z: number, width: number, deck: number];
 type CabinEnd = readonly [baseZ: number, roofZ: number];
 
 interface PaperPattern {
-  // Z and widths are fractions of the collider's half-extents; heights are world units.
+  // Z and widths are fractions of the pattern's half-extents; heights use pattern units.
   readonly hull: readonly [Station, Station, Station, Station];
   readonly sill: number;
   readonly cabin: {
@@ -25,7 +25,8 @@ const PATTERN: PaperPattern = {
   axles: [-0.61, 0.60], tire: [0.038, 0.031],
 };
 
-const TIRE_CONTACT_Y = -0.001; // Legacy tire contact, relative to ROAD_SURFACE_Y.
+const PATTERN_WIDTH = 0.195, PATTERN_LENGTH = 0.29, TIRE_CONTACT_Y = -0.001;
+const SCOOP_HEIGHT = 0.007, SCOOP_OFFSET = 0.003;
 
 type Quad = readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -73,10 +74,12 @@ class PaperMesh {
   }
 }
 
-export function createRallyCar(color: number, width: number, length: number): THREE.Group {
+export function createRallyCar(color: number, width: number, length: number, height: number): THREE.Group {
   const { hull, sill, cabin, axles, tire: [radius, thickness] } = PATTERN;
-  const halfWidth = width / 2;
-  const halfLength = length / 2;
+  const halfWidth = PATTERN_WIDTH / 2;
+  const halfLength = PATTERN_LENGTH / 2;
+  const scale = point(width / PATTERN_WIDTH,
+    height / (cabin.roofY + SCOOP_OFFSET + SCOOP_HEIGHT / 2 - TIRE_CONTACT_Y), length / PATTERN_LENGTH);
   const car = new THREE.Group();
   car.name = 'paper-car-rally';
   const tint = new THREE.Color(color);
@@ -184,7 +187,7 @@ export function createRallyCar(color: number, width: number, length: number): TH
   box('wing', shoulder, 0, 0.105, halfLength - 0.013, 0.171, 0.007, 0.025);
   box('tail-panel', black, 0, 0.066, halfLength - 0.002, 0.070, 0.021, 0.004);
   box('bumper', shoulder, 0, 0.048, halfLength - 0.006, 0.167, 0.011, 0.012);
-  box('roof-scoop', shoulder, 0, cabin.roofY + 0.003, 0, 0.039, 0.007, 0.026);
+  box('roof-scoop', shoulder, 0, cabin.roofY + SCOOP_OFFSET, 0, 0.039, SCOOP_HEIGHT, 0.026);
   const light = (color: number, offset = 1) => {
     const material = paper(color, offset);
     material.userData.celSurface = 'glow';
@@ -194,12 +197,12 @@ export function createRallyCar(color: number, width: number, length: number): TH
   const lens = light(0xffedb5);
   for (const sign of [-1, 1]) {
     box('wing-support', body, sign * 0.065, 0.091, halfLength - 0.013, 0.009, 0.024, 0.020);
-    box('mudflap', rocker, sign * 0.079, 0.025, axles[1] * halfLength + radius + 0.003,
+    box('mudflap', rocker, sign * 0.079, 0.025, axles[1] * halfLength + radius * scale.y / scale.z + 0.003,
       thickness, 0.036, 0.004);
     for (const offset of [0.014, 0.042]) {
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.017, 12), [black, lens, black]);
       lamp.name = 'rally-lamp';
-      lamp.rotation.x = -Math.PI / 2;
+      lamp.geometry.rotateX(-Math.PI / 2);
       lamp.position.set(sign * offset, 0.087, -halfLength + 0.020);
       car.add(lamp);
     }
@@ -219,19 +222,31 @@ export function createRallyCar(color: number, width: number, length: number): TH
   }
   car.add(print.mesh('rally-livery-and-lamps'));
 
-  const rubber = new THREE.CylinderGeometry(radius, radius, thickness, 8);
+  for (const part of car.children) {
+    part.traverse(object => {
+      if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
+        object.geometry.scale(scale.x, scale.y, scale.z);
+      }
+    });
+    part.position.multiply(scale);
+    part.position.y -= TIRE_CONTACT_Y * scale.y;
+  }
+
+  // Use one radial scale so the tires stay round as the car's proportions change.
+  const wheelRadius = radius * scale.y;
+  const rubber = new THREE.CylinderGeometry(wheelRadius, wheelRadius, thickness * scale.x, 8);
   rubber.rotateZ(Math.PI / 2);
   const tireMaterial = paper(0x2a2530);
-  const hubRadius = radius * 0.65;
-  const hub = new THREE.CylinderGeometry(hubRadius, hubRadius, 0.003, 8);
+  const hubRadius = wheelRadius * 0.65;
+  const hub = new THREE.CylinderGeometry(hubRadius, hubRadius, 0.003 * scale.x, 8);
   hub.rotateZ(Math.PI / 2);
   for (const side of [-1, 1]) {
     for (const axle of axles) {
       const wheel = new THREE.Mesh(rubber, tireMaterial);
       wheel.name = 'tire';
-      wheel.position.set(side * (halfWidth - thickness / 2 - 0.001), radius + TIRE_CONTACT_Y, axle * halfLength);
+      wheel.position.set(side * (halfWidth - thickness / 2 - 0.001) * scale.x, wheelRadius, axle * halfLength * scale.z);
       const hubcap = new THREE.Mesh(hub, shoulder);
-      hubcap.position.x = side * (thickness / 2 - 0.0005);
+      hubcap.position.x = side * (thickness / 2 - 0.0005) * scale.x;
       wheel.add(hubcap);
       car.add(wheel);
     }

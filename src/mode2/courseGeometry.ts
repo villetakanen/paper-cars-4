@@ -6,9 +6,9 @@ import {
 import {
   getGridBounds, getPlacedBlockConnections, gridCoordKey, sameGridCoord, type GridBounds, type GridCoord, type PlacedRoadBlock,
 } from '../city/grid.js';
-import type { HeightProfile } from '../city/profile.js';
+import { HEIGHT_STEP, type HeightProfile } from '../city/profile.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
-import { carCorners, createCollisionField, isCarPoseClear, type CarPose } from './collision.js';
+import { carCorners, createCollisionField, isCarPoseClear, type CarPose, type Footprint } from './collision.js';
 
 export type CarChoices = readonly [CarId] | readonly [CarId, CarId];
 type StartPoses = readonly [CarPose, CarPose?];
@@ -200,9 +200,16 @@ export function createCourseGeometry(
     if (first === undefined) deckHeights.set(key, elevation);
     else if (first !== elevation) bridges.add(key);
   }
-  const field = bounds && createCollisionField(blocks, bounds, cellSize, cityId, profile?.cliffs,
-    spans.flatMap(({ slab, guardrails, pillars }) => [{ ...slab, deck: true }, ...guardrails, ...pillars]),
-    profile?.sampleGround);
+  const field = bounds && {
+    ...createCollisionField(blocks, bounds, cellSize, cityId, profile?.cliffs,
+      spans.flatMap(({ slab, guardrails, pillars }) => [{ ...slab, deck: true }, ...guardrails, ...pillars]),
+      profile?.sampleGround),
+    levelRoadCovers({ minX, maxX, minZ, maxZ }: Footprint, y: number) {
+      const levelFaces = road.flatMap(({ block, polygons }) =>
+        !block.slope && (block.elevation ?? 0) * HEIGHT_STEP === y ? polygons : []);
+      return isCovered(rectangle(minX / cellSize, maxX / cellSize, minZ / cellSize, maxZ / cellSize), levelFaces);
+    },
+  };
 
   function isBridgeCell(coord: GridCoord): boolean {
     return bridges.has(gridCoordKey(coord));

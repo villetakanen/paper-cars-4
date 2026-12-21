@@ -31,15 +31,15 @@ function motion(heading: number, speed: number, lateral = 0) {
 }
 
 describe('Mode 2 follow camera math', () => {
-  test('keeps the family car and the upcoming crest in frame on the starter grass climb', () => {
+  test.each([0, 0.3, 0.6, 1.8])('keeps the family car and the upcoming crest in frame on the starter grass climb at speed %s', (speed) => {
     const city = createStarterCity();
     const { offset, terrainOffset } = createHeightProfile(city);
-    const driving = motion(0, 0.6);
+    const driving = motion(0, speed);
     const state = stepFollowCamera(createFollowCameraState(driving), driving, 4);
     const x = 5, z = 3.38;
     const spawned = createRaceState(prepareRaceCourse(city), ['family']).cars[0];
     const car = { ...spawned, ...driving, x, z, y: ROAD_SURFACE_Y + offset(x, z) };
-    const pose = getRaceCameraPose(state, car, terrainOffset);
+    const pose = getRaceCameraPose(state, car, terrainOffset, offset);
     const model = createCarModel(0x295aab, car.archetype);
     const shadow = createCarContactShadow();
     try {
@@ -69,9 +69,20 @@ describe('Mode 2 follow camera math', () => {
     }
   });
 
-  test('preserves flat framing and does not raise aim toward a cliff entering view', () => {
-    const driving = motion(0, 0.6);
+  test.each([0.6, 1.8, 2.8])('avoids a field-of-view spike while driving across the starter grass slope at speed %s', (speed) => {
+    const { offset, terrainOffset } = createHeightProfile(createStarterCity());
+    const driving = motion(0, speed);
     const state = stepFollowCamera(createFollowCameraState(driving), driving, 4);
+    const x = 5;
+    for (let z = 4.2; z >= 2.4; z -= speed / 60) {
+      const car = { x, z, y: ROAD_SURFACE_Y + offset(x, z), impact: 0 };
+      const pose = getRaceCameraPose(state, car, terrainOffset, offset);
+      expect(pose.fov).toBeCloseTo(getFollowCameraPose(state, car).fov, 1);
+    }
+  });
+
+  test('preserves flat framing and does not raise aim toward a cliff entering view', () => {
+    const state = createFollowCameraState({ heading: 0 });
     const car = { x: 0, z: 0, y: ROAD_SURFACE_Y, impact: 0 };
     const flat = getRaceCameraPose(state, car);
     expect(getRaceCameraPose(state, car, () => 0)).toEqual(flat);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createBridgeSpans } from './bridge.js';
-import { createHeightProfile } from './profile.js';
+import { CAR_ARCHETYPES } from '../mode2/cars.js';
+import { BRIDGE_VEHICLE_CLEARANCE, createBridgeSpans } from './bridge.js';
+import { createHeightProfile, HEIGHT_STEP, type HeightProfile } from './profile.js';
 import type { CityDefinition } from './markers.js';
 import { planSculpt } from './sculpt.js';
 import { STARTER_CITY } from './starterCity.js';
@@ -88,16 +89,17 @@ describe('terrain sculpting', () => {
     const spansAfter = createBridgeSpans(STARTER_CITY.blocks, 1, after);
     expect(spansAfter.map(span => span.slab)).toEqual(spansBefore.map(span => span.slab));
     const findBases = (spans: typeof spansBefore) => spans.find(span => span.block.z === -1)!.pillars.map(pillar => pillar.minY);
-    expect(Math.min(...findBases(spansBefore))).toBeCloseTo(0.6);
-    expect(Math.min(...findBases(spansAfter))).toBeCloseTo(0.466);
+    expect(Math.min(...findBases(spansBefore))).toBeCloseTo(3 * HEIGHT_STEP);
+    expect(Math.min(...findBases(spansAfter))).toBeCloseTo(2.33 * HEIGHT_STEP);
 
-    for (const deck of [0.6, 1.4]) {
+    for (const deck of [3 * HEIGHT_STEP, 7 * HEIGHT_STEP]) {
       expect(after.sampleGround(-9, 0, deck)).toEqual(before.sampleGround(-9, 0, deck));
     }
     expect(planSculpt(STARTER_CITY, { tool: 'raise', cells: [at(-9, 0)], height: 0 }).reason).toMatch(/road/);
   });
 
   it('rejects inadequate clearance below a bridge even when its centre still classifies it as suspended', () => {
+    expect(BRIDGE_VEHICLE_CLEARANCE).toBe(Math.max(...Object.values(CAR_ARCHETYPES).map(({ height }) => height)));
     const city: CityDefinition = {
       ...empty, blocks: [{ ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 4 }],
     };
@@ -111,7 +113,7 @@ describe('terrain sculpting', () => {
 
   it('allows a raise when only terrain outside the bridge slab exceeds its clearance', () => {
     const city: CityDefinition = {
-      ...empty, blocks: [{ ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 4 }],
+      ...empty, blocks: [{ ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 5 }],
       terrain: [-1, 0, 1].flatMap(z => [-1, 0, 1].map(x => tile(x, x === 1 && z === 1 ? 4 : 2, z))),
     };
     const plan = planSculpt(city, { tool: 'raise', cells: [at(1)], height: 0 });
@@ -130,8 +132,14 @@ describe('terrain sculpting', () => {
     expect(plan.terrain).toContainEqual(tile(0, 4, -1));
     const before = createHeightProfile(city);
     const after = createHeightProfile({ ...city, terrain: plan.terrain });
-    expect(before.terrainOffset(0, -0.499999)).toBeLessThan(0.545);
-    expect(after.terrainOffset(0, -0.499999)).toBeCloseTo(0.575);
+    const [bridge] = createBridgeSpans(city.blocks, 1, before);
+    const clearanceLimit = bridge!.slab.minY - BRIDGE_VEHICLE_CLEARANCE;
+    const atNorthEdge = ({ cellX, cellZ, x1, x2 }: HeightProfile['cliffs'][number]) =>
+      cellX === 0 && cellZ === -1 && x1 !== x2;
+    expect(before.cliffs.filter(atNorthEdge)).toHaveLength(2);
+    expect(after.cliffs.filter(atNorthEdge)).toHaveLength(0);
+    expect(before.terrainOffset(0, -0.499999)).toBeLessThan(clearanceLimit);
+    expect(after.terrainOffset(0, -0.499999)).toBeGreaterThan(clearanceLimit);
   });
 
   it('rejects a clearance loss inside the slab with all bridge pillars intact', () => {
@@ -150,8 +158,9 @@ describe('terrain sculpting', () => {
     expect(plan.reason).toMatch(/space below a bridge/);
     const before = createHeightProfile(city);
     const after = createHeightProfile({ ...city, terrain: plan.terrain });
-    expect(before.terrainOffset(-0.2, 0.49)).toBeCloseTo(0.507, 4);
-    expect(after.terrainOffset(-0.2, 0.49)).toBeCloseTo(0.5505, 4);
+    const [bridge] = createBridgeSpans(city.blocks, 1, before);
+    expect(before.terrainOffset(-0.2, 0.49)).toBeGreaterThan(bridge!.slab.minY - BRIDGE_VEHICLE_CLEARANCE);
+    expect(after.terrainOffset(-0.2, 0.49)).toBeGreaterThan(before.terrainOffset(-0.2, 0.49));
     expect(before.cliffs).toHaveLength(0);
     expect(after.cliffs).toHaveLength(0);
     expect(createBridgeSpans(city.blocks, 1, before)[0]?.pillars).toHaveLength(4);

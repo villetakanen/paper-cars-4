@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { getPlacedGroundPolygons } from '../city/footprints.js';
 import { getRoadBlockPiece } from '../city/index.js';
-import { createHeightProfile } from '../city/profile.js';
+import { createHeightProfile, HEIGHT_STEP } from '../city/profile.js';
 import { STARTER_CITY } from '../city/starterCity.js';
 import { countKenneyCelEdges, createKenneyEdgeMaterial } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
@@ -111,7 +111,7 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
     const { position } = placeCityPiece(object, gantry, cellSize, profile);
     const bottom = getRoadBlockPiece('overhead-lights')!.bounds.min[1];
 
-    expect(position.y).toBe(0.01 + 0.1);
+    expect(position.y).toBeCloseTo(HEIGHT_STEP / 2 - bottom);
     for (const [x, z] of getPlacedGroundPolygons(gantry).flat()) {
       const foot = object.localToWorld(new THREE.Vector3(x - position.x, bottom, z - position.z));
       expect(foot.y).toBeCloseTo(profile.terrainOffset(x, z), 10);

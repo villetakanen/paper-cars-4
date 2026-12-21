@@ -2,11 +2,14 @@ import { CURB_SURFACE_Y, getRoadBlockPiece, type GroundPolygon } from './catalog
 import { getPlacedRoadSurface, groundContainsPoint } from './footprints.js';
 import { gridCoordKey, type GridCoord, type PlacedRoadBlock } from './grid.js';
 import type { CityDefinition } from './markers.js';
+import { worldUnits } from './scale.js';
 import type { TerrainCorners } from './terrain.js';
 
 export const PAVEMENT_HEIGHT = CURB_SURFACE_Y;
-export const HEIGHT_STEP = 0.2;
+export const HEIGHT_STEP = worldUnits(1.5);
 const CLIFF_STEPS = 4;
+const PATCH_DIVISIONS = 4;
+const HEIGHT_EPSILON = 1e-8;
 const FLAT: TerrainCorners = { northwest: 0, northeast: 0, southeast: 0, southwest: 0 };
 
 interface CliffSegment {
@@ -30,6 +33,16 @@ interface TerrainVertex {
 
 type TerrainTriangle = readonly [TerrainVertex, TerrainVertex, TerrainVertex];
 type Edge = 'north' | 'east' | 'south' | 'west';
+const TERRAIN_EDGES = {
+  north: ['northwest', 'northeast'],
+  east: ['northeast', 'southeast'],
+  south: ['southwest', 'southeast'],
+  west: ['northwest', 'southwest'],
+} as const;
+
+function quadratic(a: number, control: number, b: number, t: number): number {
+  return (1 - t) ** 2 * a + 2 * t * (1 - t) * control + t ** 2 * b;
+}
 
 export interface HeightProfile {
   sampleGround(x: number, z: number, referenceY?: number): { surface: 'grass' | 'pavement' | 'road' | 'dirt'; y: number };
@@ -215,30 +228,87 @@ export function createHeightProfile({
     }
   }
 
-  const splitPatches = new Map<string, readonly TerrainTriangle[]>();
-  for (const [key, midpoint] of midpoints) {
-    const corners = resolved.get(key) ?? FLAT;
+  const patches = new Map<string, readonly TerrainTriangle[]>();
+  for (const [key, { x, z }] of cells) {
+    const corners = resolved.get(key);
+    if (!corners) continue;
     const { northwest, northeast, southeast, southwest } = corners;
-    const center = { x: 0.5, y: (northeast + southwest) / 2, z: 0.5 };
-    const ring: TerrainVertex[] = [
-      { x: 0, y: northwest, z: 0 },
-      { x: 0, y: midpoint.west ?? (northwest + southwest) / 2, z: 0.5 },
-      { x: 0, y: southwest, z: 1 },
-      { x: 0.5, y: midpoint.south ?? (southwest + southeast) / 2, z: 1 },
-      { x: 1, y: southeast, z: 1 },
-      { x: 1, y: midpoint.east ?? (northeast + southeast) / 2, z: 0.5 },
-      { x: 1, y: northeast, z: 0 },
-      { x: 0.5, y: midpoint.north ?? (northwest + northeast) / 2, z: 0 },
-    ];
-    splitPatches.set(key, ring.map((vertex, index) => [center, vertex, ring[(index + 1) % ring.length]!]));
+    const authored = rawCorners(x, z);
+    const tapered = midpoints.get(key);
+    const edgeControl = (edge: Edge, opposite: Edge, neighbor: TerrainCorners, cliff: boolean) => {
+      const [a, b] = TERRAIN_EDGES[edge];
+      const [c, d] = TERRAIN_EDGES[opposite];
+      const linear = (corners[a] + corners[b]) / 2;
+      if (cliff
+        || (authored[a] * HEIGHT_STEP === corners[a] && authored[b] * HEIGHT_STEP === corners[b])
+        || (neighbor[c] * HEIGHT_STEP === corners[a] && neighbor[d] * HEIGHT_STEP === corners[b])) {
+        // Keep walls straight and leave matching authored planes undisturbed.
+        return linear;
+      }
+      return (authored[a] + authored[b] + neighbor[c] + neighbor[d]) * HEIGHT_STEP / 4;
+    };
+    const north = rawCorners(x, z - 1);
+    const east = rawCorners(x + 1, z);
+    const south = rawCorners(x, z + 1);
+    const west = rawCorners(x - 1, z);
+    const n = edgeControl('north', 'south', north, isSouthCliff(north, authored));
+    const e = edgeControl('east', 'west', east, isEastCliff(authored, east));
+    const s = edgeControl('south', 'north', south, isSouthCliff(authored, south));
+    const w = edgeControl('west', 'east', west, isEastCliff(west, authored));
+    const center = (authored.northwest + authored.northeast + authored.southeast + authored.southwest) * HEIGHT_STEP / 4;
+    const planeCenter = (northeast + southwest) / 2;
+    const controlsMatchPlane = [
+      southeast - northeast - southwest + northwest,
+      n - (northwest + northeast) / 2,
+      e - (northeast + southeast) / 2,
+      s - (southwest + southeast) / 2,
+      w - (northwest + southwest) / 2,
+      center - planeCenter,
+    ].every(difference => Math.abs(difference) < HEIGHT_EPSILON);
+    if (!tapered && controlsMatchPlane) continue;
+
+    const edgeHeight = (a: number, midpoint: number, b: number, t: number) => t <= 0.5
+      ? a + (midpoint - a) * (2 * t)
+      : midpoint + (b - midpoint) * (2 * t - 1);
+    // The soft controls follow the source terrain. The tapered wall still meets
+    // two straight segments on the boundary.
+    const grid: TerrainVertex[][] = [];
+    for (let row = 0; row <= PATCH_DIVISIONS; row += 1) {
+      const v = row / PATCH_DIVISIONS;
+      grid[row] = [];
+      for (let col = 0; col <= PATCH_DIVISIONS; col += 1) {
+        const u = col / PATCH_DIVISIONS;
+        const top = quadratic(northwest, n, northeast, u);
+        const middle = quadratic(w, center, e, u);
+        const bottom = quadratic(southwest, s, southeast, u);
+        let y = quadratic(top, middle, bottom, v);
+        if (v === 0 && tapered?.north !== undefined) y = edgeHeight(northwest, tapered.north, northeast, u);
+        if (v === 1 && tapered?.south !== undefined) y = edgeHeight(southwest, tapered.south, southeast, u);
+        if (u === 0 && tapered?.west !== undefined) y = edgeHeight(northwest, tapered.west, southwest, v);
+        if (u === 1 && tapered?.east !== undefined) y = edgeHeight(northeast, tapered.east, southeast, v);
+        grid[row]!.push({ x: u, y, z: v });
+      }
+    }
+    const triangles: TerrainTriangle[] = [];
+    for (let row = 0; row < PATCH_DIVISIONS; row += 1) {
+      for (let col = 0; col < PATCH_DIVISIONS; col += 1) {
+        const nw = grid[row]![col]!;
+        const ne = grid[row]![col + 1]!;
+        const sw = grid[row + 1]![col]!;
+        const se = grid[row + 1]![col + 1]!;
+        triangles.push([nw, sw, ne], [se, ne, sw]);
+      }
+    }
+    patches.set(key, triangles);
   }
+
   const terrainTriangles = (x: number, z: number): readonly TerrainTriangle[] => {
     const { northwest, northeast, southeast, southwest } = terrainCorners(x, z);
     const nw = { x: 0, y: northwest, z: 0 };
     const ne = { x: 1, y: northeast, z: 0 };
     const se = { x: 1, y: southeast, z: 1 };
     const sw = { x: 0, y: southwest, z: 1 };
-    const local = splitPatches.get(gridCoordKey({ x, z })) ?? [[nw, sw, ne], [se, ne, sw]];
+    const local = patches.get(gridCoordKey({ x, z })) ?? [[nw, sw, ne], [se, ne, sw]];
     const world = (vertex: TerrainVertex) => ({
       x: (x - 0.5 + vertex.x) * cellSize,
       y: vertex.y,
@@ -251,18 +321,22 @@ export function createHeightProfile({
     const gridZ = z / cellSize + 0.5;
     const cellX = Math.floor(gridX);
     const cellZ = Math.floor(gridZ);
-    const { northwest, northeast, southeast, southwest } = terrainCorners(cellX, cellZ);
-    const u = gridX - cellX;
-    const v = gridZ - cellZ;
-    const split = splitPatches.get(gridCoordKey({ x: cellX, z: cellZ }));
-    if (split) {
-      for (const [a, b, c] of split) {
-        const area = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
-        const wb = ((u - a.x) * (c.z - a.z) - (v - a.z) * (c.x - a.x)) / area;
-        const wc = ((b.x - a.x) * (v - a.z) - (b.z - a.z) * (u - a.x)) / area;
-        const wa = 1 - wb - wc;
-        if (wa >= 0 && wb >= 0 && wc >= 0) return wa * a.y + wb * b.y + wc * c.y;
-      }
+    let u = gridX - cellX;
+    let v = gridZ - cellZ;
+    const patch = patches.get(gridCoordKey({ x: cellX, z: cellZ }));
+    let { northwest, northeast, southeast, southwest } = terrainCorners(cellX, cellZ);
+    if (patch) {
+      const col = Math.min(PATCH_DIVISIONS - 1, Math.floor(u * PATCH_DIVISIONS));
+      const row = Math.min(PATCH_DIVISIONS - 1, Math.floor(v * PATCH_DIVISIONS));
+      const i = 2 * (row * PATCH_DIVISIONS + col);
+      const [nw, sw, ne] = patch[i]!;
+      const [se] = patch[i + 1]!;
+      northwest = nw.y;
+      northeast = ne.y;
+      southeast = se.y;
+      southwest = sw.y;
+      u = u * PATCH_DIVISIONS - col;
+      v = v * PATCH_DIVISIONS - row;
     }
     // Use the same NE–SW diagonal as the rendered top surface.
     return u + v <= 1

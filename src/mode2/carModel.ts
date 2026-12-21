@@ -9,8 +9,8 @@ import { attachCarRig } from './carRig.js';
 const builders = { sports: createSportsCar, family: createFamilyCar, jeep: createJeepCar, rally: createRallyCar };
 
 export function createCarModel(color: number, archetype: CarId = 'family'): Group {
-  const { width, length } = CAR_ARCHETYPES[archetype];
-  const model = builders[archetype](color, width, length);
+  const { width, length, height } = CAR_ARCHETYPES[archetype];
+  const model = builders[archetype](color, width, length, height);
   attachCarRig(model);
   return model;
 }

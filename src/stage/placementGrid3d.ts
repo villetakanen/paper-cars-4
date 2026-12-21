@@ -5,6 +5,7 @@ import {
   type GridBounds,
   type GridCoord,
   type PlacedRoadBlock,
+  type WorldPoint3D,
 } from '../city/index.js';
 import { PAVEMENT_HEIGHT, type HeightProfile } from '../city/profile.js';
 import { disableObjectRaycasting } from '../render/autumnScenery.js';
@@ -94,6 +95,31 @@ function terrainCellFacets(
     }
   }
   return { triangles, segments };
+}
+
+function clipFacet(
+  polygon: readonly WorldPoint3D[],
+  axis: 'x' | 'z',
+  boundary: number,
+  direction: 1 | -1,
+): WorldPoint3D[] {
+  const clipped: WorldPoint3D[] = [];
+  for (const [index, a] of polygon.entries()) {
+    const b = polygon[(index + 1) % polygon.length]!;
+    const from = (a[axis] - boundary) * direction;
+    const to = (b[axis] - boundary) * direction;
+    if (from >= 0) clipped.push(a);
+    if ((from < 0 && to > 0) || (from > 0 && to < 0)) {
+      const t = from / (from - to);
+      clipped.push({
+        x: THREE.MathUtils.lerp(a.x, b.x, t),
+        y: THREE.MathUtils.lerp(a.y, b.y, t),
+        z: THREE.MathUtils.lerp(a.z, b.z, t),
+        [axis]: boundary,
+      });
+    }
+  }
+  return clipped;
 }
 
 export function createSculptGrid(
@@ -260,24 +286,31 @@ export function createPlacementGridContent(
       const cz = gz * cellSize;
 
       if (terrain && cell) {
-        // Every facet touches the cell center. Shrink the vertices toward it
-        // so the inset pad and frame stay on the same facets.
-        const cy = terrain.terrainOffset(cx, cz);
-        const scale = 2 * padHalf / cellSize;
-        const inset = ({ x, y, z }: (typeof cell.triangles)[number][number], offset: number) => [
-          THREE.MathUtils.lerp(cx, x, scale),
-          THREE.MathUtils.lerp(cy, y, scale) + offset,
-          THREE.MathUtils.lerp(cz, z, scale),
-        ];
+        const west = cx - padHalf;
+        const east = cx + padHalf;
+        const north = cz - padHalf;
+        const south = cz + padHalf;
         for (const triangle of cell.triangles) {
-          for (const vertex of triangle) {
-            padPositions.push(...inset(vertex, padY + lift));
-            padNormals.push(0, 1, 0);
+          // Clip in the ground plane and interpolate on the original facet.
+          let inset = clipFacet(triangle, 'x', west, 1);
+          inset = clipFacet(inset, 'x', east, -1);
+          inset = clipFacet(inset, 'z', north, 1);
+          inset = clipFacet(inset, 'z', south, -1);
+          for (let i = 1; i + 1 < inset.length; i += 1) {
+            for (const { x, y, z } of [inset[0]!, inset[i]!, inset[i + 1]!]) {
+              padPositions.push(x, y + padY + lift, z);
+              padNormals.push(0, 1, 0);
+            }
+          }
+          if (inset.length < 3) continue;
+          for (const [index, a] of inset.entries()) {
+            const b = inset[(index + 1) % inset.length]!;
+            const onBorder = (a.x === b.x && (a.x === west || a.x === east)) ||
+              (a.z === b.z && (a.z === north || a.z === south));
+            if (onBorder) slotLinePositions.push(a.x, a.y + slotLineY + lift, a.z, b.x, b.y + slotLineY + lift, b.z);
           }
         }
-        for (const [a, b] of cell.segments) {
-          slotLinePositions.push(...inset(a, slotLineY + lift), ...inset(b, slotLineY + lift));
-        }
+        const cy = terrain.terrainOffset(cx, cz);
         for (const [dx, dz] of [[-tickHalf, 0], [tickHalf, 0], [0, -tickHalf], [0, tickHalf]] as const) {
           const x = cx + dx;
           const z = cz + dz;

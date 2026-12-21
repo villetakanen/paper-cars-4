@@ -1,14 +1,15 @@
 import { ROAD_SURFACE_Y, type WorldPoint3D } from '../city/index.js';
+import { worldUnits } from '../city/scale.js';
 import type { RaceCar } from './race.js';
 import type { HeightOffset } from './surfaces.js';
 
 /** Fixed eye height and close horizontal distance behind the car, in world units. */
-export const CAMERA_HEIGHT_ABOVE_ROAD = 0.38;
-export const CAMERA_BACK_DISTANCE = 0.82;
+export const CAMERA_HEIGHT_ABOVE_ROAD = worldUnits(4.25);
+export const CAMERA_BACK_DISTANCE = worldUnits(9.2);
 /** Aim near roof height to keep the car below center and leave street ahead in view. */
-export const CAMERA_AIM_HEIGHT_ABOVE_ROAD = 0.16;
+export const CAMERA_AIM_HEIGHT_ABOVE_ROAD = worldUnits(1.8);
 /** Additional horizontal distance behind the car at full forward-speed framing. */
-export const CAMERA_MAX_PULLBACK = 0.24;
+export const CAMERA_MAX_PULLBACK = worldUnits(2.7);
 /** Close and full-speed vertical fields of view, in degrees. */
 export const CAMERA_CLOSE_FOV = 48;
 export const CAMERA_FAST_FOV = 56;
@@ -21,7 +22,11 @@ const TAU = Math.PI * 2;
 const CAMERA_FULL_TRAVEL_SPEED = 1.3; // Longitudinal world units per second.
 const CAMERA_FULL_FRAMING_SPEED = 2.8; // Forward world units per second for full pullback and widening.
 const CAMERA_FRAMING_DAMPING = 5; // Exponential response rate per second, shared by distance and FOV.
-const CAMERA_MAX_CLIMB_AIM_DROP = 0.1;
+const CAMERA_CLIMB_SAMPLE_DISTANCE = worldUnits(5);
+const CAMERA_FULL_CLIMB_GRADE = 0.35;
+const CAMERA_CLIMB_FADE_SPEED = 0.6; // Forward world units per second.
+const CAMERA_MAX_CLIMB_AIM_LIFT = worldUnits(0.32);
+const CAMERA_MAX_CLIMB_FOV_GAIN = 4;
 
 export interface FollowCameraState {
   /** Smoothed camera heading in radians (`[-Math.PI, Math.PI)`), where `0` faces North (`-Z`) and `+Math.PI / 2` faces East (`+X`). */
@@ -41,6 +46,10 @@ export interface FollowCameraPose {
 
 function cleanZero(value: number): number {
   return Object.is(value, -0) ? 0 : value;
+}
+
+function smoothstep(t: number): number {
+  return t * t * (3 - 2 * t);
 }
 
 export function normalizeAngle(angleRadians: number): number {
@@ -72,7 +81,7 @@ function targetFollowYaw(car: CameraMotion): number {
   // Fade by signed longitudinal speed, not total speed: a fast sideways slide
   // near zero forward speed should still leave the camera pointing along the nose.
   const t = Math.min(1, car.speed / CAMERA_FULL_TRAVEL_SPEED);
-  const travelWeight = t * t * (3 - 2 * t);
+  const travelWeight = smoothstep(t);
   const travelYaw = Math.atan2(car.velocityX, -car.velocityZ);
   return car.heading + shortestAngleDelta(car.heading, travelYaw) * travelWeight;
 }
@@ -134,7 +143,7 @@ export function getRaceCameraPose(
   const { position, target, fov } = getFollowCameraPose(state, car, car.y);
   // Keep the eye above a crest behind the car, including when descending at speed.
   let eyeLift = 0;
-  let aimDrop = 0;
+  let climbFraming = 0;
   if (terrainOffset) {
     const ground = Math.max(car.y, terrainOffset(car.x, car.z));
     const dx = (position.x - car.x) / 4;
@@ -143,13 +152,20 @@ export function getRaceCameraPose(
       const behind = terrainOffset(car.x + dx * t, car.z + dz * t);
       eyeLift = Math.max(eyeLift, behind - ground);
     }
-    if (roadOffset) {
+    const lowSpeedWeight = 1 - smoothstep(Math.min(1,
+      state.speedFraming * CAMERA_FULL_FRAMING_SPEED / CAMERA_CLIMB_FADE_SPEED));
+    if (roadOffset && lowSpeedWeight > 0) {
       const deck = roadOffset(car.x, car.z, car.y);
-      const nearBehind = roadOffset(car.x + dx, car.z + dz, car.y);
-      const nearAhead = roadOffset(car.x - dx, car.z - dz, car.y);
-      // A genuine climb rises on both sides. A lower lane or drop-off sampled
-      // beyond the shoulder by itself should not pitch the camera.
-      aimDrop = Math.max(0, Math.min(CAMERA_MAX_CLIMB_AIM_DROP, deck - nearBehind, nearAhead - deck));
+      const sampleX = Math.sin(state.yaw) * CAMERA_CLIMB_SAMPLE_DISTANCE;
+      const sampleZ = -Math.cos(state.yaw) * CAMERA_CLIMB_SAMPLE_DISTANCE;
+      const behind = roadOffset(car.x - sampleX, car.z - sampleZ, car.y);
+      const ahead = roadOffset(car.x + sampleX, car.z + sampleZ, car.y);
+      // Require a rise on both sides to distinguish a climb from a height step and
+      // blend gradually where the sampling window straddles a slope join.
+      const rise = Math.max(0, Math.min(deck - behind, ahead - deck));
+      const gradeWeight = smoothstep(Math.min(1, rise / (CAMERA_CLIMB_SAMPLE_DISTANCE * CAMERA_FULL_CLIMB_GRADE)));
+      // Speed already pulls back and leads the car. Extra climb framing is for the close view.
+      climbFraming = gradeWeight * lowSpeedWeight;
     }
   }
   const kick = car.impact ** 2;
@@ -159,7 +175,7 @@ export function getRaceCameraPose(
       y: position.y + eyeLift + 0.035 * kick,
       z: position.z + Math.cos(state.yaw) * 0.055 * kick,
     },
-    target: { ...target, y: target.y - aimDrop - 0.019 * kick },
-    fov,
+    target: { ...target, y: target.y + CAMERA_MAX_CLIMB_AIM_LIFT * climbFraming - 0.019 * kick },
+    fov: fov + CAMERA_MAX_CLIMB_FOV_GAIN * climbFraming,
   };
 }

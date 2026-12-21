@@ -35,7 +35,7 @@ it('renders and guides placement along a mixed cliff even when its corners blend
     const hit = ray.intersectObject(turf)[0];
     expect(hit?.point.y).toBeCloseTo(profile.terrainOffset(x, 0), 5);
   }
-  const across = new THREE.Raycaster(new THREE.Vector3(0.25, 0.4, -0.1), new THREE.Vector3(1, 0, 0));
+  const across = new THREE.Raycaster(new THREE.Vector3(0.25, 2 * HEIGHT_STEP, -0.1), new THREE.Vector3(1, 0, 0));
   const wallHit = across.intersectObject(terrain, true).find(({ object }) => object.name.startsWith('terrain-cliff'));
   expect(wallHit?.point.x).toBeCloseTo(0.5);
 
@@ -48,6 +48,15 @@ it('renders and guides placement along a mixed cliff even when its corners blend
   expect(intoPad.intersectObject(padSurface)[0]?.point.y).toBeCloseTo(
     profile.terrainOffset(0.6, 0.01) + 0.0022, 5,
   );
+
+  const frames = grid.getObjectByName('placement-free-cell-frames') as THREE.LineSegments;
+  const framePositions = frames.geometry.getAttribute('position');
+  for (let i = 0; i < framePositions.count; i += 2) {
+    const x = (framePositions.getX(i) + framePositions.getX(i + 1)) / 2;
+    const y = (framePositions.getY(i) + framePositions.getY(i + 1)) / 2;
+    const z = (framePositions.getZ(i) + framePositions.getZ(i + 1)) / 2;
+    expect(y).toBeCloseTo(profile.terrainOffset(x, z) + 0.0045, 5);
+  }
 
   const guides = grid.getObjectByName('placement-grid-lines') as THREE.LineSegments;
   const positions = guides.geometry.getAttribute('position');

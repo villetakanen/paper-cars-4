@@ -1,6 +1,6 @@
 import type { CardinalDirection } from './catalog.js';
 import { copyBlockHeight, type BlockHeight } from './elevation.js';
-import { getPlacedGroundPolygons, isSingleCellFootprint } from './footprints.js';
+import { getPlacedGroundPolygons, groundPolygonsOverlap, isSingleCellFootprint } from './footprints.js';
 import {
   getPlacedBlockConnections, isDrivableBlock, oppositeCardinalDirection,
   type PlacedRoadBlock,
@@ -22,15 +22,22 @@ export function resolvePlacementHeight(
   const high = Math.max(nw, ne, sw, se);
   const elevation = Math.round(low / HEIGHT_STEP);
   const onStep = Math.abs(low - elevation * HEIGHT_STEP) < 1e-8;
-  const flat = high - low < 1e-8;
+  const triangles = profile.terrainTriangles(x, z);
+  const flat = triangles.every(triangle => triangle.every(point => Math.abs(point.y - low) < 1e-8));
   const levelOnly = { reason: 'Choose level ground for this piece.' };
   if (!isSingleCellFootprint(candidate)) {
-    // Check overhangs inside their occupied tiles, not across a shared cliff edge.
     for (const polygon of getPlacedGroundPolygons(candidate)) {
-      for (const [px, pz] of polygon) {
-        const height = profile.terrainOffset((px + (x - px) * 1e-6) * city.cellSize,
-          (pz + (z - pz) * 1e-6) * city.cellSize);
-        if (Math.abs(height - low) > 1e-6) return levelOnly;
+      const xs = polygon.map(([px]) => px + 0.5);
+      const zs = polygon.map(([, pz]) => pz + 0.5);
+      for (let cz = Math.floor(Math.min(...zs)); cz < Math.ceil(Math.max(...zs)); cz += 1) {
+        for (let cx = Math.floor(Math.min(...xs)); cx < Math.ceil(Math.max(...xs)); cx += 1) {
+          if (cx === x && cz === z) continue;
+          for (const triangle of profile.terrainTriangles(cx, cz)) {
+            if (triangle.every(point => Math.abs(point.y - low) < 1e-8)) continue;
+            const facet = triangle.map(point => [point.x / city.cellSize, point.z / city.cellSize] as const);
+            if (groundPolygonsOverlap([polygon], [facet])) return levelOnly;
+          }
+        }
       }
     }
   }
@@ -49,7 +56,15 @@ export function resolvePlacementHeight(
     if (!flat) {
       const uphill: CardinalDirection | undefined = nw === ne && sw === se ? (nw > sw ? 'north' : 'south')
         : nw === sw && ne === se ? (nw > ne ? 'west' : 'east') : undefined;
-      if (!onStep || Math.abs(high - low - HEIGHT_STEP) > 1e-8 || !uphill || !isSingleCellFootprint(candidate)) {
+      const dx = ne - nw;
+      const dz = sw - nw;
+      const liesOnGrade = triangles.every(triangle => triangle.every(point => {
+        const u = point.x / city.cellSize - x + 0.5;
+        const v = point.z / city.cellSize - z + 0.5;
+        return Math.abs(point.y - (nw + dx * u + dz * v)) < 1e-8;
+      }));
+      if (!onStep || Math.abs(high - low - HEIGHT_STEP) > 1e-8 || !uphill
+        || !isSingleCellFootprint(candidate) || !liesOnGrade) {
         return { reason: 'Choose a level tile or a straight one-step slope.' };
       }
       if (openings.length !== 2 || !openings.includes(uphill) || !openings.includes(oppositeCardinalDirection(uphill))) {

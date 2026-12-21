@@ -893,6 +893,26 @@ body {
   border-color: var(--shell-accent-line);
 }
 
+.road-toolbar__terrain-editing {
+  display: grid;
+  gap: 6px;
+}
+
+.road-toolbar__sculpt-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.road-toolbar__terrain-scale {
+  padding-inline: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-secondary);
+}
+
 .road-toolbar__sculpt-height {
   display: inline-flex;
   align-items: center;

@@ -1,3 +1,4 @@
+import { HEIGHT_STEP } from '../city/profile.js';
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import type { CityDefinition } from '../city/index.js';
@@ -6,6 +7,7 @@ import { createCarContactShadow, createGraphicStyle } from '../render/graphicSty
 import { createFollowCameraState, getRaceCameraPose, stepFollowCamera } from './camera.js';
 import { createCarGrounding } from './carGrounding.js';
 import { createCarModel } from './carModel.js';
+import { CAR_ARCHETYPES } from './cars.js';
 import { createRaceState, prepareRaceCourse } from './race.js';
 import { drawWithRaceBuildingCutaways, loadRaceBlocks, populateRaceScenery } from './scene.js';
 
@@ -95,9 +97,9 @@ test('keeps the car and route visible in both chase panes through a bridge cross
     const point = new THREE.Vector3();
     for (const direction of [-1, 1]) {
       for (const step of [-0.62, 0, 0.62]) {
-        const lower = { ...spawn[0], x: step * direction, y: 0.6, z: 0,
+        const lower = { ...spawn[0], x: step * direction, y: 3 * HEIGHT_STEP, z: 0,
           heading: Math.PI / 2 * direction, speed: 1.8, velocityX: 1.8 * direction, velocityZ: 0 };
-        const upper = { ...spawn[1], x: 0, y: 1.4, z: step * direction,
+        const upper = { ...spawn[1], x: 0, y: 7 * HEIGHT_STEP, z: step * direction,
           heading: direction < 0 ? 0 : Math.PI, speed: 1.8, velocityX: 0, velocityZ: 1.8 * direction };
         for (const [pane, car] of [lower, upper].entries()) grounding[pane]!(car);
         for (const [pane, car] of [lower, upper].entries()) {
@@ -119,7 +121,7 @@ test('keeps the car and route visible in both chase panes through a bridge cross
             renderer.render(scene, camera);
             for (const distance of [0, 0.7]) {
               // Check sightlines to the roof and the open lane beyond the car.
-              point.set(car.x + distance * Math.sin(car.heading), car.y + (distance ? 0.025 : 0.14),
+              point.set(car.x + distance * Math.sin(car.heading), car.y + (distance ? 0.025 : CAR_ARCHETYPES.family.height),
                 car.z - distance * Math.cos(car.heading));
               const projected = point.clone().project(camera);
               expect(Math.abs(projected.y)).toBeLessThan(1);

@@ -29,6 +29,7 @@ import { planSculpt, smoothStrip, type SculptStroke, type SculptTool } from '../
 import { sameTerrain, type TerrainCorners } from '../city/terrain.js';
 import { sameBlockHeight } from '../city/elevation.js';
 import { createHeightProfile, HEIGHT_STEP, isSuspendedStraight, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
+import { metres } from '../city/scale.js';
 import { createBridgeStructure } from '../render/bridgeStructure.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
@@ -821,7 +822,8 @@ export function mountCityStage(
           ? 'Smooth · Drag between two terrain heights'
           : 'Click or drag over the ground to sculpt';
       } else if (sculptTool === 'smooth') {
-        placementTextEl.textContent = `Smooth · Step ${terrainStepAt(activeCity.terrain, cell)} · Drag to grade`;
+        const height = terrainStepRange(activeCity.terrain?.find(tile => sameGridCoord(tile, cell))?.corners);
+        placementTextEl.textContent = `Smooth · Step ${stepRangeLabel(height)} (${stepRangeLabel(height, metres(HEIGHT_STEP))} m) · Drag to grade`;
       } else {
         const plan = planSculpt(activeCity, { tool: sculptTool, height: sculptHeight, cells: [cell] });
         placementTextEl.textContent = tileSculptFeedback(sculptTool, cell, plan);
@@ -1445,33 +1447,37 @@ export function mountCityStage(
     }
   }
 
-  function terrainStepLabel(corners?: TerrainCorners): string {
-    if (!corners) return '0';
+  function terrainStepRange(corners?: TerrainCorners): readonly [number, number] {
+    if (!corners) return [0, 0];
     const steps = Object.values(corners);
-    const low = Math.min(...steps);
-    const high = Math.max(...steps);
-    return low === high ? String(low) : `${low}–${high}`;
+    return [Math.min(...steps), Math.max(...steps)];
   }
 
-  function terrainStepAt(terrain: CityDefinition['terrain'], cell: GridCoord): string {
-    return terrainStepLabel(terrain?.find(tile => sameGridCoord(tile, cell))?.corners);
+  function stepRangeLabel([low, high]: readonly [number, number], scale = 1): string {
+    return low === high ? String(low * scale) : `${low * scale}–${high * scale}`;
   }
 
   function tileSculptFeedback(tool: SculptTool, cell: GridCoord, plan: ReturnType<typeof planSculpt>): string {
     if (plan.reason) return plan.reason;
     const label = tool[0]!.toUpperCase() + tool.slice(1);
-    const before = terrainStepAt(activeCity.terrain, cell);
-    const after = terrainStepAt(plan.terrain, cell);
-    return `${label} · Step ${before === after ? before : `${before} → ${after}`}`;
+    const before = terrainStepRange(activeCity.terrain?.find(tile => sameGridCoord(tile, cell))?.corners);
+    const after = terrainStepRange(plan.terrain.find(tile => sameGridCoord(tile, cell))?.corners);
+    const heights = before[0] === after[0] && before[1] === after[1] ? [before] : [before, after];
+    const steps = heights.map(height => stepRangeLabel(height)).join(' → ');
+    const metric = heights.map(height => stepRangeLabel(height, metres(HEIGHT_STEP))).join(' → ');
+    return `${label} · Step ${steps} (${metric} m)`;
   }
 
   function smoothPreviewText(strip: readonly GridCoord[], pointer: GridCoord, plan: ReturnType<typeof planSculpt>): string {
     const tiles = new Map(plan.terrain.map(tile => [gridCoordKey(tile), tile]));
-    const steps = strip.map(cell => terrainStepLabel(tiles.get(gridCoordKey(cell))?.corners));
+    const heights = strip.map(cell => terrainStepRange(tiles.get(gridCoordKey(cell))?.corners));
+    const steps = heights.map(height => stepRangeLabel(height));
     const summary = steps.length <= 5 ? steps.join(' → ') : `${steps[0]} → … → ${steps.at(-1)} (${steps.length} tiles)`;
+    const endpoints = heights.length === 1 ? heights : [heights[0]!, heights.at(-1)!];
+    const metric = endpoints.map(height => stepRangeLabel(height, metres(HEIGHT_STEP))).join(' → ');
     const snapped = !sameGridCoord(strip.at(-1)!, pointer);
     return [
-      `Smooth · ${steps.length === 1 ? 'Step' : 'Steps'} ${summary}`,
+      `Smooth · ${steps.length === 1 ? 'Step' : 'Steps'} ${summary} (${metric} m)`,
       snapped ? 'Snapped' : undefined,
       plan.reason,
     ].filter(Boolean).join(' · ');

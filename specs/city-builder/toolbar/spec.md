@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T12:50:18Z"
+  at: "2026-12-21T19:24:04Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-20T04:58:21Z"
+    at: "2026-12-21T19:24:04Z"
 ---
 
 # Toolbar
@@ -86,8 +86,11 @@ Feature: Toolbar
     Given a city is open for editing
     When the player browses Autumn Scenery & Terrain
     Then Raise, Lower, Flatten, and Smooth are available beside Paint Grass and Paint Pavement
+    When the player selects a sculpting tool
+    Then the player can see the grid square dimensions and height per step in metres
     When the player selects Flatten
     Then a height picker offers every whole step from 0 through 20 inclusive
+    And each choice shows its target height in metres alongside the step number
 
   Scenario: Switch from a road block to a race marker
     Given a road block piece is selected in the toolbar

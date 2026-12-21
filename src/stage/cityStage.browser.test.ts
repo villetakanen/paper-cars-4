@@ -26,7 +26,7 @@ import {
 } from './index.js';
 import { GHOST_PREVIEW_OPACITY } from './pieceRendering.js';
 import type { CityStageBlockEdit } from './cityStage.js';
-import { HEIGHT_STEP } from '../city/profile.js';
+import { createHeightProfile, HEIGHT_STEP } from '../city/profile.js';
 import { planSculpt } from '../city/sculpt.js';
 
 function observeStageScene(): () => THREE.Scene {
@@ -170,7 +170,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const commit = vi.fn(() => actions.push('commit'));
     const corners = { northwest: 2, northeast: 2, southwest: 2, southeast: 2 };
     const terrain = [-1, 0, 1].flatMap(x => [-1, 0, 1].map(z => ({ x, z, corners })));
-    stage = mountCityStage(hostEl, { ...createEmptyCity(), terrain }, {
+    const city = { ...createEmptyCity(), terrain };
+    stage = mountCityStage(hostEl, city, {
       onSculpt: commit, onStrokeStart: () => actions.push('start'), onStrokeEnd: () => actions.push('end'),
     });
     const handle = stage;
@@ -190,14 +191,16 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
     const pill = page.getByTestId('stage-placement-pill');
     dispatch('pointermove', origin, { buttons: 0 });
-    await expect.element(pill).toHaveTextContent('Lower · Step 2 → 1');
+    await expect.element(pill).toHaveTextContent('Lower · Step 2 → 1 (3 → 1.5 m)');
     handle.setSculptTool('raise', 0);
-    await expect.element(pill).toHaveTextContent('Raise · Step 2 → 3');
+    await expect.element(pill).toHaveTextContent('Raise · Step 2 → 3 (3 → 4.5 m)');
     handle.setSculptTool('flatten', 4);
-    await expect.element(pill).toHaveTextContent('Flatten · Step 2 → 4');
+    await expect.element(pill).toHaveTextContent('Flatten · Step 2 → 4 (3 → 6 m)');
     handle.setSculptTool('lower', 0);
     dispatch('pointerdown', origin);
-    await expect.element(pill).toHaveTextContent('Lower · Step 2 → 1');
+    await expect.element(pill).toHaveTextContent('Lower · Step 2 → 1 (3 → 1.5 m)');
+    const lowered = planSculpt(city, { tool: 'lower', height: 0, cells: [origin] });
+    const loweredProfile = createHeightProfile({ ...city, terrain: lowered.terrain });
     await vi.waitFor(() => {
       const scene = readScene();
       const original = scene.getObjectByName('city-terrain')!.getObjectByName('terrain-grass-facets') as THREE.Mesh;
@@ -207,8 +210,9 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
       const verticalRay = new THREE.Raycaster(new THREE.Vector3(0, 10, 0), new THREE.Vector3(0, -1, 0));
       expect(original.visible).toBe(false);
       expect(verticalRay.intersectObject(original)[0]?.point.y).toBeCloseTo(2 * HEIGHT_STEP);
-      // The centre reflects the lowered corner step after blending the four touching tiles.
-      expect(verticalRay.intersectObject(facets)[0]?.point.y).toBeCloseTo(1.75 * HEIGHT_STEP);
+      const loweredCentre = verticalRay.intersectObject(facets)[0]!.point.y;
+      expect(loweredCentre).toBeLessThan(1.75 * HEIGHT_STEP);
+      expect(loweredCentre).toBeCloseTo(loweredProfile.terrainOffset(0, 0), 5);
       outline.geometry.computeBoundingBox();
       expect(outline.geometry.boundingBox!.max.x).toBeGreaterThan(0.5);
     });
@@ -260,7 +264,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(workingGrid.getObjectByName('placement-free-cell-frames')).toBeUndefined();
     expect(gridHeight(workingGrid)).toBeCloseTo(0);
     sendPaintPointer(handle, before, 'pointermove', outerCell, { buttons: 0 });
-    await expect.element(page.getByTestId('stage-placement-pill')).toHaveTextContent('Flatten · Step 0 → 5');
+    await expect.element(page.getByTestId('stage-placement-pill')).toHaveTextContent('Flatten · Step 0 → 5 (0 → 7.5 m)');
     expect(workingGrid.getObjectByName('sculpt-hover-outline')).toBeInstanceOf(THREE.LineSegments);
 
     sendPaintPointer(handle, before, 'pointerdown', outerCell);
@@ -345,16 +349,16 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     };
 
     dispatch('pointermove', origin, { buttons: 0 });
-    await expect.element(pill).toHaveTextContent('Smooth · Step 0 · Drag to grade');
+    await expect.element(pill).toHaveTextContent('Smooth · Step 0 (0 m) · Drag to grade');
     dispatch('pointerdown', origin);
-    await expect.element(pill).toHaveTextContent('Smooth · Step 0 · Drag farther to smooth this approach without a cliff.');
+    await expect.element(pill).toHaveTextContent('Smooth · Step 0 (0 m) · Drag farther to smooth this approach without a cliff.');
     dispatch('pointermove', { x: 1, z: 0 });
-    await expect.element(pill).toHaveTextContent('Smooth · Steps 0 → 0');
+    await expect.element(pill).toHaveTextContent('Smooth · Steps 0 → 0 (0 → 0 m)');
     expect(endpointCenter('start').x).toBeCloseTo(0);
     expect(endpointCenter('end').x).toBeCloseTo(GRID_CELL_SIZE);
 
     dispatch('pointermove', pointer);
-    await expect.element(pill).toHaveTextContent('Smooth · Steps 0 → 1 → 2 → 3 → 4 · Snapped');
+    await expect.element(pill).toHaveTextContent('Smooth · Steps 0 → 1 → 2 → 3 → 4 (0 → 6 m) · Snapped');
     expect(endpointCenter('end').x).toBeCloseTo(4 * GRID_CELL_SIZE);
     expect(endpointCenter('end').z).toBeCloseTo(0);
     expect(commit).not.toHaveBeenCalled();
@@ -366,7 +370,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const high = projectWorldPointToViewport(snapshot, { x: 4 * GRID_CELL_SIZE, z: 0, y: 4 * HEIGHT_STEP });
     const rect = handle.canvas.getBoundingClientRect();
     dispatch('pointermove', { x: 4, z: 0 }, { ...touch, clientX: rect.left + high.x, clientY: rect.top + high.y });
-    await expect.element(pill).toHaveTextContent('Smooth · Steps 0 → 4 · Drag farther to smooth this approach without a cliff.');
+    await expect.element(pill).toHaveTextContent('Smooth · Steps 0 → 4 (0 → 6 m) · Drag farther to smooth this approach without a cliff.');
     expect(endpointCenter('start').x).toBeCloseTo(3 * GRID_CELL_SIZE);
     expect(endpointCenter('end').x).toBeCloseTo(4 * GRID_CELL_SIZE);
     dispatch('pointerdown', origin, { ...touch, pointerId: 2, isPrimary: false });
@@ -687,7 +691,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     ]);
   });
 
-  it('preserves starter city markers while extending perimeter roads and blocks off-grid, occupied, 3D-occluded, and DOM-occluded clicks', async () => {
+  it('preserves starter city markers while extending perimeter roads and blocks off-grid, occupied, 3D-occluded, and DOM-occluded clicks', { tags: ['smoke'] }, async () => {
     const targeted: GridCoord[] = [];
     const starter = createStarterCity();
 
@@ -1642,7 +1646,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     );
     const sliver = project(0.45, 0.58);
     stage.setPlacementMode('marker');
-    stage.setMarkerPlacementType('route-checkpoint');
+    // The smaller cars can enter this patch, but a full starting grid cannot fit.
+    stage.setMarkerPlacementType('start-finish');
     await canvas.hover({ position: sliver });
     expect(stage.element.dataset.targetStatus).toBe('occupied');
     await canvas.click({ position: sliver });
@@ -1653,6 +1658,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await canvas.click({ position: sliver });
     expect(target).toHaveBeenCalledExactlyOnceWith({ x: 0, z: 1 });
     stage.setMarkerPlacementType('route-checkpoint');
+    await canvas.click({ position: sliver });
+    expect(target).toHaveBeenNthCalledWith(2, { x: 0, z: 1 });
     await canvas.click({ position: project(0.9, 1) });
     expect(target).toHaveBeenLastCalledWith({ x: 1, z: 1 });
   });

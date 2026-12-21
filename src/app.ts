@@ -24,6 +24,8 @@ import {
   type RoadBlockPieceId,
 } from './city/index.js';
 import type { SculptStroke } from './city/sculpt.js';
+import { HEIGHT_STEP } from './city/profile.js';
+import { metres } from './city/scale.js';
 import type { Mode2Handle, Mode2Options } from './mode2/mountMode2.js';
 import {
   createRoadPiecesToolbar,
@@ -768,7 +770,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           return `Selected ${toolLabel(selectedTool)} · Click or drag over the ground to paint and auto-save.`;
         }
         if (isSculptTool(selectedTool)) {
-          if (selectedTool === 'flatten') return `Flatten to step ${sculptHeight} · Click or drag over terrain.`;
+          if (selectedTool === 'flatten') {
+            return `Flatten to ${metres(sculptHeight * HEIGHT_STEP)} m (step ${sculptHeight}) · Click or drag over terrain.`;
+          }
           if (selectedTool === 'smooth') return 'Smooth · Drag in a straight line between two heights.';
           return `${toolLabel(selectedTool)} · Click or drag over terrain to move it one step.`;
         }

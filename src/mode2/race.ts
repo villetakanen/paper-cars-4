@@ -209,7 +209,7 @@ function drive(car: RaceCar, input: DriveInput, steeringLevel: number, tuning: R
   const velocityX = (longitudinal * sin + lateral * cos) / limit;
   const velocityZ = (-longitudinal * cos + lateral * sin) / limit;
   return { archetype: car.archetype, heading, velocityX, velocityZ, corneringLoad,
-    surfaceGrip, surfaceDrag, impact, angularVelocity, y: car.y,
+    surfaceGrip, surfaceDrag, impact, angularVelocity, y: car.y, grounded: car.grounded,
     x: car.x + velocityX * dt, z: car.z + velocityZ * dt };
 }
 

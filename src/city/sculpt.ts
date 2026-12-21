@@ -1,4 +1,4 @@
-import { createBridgeSpans, type BridgeSpan } from './bridge.js';
+import { BRIDGE_VEHICLE_CLEARANCE, createBridgeSpans, type BridgeSpan } from './bridge.js';
 import type { GroundPolygon } from './catalog.js';
 import { isElevation } from './elevation.js';
 import { getPlacedGroundPolygons, getPlacedRoadOpenings, groundPolygonsOverlap } from './footprints.js';
@@ -64,12 +64,15 @@ function cellOverlaps(polygons: readonly GroundPolygon[], { x, z }: GridCoord): 
   ]]);
 }
 
-/** Compare the triangulated surfaces, including midpoints of tapered cliff edges. */
+/** Compare the surface facets, including rounded interiors and tapered cliff edges. */
 function surfaceChanged(before: HeightProfile, after: HeightProfile, { x, z }: GridCoord): boolean {
   const oldTriangles = before.terrainTriangles(x, z);
   const triangles = after.terrainTriangles(x, z);
   return triangles.length !== oldTriangles.length || triangles.some((triangle, index) =>
-    triangle.some((vertex, corner) => Math.abs(vertex.y - oldTriangles[index]![corner]!.y) > epsilon));
+    triangle.some(({ x, y, z }, corner) => {
+      const old = oldTriangles[index]![corner]!;
+      return Math.abs(x - old.x) > epsilon || Math.abs(y - old.y) > epsilon || Math.abs(z - old.z) > epsilon;
+    }));
 }
 
 function clipTerrain(
@@ -105,8 +108,7 @@ function obstructsBridgeClearance(
   if ((x + 0.5) * cellSize <= minX || (x - 0.5) * cellSize >= maxX
     || (z + 0.5) * cellSize <= minZ || (z - 0.5) * cellSize >= maxZ) return false;
 
-  // The slab collision reserves 0.18 units for a car below it.
-  const heightLimit = minY - 0.18 - paintHeight + epsilon;
+  const heightLimit = minY - BRIDGE_VEHICLE_CLEARANCE - paintHeight + epsilon;
   const oldTriangles = before.terrainTriangles(x, z);
   return after.terrainTriangles(x, z).some((triangle) => {
     let underSlab = clipTerrain(triangle, point => point.x - minX);
@@ -116,6 +118,11 @@ function obstructsBridgeClearance(
     if (!underSlab.some(point => point.y > heightLimit)) return false;
 
     return oldTriangles.some(([a, b, c]) => {
+      // Rounded cells have more facets. Skip disjoint pairs before clipping.
+      if (underSlab.every(({ x }) => x < Math.min(a.x, b.x, c.x))
+        || underSlab.every(({ x }) => x > Math.max(a.x, b.x, c.x))
+        || underSlab.every(({ z }) => z < Math.min(a.z, b.z, c.z))
+        || underSlab.every(({ z }) => z > Math.max(a.z, b.z, c.z))) return false;
       const area = orientedArea(a, b, c);
       const weightA = (point: TerrainVertex) => orientedArea(b, c, point) / area;
       const weightB = (point: TerrainVertex) => orientedArea(c, a, point) / area;

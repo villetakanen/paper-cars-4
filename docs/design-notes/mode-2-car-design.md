@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-18T16:26:51Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-21T17:21:07Z"
 verified: []
 ---
 
@@ -35,6 +35,16 @@ These non-normative notes record the human-approved art direction for [issue #33
 
 **Two views, one design.** Garage front three-quarter is the magazine hero shot: show the nose, roofline and side folds together. Low chase favours the tail: the sloping glass hatch, elevated wing and visible rear lamps on the coupé, the stepped boot on the sedan, and the hardtop and spare on the Jeep. Keep the lamp shapes distinct without relying on bloom.
 
-**Before modelling: check proportions.** Check wheelbase, overhangs and cabin height against lane and curb scale, framing in the actual chase camera, and how the visible body fits the existing collision footprint. If a convincing body doesn’t fit that envelope, flag the mismatch before committing to a model. These notes don’t decide whether to change the collision footprint or any other physics.
+## Street scale
+
+A [16 m square](../../specs/city-builder/grid/spec.md#constraints) leaves 8 m of asphalt on an ordinary straight. Picture two 4 m lanes with another 4 m on each side for pavement or verge. The [four cars](../../src/mode2/cars.ts) use the same dimensions for the visible model and collision body. Check wheelbase, overhangs and cabin height against the kerb and the other cars.
+
+The sports coupé takes its 4.20 m length and 1.625 m width from [Toyota’s 1983 Corolla Levin dimensions](https://www.toyota-global.com/company/history_of_toyota/75years/vehicle_lineage/car/id60003763/). The payoff is room to slide. At 30° to the street, its footprint spans 3.51 m across the road. The previous car spanned 5.12 m at the same angle.
+
+These Time Trial captures show the same position and speed on the starter straight. Moving the chase camera closer keeps the tail about the same size on screen. Judge the space between the tyres and the kerbs, then [check the gap between two cars in split-screen](references/car-scale-split.png).
+
+| Before | 16 m square |
+| --- | --- |
+| ![Original sports car passing the grandstand](references/car-scale-before.png) | ![Rescaled coupé with more room on each side at the same point](references/car-scale-16m.png) |
 
 **Review the intended appearance.** Compare all three cars with their intended panels, glazing, wheels, ink and liveries against the [Northern Dusk reference](references/northern-dusk-mood.jpeg). Look at how the illustrated car sits on the road: distinct panes and dark, tucked-in wheels hold up in cool shadows, while warm dusk light picks out the body planes. Use Garage front three-quarter to inspect the construction, then judge the cars on the actual Mode 2 street through the low chase camera, including at split-screen size. Check that they read as convincing cars in that light and that the rear details and factory paints still distinguish them in motion. Silhouettes are a secondary identity check, not a clay-first review gate.

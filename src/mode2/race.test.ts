@@ -13,7 +13,8 @@ import {
 } from '../city/index.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { createBridgeSpans } from '../city/bridge.js';
-import { carCorners, isCarPoseClear } from './collision.js';
+import { HEIGHT_STEP } from '../city/profile.js';
+import { carCorners, isCarPoseClear, resolveContacts } from './collision.js';
 import { createCourseGeometry } from './courseGeometry.js';
 import {
   createRaceState, getRaceStartCue, MAX_FRAME_SECONDS, prepareRaceCourse, stepRace,
@@ -218,7 +219,7 @@ test.each([0.3, CAR_ARCHETYPES.sports.topSpeed])(
         expect(next.vy).toBe(0);
       }
       expect(direction * (race.cars[0].z - z)).toBeGreaterThan(1.15);
-      expect(direction * (car.y - race.cars[0].y)).toBeCloseTo(0.2, 6);
+      expect(direction * (car.y - race.cars[0].y)).toBeCloseTo(HEIGHT_STEP, 6);
     }
   },
 );
@@ -258,20 +259,21 @@ const crossingCity: CityDefinition = {
   })),
 };
 
-test.each([false, true])('crosses above and below in both directions with reversed block order %s', (reversed) => {
+test.each([false, true])('crosses the starter bridge both ways above and below with reversed block order %s', (reversed) => {
   const course = prepareRaceCourse({
-    ...crossingCity,
-    blocks: reversed ? [...crossingCity.blocks].reverse() : crossingCity.blocks,
+    ...STARTER_CITY,
+    blocks: reversed ? [...STARTER_CITY.blocks].reverse() : STARTER_CITY.blocks,
   });
-  const start = atGo(createRaceState(course, ['sports', 'sports']));
+  const start = atGo(createRaceState(course, ['sports', 'jeep']));
+  const crossingX = -9;
   for (const direction of [-1, 1]) {
     let race: RaceState = { ...start, cars: [
-      { ...moving(start.cars[0], 0, -direction * 0.8, direction < 0 ? 0 : Math.PI, 2), y: 1.4 },
-      { ...moving(start.cars[1], -direction * 0.8, 0, direction * Math.PI / 2, 2), y: 0.6 },
+      { ...moving(start.cars[0], crossingX, -direction * 0.8, direction < 0 ? 0 : Math.PI, 2), y: 7 * HEIGHT_STEP },
+      { ...moving(start.cars[1], crossingX - direction * 0.8, 0, direction * Math.PI / 2, 2), y: 3 * HEIGHT_STEP },
     ] };
     for (let tick = 0; tick < 87; tick += 1) {
       race = stepRace(course, race, [forward, forward], 1 / 120);
-      for (const [index, y] of [1.4, 0.6].entries()) {
+      for (const [index, y] of [7 * HEIGHT_STEP, 3 * HEIGHT_STEP].entries()) {
         const car = race.cars[index]!;
         expect(car.y).toBeCloseTo(y);
         expect(car.impact).toBe(0);
@@ -279,8 +281,31 @@ test.each([false, true])('crosses above and below in both directions with revers
       }
     }
     expect(direction * race.cars[0].z).toBeGreaterThan(0.7);
-    expect(direction * race.cars[1]!.x).toBeGreaterThan(0.7);
+    expect(direction * (race.cars[1]!.x - crossingX)).toBeGreaterThan(0.7);
   }
+});
+
+test('a grounded car keeps driving when the other deck has to roll back a blocked car', () => {
+  const course = prepareRaceCourse(crossingCity);
+  const start = createRaceState(course, ['jeep', 'sports']);
+  const halfSlot = (CAR_ARCHETYPES.jeep.width + 0.01) / 2;
+  const field = {
+    ...course,
+    board: { ...course.board, minX: -halfSlot },
+    obstacles: new Map([['slot wall', { minX: halfSlot, maxX: 1, minZ: -1, maxZ: 1 }]]),
+  };
+  const parked = { ...start.cars[0], x: 0, z: 0, heading: 0, y: 7 * HEIGHT_STEP };
+  const stuck = { ...parked, heading: 0.1 };
+  const before = { ...start.cars[1], x: 0, z: 0.02, heading: 0, y: 3 * HEIGHT_STEP };
+  const driving = { ...before, z: 0 };
+  expect(isCarPoseClear(field, parked, before)).toBe(true);
+  expect(isCarPoseClear(field, stuck)).toBe(false);
+  expect(isCarPoseClear(field, driving, parked)).toBe(true);
+
+  resolveContacts(field, [stuck, driving], [parked, before], () => ({ ...stuck }));
+
+  expect(stuck).toMatchObject({ x: parked.x, z: parked.z, heading: parked.heading });
+  expect(driving.z).toBe(0);
 });
 
 test('a rising approach reaches the bridge across the terrain wall without hitting the slab', () => {
@@ -302,45 +327,50 @@ test('a rising approach reaches the bridge across the terrain wall without hitti
     expect(race.cars[0].impact).toBe(0);
   }
   expect(race.cars[0].z).toBeGreaterThan(0.1);
-  expect(race.cars[0].y).toBeCloseTo(1.4);
+  expect(race.cars[0].y).toBeCloseTo(7 * HEIGHT_STEP);
 });
 
 test('bridge contacts protect the exposed edges, respect vertical separation, and retain the deck after rebound', () => {
   const blocks = crossingCity.blocks.filter(({ x, z }) => x !== 0 || z !== 1);
-  const course = prepareRaceCourse({ ...crossingCity, blocks });
-  const [span] = createBridgeSpans(blocks, course.city.cellSize, course.heightProfile);
+  const shoulders = [-1, 1].flatMap(x => [-1, 1].map(z => ({
+    x, z, corners: { northwest: 3, northeast: 3, southeast: 3, southwest: 3 },
+  })));
+  const course = prepareRaceCourse({ ...crossingCity, blocks, terrain: [...crossingCity.terrain!, ...shoulders] });
+  const spans = createBridgeSpans(blocks, course.city.cellSize, course.heightProfile);
+  expect(spans.map(({ block }) => block.elevation)).toEqual([7]);
+  const [span] = spans;
   expect(span?.guardrails).toHaveLength(3);
   expect(span?.pillars).toHaveLength(4);
   const start = atGo(createRaceState(course, ['sports', 'sports']));
-  const upper = { ...moving(start.cars[0], 0, 0, Math.PI, 2), y: 1.4 };
-  const lower = { ...moving(start.cars[1], 0, 0, Math.PI / 2, 2), y: 0.6 };
+  const upper = { ...moving(start.cars[0], 0, 0, Math.PI, 2), y: 7 * HEIGHT_STEP };
+  const lower = { ...moving(start.cars[1], 0, 0, Math.PI / 2, 2), y: 3 * HEIGHT_STEP };
   const first = stepRace(course, { ...start, cars: [upper, lower] }, [forward, forward], 1 / 120);
   expect(first.cars.map((car) => car?.impact)).toEqual([0, 0]);
-  expect(first.cars[0].y).toBeCloseTo(1.4);
-  expect(first.cars[1]!.y).toBeCloseTo(0.6);
+  expect(first.cars[0].y).toBeCloseTo(7 * HEIGHT_STEP);
+  expect(first.cars[1]!.y).toBeCloseTo(3 * HEIGHT_STEP);
   let race: RaceState = first;
   let peakImpact = 0;
   for (let tick = 0; tick < 40; tick += 1) {
     race = stepRace(course, race, [forward, forward], 1 / 120);
     peakImpact = Math.max(peakImpact, race.cars[0].impact);
-    expect(race.cars[0].y).toBeCloseTo(1.4);
+    expect(race.cars[0].y).toBeCloseTo(7 * HEIGHT_STEP);
     expect(race.cars[0].z + extent(race.cars[0], 'z')).toBeLessThan(0.461);
   }
   expect(peakImpact).toBeGreaterThan(0);
   expect(race.cars[1]!.x).toBeGreaterThan(0.65);
 
-  const opponent = { ...moving(start.cars[1], 0, 0.4, 0, 2), y: 1.4 };
+  const opponent = { ...moving(start.cars[1], 0, 0.4, 0, 2), y: 7 * HEIGHT_STEP };
   const sameDeck = run(course, { ...start, cars: [upper, opponent] }, [forward, forward], 8);
   expect(sameDeck.cars[0].impact).toBeGreaterThan(0);
   expect(sameDeck.cars[1]!.impact).toBeGreaterThan(0);
 
-  const supportApproach = { ...moving(lower, 0.3, 0, 0, 2), y: 0.6 };
+  const supportApproach = { ...moving(lower, 0.3, 0, 0, 2), y: 3 * HEIGHT_STEP };
   let under: RaceState = { ...start, cars: [supportApproach] };
   let postImpact = 0;
   for (let tick = 0; tick < 22; tick += 1) {
     under = stepRace(course, under, [forward], 1 / 120);
     postImpact = Math.max(postImpact, under.cars[0].impact);
-    expect(under.cars[0].y).toBeCloseTo(0.6);
+    expect(under.cars[0].y).toBeCloseTo(3 * HEIGHT_STEP);
   }
   expect(postImpact).toBeGreaterThan(0);
   expect(under.cars[0].z).toBeGreaterThan(-0.385);
@@ -470,18 +500,25 @@ function extent(car: RaceCar, axis: 'x' | 'z'): number {
   return axis === 'x' ? (width * cos + length * sin) / 2 : (width * sin + length * cos) / 2;
 }
 
-test('shares distinct world dimensions and spawns every archetype pairing clear on the start tile', () => {
+test('preserves established starts for every archetype pairing at the new body sizes', () => {
   const course = prepareRaceCourse(city);
   expect(CAR_IDS).toEqual(['sports', 'family', 'jeep', 'rally']);
   expect(createRaceState(course).cars.map((car) => car.archetype)).toEqual(['family', 'family']);
-  expect(CAR_IDS.map((id) => [CAR_ARCHETYPES[id].width, CAR_ARCHETYPES[id].length]))
-    .toEqual([[0.150, 0.380], [0.150, 0.375], [0.180, 0.380], [0.195, 0.29]]);
-  for (const first of CAR_IDS) {
+  const establishedLanes = [
+    [0.11, 0.11125, 0.1175, 0.125],
+    [0.11125, 0.1125, 0.11875, 0.125],
+    [0.1175, 0.11875, 0.125, 0.125],
+    [0.125, 0.125, 0.125, 0.125],
+  ];
+  for (const [i, first] of CAR_IDS.entries()) {
     const solo = createRaceState(course, [first]);
     expect(solo.cars).toHaveLength(1);
     expect(solo.cars[0]).toMatchObject({ ...course.start, archetype: first });
-    for (const second of CAR_IDS) {
+    for (const [j, second] of CAR_IDS.entries()) {
       const [a, b] = createRaceState(course, [first, second]).cars;
+      const lane = establishedLanes[i]![j]!;
+      expect(a).toMatchObject({ ...course.start, x: course.start.x - lane });
+      expect(b).toMatchObject({ ...course.start, x: course.start.x + lane });
       expect(a.x + extent(a, 'x')).toBeLessThan(b.x - extent(b, 'x'));
       expect(a.x - extent(a, 'x')).toBeGreaterThan(course.board.minX);
       expect(b.x + extent(b, 'x')).toBeLessThan(course.board.maxX);
@@ -935,7 +972,7 @@ test('drives inside an obstacle cell outside its footprint, but hits when rotati
       { x: 8, z: -1, pieceId: 'tree-simple-fall', rotation }],
       markers: { ...openCity.markers, routeCheckpoints: [{ x: 8, z: -2 }] } });
     const start = atGo(createRaceState(course, ['sports']));
-    const car = moving(start.cars[0], 8.27, 0, 0, CAR_ARCHETYPES.sports.topSpeed);
+    const car = moving(start.cars[0], 8.23, 0, 0, CAR_ARCHETYPES.sports.topSpeed);
     return run(course, { ...start, cars: [car] }, [forward], 100).cars[0];
   }
   const clear = pass(0);
@@ -1069,13 +1106,13 @@ test('a Jeep pinched between two trees can retry driving without stopping an uni
       ...[startFinish, checkpoint, repair].map((coord) => ({
         ...coord, pieceId: 'pavement-road' as const, rotation: 0 as const,
       })),
-      ...[0, 1].map((x) => ({ x, z: 1, pieceId: 'tree-fat-fall' as const, rotation: 0 as const })),
+      ...[0, 1].map((x) => ({ x, z: 1, pieceId: 'tree-detailed-fall' as const, rotation: 0 as const })),
     ],
     markers: { startFinish, routeCheckpoints: [checkpoint], repairSlots: [repair] },
   });
   const start = atGo(createRaceState(course, ['jeep', 'sports']));
   // At this heading the Jeep fits between the trees, but turning farther right doesn't.
-  const jeep = { ...moving(start.cars[0], 0.5, 1, 0.175, 2.23), steeringLevel: 0.5, corneringLoad: 0.6 };
+  const jeep = { ...moving(start.cars[0], 0.4896, 1, 0.155, 2.23), steeringLevel: 0.5, corneringLoad: 0.6 };
   const sports = moving(start.cars[1], 2, 0, 0, 1);
   let race: RaceState = { ...start, cars: [jeep, sports] };
   let solo: RaceState = { ...start, cars: [sports] };

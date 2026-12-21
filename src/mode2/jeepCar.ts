@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 
-// Draw the card pattern in a 180 × 380 envelope (nose at -Z). Only the
-// footprint is rescaled: heights and wheel contact are in road units.
+// Card pattern (nose at -Z), scaled to the car's width, length and height.
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const up = v(0, 1, 0), down = v(0, -1, 0), front = v(0, 0, -1), rear = v(0, 0, 1);
 const sides = [-1, 1] as const;
@@ -41,10 +40,10 @@ class Card {
     this.batches.set(stock, batch);
   }
 
-  mesh(name: string, width: number, length: number) {
+  mesh(name: string, scale: THREE.Vector3) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.points.map((x, i) =>
-      i % 3 === 0 ? x * width / 180 : i % 3 === 1 ? x / 1000 : x * length / 380), 3));
+      i % 3 === 0 ? x * scale.x : i % 3 === 1 ? (x - contact) * scale.y : x * scale.z), 3));
     const materials: THREE.Material[] = [], indices: number[] = [];
     for (const [stock, batch] of this.batches) {
       if (!batch.length) continue;
@@ -69,7 +68,7 @@ function stock(name: string, color: THREE.ColorRepresentation, celSurface?: 'gla
 
 // The axle spacing stays fixed. Raise the sprung parts, not the axles or
 // contact patches. The grille sits behind the tubular bumper guard.
-const lift = 11, nose = -178;
+const lift = 11, nose = -178, crest = 179;
 const axles = [-127, 94] as const;
 const radius = 43, contact = -1;
 // z, deck half-span and height, outside sheet half-span and height.
@@ -101,7 +100,8 @@ function section(z: number) {
   return { deck: at(1), height: at(2), wing: at(3), shoulder: at(4), lip: 34, flare: 1 };
 }
 
-export function createJeepCar(color: number, width: number, length: number): THREE.Group {
+export function createJeepCar(color: number, width: number, length: number, height: number): THREE.Group {
+  const scale = v(width / 180, height / (crest + lift - contact), length / 380);
   const jeep = new THREE.Group();
   jeep.name = 'paper-car-jeep';
   const paint = stock('player paint', color);
@@ -127,10 +127,10 @@ export function createJeepCar(color: number, width: number, length: number): THR
   seat.side = THREE.DoubleSide;
   const indicator = stock('amber fender beacon', 0xf38b25, 'glow');
   const body = new Card(), cabin = new Card(), details = new Card(), print = new Card();
-  const mesh = (card: Card, name: string) => card.mesh(name, width, length);
+  const mesh = (card: Card, name: string) => card.mesh(name, scale);
   const lifted = (card: Card, name: string) => {
     const part = mesh(card, name);
-    part.geometry.translate(0, lift / 1000, 0);
+    part.geometry.translate(0, lift * scale.y, 0);
     return part;
   };
   const mirror = (p: THREE.Vector3, s: number) => v(p.x * s, p.y, p.z);
@@ -168,7 +168,7 @@ export function createJeepCar(color: number, width: number, length: number): THR
   const lowerFront = v(74, 102, -75), lowerBack = v(73, 101, 155);
   const upperFront = v(67, 170, -51), upperBack = v(68, 170, 152);
   const eaveFront = v(70, 172, -53), eaveBack = v(71, 172, 154);
-  const crestFront = v(66, 179, -49), crestBack = v(67, 179, 150);
+  const crestFront = v(66, crest, -49), crestBack = v(67, crest, 150);
   const L = (p: THREE.Vector3) => mirror(p, -1);
   const sample = ([a, b, c, d]: Quad, u: number, t: number) => a.clone().lerp(b, u).lerp(d.clone().lerp(c, u), t);
   function surround(panel: Quad, out: THREE.Vector3, lower: number, split: boolean) {
@@ -443,8 +443,8 @@ export function createJeepCar(color: number, width: number, length: number): THR
     jeep.add(tire);
   }
   for (const s of sides) for (const z of axles) {
-    wheel('tire', radius, 34, v(s, 0, 0), (d, y, t) => v(s * (86 - d), radius + contact + y, z + t));
+    wheel('tire', radius, 34, v(s, 0, 0), (d, y, t) => v(s * (86 - d), radius + contact + y, z + t * scale.y / scale.z));
   }
-  wheel('tailgate-spare', radius, 29, rear, (d, y, t) => v(t, 89 + lift + y, 190 - d));
+  wheel('tailgate-spare', radius, 29, rear, (d, y, t) => v(t * scale.y / scale.x, 89 + lift + y, 190 - d));
   return jeep;
 }

@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T12:50:18Z"
-verified: []
+  at: "2026-12-21T19:24:04Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-21T19:24:04Z"
 ---
 
 # Grid
@@ -23,10 +25,11 @@ For edits involving only ordinary single-cell blocks, a valid placement targetin
 
 ### Constraints
 
+- One world unit represents 16 metres. An ordinary grid cell represents a 16 m × 16 m square, and the asphalt on an ordinary single-cell straight road is 8 m wide.
 - Existing city layouts (including the preloaded starter city and reloaded cities) remain editable on the grid.
 - [Mode 2 surface handling](../../mode-2/spec.md#driving-and-contact) derives drivable ground materials from the city layout, piece definitions, and placement transforms. A placed asphalt or dirt road supplies its road material over its transformed road surface. The five driving surfaces are road (asphalt), pavement, grass, sand, and dirt. Outside the road surface, the cell’s ground paint supplies grass or pavement. Raised scenery remains an obstacle.
 - Grid state and validation are headless and decoupled from Three.js rendering and browser UI.
-- Terrain tiles record four independent corner heights, including separate values for neighbouring tiles at the same boundary. A flat road deck records one height. A sloped road deck records a low endpoint, a higher endpoint, and the uphill cardinal direction. Terrain corners and road heights use integer steps from 0 through 20 inclusive. One step is 0.2 world units on the one-unit grid. Placement, rendering and driving share the [surface profile](../../../src/city/profile.ts).
+- Terrain tiles record four independent corner heights, including separate values for neighbouring tiles at the same boundary. A flat road deck records one height. A sloped road deck records a low endpoint, a higher endpoint, and the uphill cardinal direction. Terrain corners and road heights use integer steps from 0 through 20 inclusive. One step is 1.5 m. At a crossing with four steps between road surfaces, the upper road is 6 m above the lower road. Its 1.2 m slab leaves 4.8 m of clear height for a large truck, including when the roads are at steps 0 and 4. Placement, rendering and driving share the [surface profile](../../../src/city/profile.ts).
 - Each generated building occupies exactly one editable cell. At every allowed rotation, its ground footprint stays within that cell and supplies the obstacle footprint for existing [Mode 2 driving contact](../../mode-2/spec.md#driving-and-contact). Decorative roof overhangs are not subject to the cell boundary and do not enlarge the contact footprint.
 
 ## Scenarios
@@ -70,6 +73,25 @@ Feature: Grid
       | 3     | a steep hill      |
       | 4     | a vertical cliff  |
       | 5     | a vertical cliff  |
+
+  Scenario Outline: Round a hill on otherwise level grass
+    Given a flat stretch of grass at step 0
+    When the player raises an isolated tile to step <height>
+    Then the ground rises gradually from the surrounding grass to a rounded crest in both grid directions
+    And the visible surface, placement targets and driving contact follow the same hill
+    And the stored tile stays at step <height>
+
+    Examples:
+      | height |
+      | 1      |
+      | 2      |
+      | 3      |
+
+  Scenario: Preserve the cliff beside a graded approach
+    Given a plateau stands four or more steps above the surrounding grass
+    When the player grades one approach with Smooth
+    Then edges with a remaining difference of four or more steps retain their vertical faces
+    And the hill meets the ends of those faces without gaps
 
   Scenario: Rebuild a hillside road
     Given a straight road climbs one step on a hillside

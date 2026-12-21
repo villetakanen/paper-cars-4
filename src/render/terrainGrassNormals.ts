@@ -1,87 +1,110 @@
-import { MathUtils, Vector3 } from 'three';
-import { gridCoordKey } from '../city/grid.js';
+import { Vector3 } from 'three';
+import { gridCoordKey, type GridCoord } from '../city/grid.js';
 import type { HeightProfile } from '../city/profile.js';
 
 type SurfaceVertex = ReturnType<HeightProfile['terrainTriangles']>[number][number];
 type SurfaceTriangle = ReturnType<HeightProfile['terrainTriangles']>[number];
 
 const UP = new Vector3(0, 1, 0);
+const vertexKey = ({ x, z }: Pick<SurfaceVertex, 'x' | 'z'>) => `${x},${z}`;
 
 /** Reconstruct grass lighting from the heightfield before any road footprints cut it. */
 export function createTerrainGrassNormals(profile: HeightProfile, cellSize: number) {
   const cliffs = new Set(profile.cliffs.map(({ x1, x2, cellX, cellZ }) =>
     `${gridCoordKey({ x: cellX, z: cellZ })}:${x1 === x2 ? 'east' : 'south'}`));
-  const corners = new Map<string, readonly Vector3[]>();
   const cells = new Set(profile.terrainCells.map(gridCoordKey));
+  const slopes = new Map<string, ReadonlyMap<string, Vector3>>();
 
-  // Around the corner, visit the four quadrants clockwise. Only follow edges
-  // where the profile joins the surface. A cliff can taper to the same height.
-  function atCorner(x: number, z: number, quadrant: number): Vector3 {
-    const key = gridCoordKey({ x, z });
-    const cached = corners.get(key);
-    if (cached) return cached[quadrant]!;
-
-    const nw = { x: x - 1, z: z - 1 };
-    const ne = { x, z: z - 1 };
-    const se = { x, z };
-    const sw = { x: x - 1, z };
-    const connected = [
-      !cliffs.has(`${gridCoordKey(nw)}:east`), !cliffs.has(`${gridCoordKey(ne)}:south`),
-      !cliffs.has(`${gridCoordKey(sw)}:east`), !cliffs.has(`${gridCoordKey(nw)}:south`),
-    ];
-    const slopes = [nw, ne, se, sw].map((cell, index) => {
-      if (!cells.has(gridCoordKey(cell))) return undefined;
-      const { northwest, northeast, southeast, southwest } = profile.terrainCorners(cell.x, cell.z);
-      // The two edges at the corner define the local slope. Each quadrant
-      // contributes equally, regardless of the triangle diagonal or a split edge.
-      const dx = index === 0 || index === 1 ? southeast - southwest : northeast - northwest;
-      const dz = index === 0 || index === 3 ? southeast - northeast : southwest - northwest;
-      return new Vector3(-dx, cellSize, -dz);
-    });
-
-    const result: Vector3[] = [];
-    for (let start = 0; start < 4; start += 1) {
-      if (result[start]) continue;
-      const component = [start];
-      for (let step = 0; step < component.length; step += 1) {
-        const index = component[step]!;
-        const next = (index + 1) % 4;
-        const prev = (index + 3) % 4;
-        if (connected[index] && !component.includes(next)) component.push(next);
-        if (connected[prev] && !component.includes(prev)) component.push(prev);
+  function cellSlopes(cell: GridCoord): ReadonlyMap<string, Vector3> {
+    const key = gridCoordKey(cell);
+    const cached = slopes.get(key);
+    if (cached) return cached;
+    const vertices = new Map<string, Vector3>();
+    if (cells.has(key)) {
+      for (const [a, b, c] of profile.terrainTriangles(cell.x, cell.z)) {
+        const ab = new Vector3(b.x - a.x, b.y - a.y, b.z - a.z);
+        const ac = new Vector3(c.x - a.x, c.y - a.y, c.z - a.z);
+        const face = ab.cross(ac);
+        for (const point of [a, b, c]) {
+          const key = vertexKey(point);
+          const normal = vertices.get(key);
+          if (normal) normal.add(face);
+          else vertices.set(key, face.clone());
+        }
       }
-
-      // Unedited ground outside the profile is the flat shared meadow.
-      // Match its normal where an edited patch meets that plane.
-      const normal = component.some((index) => !slopes[index]) ? UP : new Vector3();
-      if (normal !== UP) {
-        for (const index of component) normal.add(slopes[index]!);
-        normal.normalize();
-      }
-      for (const index of component) result[index] = normal;
     }
-    corners.set(key, result);
-    return result[quadrant]!;
+    slopes.set(key, vertices);
+    return vertices;
+  }
+
+  function bounds({ x, z }: GridCoord) {
+    return { west: (x - 0.5) * cellSize, east: (x + 0.5) * cellSize,
+      north: (z - 0.5) * cellSize, south: (z + 0.5) * cellSize };
+  }
+
+  function neighbours(cell: GridCoord, point: Pick<SurfaceVertex, 'x' | 'z'>): GridCoord[] {
+    const { west, east, north, south } = bounds(cell);
+    const result: GridCoord[] = [];
+    if (point.x === west) {
+      const other = { x: cell.x - 1, z: cell.z };
+      if (!cliffs.has(`${gridCoordKey(other)}:east`)) result.push(other);
+    }
+    if (point.x === east && !cliffs.has(`${gridCoordKey(cell)}:east`)) result.push({ x: cell.x + 1, z: cell.z });
+    if (point.z === north) {
+      const other = { x: cell.x, z: cell.z - 1 };
+      if (!cliffs.has(`${gridCoordKey(other)}:south`)) result.push(other);
+    }
+    if (point.z === south && !cliffs.has(`${gridCoordKey(cell)}:south`)) result.push({ x: cell.x, z: cell.z + 1 });
+    return result;
   }
 
   return (x: number, z: number) => {
-    const nw = atCorner(x, z, 2);
-    const ne = atCorner(x + 1, z, 3);
-    const se = atCorner(x + 1, z + 1, 0);
-    const sw = atCorner(x, z + 1, 1);
-    const west = (x - 0.5) * cellSize;
-    const north = (z - 0.5) * cellSize;
+    const cell = { x, z };
+    const cache = new Map<string, Vector3>();
+    const { west, east, north, south } = bounds(cell);
+
+    function normalAt(point: Pick<SurfaceVertex, 'x' | 'z'>): Vector3 {
+      const key = vertexKey(point);
+      const cached = cache.get(key);
+      if (cached) return cached;
+      const normal = sharedNormal(point, key);
+      cache.set(key, normal);
+      return normal;
+    }
+
+    function sharedNormal(point: Pick<SurfaceVertex, 'x' | 'z'>, key: string): Vector3 {
+      // A tessellated patch can meet an undivided terrain plane. Follow the
+      // coarser triangle's interpolation along that edge.
+      for (const other of neighbours(cell, point)) {
+        if (!cells.has(gridCoordKey(other))) return UP;
+        if (cellSlopes(other).has(key)) continue;
+        if (x !== other.x) {
+          return normalAt({ x: point.x, z: north }).clone()
+            .lerp(normalAt({ x: point.x, z: south }), (point.z - north) / cellSize);
+        }
+        return normalAt({ x: west, z: point.z }).clone()
+          .lerp(normalAt({ x: east, z: point.z }), (point.x - west) / cellSize);
+      }
+
+      // At a corner, collect only the cells reachable through continuous edges.
+      const linked = [cell];
+      const seen = new Set([gridCoordKey(cell)]);
+      const normal = new Vector3();
+      for (const current of linked) {
+        const slope = cellSlopes(current).get(key);
+        if (!slope) return UP;
+        normal.add(slope);
+        for (const next of neighbours(current, point)) {
+          const nextKey = gridCoordKey(next);
+          if (seen.has(nextKey)) continue;
+          seen.add(nextKey);
+          linked.push(next);
+        }
+      }
+      return normal.normalize();
+    }
 
     return ([a, b, c]: SurfaceTriangle) => {
-      const normalAt = (p: SurfaceVertex) => {
-        const u = (p.x - west) / cellSize;
-        const v = (p.z - north) / cellSize;
-        return new Vector3(
-          MathUtils.lerp(MathUtils.lerp(nw.x, ne.x, u), MathUtils.lerp(sw.x, se.x, u), v),
-          MathUtils.lerp(MathUtils.lerp(nw.y, ne.y, u), MathUtils.lerp(sw.y, se.y, u), v),
-          MathUtils.lerp(MathUtils.lerp(nw.z, ne.z, u), MathUtils.lerp(sw.z, se.z, u), v),
-        ).normalize();
-      };
       const na = normalAt(a);
       const nb = normalAt(b);
       const nc = normalAt(c);

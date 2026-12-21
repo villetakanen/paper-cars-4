@@ -27,6 +27,7 @@ export interface CollisionField {
   readonly cliffs?: readonly CliffWall[];
   readonly bridgeStructures?: readonly BridgeStructure[];
   readonly collisionGround?: SampleGround;
+  readonly levelRoadCovers?: (area: Footprint, y: number) => boolean;
 }
 
 interface CliffEdge {
@@ -42,6 +43,7 @@ export interface CarPose {
   readonly z: number;
   readonly heading: number;
   readonly y?: number;
+  readonly grounded?: boolean;
 }
 
 export interface CarBody extends CarPose {
@@ -81,7 +83,6 @@ const SKIN = 1e-8;
 const GENTLE_CONTACT_SPEED = 0.18;
 const MAX_IMPACT_SPIN = 4;
 const FULL_IMPACT_SPEED_CHANGE = 2.8;
-const CAR_CONTACT_HEIGHT = 0.18;
 
 export function boardFootprint(bounds: GridBounds, cellSize: number): Footprint {
   return {
@@ -194,10 +195,38 @@ function contactHeight(field: CollisionField, car: CarPose): number {
   return field.collisionGround?.(car.x, car.z, car.y).y ?? car.y ?? 0;
 }
 
+function followsGround(car: CarPose): boolean {
+  return car.grounded ?? car.y === undefined;
+}
+
+function pairHeight(field: CollisionField, car: CarPose, x: number, z: number): number {
+  if (!followsGround(car)) return car.y ?? 0;
+  const y = contactHeight(field, car);
+  const localY = field.collisionGround?.(x, z, y).y ?? y;
+  if (localY === y) return y;
+  // A body supported by a level bridge can overhang the slab. Its overhang
+  // stays at deck height even if the sampler now sees the ground below.
+  const onSlab = field.bridgeStructures?.some((slab) => slab.deck && Math.abs(y - slab.maxY) < EPSILON
+    && car.x >= slab.minX && car.x <= slab.maxX && car.z >= slab.minZ && car.z <= slab.maxZ);
+  return onSlab ? y : localY;
+}
+
 function pairContact(field: CollisionField, a: CarPose, b: CarPose): Contact | undefined {
-  const contact = boxContact(carBox(a), carBox(b));
-  if (contact && Math.abs(contactHeight(field, a) - contactHeight(field, b)) < CAR_CONTACT_HEIGHT) return contact;
-  return undefined;
+  const boxA = carBox(a);
+  const boxB = carBox(b);
+  const contact = boxContact(boxA, boxB);
+  if (!contact) return undefined;
+  // The cars' bases follow their respective decks under the shared contact face.
+  // On a grade their centre heights can differ even when their noses meet.
+  const { normal, depth } = contact;
+  const tangent = tangentTo(normal);
+  const face = radiusOn(boxA, normal) - depth / 2;
+  const offset = contactOffset(boxA, boxB, tangent);
+  const x = boxA.x - normal.x * face + tangent.x * offset;
+  const z = boxA.z - normal.z * face + tangent.z * offset;
+  const difference = pairHeight(field, a, x, z) - pairHeight(field, b, x, z);
+  return difference < CAR_ARCHETYPES[b.archetype].height
+    && difference > -CAR_ARCHETYPES[a.archetype].height ? contact : undefined;
 }
 
 function roadContinuesAcrossCliff(field: CollisionField, car: CarPose, wall: CliffWall, across: Axis): boolean {
@@ -238,7 +267,7 @@ function* staticContacts(field: CollisionField, car: CarPose, previous?: CarPose
     // Keep the approach height during projection so a contact cannot knock
     // the car down to the road below the rail it just struck.
     const y = car.y ?? contactHeight(field, car);
-    if (y + CAR_CONTACT_HEIGHT <= bridge.minY + EPSILON || y >= bridge.maxY - EPSILON) continue;
+    if (y + CAR_ARCHETYPES[car.archetype].height <= bridge.minY + EPSILON || y >= bridge.maxY - EPSILON) continue;
     if (box.x !== car.x || box.z !== car.z) box = { ...box, x: car.x, z: car.z };
     if (box.x + rx <= bridge.minX || box.x - rx >= bridge.maxX
       || box.z + rz <= bridge.minZ || box.z - rz >= bridge.maxZ) continue;
@@ -415,13 +444,15 @@ function solve(field: CollisionField, cars: Bodies, previous: Bodies) {
 
 /** Certify separation for the whole accepted motion against a car that stays put. */
 function clearsParkedCar(field: CollisionField, from: CarBody, to: CarBody, parked: CarBody): boolean {
-  const parkedY = contactHeight(field, parked);
-  const fromHeight = contactHeight(field, from) - parkedY;
-  const toHeight = contactHeight(field, to) - parkedY;
-  if (Math.min(fromHeight, toHeight) >= CAR_CONTACT_HEIGHT
-    || Math.max(fromHeight, toHeight) <= -CAR_CONTACT_HEIGHT) return true;
   const start = carBox(from);
   const fixed = carBox(parked);
+  const parkedY = parked.y ?? 0;
+  const fromHeight = (from.y ?? 0) - parkedY;
+  const toHeight = (to.y ?? 0) - parkedY;
+  const verticallySeparate = Math.min(fromHeight, toHeight) >= CAR_ARCHETYPES[parked.archetype].height
+    || Math.max(fromHeight, toHeight) <= -CAR_ARCHETYPES[from.archetype].height;
+  if (verticallySeparate && (!field.collisionGround
+    || (keepsBodyHeight(field, from, to, start) && keepsBodyHeight(field, parked, parked, fixed)))) return true;
   // Any corner's projection can grow by at most its distance from the center times
   // the angle turned. Use a single separating axis for the entire pose sweep.
   const turnPadding = Math.hypot(start.halfWidth, start.halfLength) * Math.abs(to.heading - from.heading);
@@ -431,6 +462,18 @@ function clearsParkedCar(field: CollisionField, from: CarBody, to: CarBody, park
     const clearance = radiusOn(start, axis) + radiusOn(fixed, axis) + turnPadding;
     return Math.min(first, last) >= clearance - EPSILON || Math.max(first, last) <= -clearance + EPSILON;
   });
+}
+
+function keepsBodyHeight(field: CollisionField, from: CarPose, to: CarPose, box: Box): boolean {
+  if (!followsGround(from) && !followsGround(to)) return true;
+  if (from.y === undefined || from.y !== to.y || !field.levelRoadCovers) return false;
+  // The shared contact point is within one corner radius along each contact
+  // axis. Cover its world-space bounds as well as the centre's path.
+  const reach = Math.SQRT2 * Math.hypot(box.halfWidth, box.halfLength);
+  return field.levelRoadCovers({
+    minX: Math.min(from.x, to.x) - reach, maxX: Math.max(from.x, to.x) + reach,
+    minZ: Math.min(from.z, to.z) - reach, maxZ: Math.max(from.z, to.z) + reach,
+  }, from.y);
 }
 
 /** Solve competing static and two-car contacts before committing the new poses. */

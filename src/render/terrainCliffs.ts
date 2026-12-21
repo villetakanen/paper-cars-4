@@ -3,7 +3,7 @@ import { getRoadBlockPiece } from '../city/catalog.js';
 import { groundContainsPoint } from '../city/footprints.js';
 import { gridCoordKey, type GridCoord } from '../city/grid.js';
 import type { CityDefinition } from '../city/markers.js';
-import { PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from '../city/profile.js';
+import { HEIGHT_STEP, isSuspendedStraight, PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from '../city/profile.js';
 import type { IndexedRoadPolygon, indexRoads } from './terrainRoadIndex.js';
 
 type Cliff = HeightProfile['cliffs'][number];
@@ -11,9 +11,11 @@ type TerrainCity = Pick<CityDefinition, 'blocks' | 'cellSize' | 'terrain'>;
 type Point = readonly [x: number, y: number, z: number];
 type FacePoint = (along: number, height: number, recess?: number) => Point;
 
-const SLATE = [0x495770, 0x56647b, 0x414d64, 0x303b50, 0x647189] as const;
-const FISSURES = [0x222c40, 0x29354a, 0x364259] as const;
+const SLATE = [0x44516a, 0x4d5a72, 0x38455d, 0x556279] as const;
+const FISSURES = [0x111a26, 0x1b2533, 0x151f2c] as const;
 const CONCRETE = [0x808a9a, 0x8c95a3, 0x97a0aa] as const;
+const FOOTING_CONCRETE = [0x909db1, 0x8795a9, 0x8c99ad] as const;
+const FOOTING_HEIGHT = 0.23;
 const EPSILON = 1e-8;
 
 class FaceBatch {
@@ -62,56 +64,98 @@ function band(
 
 function addRock(
   rock: FaceBatch, soil: FaceBatch, at: FacePoint, flip: boolean, seedX: number, seedZ: number,
+  roadsideFooting: FaceBatch | undefined,
 ): void {
   const noise = (i: number) => variation(seedX, seedZ, i);
-  const bankLean = (noise(2) - 0.42) * 0.36;
-  const fissures = [0.28, 0.72].map((center, i) => {
-    const seed = 10 + i * 10;
-    return {
-      center: center + (noise(seed) - 0.5) * 0.11,
-      lean: bankLean + (noise(seed + 1) - 0.5) * 0.20,
-      widestAt: 0.22 + noise(seed + 2) * 0.56,
-      width: 0.027 + noise(seed + 3) * 0.048,
-      span: 0.27 + noise(seed + 4) * 0.37,
-    };
-  });
-  const heights = [0, 0.17 + noise(4) * 0.12, 0.41 + noise(5) * 0.16, 0.68 + noise(6) * 0.11, 0.925, 0.972, 1];
-  // Join adjoining rock panels at the same subdivisions while the interior varies.
-  const edgeHeights = [0, 0.23, 0.49, 0.735, 0.925, 0.972, 1];
-  const rows = heights.map((height, row) => {
-    const perimeter = row === 0 || row === heights.length - 1;
-    const inner = fissures.flatMap((fissure, i) => {
+  const direction = noise(2) < 0.22 ? -1 : 1;
+  const edgeHeights = [0, FOOTING_HEIGHT, 0.49, 0.735, 0.925, 0.976, 1];
+  const rows = edgeHeights.map((height, row) => {
+    if (roadsideFooting && row <= 1) return footingRow(at, height, row === 0 ? 0 : 0.012);
+    const perimeter = row === 0 || row === edgeHeights.length - 1;
+    const inner = [0.26, 0.73].flatMap((origin, i) => {
       const seed = 30 + row * 8 + i * 4;
-      const center = fissure.center + (height - 0.5) * fissure.lean + (noise(seed) - 0.5) * 0.055;
-      const width = 0.003 + fissure.width * Math.max(0, 1 - Math.abs(height - fissure.widestAt) / fissure.span);
-      const faceHeight = perimeter ? height : height + (noise(seed + 1) - 0.5) * (row > 3 ? 0.026 : 0.09);
-      const lip = perimeter ? 0 : 0.009 + noise(seed + 2) * 0.022;
-      const recess = perimeter ? 0 : lip + 0.026 + noise(seed + 3) * 0.065;
-      const left = at(center - width, faceHeight, i === 0 ? lip : recess);
-      const right = at(center + width, faceHeight, i === 0 ? recess : lip);
+      const lean = 0.28 + noise(10 + i) * 0.1;
+      const kink = (noise(seed) - 0.5) * 0.095;
+      const widestAt = 0.36 + noise(13 + i) * 0.38;
+      const taper = Math.max(0, 1 - Math.abs(height - widestAt) / 0.47);
+      const width = 0.004 + (i === 0 ? 0.103 : 0.055) * taper;
+      const center = THREE.MathUtils.clamp(origin + direction * (height - 0.5) * lean + kink, width, 1 - width);
+      const faceHeight = perimeter
+        ? height : height + (noise(seed + 1) - 0.5) * (row > 3 ? 0.023 : 0.16);
+      const lip = perimeter ? 0 : 0.006 + noise(seed + 2) * 0.019;
+      const recess = perimeter ? 0 : lip + 0.065 + noise(seed + 3) * 0.048;
+      const left = at(center - width, faceHeight, direction > 0 ? lip : recess);
+      const right = at(center + width, faceHeight, direction > 0 ? recess : lip);
       return [left, right];
     });
-    return [at(0, edgeHeights[row]!), ...inner, at(1, edgeHeights[row]!)];
+    // Keep every outer vertex on the common authored edge, including the concrete-to-rock join.
+    return [at(0, height), ...inner, at(1, height)];
   });
   const firstSlab = Math.floor(noise(3) * SLATE.length);
 
-  for (let row = 0; row < rows.length - 1; row += 1) {
+  if (roadsideFooting) addFooting(roadsideFooting, at, flip, rows[0]!, rows[1]!, firstSlab);
+  for (let row = roadsideFooting ? 1 : 0; row < rows.length - 1; row += 1) {
     for (let col = 0; col < 5; col += 1) {
       const current = rows[row]!;
       const upper = rows[row + 1]!;
-      const fracture = col === 1 || col === 3;
-      const stone = SLATE[(firstSlab + col + Number(noise(102 + row * 5 + col) < 0.34)) % SLATE.length]!;
-      const cleft = FISSURES[Math.floor(noise(131 + row * 5 + col) * FISSURES.length)]!;
-      const splitPlane = row < 4 && !fracture && noise(161 + row * 5 + col) < 0.35;
+      const fracture = col % 2 === 1;
+      const plane = firstSlab + Math.floor(col / 2);
+      const slab = plane % SLATE.length;
+      const stone = SLATE[slab]!;
+      const cleft = FISSURES[(firstSlab + row + col) % FISSURES.length]!;
       const batch = row < 4 ? rock : soil;
-      const hue = row === 5 ? (col === 2 || col === 4 ? 0x527150 : 0x3c5946)
-        : row === 4 ? (fracture ? 0x464747 : 0x60594e) : fracture ? cleft : stone;
-      batch.quad(
-        current[col]!, current[col + 1]!, upper[col + 1]!, upper[col]!,
-        hue, flip, splitPlane ? SLATE[(firstSlab + col + 2) % SLATE.length]! : hue,
-      );
+      const hue = row === 5 ? (fracture ? 0x3c5341 : 0x577053)
+        : row === 4 ? (fracture ? 0x373a38 : 0x6a594d)
+        : fracture ? cleft : stone;
+      let returnColor = hue;
+      if (!fracture && (row === 1 || row === 3) && noise(102 + row * 5 + col) < 0.45) {
+        returnColor = SLATE[(slab + 2) % SLATE.length]!;
+      }
+      if (row === 4 && !fracture && noise(132 + col) < 0.36) returnColor = 0xaf7856;
+      batch.quad(current[col]!, current[col + 1]!, upper[col + 1]!, upper[col]!, hue, flip, returnColor);
     }
   }
+}
+
+function footingRow(at: FacePoint, height: number, recess: number, edgeHeight = height): Point[] {
+  const joints = [1 / 3, 2 / 3].flatMap(center => [center - 0.006, center + 0.006]);
+  return [at(0, edgeHeight), ...joints.map(along => at(along, height, recess)), at(1, edgeHeight)];
+}
+
+function addFooting(
+  walls: FaceBatch, at: FacePoint, flip: boolean, bottom: Point[], top: Point[], firstSlab: number,
+): void {
+  // Taper the cap at the two ends without subdividing the shared edge with the next cliff.
+  const cap = footingRow(at, FOOTING_HEIGHT * 0.95, 0, FOOTING_HEIGHT);
+  for (let i = 0; i < cap.length - 1; i += 1) {
+    const joint = i % 2 === 1;
+    const left = bottom[i]!;
+    const right = bottom[i + 1]!;
+    const upperLeft = cap[i]!;
+    const upperRight = cap[i + 1]!;
+    const color = FOOTING_CONCRETE[(firstSlab + Math.floor(i / 2)) % FOOTING_CONCRETE.length]!;
+    if (joint) walls.quad(left, right, upperRight, upperLeft, 0x414e61, flip);
+    else addAnchoredPanel(walls, left, right, upperRight, upperLeft, color, flip);
+    walls.quad(upperLeft, upperRight, top[i + 1]!, top[i]!, joint ? 0x353f51 : 0x596579, flip);
+  }
+}
+
+function addAnchoredPanel(
+  walls: FaceBatch, a: Point, b: Point, c: Point, d: Point, color: number, flip: boolean,
+): void {
+  const point = (u: number, v: number): Point => {
+    const coordinate = (i: 0 | 1 | 2) => THREE.MathUtils.lerp(
+      THREE.MathUtils.lerp(a[i], b[i], u), THREE.MathUtils.lerp(d[i], c[i], u), v,
+    );
+    return [coordinate(0), coordinate(1), coordinate(2)];
+  };
+  const rim = [point(0.13, 0.77), point(0.16, 0.77), point(0.16, 0.83), point(0.13, 0.83)] as const;
+  const corners = [a, b, c, d] as const;
+  for (let i = 0; i < corners.length; i += 1) {
+    const next = (i + 1) % corners.length;
+    walls.quad(corners[i]!, corners[next]!, rim[next]!, rim[i]!, color, flip);
+  }
+  walls.quad(...rim, 0x505c71, flip);
 }
 
 function addRetainingWall(walls: FaceBatch, at: FacePoint, flip: boolean, length: number, cellSize: number): void {
@@ -168,6 +212,7 @@ export function addTerrainCliffs(
     const east = cliff.x1 === cliff.x2;
     const highCell = { x: cliff.cellX + Number(!aHigh && east), z: cliff.cellZ + Number(!aHigh && !east) };
     const highKey = gridCoordKey(highCell);
+    const lowCell = { x: cliff.cellX + Number(aHigh && east), z: cliff.cellZ + Number(aHigh && !east) };
     const highStart = aHigh ? cliff.a1 : cliff.b1;
     const highEnd = aHigh ? cliff.a2 : cliff.b2;
     const lowStart = aHigh ? cliff.b1 : cliff.a1;
@@ -197,7 +242,9 @@ export function addTerrainCliffs(
       addRetainingWall(walls, point, flip, length, cellSize);
     } else {
       const [x, , z] = point(0, 0);
-      addRock(rock, soil, point, flip, x / cellSize, z / cellSize);
+      const roadside = bordersGroundedRoad(roadCells.get(gridCoordKey(lowCell))?.clips ?? [],
+        point, lowCell, cellSize, east, profile);
+      addRock(rock, soil, point, flip, x / cellSize, z / cellSize, roadside ? walls : undefined);
     }
   }
 
@@ -227,20 +274,11 @@ export function addTerrainCliffs(
     emissive: 0x202c48,
     emissiveIntensity: 0.24,
   });
-  const rockMaterial = material.clone();
-  rockMaterial.emissive.set(0xffffff);
-  rockMaterial.emissiveIntensity = 0.68;
-  rockMaterial.onBeforeCompile = (shader) => {
-    // Keep the painted slate and fissures distinct in shade by applying their own
-    // linear vertex colors to the light floor.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= diffuseColor.rgb;',
-    );
-  };
+  const rockMaterial = withColorFill(material, 0.68);
+  const concreteMaterial = withColorFill(material, 0.92);
   for (const [name, batch] of visual) {
     if (!batch.positions.length) continue;
-    const mesh = cliffMesh(name, batch, batch === rock ? rockMaterial : material);
+    const mesh = cliffMesh(name, batch, batch === rock ? rockMaterial : batch === walls ? concreteMaterial : material);
     mesh.geometry.setAttribute('color', new THREE.Float32BufferAttribute(batch.colors, 3));
     mesh.receiveShadow = true;
     mesh.castShadow = true;
@@ -249,11 +287,24 @@ export function addTerrainCliffs(
   }
 }
 
+function withColorFill(source: THREE.MeshStandardMaterial, intensity: number): THREE.MeshStandardMaterial {
+  const material = source.clone();
+  material.emissive.set(0xffffff);
+  material.emissiveIntensity = intensity;
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= diffuseColor.rgb;',
+    );
+  };
+  return material;
+}
+
 function supportsRoad(
   clips: readonly IndexedRoadPolygon[], at: FacePoint, highCell: GridCoord, cellSize: number,
 ): boolean {
   // A road must sit on the upper terrain and reach the adjoining shoulder. A separate
-  // overhead deck or a road across the foot of the cut has its own visual treatment.
+  // overhead deck cannot support the terrace.
   return clips.some(({ block, polygons }) => {
     return [0.25, 0.75].every((t) => {
       const [edgeX, high, edgeZ] = at(t, 1);
@@ -263,4 +314,21 @@ function supportsRoad(
         Math.abs(roadHeightOffset(block, cellSize, edgeX, edgeZ) - high) <= PAVEMENT_HEIGHT;
     });
   });
+}
+
+function bordersGroundedRoad(
+  clips: readonly IndexedRoadPolygon[], at: FacePoint, lowCell: GridCoord, cellSize: number, east: boolean, profile: HeightProfile,
+): boolean {
+  return clips.some(({ block, polygons }) => !isSuspendedStraight(block, cellSize, profile) &&
+    [0.28, 0.72].every((t) => {
+      const [edgeX, low, edgeZ] = at(t, 0);
+      if (Math.abs(roadHeightOffset(block, cellSize, edgeX, edgeZ) - low) >= HEIGHT_STEP / 2) return false;
+      // The outside of a curved road can leave more than half a tile of grass before the cut.
+      return [0.55, 1, 1.45].some((inset) => {
+        const x = east ? THREE.MathUtils.lerp(edgeX, lowCell.x * cellSize, inset) : edgeX;
+        const z = east ? edgeZ : THREE.MathUtils.lerp(edgeZ, lowCell.z * cellSize, inset);
+        return groundContainsPoint(polygons, { x: x / cellSize, z: z / cellSize }) &&
+          Math.abs(roadHeightOffset(block, cellSize, x, z) - profile.terrainOffset(x, z)) < HEIGHT_STEP / 2;
+      });
+    }));
 }

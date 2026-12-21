@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T15:26:12Z"
-verified: []
+  at: "2026-12-21T19:24:04Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-21T19:24:04Z"
 ---
 
 # Stage
@@ -60,7 +62,8 @@ Feature: Stage
     When the player views the same terrain in Builder and a race
     Then grass follows connected hills without visible tile seams or alternating triangle bands
     And the road surface meets the plateau without cracks or duplicate faces
-    And natural cliff faces show exposed rock and soil and urban cuts show concrete retaining walls
+    And natural cliff faces show broad slate planes, deep diagonal fractures and a thin soil crest
+    And a road at the foot of a rock cut has concrete panels along the base while urban cuts have full retaining walls
     And the lane, usable shoulder and approach to the bend remain readable
     And props and race markers sit at their supporting heights
     And the same terrain detail appears after reopening the city without changing placement targets or driving contact
@@ -239,6 +242,12 @@ Feature: Stage
       | Erase                                       |
       | Paint Grass                                 |
       | Paint Pavement                              |
+
+  Scenario: Read a terrain edit in metres
+    Given the player selects Flatten at step 4 beside a step 3 hill
+    When the player points at a tile at step 0
+    Then the preview identifies the target as step 4 at 6 m
+    And the preview follows the rounded ground where the proposed edit blends into neighbouring tiles
 
   Scenario: Preview the whole proposed terrain sculpting stroke
     Given Raise, Lower, Flatten, or Smooth is selected on the editable Stage

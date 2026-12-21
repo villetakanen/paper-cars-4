@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T16:29:38Z"
+  at: "2026-12-21T16:55:38Z"
 verified: []
 ---
 
@@ -38,6 +38,8 @@ On phones and tablets, tilt steering lets the player steer while keeping their t
 The Rally Car is an angular 1980s rally coupé with a raised body, large tyres, four auxiliary lamps, a rear wing and diagonal red-and-white panels (blue-and-white for Player 2). The extra ground clearance is visual and does not change obstacle rules.
 
 Each archetype is visually distinct; see the [Mode 2 car design notes](../../docs/design-notes/mode-2-car-design.md) for art direction. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
+
+All four archetypes use body proportions based on period cars at the [city grid scale](../city-builder/grid/spec.md#constraints). Each archetype's [body dimensions](../../src/mode2/cars.ts) set the size of its race model and contact bounds, with width and length defining its footprint and height used for vertical clearance.
 
 ### Driving and contact
 
@@ -506,6 +508,7 @@ Feature: Mode 2 racing
     Given a race is underway with Player 1 stopped in the close chase view
     When Player 1 accelerates forward
     Then the camera widens the view and pulls back slightly
+    And the followed car and the street ahead remain readable in the widened view
     And the aim leads modestly along the view's forward axis by a distance proportional to the car's forward speed up to a limit
     When Player 1's forward speed dwindles while their car is still sliding sideways
     Then the view eases toward the car's heading without jitter

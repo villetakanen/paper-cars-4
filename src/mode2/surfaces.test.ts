@@ -1,7 +1,23 @@
 import { expect, test } from 'vitest';
-import { createHeightProfile } from '../city/profile.js';
+import { createHeightProfile, HEIGHT_STEP } from '../city/profile.js';
 import { getPlacedRoadSurface } from '../city/footprints.js';
 import { STARTER_CITY } from '../city/starterCity.js';
+import { worldUnits } from '../city/scale.js';
+import { carCorners } from './collision.js';
+
+test('an ordinary straight gives a sliding coupé a full four-metre lane on each side', () => {
+  const street = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 } as const;
+  const { sampleGround } = createHeightProfile({ blocks: [street], cellSize: 1 });
+  for (const side of [-1, 1]) {
+    expect(sampleGround(side * worldUnits(3.99), 0).surface).toBe('road');
+    expect(sampleGround(side * worldUnits(4.01), 0).surface).not.toBe('road');
+    const corners = carCorners({ archetype: 'sports', x: side * worldUnits(2), z: 0, heading: Math.PI / 6 });
+    for (const [x, z] of corners) {
+      expect(side * x).toBeGreaterThan(0);
+      expect(sampleGround(x, z).surface).toBe('road');
+    }
+  }
+});
 
 test('uses rotated road polygons and samples independent ground paint', () => {
   const paved = { x: 2, z: 1, pieceId: 'pavement-road', rotation: 90 } as const;
@@ -28,7 +44,7 @@ test('the checkpoint 2 climb stays flush when crossing onto grass and back', () 
   for (const z of [-1.51, -2, -2.49]) {
     const road = sampleGround(3, z);
     expect(road.surface).toBe('road');
-    expect(road.y).toBeCloseTo((-1.5 - z) * 0.2);
+    expect(road.y).toBeCloseTo((-1.5 - z) * HEIGHT_STEP);
     for (const x of [2.62, 3.38]) {
       const shoulder = sampleGround(x, z);
       expect(shoulder.surface).toBe('grass');

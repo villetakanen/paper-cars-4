@@ -17,8 +17,8 @@ const meshes = (root: THREE.Object3D) => {
 
 describe('neutral car rig', () => {
   it.each(CAR_IDS)('preserves %s meshes and supplies independent centred pivots', id => {
-    const { width, length } = CAR_ARCHETYPES[id];
-    const raw = builders[id](0xabcdef, width, length);
+    const { width, length, height } = CAR_ARCHETYPES[id];
+    const raw = builders[id](0xabcdef, width, length, height);
     const model = createCarModel(0xabcdef, id);
     const other = createCarModel(0xabcdef, id);
     const rig = getCarRig(model)!;
@@ -57,6 +57,8 @@ describe('neutral car rig', () => {
       const pivot = wheel.spin.getWorldPosition(new THREE.Vector3());
       expect(pivot.distanceTo(center)).toBeLessThan(1e-10);
       expect(wheel.radius).toBeCloseTo((box.max.y - box.min.y) / 2, 10);
+      expect(box.max.z - box.min.z).toBeCloseTo(wheel.radius * 2, 6);
+      expect(pivot.y).toBeCloseTo(wheel.radius, 6);
       expect(Boolean(wheel.steering)).toBe(center.z < 0);
       expect(wheel.spin.parent).toBe(wheel.steering ?? model);
       if (wheel.steering) expect(wheel.steering.parent).toBe(model);

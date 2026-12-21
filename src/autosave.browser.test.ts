@@ -184,7 +184,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     expect(sheetCityNames(page)).toEqual([starter.name, 'New city']);
   });
 
-  it('auto-saves a gantry over a road, then erases its post owner without erasing the road', { tags: ['smoke'] }, async () => {
+  it('auto-saves a gantry over a road, then erases its post owner without erasing the road', async () => {
     await page.viewport(1024, 600);
     const library = openCityLibrary(window.localStorage);
     const city = library.create('gantry-save', 'Gantry Save');
