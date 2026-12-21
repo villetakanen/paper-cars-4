@@ -6,7 +6,7 @@ import {
   type GridCoord,
   type PlacedRoadBlock,
 } from '../city/index.js';
-import type { HeightProfile } from '../city/profile.js';
+import { PAVEMENT_HEIGHT, type HeightProfile } from '../city/profile.js';
 import { disableObjectRaycasting } from '../render/autumnScenery.js';
 
 export type PlacementReticleVariant = 'place' | 'erase';
@@ -106,6 +106,7 @@ export function createPlacementGridContent(
   blocks: readonly PlacedRoadBlock[],
   cellSize: number = GRID_CELL_SIZE,
   profile?: HeightProfile,
+  pavedCells?: ReadonlySet<string>,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'placement-grid-static';
@@ -147,13 +148,15 @@ export function createPlacementGridContent(
   for (let gz = workingBounds.minZ; gz <= workingBounds.maxZ; gz += 1) {
     for (let gx = workingBounds.minX; gx <= workingBounds.maxX; gx += 1) {
       const coord: GridCoord = { x: gx, z: gz };
+      const key = gridCoordKey(coord);
+      const lift = pavedCells?.has(key) ? PAVEMENT_HEIGHT : 0;
       const cell = terrain && terrainCellFacets(terrain, gx, gz, cellSize);
       if (cell) {
         for (const [a, b] of cell.segments) {
-          gridLinePositions.push(a.x, a.y + lineY, a.z, b.x, b.y + lineY, b.z);
+          gridLinePositions.push(a.x, a.y + lineY + lift, a.z, b.x, b.y + lineY + lift, b.z);
         }
       }
-      if (occupiedKeys.has(gridCoordKey(coord))) {
+      if (occupiedKeys.has(key)) {
         continue;
       }
       freeCellCount += 1;
@@ -172,17 +175,17 @@ export function createPlacementGridContent(
         ];
         for (const triangle of cell.triangles) {
           for (const vertex of triangle) {
-            padPositions.push(...inset(vertex, padY));
+            padPositions.push(...inset(vertex, padY + lift));
             padNormals.push(0, 1, 0);
           }
         }
         for (const [a, b] of cell.segments) {
-          slotLinePositions.push(...inset(a, slotLineY), ...inset(b, slotLineY));
+          slotLinePositions.push(...inset(a, slotLineY + lift), ...inset(b, slotLineY + lift));
         }
         for (const [dx, dz] of [[-tickHalf, 0], [tickHalf, 0], [0, -tickHalf], [0, tickHalf]] as const) {
           const x = cx + dx;
           const z = cz + dz;
-          slotLinePositions.push(cx, cy + slotLineY, cz, x, terrain.terrainOffset(x, z) + slotLineY, z);
+          slotLinePositions.push(cx, cy + slotLineY + lift, cz, x, terrain.terrainOffset(x, z) + slotLineY + lift, z);
         }
         continue;
       }

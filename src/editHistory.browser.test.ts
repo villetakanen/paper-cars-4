@@ -81,7 +81,7 @@ describe('City Builder edit history', () => {
     await enterBuilder();
     await openCity(city.id, city.name);
     await expectHistory({ undo: false, redo: false });
-    await button(road.label).click();
+    await button('Straight Road').click();
     await userEvent.keyboard('r');
     await expectHistory({ undo: false, redo: false });
 

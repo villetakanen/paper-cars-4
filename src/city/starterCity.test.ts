@@ -207,7 +207,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
   it('puts a four-step cliff beside the perimeter with a separate gradual approach', () => {
     const profile = createHeightProfile(STARTER_CITY);
     expect(profile.cliffs).toContainEqual(expect.objectContaining({ x1: 3.5, z1: 1.5, x2: 3.5, z2: 2.5 }));
-    expect(profile.offset(3.49, 2)).toBe(0);
+    expect(profile.sampleGround(3.49, 2)).toEqual({ surface: "pavement", y: 0.01 });
     expect(profile.offset(3.51, 2)).toBeCloseTo(4 * HEIGHT_STEP);
     expect(profile.offset(5, 4)).toBeLessThan(profile.offset(5, 3));
     expect(profile.offset(5, 3)).toBeLessThan(profile.offset(5, 2));
@@ -247,7 +247,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     const usedPieces = new Set(STARTER_CITY.blocks.map((block) => block.pieceId));
     const showcase: RoadBlockPieceId[] = [
       'dirt-path-corner-wide', 'dirt-path-straight', 'empty-road', 'grass-road-pedestrian',
-      'pavement-road-parking-smooth', 'pavement-road-parkings-smooth', 'terrain-grass',
+      'pavement-road-parking-smooth', 'pavement-road-parkings-smooth',
       'tree-pine', 'tree-oak-fall', 'rocks-grey', 'overhead-lights', 'grand-stand-covered',
       'barrier-red', 'barrier-white', 'pylon',
     ];
@@ -450,8 +450,8 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       'marker-on-empty-cell',
     );
 
-    const sceneryCell = { x: -2, z: -2 }; // park lawn
-    expect(getBlockAt(STARTER_CITY.blocks, sceneryCell)?.pieceId).toBe('terrain-grass');
+    const sceneryCell = { x: 2, z: -2 };
+    expect(getBlockAt(STARTER_CITY.blocks, sceneryCell)?.pieceId).toBe('tree-pine');
     expect(canPlaceMarkerAt(STARTER_CITY.blocks, STARTER_CITY.markers, sceneryCell)).toBe(false);
 
     const onSceneryCell: CityDefinition = {

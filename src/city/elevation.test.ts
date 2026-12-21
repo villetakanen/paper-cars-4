@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PlacedRoadBlock } from './grid.js';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
   openCityLibrary,
@@ -21,7 +22,7 @@ function openLibrary(storage = createStorage()) {
 }
 
 function savedCities(cities: readonly unknown[], version: number = CITY_LIBRARY_FORMAT_VERSION): string {
-  return JSON.stringify({ version, cities });
+  return JSON.stringify({ version, specRevision: CITY_LIBRARY_SPEC_REVISION, cities });
 }
 
 const startFinish = { x: -4, z: 0 };
@@ -169,6 +170,7 @@ describe('Saved city elevation', () => {
     ['fractional terrain height', { terrain: [{ ...terrain[0], corners: { ...plateau, southwest: 0.5 } }] }],
     ['missing terrain corner', { terrain: [{ ...terrain[0], corners: { northwest: 7, northeast: 7, southeast: 7 } }] }],
     ['duplicate terrain tiles', { terrain: [terrain[0], terrain[0]] }],
+    ['unknown terrain paint', { terrain: [{ ...terrain[0], paint: 'dirt' }] }],
     ['road below zero', { blocks: [...flatRoads, { ...lowerRoad, elevation: -1 }] }],
     ['road above twenty', { blocks: [...flatRoads, { ...summit, elevation: 21 }] }],
     ['fractional road height', { blocks: [...flatRoads, { ...lowerRoad, elevation: 3.5 }] }],

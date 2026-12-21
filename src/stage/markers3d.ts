@@ -413,7 +413,7 @@ export function createRaceMarker3D(
   cellSize: number = GRID_CELL_SIZE,
 ): RaceMarker3DEntry {
   const piece = underlyingBlock && getRoadBlockPiece(underlyingBlock.pieceId);
-  const surfaceY = piece?.roadSurface?.y ?? ROAD_SURFACE_Y;
+  const surfaceY = ROAD_SURFACE_Y;
   const markerX = marker.x * cellSize;
   const markerZ = marker.z * cellSize;
   const deckHeight = (x: number, z: number) => underlyingBlock

@@ -2,10 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  CURB_SURFACE_Y,
   ROAD_BLOCK_ASSET_BASE_URL,
   ROAD_BLOCK_CATALOG,
-  ROAD_SURFACE_Y,
   type BlockRotation,
   type BuildingBlockPieceId,
   type BoundingBox3D,
@@ -35,6 +33,10 @@ import {
 import rocksGreyUrl from './assets/rocks-grey.glb?url';
 import treePineUrl from './assets/tree-pine.glb?url';
 import treeUrl from './assets/tree.glb?url';
+
+// These specimens display the uncut kit, including its original foundations.
+const ROAD_SURFACE_Y = ROAD_BLOCK_CATALOG['pavement-road'].roadSurface!.y;
+const CURB_SURFACE_Y = ROAD_BLOCK_CATALOG['pavement-road'].bounds.max[1];
 
 export interface LookDevView {
   camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;

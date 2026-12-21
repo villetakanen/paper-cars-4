@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T15:15:16Z"
+  at: "2026-12-21T05:09:11Z"
 verified: []
 ---
 
@@ -90,7 +90,7 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 
 ### Architecture
 
-- The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, terrain corners, placed pieces with coordinates, rotations and road heights, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
+- The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, terrain corners and paint, placed pieces with coordinates, rotations and road heights, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
 - The receiver uses the existing [grid and marker prerequisites](../city-builder/race-markers/spec.md), without adding a connectivity requirement. An unready snapshot does not start a race.
 - Driving, countdown, race timing, and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
 - Headless car state records vertical position (`y`), vertical velocity (`vy`), and whether the car is grounded or airborne. Flat courses keep each car grounded at the supporting surface with zero vertical velocity, including through drift and impact. Vertical state is race-local and does not change the saved-city format or the planar checkpoint and finish rules.
@@ -223,8 +223,8 @@ Feature: Mode 2 racing
     And those positions and headings match the road-aligned poses used to validate Start / Finish for those choices
 
   Scenario: Refuse a saved course whose marker cell is ineligible
-    Given an older saved city has been reopened with all its required marker types intact
-    And its Start / Finish cell no longer meets the marker prerequisites for safe starting poses
+    Given a saved city on the current spec revision has all its required marker types
+    And its Start / Finish cell fails the marker prerequisites for safe starting poses
     When the player attempts to race that saved snapshot
     Then no race starts and no other city is substituted
     And the saved layout and markers remain unchanged
@@ -317,6 +317,18 @@ Feature: Mode 2 racing
     Then the beam does not obstruct the car
     When the car's body meets either post
     Then the car collides with that post instead of passing through it
+
+  Scenario Outline: Drive across the visible boundary between road and terrain paint
+    Given a race-ready city has an asphalt road with adjoining <paint> ground paint
+    When a car drives from the road onto the painted terrain and back again
+    Then the tyres, tyre effects, and shadows follow the visible road and painted terrain
+    And contact and grip use the material and height of the surface beneath the car
+    And the car remains grounded while crossing the boundary in either direction
+
+    Examples:
+      | paint    |
+      | Grass    |
+      | Pavement |
 
   Scenario Outline: Enter loose ground and return to asphalt
     Given a car is cornering on asphalt toward adjoining drivable <ground>

@@ -883,36 +883,32 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       .map((label) => label.textContent!);
   }
 
-  it('browses roads by shape and verge and saves a rotated corner from its rendered palette choice', async () => {
+  it('browses distinct road shapes and saves a rotated corner from its rendered palette choice', async () => {
     app = mountApp(mountRoot);
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
     await app.getStage()!.waitForReady();
     await page.getByTestId('category-chip-road').click();
 
-    function groupTitles(pieceId: string): string[] {
-      let element = mountRoot.querySelector(`[data-piece-id="${pieceId}"]`)!
-        .closest('.road-toolbar__road-group');
-      const titles: string[] = [];
-      while (element) {
-        titles.unshift(element.querySelector(':scope > :is(h3, h4)')!.textContent!);
-        element = element.parentElement!.closest('.road-toolbar__road-group');
-      }
-      return titles;
+    function groupTitle(pieceId: string): string | undefined {
+      return mountRoot.querySelector(`[data-piece-id="${pieceId}"]`)
+        ?.closest('.road-toolbar__road-group')?.querySelector('h3')?.textContent ?? undefined;
     }
-    expect(groupTitles('pavement-road-corner')).toEqual(['Corners', 'Pavement verge']);
-    expect(groupTitles('grass-road-corner')).toEqual(['Corners', 'Grass verge']);
-    expect(groupTitles('empty-road-corner-large')).toEqual(['Corners', 'No verge']);
-    expect(groupTitles('grass-road-roundabout-exit')).toEqual(['Roundabouts', 'Grass verge']);
-    expect(groupTitles('dirt-path-straight')).toEqual(['Dirt roads']);
-    expect(groupTitles('tunnel-open')).toEqual(['Underpass']);
+    expect(groupTitle('pavement-road-corner')).toBe('Corners');
+    expect(groupTitle('grass-road-corner')).toBeUndefined();
+    expect(groupTitle('empty-road-corner')).toBeUndefined();
+    expect(groupTitle('pavement-road-corner-large')).toBe('Corners');
+    expect(groupTitle('pavement-road-roundabout-exit')).toBe('Roundabouts');
+    expect(groupTitle('pavement-road-roundabout-assembled-grid')).toBe('Roundabouts');
+    expect(groupTitle('dirt-path-straight')).toBe('Dirt roads');
+    expect(groupTitle('tunnel-open')).toBe('Underpass');
 
     const search = page.getByRole('textbox', { name: 'Search palette' });
-    await search.fill('verge-free large sweeping corner');
-    expect(visiblePaletteLabels()).toEqual(['Verge-Free Large Sweeping Corner']);
+    await search.fill('large sweeping corner');
+    expect(visiblePaletteLabels()).toEqual(['Large Sweeping Corner']);
     const visibleHeadings = [...mountRoot.querySelectorAll('.road-toolbar__road-group-title')]
       .filter((heading) => heading.checkVisibility())
       .map((heading) => heading.textContent);
-    expect(visibleHeadings).toEqual(['Corners', 'No verge']);
+    expect(visibleHeadings).toEqual(['Corners']);
 
     await page.getByRole('button', { name: 'Clear search' }).click();
     const shape = page.getByRole('combobox', { name: 'Road shape' });
@@ -921,10 +917,10 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
         'Narrow roads', 'Transitions', 'Ends', 'Open edges', 'Roundabouts', 'Dirt roads', 'Underpass']));
     await shape.selectOptions(shape.getByRole('option', { name: 'Corners', exact: true }));
     expect(visiblePaletteLabels()).toEqual(expect.arrayContaining([
-      'Urban Road Corner', 'Verge-Free Large Sweeping Corner', getRoadBlockPiece('grass-road-corner')!.label,
+      'Road Corner', 'Large Sweeping Corner', 'Large Open Sweeping Corner',
     ]));
-    expect(visiblePaletteLabels()).not.toContain('Urban Straight Road');
-    const corner = page.getByRole('button', { name: getRoadBlockPiece('grass-road-corner')!.label, exact: true });
+    expect(visiblePaletteLabels()).not.toContain('Straight Road');
+    const corner = page.getByRole('button', { name: 'Road Corner', exact: true });
     await corner.click();
     await expect.poll(() => corner.element().querySelector('img')?.naturalWidth ?? 0, { timeout: 5000 })
       .toBeGreaterThan(32);
@@ -933,7 +929,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     await page.getByTestId('city-stage-canvas').click({
       position: projectGridCellToViewport(app.getStage()!.getSnapshot(), cell),
     });
-    const placed = { ...cell, pieceId: 'grass-road-corner', rotation: 90 };
+    const placed = { ...cell, pieceId: 'pavement-road-corner', rotation: 90 };
     expect(openCityLibrary(localStorage).get(STARTER_CITY.id)?.blocks).toContainEqual(placed);
     await expect.poll(() => app!.getStage()!.getSnapshot().blocks).toContainEqual(expect.objectContaining(placed));
   });
@@ -942,7 +938,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     app = mountApp(mountRoot);
     const stage = app.openCityBuilder();
     await stage.waitForReady();
-    await page.getByRole('button', { name: 'Urban Straight Road', exact: true }).click();
+    await page.getByRole('button', { name: 'Straight Road', exact: true }).click();
     const canvas = page.getByTestId('city-stage-canvas');
     const position = projectWorldPointToViewport(stage.getSnapshot(), { x: 3, z: -2, y: ROAD_SURFACE_Y + 0.1 });
     await userEvent.keyboard('r');
@@ -960,6 +956,70 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     expect(saved.markers).toEqual(STARTER_CITY.markers);
   });
 
+  it('paints across a marked road, reverses the stroke and reopens the ground after erasing', async () => {
+    app = mountApp(mountRoot);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await app.getStage()!.waitForReady();
+    await page.getByRole('button', { name: 'Saved cities', exact: true }).click();
+    await page.getByRole('textbox', { name: 'New city name' }).fill('Paint Crossing');
+    await page.getByRole('button', { name: 'Create city', exact: true }).click();
+    const canvas = page.getByTestId('city-stage-canvas');
+    const stage = page.getByTestId('city-stage');
+    const position = (x: number, y = 0) => projectWorldPointToViewport(app!.getStage()!.getSnapshot(), { x, y, z: 0 });
+    const savedCity = () => openCityLibrary(localStorage).get('city-paint-crossing')!;
+    const paintedCells = () => savedCity().terrain?.filter(({ paint }) => paint === 'pavement').map(({ x }) => x).sort();
+
+    await expect.element(stage).toHaveAttribute('data-rendered-blocks', '0');
+    await page.getByTestId('category-chip-scenery').click();
+    expect(visiblePaletteLabels()).toEqual(expect.arrayContaining([
+      'Paint Grass', 'Paint Pavement', 'Raised Park Terrace Block',
+    ]));
+    expect(visiblePaletteLabels()).not.toContain('Park Lawn Tile');
+    await page.getByTestId('paint-option-pavement').click();
+    await expect.element(page.getByTestId('rotate-piece-button')).toBeDisabled();
+    await canvas.click({ position: position(-1) });
+    expect(paintedCells()).toEqual([-1]);
+
+    await page.getByTestId('category-chip-road').click();
+    await page.getByRole('button', { name: 'Straight Road', exact: true }).click();
+    await page.getByTestId('rotate-piece-button').click();
+    await canvas.click({ position: position(0) });
+    await expect.element(stage).toHaveAttribute('data-rendered-blocks', '1');
+    await page.getByTestId('category-chip-marker').click();
+    await page.getByTestId('marker-option-repair-slot').click();
+    await canvas.click({ position: position(0, ROAD_SURFACE_Y) });
+    const beforeStroke = savedCity();
+    expect(beforeStroke.blocks).toMatchObject([{ x: 0, z: 0, rotation: 90 }]);
+    expect(listCityMarkers(beforeStroke.markers)).toHaveLength(1);
+
+    await page.getByTestId('category-chip-scenery').click();
+    await page.getByTestId('paint-option-pavement').click();
+    await canvas.dropTo(canvas, { sourcePosition: position(0, ROAD_SURFACE_Y), targetPosition: position(1) });
+    await expect.poll(paintedCells).toEqual([-1, 0, 1]);
+    expect(savedCity().blocks).toEqual(beforeStroke.blocks);
+    expect(savedCity().markers).toEqual(beforeStroke.markers);
+
+    await page.getByTestId('undo-button').click();
+    expect(savedCity()).toEqual(beforeStroke);
+    await page.getByTestId('redo-button').click();
+    expect(paintedCells()).toEqual([-1, 0, 1]);
+    await canvas.click({ button: 'right', position: position(0, ROAD_SURFACE_Y) });
+    await expect.element(stage).toHaveAttribute('data-rendered-blocks', '0');
+    expect(paintedCells()).toEqual([-1, 0, 1]);
+
+    const savedCities = page.getByRole('button', { name: 'Saved cities', exact: true });
+    await savedCities.click();
+    await page.getByRole('button', { name: STARTER_CITY.name, exact: false }).click();
+    await expect.element(stage).toHaveAttribute('data-rendered-blocks', String(STARTER_CITY.blocks.length));
+    await savedCities.click();
+    await page.getByRole('button', { name: 'Paint Crossing', exact: false }).click();
+    await expect.element(stage).toHaveAttribute('data-rendered-blocks', '0');
+    expect(app.getActiveCity()).toEqual(savedCity());
+    await page.getByTestId('paint-option-grass').click();
+    await canvas.click({ position: position(0) });
+    expect(paintedCells()).toEqual([-1, 1]);
+  }, 30_000);
+
   it('places road and repair-slot search results and restores each category without deselecting', async () => {
     app = mountApp(mountRoot);
     await page.getByRole('button', { name: 'City Builder', exact: true }).click();
@@ -971,7 +1031,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     const canvas = page.getByTestId('city-stage-canvas');
     const roads = page.getByTestId('category-chip-road');
     const markers = page.getByTestId('category-chip-marker');
-    const corner = page.getByRole('button', { name: 'Urban Road Corner', exact: true });
+    const corner = page.getByRole('button', { name: 'Road Corner', exact: true });
     const repair = page.getByRole('button', { name: 'Repair slot', exact: true });
     const roadCell = { x: 4, z: 0 };
     const repairCell = { x: -3, z: 2 };
@@ -1024,7 +1084,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     const all = page.getByTestId('category-chip-all');
     const toolbar = page.getByTestId('road-pieces-toolbar');
     const rotation = page.getByTestId('rotation-readout');
-    const corner = page.getByRole('button', { name: 'Urban Road Corner', exact: true });
+    const corner = page.getByRole('button', { name: 'Road Corner', exact: true });
     const noMatches = page.getByText('No matching pieces or markers.', { exact: true });
 
     await roads.click();
@@ -1085,7 +1145,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     const search = page.getByRole('textbox', { name: 'Search palette' });
     const clear = page.getByRole('button', { name: 'Clear search' });
     const focusStage = page.getByRole('button', { name: 'Focus stage' });
-    const corner = page.getByRole('button', { name: 'Urban Road Corner', exact: true });
+    const corner = page.getByRole('button', { name: 'Road Corner', exact: true });
     await expect.element(page.getByTestId('city-summary-badge')).toHaveTextContent('Storage unavailable · Read-only');
     await expect.element(stage).toBeVisible();
 
@@ -1138,7 +1198,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     expect((page.getByTestId('palette-section-marker').element() as HTMLElement).hidden).toBe(false);
 
     const toolbarEl = page.getByTestId('road-pieces-toolbar').element() as HTMLElement;
-    await page.getByRole('button', { name: 'Urban Road Corner', exact: true }).click();
+    await page.getByRole('button', { name: 'Road Corner', exact: true }).click();
     expect(toolbarEl.dataset.rotation).toBe('0');
 
     await page.getByTestId('rotate-piece-button').click();

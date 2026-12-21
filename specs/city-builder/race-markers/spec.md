@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-17T21:10:40Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-21T05:08:40Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-17T21:16:56Z"
@@ -78,6 +78,12 @@ Feature: Race markers
     Given a city has an empty grid cell without a placed road block
     When the player attempts to place a Repair slot on that cell
     Then the placement is rejected
+
+  Scenario: Preserve the course when painting under markers
+    Given a race-ready city has Start / Finish, ordered route checkpoints, and Repair slots on roads
+    When the player changes the ground paint beneath those roads
+    Then the city stays race-ready
+    And the markers stay at the same cells and heights with the same road alignment and checkpoint order
 
   Scenario: Clear a checkpoint when its road is erased
     Given checkpoints 1 and 2 occupy distinct road cells

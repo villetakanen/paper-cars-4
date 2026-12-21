@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T15:15:16Z"
+  at: "2026-12-21T05:09:11Z"
 verified: []
 ---
 
@@ -9,14 +9,14 @@ verified: []
 
 ## Context
 
-Players should be able to race or start editing immediately on launch without building from scratch, maintain multiple saved cities across browser sessions, and keep edits automatically without manual save steps ([City builder](../spec.md)). Names and current layout thumbnails help players recognize the city they want to reopen. Separating persistence from rendering and UI keeps storage behaviour testable in isolation.
+Players should be able to race or start editing immediately on launch without building from scratch, maintain multiple saved cities across browser sessions on the same spec revision, and keep edits automatically without manual save steps ([City builder](../spec.md)). Names and current layout thumbnails help players recognize the city they want to reopen. Separating persistence from rendering and UI keeps storage behaviour testable in isolation. During pre-alpha the library starts fresh when any spec changes.
 
 ## Blueprint
 
-- City builder maintains a local library of saved cities across sessions.
+- City builder stores the local library under `paper-cars-4.saved-cities`. The library is bound to the exact set of paths and contents under [specs/](../../).
 - On first launch, the library includes a race-ready preloaded starter city containing placed road blocks from [Grid](../grid/spec.md) and a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot from [Race markers](../race-markers/spec.md), so players can jump straight into racing or start editing right away.
 - Edits to an open city auto-save in place to that city, replacing its previous saved state rather than creating a copy.
-- Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations and all [Race markers](../race-markers/spec.md) with route-checkpoint order across sessions. A block replacement or erase and its marker changes are saved together.
+- Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations, terrain heights and paint, and all [Race markers](../race-markers/spec.md) with route-checkpoint order across sessions on the same spec revision. A block replacement or erase and its marker changes are saved together.
 - Persistence logic is headless and decoupled from Three.js rendering and browser UI.
 
 ## Scenarios
@@ -51,34 +51,49 @@ Feature: Saved cities
     And a separate four-step cliff leaves the checkpoint route open
     And the layout includes expanded flat roads, approved scenery and generated buildings
 
-  Scenario: Keep older saved cities when the preloaded layout changes
-    Given the library already contains saved cities, including an edited starter with the existing underpass or raised terrain
-    When the player reopens the library with the expanded kit available
-    Then the saved layouts remain editable in place, without substituting the new preloaded layout for the edited starter
-    And their identities, road and scenery placements and rotations, and race markers with checkpoint order are preserved
+  Rule: During pre-alpha each spec revision resets the entire saved-city library
 
-  Scenario: Auto-save edits in place to an existing city across sessions
-    Given a player opens an existing saved city from the library
-    When the player modifies its blocks or race markers and reloads the library in a later session
-    Then that saved city reflects the updated blocks with their rotations and race markers with route-checkpoint order preserved
-    And the edit did not create a duplicate city entry
+    Scenario Outline: Discard saves from a different spec revision
+      Given local storage contains an edited starter, custom cities, and unrelated keys
+      When the game next launches and the library initializes <revision_condition>
+      Then the library contains only the fresh race-ready starter for the running revision
+      And the old saved-city library is removed from local storage, including all edits to the starter and every custom city
+      And unrelated keys keep their values
 
-  Scenario: Reload a single-cell replacement from the expanded kit
-    Given a saved city has an expanded-kit flat road or scenery piece at a single-cell placement
-    When the player makes a valid single-cell replacement with another expanded-kit piece at a different rotation and later reopens the city
-    Then the replacement returns at the saved placement and rotation with its corresponding ground footprint
-    And the former piece does not return
+      Examples:
+        | revision_condition                                                       |
+        | with a change, addition, or removal under specs/ since the last save     |
+        | with a save that has no recorded spec revision                            |
 
-  Scenario: Reload a rotated assembled roundabout with its joins intact
-    Given a saved city has road approaches that line up with the assembled roundabout at a non-zero rotation
-    When the player places the assembled roundabout at that rotation so it joins those approaches and later reopens the city
-    Then the roundabout returns at the same position and orientation as committed
-    And its footprint covers the same ground and the same road openings still join the same approaches
+    Scenario: Preserve the library on the same spec revision
+      Given local storage contains an edited starter and custom cities saved on the current spec revision
+      When the game is launched again on that revision
+      Then the edited starter and all custom cities open with their saved identities and contents
 
-  Scenario: Persist a newly created city across sessions
-    Given a player creates a new city in the library and places road blocks, a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot
-    When the library is reloaded in a later session
-    Then the newly created city is present with the same road blocks and race markers and its route-checkpoint order preserved
+  Rule: Saved edits round-trip within the same spec revision
+
+    Scenario: Auto-save edits in place to an existing city across sessions
+      Given a player opens an existing saved city from the library
+      When the player modifies its blocks, ground paint, or race markers and reloads the library in a later session
+      Then that saved city reflects the updated blocks with their rotations, ground paint, and race markers with route-checkpoint order preserved
+      And the edit did not create a duplicate city entry
+
+    Scenario: Reload a single-cell replacement from the expanded kit
+      Given a saved city has an expanded-kit flat road or scenery piece at a single-cell placement
+      When the player makes a valid single-cell replacement with another expanded-kit piece at a different rotation and later reopens the city
+      Then the replacement returns at the saved placement and rotation with its corresponding ground footprint
+      And the former piece does not return
+
+    Scenario: Reload a rotated assembled roundabout with its joins intact
+      Given a saved city has road approaches that line up with the assembled roundabout at a non-zero rotation
+      When the player places the assembled roundabout at that rotation so it joins those approaches and later reopens the city
+      Then the roundabout returns at the same position and orientation as committed
+      And its footprint covers the same ground and the same road openings still join the same approaches
+
+    Scenario: Persist a newly created city across sessions
+      Given a player creates a new city in the library and places road blocks, a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot
+      When the library is reloaded in a later session
+      Then the newly created city is present with the same road blocks and race markers and its route-checkpoint order preserved
 
   Rule: Elevation round-trips with the city layout
 
@@ -110,45 +125,4 @@ Feature: Saved cities
         | a slope with a fractional endpoint         |
         | a slope with low and high endpoints reversed |
         | a slope with a non-cardinal direction      |
-
-  Rule: Recognized legacy layouts open at step zero
-
-    Scenario: Open a flat save without elevation data
-      Given a saved city uses the legacy flat layout format
-      When the library opens the city
-      Then its implicit terrain corners and flat road decks are at step 0
-      And the city keeps its identity, block placements and rotations, and race markers with checkpoint order
-
-  Rule: Saved cities with legacy suburban houses still open for editing and racing
-
-    Scenario Outline: Edit a saved city containing a legacy house
-      Given a valid saved layout with a house of ID <house_id>, whether a custom city or an edited starter
-      And the saved blocks have no elevation value
-      When the player opens the city in City Builder
-      Then the house appears as an editable generated building at its original cell and rotation without requiring the old house asset or an elevation value
-      And the replacement building remains at step 0
-      And the city keeps its identity, all other blocks with their rotations, and all race markers with checkpoint order
-      And reopening the same saved layout yields the same replacement
-
-      Examples:
-        | house_id        |
-        | building-type-a |
-        | building-type-c |
-        | building-type-h |
-        | building-type-i |
-
-    Scenario Outline: Drive a saved course containing legacy houses
-      Given <course> is a race-ready saved city with legacy suburban houses and no block elevation values
-      When the player starts a race on that city <entry> and drives the course
-      Then the race uses the same generated replacements at the same cells and rotations as opening that save for editing
-      And no old house assets or elevation values are required
-      And the race uses that city's identity, other blocks with their rotations, and all race markers with checkpoint order intact
-      And clearing those checkpoints in order and returning to Start / Finish completes the run
-
-      Examples:
-        | course            | entry                                                          |
-        | an edited starter | via 1 Player on fresh launch without opening City Builder      |
-        | an edited starter | via 2 Player on fresh launch without opening City Builder      |
-        | a custom course   | via 1 Player after opening that city and returning to the menu |
-        | a custom course   | via Race in City Builder                                       |
 ```

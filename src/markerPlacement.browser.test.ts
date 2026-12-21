@@ -50,14 +50,14 @@ test('places and moves Start / Finish and adds a pit on the saved starter street
     await page.getByLabelText('New city name').fill('Other Streets');
     await page.getByRole('button', { name: 'Create city', exact: true }).click();
     await expect.element(stageLocator).toHaveAttribute('data-city-id', 'city-other-streets');
-    await selectTool('Urban Straight Road');
+    await selectTool('Straight Road');
     await canvas.click({ position: projectGridCellToViewport(app.getStage()!.getSnapshot(), { x: 0, z: 0 }) });
     await expect.element(stageLocator).toHaveAttribute('data-rendered-blocks', '1');
     const other = app.getStage()!.getSnapshot().blocks;
 
     await selectCity(STARTER_CITY.name, STARTER_CITY.id);
     // The selected road persists across the switch. Extend the starter to expose an empty perimeter cell.
-    await expect.element(page.getByRole('button', { name: 'Urban Straight Road', exact: true }))
+    await expect.element(page.getByRole('button', { name: 'Straight Road', exact: true }))
       .toHaveAttribute('aria-pressed', 'true');
     await canvas.click({ position: projectGridCellToViewport(app.getStage()!.getSnapshot(), { x: 4, z: 0 }) });
     await expect.element(stageLocator).toHaveAttribute('data-rendered-blocks', String(STARTER_CITY.blocks.length + 1));

@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "run_id": "1a2b8e5d-b1f9-4777-996d-4f96962383d1",
+  "recorded_at": "2026-12-21T07:28:13+00:00",
+  "loop": "Paper Cars 4 #48 independent terrain paint, flush roads and downhill rendering correction",
+  "worked": [
+    "Comparing extracted faces and catalog polygons on the same bend and ramp let us preserve kit markings.",
+    "The user clarified pre-alpha save resets before implementation. Review exposed a stale-tab overwrite path, and the added browser case exercised it.",
+    "Comparing a fixed road pixel with the meadow visible and hidden across 81 camera angles reproduced 17 failures with the original plane and zero with subdivision."
+  ],
+  "issues": [
+    {
+      "area": "harness",
+      "observation": "Browser captures overlapped the first full suite. A timed click and a browser iframe failed, and an app reload interrupted the lap.",
+      "effect": "I repeated the lap and suite serially with an isolated Vite cache. Both completed.",
+      "interpretation": "WebGL contention may have contributed to the timeout. The iframe failure cause is uncertain."
+    },
+    {
+      "area": "project",
+      "observation": "A drag test still selected the former toolbar label, and a thumbnail assertion counted only red values.",
+      "effect": "The first full run failed. I updated the selector and the thumbnail test now checks RGB variation.",
+      "interpretation": "The old checks depended on naming and palette details that changed with the feature."
+    },
+    {
+      "area": "context",
+      "observation": "I missed the grass strip on the descent until the user asked for six captures after the initial handoff.",
+      "effect": "The full suite passed before I identified a visible rendering defect. A new Chromium regression reproduced it and passed with the fix.",
+      "interpretation": "Reviewing several camera angles on every approach would likely have exposed the issue sooner."
+    }
+  ]
+}

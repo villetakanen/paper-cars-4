@@ -2,7 +2,10 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { mountApp, type AppController } from './app.js';
+import { palettePieceLabel } from './roadToolbar.js';
 import {
+  CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   DEFAULT_BLOCK_ROTATION,
   GRID_CELL_SIZE,
@@ -104,7 +107,7 @@ async function waitForStageIdle(
 async function selectToolbarPiece(pieceId: DrivableRoadBlockPieceId): Promise<void> {
   const piece = getRoadBlockPiece(pieceId)!;
   const toolbar = page.getByRole('toolbar', { name: 'Road pieces' });
-  const button = toolbar.getByRole('button', { name: piece.label, exact: true });
+  const button = toolbar.getByRole('button', { name: palettePieceLabel(piece), exact: true });
   if (button.element().getAttribute('aria-pressed') !== 'true') {
     await button.click();
   }
@@ -152,6 +155,60 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     mountRoot.remove();
     window.localStorage.clear();
     window.sessionStorage.clear();
+  });
+
+  it('discards the previous spec revision on launch and keeps current saves on remount', { timeout: 45_000 }, async () => {
+    window.localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      specRevision: 'previous-spec-revision',
+      cities: [{ ...STARTER_CITY, name: 'Previous Starter' }],
+    }));
+    window.localStorage.setItem('test-unrelated-preference', 'keep');
+    let currentApp = remountFreshApp();
+    expect(JSON.parse(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!)).toEqual({
+      version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, reset: true,
+    });
+    expect(window.localStorage.getItem('test-unrelated-preference')).toBe('keep');
+
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
+    await openSheet();
+    expect(sheetCityNames(page)).toEqual([STARTER_CITY.name]);
+    await createSavedCity('New Revision City');
+    await waitForStageIdle(currentApp, 0);
+
+    currentApp = remountFreshApp();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
+    await openSheet();
+    expect(sheetCityNames(page)).toEqual([STARTER_CITY.name, 'New Revision City']);
+  });
+
+  it('keeps a stale tab read-only when another revision resets and saves its library', async () => {
+    remountFreshApp();
+    const revision = { version: CITY_LIBRARY_FORMAT_VERSION, specRevision: 'next-spec-revision' };
+
+    function publishFromOtherTab(payload: string): void {
+      const oldValue = window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
+      window.localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, payload);
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: CITY_LIBRARY_STORAGE_KEY, oldValue, newValue: payload, storageArea: window.localStorage,
+      }));
+    }
+
+    const reset = JSON.stringify({ ...revision, reset: true });
+    publishFromOtherTab(reset);
+    expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(reset);
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/Reload the page/);
+    await expect.element(page.getByTestId('city-summary-badge')).toMatchTextContent(/Read-only/);
+
+    const saved = JSON.stringify({ ...revision, cities: [{ ...STARTER_CITY, name: 'New Revision City' }] });
+    publishFromOtherTab(saved);
+    await page.getByTestId('retry-storage-button').click();
+    await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/Reload the page/);
+    await expect.element(page.getByTestId('city-summary-badge')).toMatchTextContent(/Read-only/);
+    expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
   });
 
   it('auto-saves a gantry over a road, then erases its post owner without erasing the road', { tags: ['smoke'] }, async () => {
@@ -223,7 +280,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await expect.element(page.getByRole('heading', { name: 'Summit Pass' })).toBeVisible();
 
     const cityBBlocks: PlacedRoadBlock[] = [
-      { x: 2, z: -1, pieceId: 'grass-road', rotation: DEFAULT_BLOCK_ROTATION },
+      { x: 2, z: -1, pieceId: 'dirt-path-straight', rotation: DEFAULT_BLOCK_ROTATION },
       { x: -2, z: 2, pieceId: 'tunnel-open', rotation: DEFAULT_BLOCK_ROTATION },
     ];
     for (let i = 0; i < cityBBlocks.length; i += 1) {
@@ -360,7 +417,11 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       const ctx = canvas.getContext('2d')!;
       ctx.drawImage(image, 0, 0, 64, 64);
       const pixels = ctx.getImageData(0, 0, 64, 64).data;
-      expect(new Set(pixels.filter((_, i) => i % 4 === 0)).size).toBeGreaterThan(20);
+      const colors = new Set<number>();
+      for (let i = 0; i < pixels.length; i += 4) {
+        colors.add((pixels[i]! << 16) | (pixels[i + 1]! << 8) | pixels[i + 2]!);
+      }
+      expect(colors.size).toBeGreaterThan(20);
       return pixels;
     };
     const changed = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
@@ -391,6 +452,43 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await selectSavedCity(STARTER_CITY.name);
     await waitForStageIdle(currentApp, STARTER_CITY.blocks.length + 1);
     expect(currentApp.getActiveCity()?.blocks).toContainEqual(editedStarter);
+  });
+
+  it('refreshes the saved-city thumbnail when only ground paint changes', { timeout: 35_000 }, async () => {
+    const currentApp = remountFreshApp();
+    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
+    await createSavedCity('Painted Ground');
+    const stage = await waitForStageIdle(currentApp, 0);
+    await page.getByTestId('category-chip-scenery').click();
+    await page.getByRole('button', { name: 'Paint Pavement', exact: true }).click();
+    const paint = async (x: number) => {
+      const position = projectGridCellToViewport(stage.getSnapshot(), { x, z: 0 });
+      await page.getByTestId('city-stage-canvas').click({ position });
+      await waitForStageIdle(currentApp, 0);
+      expect(currentApp.getActiveCity()?.terrain).toContainEqual(
+        expect.objectContaining({ x, z: 0, paint: 'pavement' }),
+      );
+    };
+    const entry = sheetFor(page).getByRole('button', { name: 'Painted Ground', exact: true });
+    const imageSource = async () => {
+      const image = () => entry.element().querySelector('img');
+      await expect.poll(() => image()?.naturalWidth ?? 0, { timeout: 10_000 }).toBeGreaterThan(32);
+      return image()!.src;
+    };
+
+    await openSheet();
+    await expect.element(entry).toHaveAccessibleDescription('Empty city');
+    await closeSheet();
+
+    await paint(0);
+    await openSheet();
+    const first = await imageSource();
+    await closeSheet();
+
+    await paint(1);
+    await openSheet();
+    expect(await imageSource()).not.toBe(first);
   });
 
   it('surfaces an alert and keeps Stage and stored layout consistent when storage writes fail during placement', async () => {
@@ -435,7 +533,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await expect.element(alertLocator).toBeVisible();
     await expect
       .element(alertLocator)
-      .toMatchTextContent(/Could not auto-save Urban Road Corner at \(1, 0\) in "Quota Ridge"/);
+      .toMatchTextContent(/Could not auto-save Road Corner at \(1, 0\) in "Quota Ridge"/);
     expect(stage.getSnapshot().blocks).toEqual(toRenderedBlocks([firstBlock]));
     expect(backingStore.get(CITY_LIBRARY_STORAGE_KEY)).toBe(savedSnapshotAfterFirst);
 
@@ -507,10 +605,10 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       await createSavedCity('Harbor Loop', tab1);
       await expect.element(tab1.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', '0');
 
-      const urbanRoadLabel = getRoadBlockPiece('pavement-road')!.label;
+      const straightRoadLabel = 'Straight Road';
       await tab1
         .getByRole('toolbar', { name: 'Road pieces' })
-        .getByRole('button', { name: urbanRoadLabel, exact: true })
+        .getByRole('button', { name: straightRoadLabel, exact: true })
         .click();
       const tab1Target0 = projectGridCellToViewport(tab1App.getStage()!.getSnapshot(), {
         x: 0,
@@ -536,10 +634,10 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
         .element(tab2.getByTestId('city-stage'))
         .toHaveAttribute('data-rendered-blocks', '0');
 
-      const grassRoadLabel = getRoadBlockPiece('grass-road')!.label;
+      const dirtRoadLabel = 'Dirt Straight Road';
       await tab2
         .getByRole('toolbar', { name: 'Road pieces' })
-        .getByRole('button', { name: grassRoadLabel, exact: true })
+        .getByRole('button', { name: dirtRoadLabel, exact: true })
         .click();
       const tab2Target0 = projectGridCellToViewport(tab2App.getStage()!.getSnapshot(), {
         x: 2,
@@ -588,8 +686,8 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
         .toMatchTextContent(/2 blocks/);
       expect(tab1App.getStage()!.getSnapshot().blocks).toEqual(
         toRenderedBlocks([
-          { x: 2, z: -1, pieceId: 'grass-road', rotation: DEFAULT_BLOCK_ROTATION },
-          { x: 3, z: -1, pieceId: 'grass-road', rotation: DEFAULT_BLOCK_ROTATION },
+          { x: 2, z: -1, pieceId: 'dirt-path-straight', rotation: DEFAULT_BLOCK_ROTATION },
+          { x: 3, z: -1, pieceId: 'dirt-path-straight', rotation: DEFAULT_BLOCK_ROTATION },
         ]),
       );
 
@@ -614,8 +712,8 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
         { x: 0, z: 0, pieceId: 'pavement-road', rotation: DEFAULT_BLOCK_ROTATION },
       ]);
       expect(savedLibrary.get('city-summit-pass')?.blocks).toEqual([
-        { x: 2, z: -1, pieceId: 'grass-road', rotation: DEFAULT_BLOCK_ROTATION },
-        { x: 3, z: -1, pieceId: 'grass-road', rotation: DEFAULT_BLOCK_ROTATION },
+        { x: 2, z: -1, pieceId: 'dirt-path-straight', rotation: DEFAULT_BLOCK_ROTATION },
+        { x: 3, z: -1, pieceId: 'dirt-path-straight', rotation: DEFAULT_BLOCK_ROTATION },
         { x: 4, z: -1, pieceId: 'pavement-road', rotation: DEFAULT_BLOCK_ROTATION },
       ]);
 
@@ -667,6 +765,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       CITY_LIBRARY_STORAGE_KEY,
       JSON.stringify({
         version: 1,
+        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: STARTER_CITY_ID,
@@ -743,10 +842,10 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     expect(page.getByTestId('city-stage').element().getAttribute('data-placement-enabled')).toBe(
       'false',
     );
-    const urbanRoadButton = page
+    const straightRoadButton = page
       .getByRole('toolbar', { name: 'Road pieces' })
-      .getByRole('button', { name: getRoadBlockPiece('pavement-road')!.label, exact: true });
-    expect((urbanRoadButton.element() as HTMLButtonElement).disabled).toBe(true);
+      .getByRole('button', { name: 'Straight Road', exact: true });
+    expect((straightRoadButton.element() as HTMLButtonElement).disabled).toBe(true);
     await expect.element(retryStageButton).toBeVisible();
 
     // Recover from switch failure via Retry stage once 'road-crossing' loads again.
@@ -757,7 +856,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     await expect.element(focusStage).toBeEnabled();
     expect((alertLocator.element() as HTMLElement).hidden).toBe(true);
     expect((retryStageButton.element() as HTMLElement).hidden).toBe(true);
-    expect((urbanRoadButton.element() as HTMLButtonElement).disabled).toBe(false);
+    expect((straightRoadButton.element() as HTMLButtonElement).disabled).toBe(false);
     expect(stage.getSnapshot().blocks).toEqual(
       toRenderedBlocks([
         { x: 0, z: 0, pieceId: 'pavement-road-crossing', rotation: DEFAULT_BLOCK_ROTATION },

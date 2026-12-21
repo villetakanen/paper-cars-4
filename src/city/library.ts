@@ -29,15 +29,21 @@ import {
   type RaceMarkerType,
 } from './markers.js';
 import { createStarterCity } from './starterCity.js';
-import { copyTerrainTile, editTerrainTile, isTerrainCorners, type TerrainCorners, type TerrainTile } from './terrain.js';
+import {
+  copyTerrainTile, editTerrainTile, isTerrainCorners, isTerrainPaint, paintTerrainTile,
+  type TerrainCorners, type TerrainPaint, type TerrainTile,
+} from './terrain.js';
 
 export const CITY_LIBRARY_STORAGE_KEY = 'paper-cars-4.saved-cities';
+declare const __CITY_LIBRARY_SPEC_REVISION__: string;
+export const CITY_LIBRARY_SPEC_REVISION = __CITY_LIBRARY_SPEC_REVISION__;
 const LEGACY_CITY_LIBRARY_FORMAT_VERSION = 1;
 export const CITY_LIBRARY_FORMAT_VERSION = 2;
 
 export interface CityLibraryStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 export interface CityEdit {
@@ -55,6 +61,7 @@ export type CityEditAction =
       readonly height?: BlockHeight;
     }
   | { readonly kind: 'terrain'; readonly coord: GridCoord; readonly corners: TerrainCorners }
+  | { readonly kind: 'paint'; readonly coord: GridCoord; readonly paint: TerrainPaint }
   | { readonly kind: 'erase'; readonly target: GridCoord | PlacedRoadBlock }
   | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: GridCoord };
 
@@ -89,6 +96,7 @@ export type CityLibraryErrorCode =
   | 'invalid-storage'
   | 'malformed-storage-data'
   | 'unsupported-storage-version'
+  | 'stale-spec-revision'
   | 'invalid-city-id'
   | 'duplicate-city-id'
   | 'invalid-city-name';
@@ -103,10 +111,10 @@ export class CityLibraryError extends Error {
   }
 }
 
-interface PersistedCityLibraryEnvelope {
+type PersistedCityLibraryEnvelope = {
   readonly version: typeof CITY_LIBRARY_FORMAT_VERSION;
-  readonly cities: readonly CityDefinition[];
-}
+  readonly specRevision: string;
+} & ({ readonly reset: true } | { readonly cities: readonly CityDefinition[] });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -124,7 +132,7 @@ export function cloneCityDefinition(city: CityDefinition): CityDefinition {
       routeCheckpoints: city.markers.routeCheckpoints.map((coord) => normalizeGridCoord(coord)),
       repairSlots: city.markers.repairSlots.map((coord) => normalizeGridCoord(coord)),
     },
-    ...(city.terrain === undefined ? {} : { terrain: city.terrain.map((tile) => copyTerrainTile(tile, tile.corners)) }),
+    ...(city.terrain === undefined ? {} : { terrain: city.terrain.map((tile) => copyTerrainTile(tile, tile.corners, tile.paint)) }),
   };
 }
 
@@ -179,12 +187,16 @@ function parseTerrain(value: unknown, cityId: string): readonly TerrainTile[] | 
     if (!isTerrainCorners(corners)) {
       throw new CityLibraryError('malformed-storage-data', `Invalid corners for ${context}: expected four integer heights from 0 to 20.`);
     }
+    const paint: unknown = rawTile.paint;
+    if (paint !== undefined && !isTerrainPaint(paint)) {
+      throw new CityLibraryError('malformed-storage-data', `Invalid paint for ${context}: expected grass or pavement.`);
+    }
     const key = gridCoordKey(coord);
     if (coords.has(key)) {
       throw new CityLibraryError('malformed-storage-data', `Multiple terrain tiles occupy cell (${coord.x}, ${coord.z}) in city "${cityId}".`);
     }
     coords.add(key);
-    tiles.push(copyTerrainTile(coord, corners));
+    tiles.push(copyTerrainTile(coord, corners, paint));
   }
   return tiles;
 }
@@ -340,7 +352,7 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
   };
 }
 
-function parseStoredCities(raw: string): CityDefinition[] {
+function parseStoredCities(raw: string): CityDefinition[] | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -359,6 +371,8 @@ function parseStoredCities(raw: string): CityDefinition[] {
     );
   }
 
+  if (parsed['specRevision'] !== CITY_LIBRARY_SPEC_REVISION) return undefined;
+
   const version = parsed['version'];
   if (typeof version !== 'number' || !Number.isInteger(version)) {
     throw new CityLibraryError(
@@ -375,6 +389,10 @@ function parseStoredCities(raw: string): CityDefinition[] {
   }
 
   const rawCities = parsed['cities'];
+  // A reset claims this revision without saving a copy of the starter.
+  if (version === CITY_LIBRARY_FORMAT_VERSION && parsed['reset'] === true && rawCities === undefined) {
+    return [createStarterCity()];
+  }
   if (!Array.isArray(rawCities) || rawCities.length === 0) {
     throw new CityLibraryError(
       'malformed-storage-data',
@@ -386,10 +404,11 @@ function parseStoredCities(raw: string): CityDefinition[] {
   return rawCities.map((rawCity, index) => parseStoredCity(rawCity, index, seenIds));
 }
 
-function serializeCities(cities: readonly CityDefinition[]): string {
+function serializeCities(cities: readonly CityDefinition[] | null): string {
   const envelope: PersistedCityLibraryEnvelope = {
     version: CITY_LIBRARY_FORMAT_VERSION,
-    cities: cities.map((city) => cloneCityDefinition(city)),
+    specRevision: CITY_LIBRARY_SPEC_REVISION,
+    ...(cities === null ? { reset: true } : { cities: cities.map((city) => cloneCityDefinition(city)) }),
   };
   return JSON.stringify(envelope);
 }
@@ -420,9 +439,20 @@ function assertValidStorage(storage: CityLibraryStorage): void {
 export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
   assertValidStorage(storage);
 
+  let stale = false;
+
   function readLatestCities(): CityDefinition[] {
-    const raw = storage.getItem(CITY_LIBRARY_STORAGE_KEY);
-    return raw === null ? [createStarterCity()] : parseStoredCities(raw);
+    if (!stale) {
+      const raw = storage.getItem(CITY_LIBRARY_STORAGE_KEY);
+      if (raw === null) return [createStarterCity()];
+      const cities = parseStoredCities(raw);
+      if (cities !== undefined) return cities;
+      stale = true;
+    }
+    throw new CityLibraryError(
+      'stale-spec-revision',
+      'Another version of the game has opened saved cities. Reload the page to continue.',
+    );
   }
 
   function persist(nextCities: readonly CityDefinition[]): void {
@@ -430,8 +460,12 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
     storage.setItem(CITY_LIBRARY_STORAGE_KEY, payload);
   }
 
-  // Validate initial storage readability and format without eagerly writing starter data.
-  readLatestCities();
+  // Only initialization may replace a different revision. Keep a revision marker
+  // after a reset so older open handles see the change before the first new save.
+  const initial = storage.getItem(CITY_LIBRARY_STORAGE_KEY);
+  if (initial !== null && parseStoredCities(initial) === undefined) {
+    storage.setItem(CITY_LIBRARY_STORAGE_KEY, serializeCities(null));
+  }
 
   function editCity(
     id: string,
@@ -455,6 +489,10 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
           return placeCityBlock(city, action.pieceId, action.coord, action.rotation, action.replace, action.height);
         case 'terrain': {
           const terrain = editTerrainTile(city.terrain ?? [], action.coord, action.corners);
+          return terrain && { ...city, terrain };
+        }
+        case 'paint': {
+          const terrain = paintTerrainTile(city.terrain ?? [], action.coord, action.paint);
           return terrain && { ...city, terrain };
         }
         case 'erase':

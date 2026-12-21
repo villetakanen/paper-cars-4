@@ -5,6 +5,7 @@ import {
   BLOCK_ROTATIONS,
   BUILDING_BLOCK_PIECES,
   CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
   DRIVABLE_ROAD_BLOCK_PIECES,
@@ -55,6 +56,9 @@ function createMemoryStorage(initialValue?: string): MemoryStorage {
       storage.setCalls += 1;
       data.set(key, value);
     },
+    removeItem(key: string): void {
+      data.delete(key);
+    },
   };
   return storage;
 }
@@ -65,6 +69,86 @@ function catalogCoord(index: number): GridCoord {
 }
 
 describe('Headless editable grid & saved-city library', () => {
+  it.each([undefined, 'previous-spec-revision'])('discards city saves from revision %s only', (specRevision) => {
+    const storage = createMemoryStorage(JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION, specRevision, cities: [{ ...STARTER_CITY, name: 'Old name' }],
+    }));
+    storage.data.set('unrelated', 'keep');
+    const library = openCityLibrary(storage);
+
+    expect(library.list()).toEqual([STARTER_CITY]);
+    expect(storage.data.get('unrelated')).toBe('keep');
+    expect(JSON.parse(storage.getItem(CITY_LIBRARY_STORAGE_KEY)!)).toEqual({
+      version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, reset: true,
+    });
+    expect(storage.setCalls).toBe(1);
+
+    const city = library.create('paint-test', 'Paint Test');
+    expect(openCityLibrary(storage).get(city.id)).toEqual(city);
+  });
+
+  it.each([
+    { state: 'reset marker', payload: { reset: true } },
+    { state: 'saved cities', payload: { cities: [{ ...STARTER_CITY, name: 'New Revision Starter' }] } },
+  ])('stops an open library from replacing another revision with $state', ({ payload }) => {
+    const storage = createMemoryStorage();
+    const library = openCityLibrary(storage);
+    const secondHandle = openCityLibrary(storage);
+    library.create('old-city', 'Old City');
+    const newerPayload = JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      specRevision: 'next-spec-revision',
+      ...payload,
+    });
+    storage.setItem(CITY_LIBRARY_STORAGE_KEY, newerPayload);
+    const writes = storage.setCalls;
+    const staleError = { code: 'stale-spec-revision' };
+
+    expect(() => library.list()).toThrow(expect.objectContaining(staleError));
+    expect(() => library.create('stale-city', 'Stale City')).toThrow(expect.objectContaining(staleError));
+    expect(() => secondHandle.placeBlock(STARTER_CITY_ID, 'pavement-road', { x: 99, z: 99 }))
+      .toThrow(expect.objectContaining(staleError));
+    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(newerPayload);
+
+    storage.removeItem?.(CITY_LIBRARY_STORAGE_KEY);
+    expect(() => library.create('stale-city', 'Stale City')).toThrow(expect.objectContaining(staleError));
+    expect(storage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
+    expect(storage.setCalls).toBe(writes);
+  });
+
+  it('saves paint independently of terrain heights, blocks, and markers and restores it in either direction', () => {
+    const storage = createMemoryStorage();
+    const library = openCityLibrary(storage);
+    const coord = { x: -1, z: -3 };
+    const initialTile = STARTER_CITY.terrain?.find((tile) => tile.x === coord.x && tile.z === coord.z)!;
+    const action = { kind: 'paint', coord, paint: 'pavement' } as const;
+    const edit = library.applyEdit(STARTER_CITY_ID, action)!;
+
+    expect(edit.after.terrain).toContainEqual({ ...initialTile, paint: 'pavement' });
+    expect(edit.after.blocks).toEqual(edit.before.blocks);
+    expect(edit.after.markers).toEqual(edit.before.markers);
+    expect(openCityLibrary(storage).get(STARTER_CITY_ID)).toEqual(edit.after);
+    expect(library.applyEdit(STARTER_CITY_ID, action)).toBeUndefined();
+    expect(library.restoreLayout(edit.after, edit.before)).toEqual(edit.before);
+    expect(library.restoreLayout(edit.before, edit.after)).toEqual(edit.after);
+
+    const corners = { northwest: 2, northeast: 2, southeast: 2, southwest: 2 };
+    const raised = library.applyEdit(STARTER_CITY_ID, { kind: 'terrain', coord, corners })!;
+    expect(raised.after.terrain).toContainEqual({ ...coord, corners, paint: 'pavement' });
+    const grass = library.applyEdit(STARTER_CITY_ID, { ...action, paint: 'grass' })!;
+    expect(grass.after.terrain).toContainEqual({ ...coord, corners });
+    expect(openCityLibrary(storage).get(STARTER_CITY_ID)).toEqual(grass.after);
+
+    const empty = { x: 8, z: 8 };
+    const painted = library.applyEdit(STARTER_CITY_ID, { ...action, coord: empty })!;
+    expect(painted.after.blocks).toEqual(grass.after.blocks);
+    expect(painted.after.terrain).toContainEqual({
+      ...empty, corners: { northwest: 0, northeast: 0, southeast: 0, southwest: 0 }, paint: 'pavement',
+    });
+    const erased = library.applyEdit(STARTER_CITY_ID, { kind: 'paint', coord: empty, paint: 'grass' })!;
+    expect(erased.after).toEqual(grass.after);
+  });
+
   it('preloads the race-ready starter city on empty storage without DOM, Three.js, or browser crypto', () => {
     const storage = createMemoryStorage();
     const library = openCityLibrary(storage);
@@ -156,7 +240,7 @@ describe('Headless editable grid & saved-city library', () => {
       ] };
     }
     const sibling = { ...customRoads, id: 'untouched' };
-    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [starter(true), custom(true), sibling] });
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [starter(true), custom(true), sibling] });
     const storage = createMemoryStorage(raw);
     const library = openCityLibrary(storage);
     const expected = [starter(false), custom(false), sibling];
@@ -399,7 +483,7 @@ describe('Headless editable grid & saved-city library', () => {
       markers: { startFinish: start, routeCheckpoints: [checkpoint], repairSlots: [] },
     };
     expect(validateCityMarkerPrerequisites(legacy).errors.map(({ code }) => code)).toContain('ineligible-start-finish');
-    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [legacy, STARTER_CITY] });
+    const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [legacy, STARTER_CITY] });
     const storage = createMemoryStorage(raw);
     const library = openCityLibrary(storage);
     expect(library.get(legacy.id)).toEqual(legacy);
@@ -525,6 +609,7 @@ describe('Headless editable grid & saved-city library', () => {
   it('refuses to silently overwrite stored data on malformed JSON, unsupported versions, or invalid city payloads', () => {
     const unsupportedFutureSave = JSON.stringify({
       version: CITY_LIBRARY_FORMAT_VERSION + 1,
+      specRevision: CITY_LIBRARY_SPEC_REVISION,
       cities: [STARTER_CITY],
     });
     const futureStorage = createMemoryStorage(unsupportedFutureSave);
@@ -543,17 +628,19 @@ describe('Headless editable grid & saved-city library', () => {
       '{not-valid-json',
       'null',
       '[]',
-      JSON.stringify({ cities: [STARTER_CITY] }),
-      JSON.stringify({ version: '1', cities: [STARTER_CITY] }),
-      JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [] }),
+      JSON.stringify({ specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [STARTER_CITY] }),
+      JSON.stringify({ version: '1', specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [STARTER_CITY] }),
+      JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [] }),
       // Duplicate city IDs
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
+        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [STARTER_CITY, STARTER_CITY],
       }),
       // Invalid block piece
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
+        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'bad-piece',
@@ -567,6 +654,7 @@ describe('Headless editable grid & saved-city library', () => {
       // Invalid block rotation
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
+        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'bad-rot',
@@ -580,6 +668,7 @@ describe('Headless editable grid & saved-city library', () => {
       // Duplicate block coordinate
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
+        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'dup-cell',
@@ -596,6 +685,7 @@ describe('Headless editable grid & saved-city library', () => {
       // Marker on empty cell
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
+        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'bad-marker',
@@ -613,6 +703,7 @@ describe('Headless editable grid & saved-city library', () => {
       // Marker on non-drivable scenery block
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
+        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'scenery-marker',
@@ -630,6 +721,7 @@ describe('Headless editable grid & saved-city library', () => {
       // Duplicate marker cell
       JSON.stringify({
         version: CITY_LIBRARY_FORMAT_VERSION,
+        specRevision: CITY_LIBRARY_SPEC_REVISION,
         cities: [
           {
             id: 'dup-marker',
@@ -701,7 +793,7 @@ describe('Headless editable grid & saved-city library', () => {
     expect(openCityLibrary(writerStorage).get(city.id)).toEqual(placed);
 
     const overlapping = { ...placed, blocks: [curve, { ...arcCell, pieceId: 'building-cottage', rotation: 0 }] };
-    const payload = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [overlapping] });
+    const payload = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [overlapping] });
     const invalidStorage = createMemoryStorage(payload);
     expect(() => openCityLibrary(invalidStorage)).toThrow(/Overlapping block/);
     expect(invalidStorage.setCalls).toBe(0);

@@ -2,6 +2,7 @@ import './styles.css';
 import { version } from '../package.json';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
   DEFAULT_BLOCK_ROTATION,
@@ -28,15 +29,19 @@ import {
   createRoadPiecesToolbar,
   isEraseTool,
   isMarkerTool,
+  isPaintTool,
   isPieceTool,
   isThumbnailInView,
   MARKER_TOOL_LABELS,
+  PAINT_TOOL_LABELS,
+  palettePieceLabel,
   type PlacementTool,
   type RoadPiecesToolbarHandle,
 } from './roadToolbar.js';
 import {
   mountCityStage,
   type CityStageHandle,
+  type CityStagePlacementMode,
   type MountCityStageOptions,
 } from './stage/index.js';
 import type { CityStageBlockEdit } from './stage/cityStage.js';
@@ -72,7 +77,10 @@ function toolLabel(tool: PlacementTool): string {
   if (isEraseTool(tool)) {
     return 'Erase';
   }
-  return isMarkerTool(tool) ? MARKER_TOOL_LABELS[tool] : getRoadBlockPiece(tool)?.label ?? tool;
+  if (isMarkerTool(tool)) return MARKER_TOOL_LABELS[tool];
+  if (isPaintTool(tool)) return PAINT_TOOL_LABELS[tool];
+  const piece = getRoadBlockPiece(tool);
+  return piece ? palettePieceLabel(piece) : tool;
 }
 
 function nextBlockRotation(rotation: BlockRotation): BlockRotation {
@@ -112,6 +120,9 @@ function createBrowserLocalStorageAdapter(): CityLibraryStorage {
       }
       window.localStorage.setItem(key, value);
     },
+    removeItem(key: string): void {
+      window.localStorage.removeItem(key);
+    },
   };
 }
 
@@ -121,6 +132,7 @@ function createSeededMemoryStorage(initialCity: CityDefinition): CityLibraryStor
     CITY_LIBRARY_STORAGE_KEY,
     JSON.stringify({
       version: CITY_LIBRARY_FORMAT_VERSION,
+      specRevision: CITY_LIBRARY_SPEC_REVISION,
       cities: [initialCity],
     }),
   );
@@ -255,6 +267,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
   let currentView: AppView = 'entry';
   let library: CityLibrary | null = null;
+  let sessionLibrary: CityLibrary | undefined;
+
+  function getSessionLibrary(): CityLibrary {
+    return sessionLibrary ??= openCityLibrary(storage);
+  }
   let activeCity: CityDefinition | null = null;
   let lastOpenedCityId = STARTER_CITY_ID;
 
@@ -273,7 +290,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     const tool = editable ? selectedTool : null;
     const piece = tool !== null && isPieceTool(tool) ? tool : null;
     if (tool !== null && isMarkerTool(tool)) handle.setMarkerPlacementType(tool);
-    handle.setPlacementMode(tool === null ? null : piece !== null ? 'piece' : isEraseTool(tool) ? 'erase' : 'marker');
+    let mode: CityStagePlacementMode = null;
+    if (tool !== null) {
+      if (isPaintTool(tool)) mode = 'paint';
+      else if (isEraseTool(tool)) mode = 'erase';
+      else mode = piece ? 'piece' : 'marker';
+    }
+    handle.setPlacementMode(mode);
     handle.setPlacementPreview(piece, selectedRotation);
   }
   let stageHandle: CityStageHandle | null = null;
@@ -298,7 +321,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
   function refreshEntryBackdrop(): void {
     try {
-      const city = openCityLibrary(storage).get(STARTER_CITY_ID);
+      const city = getSessionLibrary().get(STARTER_CITY_ID);
       if (city && backdropCity && areCityLayoutsEqual(city, backdropCity)) return;
       stopEntryBackdrop();
       if (city) {
@@ -328,7 +351,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     let initialStorageError: string | null = null;
     let missingReturnCity = false;
     try {
-      library = openCityLibrary(storage);
+      library = getSessionLibrary();
       const savedCities = library.list();
       const reopenedCity = returnCity && savedCities.find((city) => city.id === returnCity.id);
       missingReturnCity = returnCity !== undefined && reopenedCity === undefined;
@@ -643,7 +666,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         if (focusedCity === city.id) focusTarget = button;
         const preview = document.createElement('span');
         preview.className = 'saved-city-sheet__preview';
-        const empty = city.blocks.length === 0;
+        const empty = city.blocks.length === 0 && !city.terrain?.length;
         preview.dataset.state = empty ? 'empty' : 'loading';
         preview.textContent = empty ? 'Empty city' : 'Loading preview…';
         if (empty) {
@@ -738,10 +761,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         if (isMarkerTool(selectedTool)) {
           return `Selected ${toolLabel(selectedTool)} · Click an unmarked road tile to place and auto-save.`;
         }
+        if (isPaintTool(selectedTool)) {
+          return `Selected ${toolLabel(selectedTool)} · Click or drag over the ground to paint and auto-save.`;
+        }
         const action = selectedTool === 'overhead-lights' ? 'place' : 'place or replace';
         return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click or drag to ${action} and auto-save. Press R to rotate.`;
       }
-      return `Inspecting "${cityName}" · Select a piece, marker, or Erase in the palette (right-click any block to erase).`;
+      return `Inspecting "${cityName}" · Select an editing tool in the palette (right-click any block to erase).`;
     }
 
     function transitionToStorageUnavailable(cause: unknown): void {
@@ -805,6 +831,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) {
         return;
       }
+      if (selectedTool !== null && isPaintTool(selectedTool)) return;
       selectedRotation = nextBlockRotation(selectedRotation);
       toolbarHandle?.setRotation(selectedRotation);
       clearAppError();
@@ -1000,6 +1027,15 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       const tool = selectedTool;
       const cityName = activeCity.name;
+      if (isPaintTool(tool)) {
+        saveStageEdit({ kind: 'paint', coord, paint: tool }, {
+          error: `Could not auto-save ground paint at (${coord.x}, ${coord.z}) in "${cityName}"`,
+          failed: `Save failed for "${cityName}" — ground paint was not applied.`,
+          rejected: `Ground paint is unchanged at (${coord.x}, ${coord.z}).`,
+          saved: `Painted ${tool} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`,
+        });
+        return;
+      }
       const pieceLabel = toolLabel(tool);
       let action: CityEditAction;
       let target: string;
@@ -1261,10 +1297,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         showAppError('Selected city could not be found in saved cities.');
         return;
       }
-      const pieceNote =
-        selectedTool !== null
-          ? `Ready to place ${toolLabel(selectedTool)}.`
-          : 'Select a piece in Road pieces to edit streets.';
+      let pieceNote = 'Select a piece in Road pieces to edit streets.';
+      if (selectedTool !== null) {
+        pieceNote = isPaintTool(selectedTool)
+          ? `Selected ${toolLabel(selectedTool)}.`
+          : `Ready to place ${toolLabel(selectedTool)}.`;
+      }
       closeOverlay();
       activateCity(
         chosenCity,
@@ -1330,10 +1368,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       newCityInputEl.value = '';
       closeOverlay();
-      const pieceNote =
-        selectedTool !== null && isPieceTool(selectedTool)
-          ? `Click or drag to place ${toolLabel(selectedTool)} (${selectedRotation}°).`
-          : 'Select a piece in the palette to place your first road.';
+      let pieceNote = 'Select a piece in the palette to place your first road.';
+      if (selectedTool !== null) {
+        if (isPaintTool(selectedTool)) pieceNote = `Selected ${toolLabel(selectedTool)}.`;
+        else if (isPieceTool(selectedTool)) {
+          pieceNote = `Click or drag to place ${toolLabel(selectedTool)} (${selectedRotation}°).`;
+        }
+      }
       activateCity(createdCity, `Created and opened "${createdCity.name}" · ${pieceNote}`, {
         failureMode: 'create',
       });
@@ -1349,11 +1390,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         return;
       }
       try {
-        const loadedLibrary = openCityLibrary(storage);
-        library = loadedLibrary;
+        const loadedLibrary = getSessionLibrary();
         const cities = loadedLibrary.list();
         const initialCity =
           loadedLibrary.get(STARTER_CITY_ID) ?? cities[0] ?? createStarterCity();
+        library = loadedLibrary;
         clearAppError();
         syncRecoveryButtons();
         activateCity(
@@ -1483,7 +1524,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         let nextLibrary: CityLibrary;
         let cities: readonly CityDefinition[];
         try {
-          nextLibrary = library ?? openCityLibrary(storage);
+          nextLibrary = getSessionLibrary();
           cities = nextLibrary.list();
         } catch (cause) {
           transitionToStorageUnavailable(cause);
@@ -1626,7 +1667,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   }
 
   function readRaceCity(id: string): CityDefinition {
-    const city = openCityLibrary(storage).get(id);
+    const city = getSessionLibrary().get(id);
     if (!city) throw new Error('The requested city is no longer available.');
     const readiness = validateCityMarkerPrerequisites(city);
     if (!readiness.valid) {

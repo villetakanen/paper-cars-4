@@ -5,9 +5,10 @@ import {
   type RaceMarkerType,
   type RoadBlockPieceDefinition,
   type RoadBlockPieceId,
+  type TerrainPaint,
 } from './city/index.js';
 
-export type PlacementTool = RoadBlockPieceId | RaceMarkerType | 'erase';
+export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | 'erase';
 export type PaletteCategoryId = 'all' | 'road' | 'building' | 'scenery' | 'marker';
 
 export const MARKER_TOOL_LABELS = {
@@ -38,9 +39,25 @@ const ROAD_SHAPES = [
 ] as const;
 type RoadShape = (typeof ROAD_SHAPES)[number][0];
 
-const ROAD_VERGES = [
-  ['pavement', 'Pavement verge'], ['grass', 'Grass verge'], ['none', 'No verge'],
-] as const;
+export const PAINT_TOOL_LABELS = {
+  grass: 'Paint Grass',
+  pavement: 'Paint Pavement',
+} as const satisfies Record<TerrainPaint, string>;
+
+export function palettePieceLabel(piece: RoadBlockPieceDefinition): string {
+  return piece.category === 'road' ? piece.label.replace(/^(Urban|Parkside|Verge-Free) /, '') : piece.label;
+}
+
+function roadPalettePieces(pieces: readonly RoadBlockPieceDefinition[]): RoadBlockPieceDefinition[] {
+  const byShape = new Map<string, RoadBlockPieceDefinition>();
+  for (const piece of pieces) {
+    const key = piece.roadShape && piece.id !== 'pavement-road-roundabout-assembled-grid'
+      ? `${piece.surface}:${piece.roadShape}` : piece.id;
+    const previous = byShape.get(key);
+    if (!previous || (previous.verge !== 'pavement' && piece.verge === 'pavement')) byShape.set(key, piece);
+  }
+  return [...byShape.values()];
+}
 
 function roadShape(piece: RoadBlockPieceDefinition): RoadShape {
   if (piece.surface === 'dirt') return 'dirt';
@@ -57,8 +74,12 @@ export function isEraseTool(tool: PlacementTool): tool is 'erase' {
   return tool === 'erase';
 }
 
+export function isPaintTool(tool: PlacementTool): tool is TerrainPaint {
+  return Object.hasOwn(PAINT_TOOL_LABELS, tool);
+}
+
 export function isPieceTool(tool: PlacementTool): tool is RoadBlockPieceId {
-  return !isMarkerTool(tool) && !isEraseTool(tool);
+  return !isMarkerTool(tool) && !isEraseTool(tool) && !isPaintTool(tool);
 }
 
 export interface RoadPiecesToolbarOptions {
@@ -216,7 +237,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     choices: Choice[];
   }> = [];
   const roadGroups: Array<{ node: HTMLElement; id: RoadShape }> = [];
-  const vergeGroups: HTMLElement[] = [];
   const thumbnailPieces = new Map<Element, RoadBlockPieceId>();
   // Render only cards that enter view, not the entire (mostly offscreen) catalog.
   const observer = options.renderThumbnail ? new IntersectionObserver((entries) => {
@@ -270,6 +290,11 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       const icon = element('span', `road-toolbar__marker-icon road-toolbar__marker-icon--${id}`, MARKER_TOOL_ICONS[id]);
       icon.setAttribute('aria-hidden', 'true');
       node.append(icon);
+    } else if (isPaintTool(id)) {
+      node.dataset.testid = `paint-option-${id}`;
+      const swatch = element('span', `tool-thumbnail road-toolbar__swatch--${id}`);
+      swatch.setAttribute('aria-hidden', 'true');
+      node.append(swatch);
     } else if (isPieceTool(id)) {
       node.dataset.testid = 'road-piece-option';
       node.dataset.pieceId = id;
@@ -289,9 +314,9 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     choices.push({ button: node, label: label.toLowerCase() });
   }
 
-  function addRoadGroup(host: HTMLElement, name: string, tag: 'h3' | 'h4'): HTMLElement {
+  function addRoadGroup(host: HTMLElement, name: string): HTMLElement {
     const group = element('div', 'road-toolbar__road-group');
-    group.append(element(tag, 'road-toolbar__road-group-title', name));
+    group.append(element('h3', 'road-toolbar__road-group-title', name));
     host.append(group);
     return group;
   }
@@ -308,10 +333,10 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     sectionHeader.append(heading, count);
     node.append(sectionHeader);
     const choices: Choice[] = [];
-    const categoryPieces = pieces.filter((piece) => piece.category === id);
+    const categoryPieces = pieces.filter((piece) => piece.category === id && piece.id !== 'terrain-grass');
     const addPieces = (host: HTMLElement, variants: readonly RoadBlockPieceDefinition[]): void => {
       const list = element('div', 'road-toolbar__list');
-      for (const piece of variants) addChoice(list, choices, piece.id, piece.label, id);
+      for (const piece of variants) addChoice(list, choices, piece.id, palettePieceLabel(piece), id);
       host.append(list);
     };
     if (id === 'marker') {
@@ -322,29 +347,25 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
         addChoice(list, choices, marker, MARKER_TOOL_LABELS[marker], id);
       }
       node.append(list);
+    } else if (id === 'scenery') {
+      const list = element('div', 'road-toolbar__list');
+      for (const paint of Object.keys(PAINT_TOOL_LABELS) as TerrainPaint[]) {
+        addChoice(list, choices, paint, PAINT_TOOL_LABELS[paint], id);
+      }
+      node.append(list);
+      addPieces(node, categoryPieces);
     } else if (categoryPieces.length === 0) {
       node.append(element('p', 'road-toolbar__empty', `No ${id} pieces available.`));
     } else if (id === 'road') {
       addShape('all', 'All shapes');
       sectionHeader.insertBefore(shapeField, count);
       for (const [family, label] of ROAD_SHAPES) {
-        const variants = categoryPieces.filter((piece) => roadShape(piece) === family);
+        const variants = roadPalettePieces(categoryPieces.filter((piece) => roadShape(piece) === family));
         if (!variants.length) continue;
         addShape(family, label);
-        const group = addRoadGroup(node, label, 'h3');
+        const group = addRoadGroup(node, label);
         roadGroups.push({ node: group, id: family });
-        const ungrouped = new Set(variants);
-        if (family !== 'dirt' && family !== 'underpass') {
-          for (const [verge, vergeLabel] of ROAD_VERGES) {
-            const matches = variants.filter((piece) => piece.verge === verge);
-            if (!matches.length) continue;
-            const subgroup = addRoadGroup(group, vergeLabel, 'h4');
-            addPieces(subgroup, matches);
-            vergeGroups.push(subgroup);
-            for (const piece of matches) ungrouped.delete(piece);
-          }
-        }
-        if (ungrouped.size) addPieces(group, [...ungrouped]);
+        addPieces(group, variants);
       }
     } else {
       addPieces(node, categoryPieces);
@@ -380,7 +401,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     for (const { id, node } of roadGroups) {
       node.hidden = query === '' ? shape !== 'all' && shape !== id : !node.querySelector('.road-piece-button:not([hidden])');
     }
-    for (const group of vergeGroups) group.hidden = !group.querySelector('.road-piece-button:not([hidden])');
     noMatches.hidden = query === '' || visibleMatches !== 0;
   }
 
@@ -399,7 +419,9 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       node.dataset.selected = String(selectedTool === tool);
       node.disabled = disabled;
     }
-    rotate.disabled = disabled;
+    const painting = selectedTool !== null && isPaintTool(selectedTool);
+    rotate.disabled = disabled || painting;
+    readout.hidden = painting;
     deselect.disabled = disabled || selectedTool === null;
   }
 

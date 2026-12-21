@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T15:15:16Z"
+  at: "2026-12-21T05:08:40Z"
 verified: []
 ---
 
@@ -45,7 +45,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 ### Constraints
 
 - Vendored CC0 Kenney asset kits (Road Block Kit plus Nature, city, and racing kits) retain each kit's `License.txt`, code provenance metadata (such as [src/city/catalog.ts](../../../src/city/catalog.ts)), and credit in [README.md](../../../README.md).
-- Placed vendored blocks render with the model defined by the grid catalog. Expanded flat roads and scenery use the shared `createGraphicStyle` pipeline in Builder and Mode 2, using the original Kenney sRGB colours as inputs. The approved pale-stone pavement grade is applied in the shared pipeline, not baked into the assets, and does not alter green `terrain-grass` turf. Generated building blocks render using their [Grid](../grid/spec.md) placement and style.
+- Placed vendored blocks render with the model defined by the grid catalog. Expanded flat roads and scenery use the shared `createGraphicStyle` pipeline in Builder and Mode 2, using the original Kenney sRGB colours as inputs. The approved pale-stone pavement grade is applied in the shared pipeline, not baked into the assets, and applies to pavement paint. Generated building blocks render using their [Grid](../grid/spec.md) placement and style.
 - All generated building meshes go through the shared `createGraphicStyle` cel/ink/shadow pipeline, using the structure outline weight with smooth-normal hulls and crisp architectural technical creases.
 
 ## Scenarios
@@ -59,6 +59,20 @@ Feature: Stage
     Then faceted grass follows the hills and the road surface meets the plateau without cracks or duplicate faces
     And natural cliff faces show exposed rock and soil and urban cuts show concrete retaining walls
     And props and race markers sit at their supporting heights
+
+  Scenario: Render road surfaces and ground paint together
+    Given a road crosses level ground with grass on one side and pavement on the other
+    When the player views the street in Builder or a race
+    Then the road is flush with grass and the pavement is 0.01 world units higher than the local terrain plane
+    And the pavement meets the road at a shallow curb without covering the road surface
+    And the road joins cleanly to aligned neighbouring roads
+
+  Scenario: Target the terrain beneath a road when painting
+    Given a ground paint tool is selected on the editable Stage
+    When the player points at a road
+    Then the Stage highlights the snapped terrain cell beneath that point
+    When the player clicks
+    Then the selected paint is applied to that terrain cell
 
   Scenario: Target a road on the elevated boulevard
     Given the player is editing the elevated starter
@@ -192,6 +206,8 @@ Feature: Stage
       | tool                                        |
       | a placeable piece at the displayed rotation |
       | Erase                                       |
+      | Paint Grass                                 |
+      | Paint Pavement                              |
 
   Scenario Outline: Protect ineligible locations during clicks and painting
     Given the Stage is editable
@@ -219,7 +235,7 @@ Feature: Stage
     Then the marker is placed there under the Race markers rules
 
   Scenario: Keep camera gestures from painting
-    Given a placeable piece or Erase is selected
+    Given a placeable piece, Erase, or a ground paint tool is selected
     When the player performs a supported camera gesture
     Then the gesture moves the camera as usual and leaves the city unchanged
 

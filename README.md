@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.3-astra
-  at: "2026-12-18T11:50:00Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-21T05:09:11Z"
 verified: []
 ---
 
@@ -49,19 +49,22 @@ pnpm exec playwright install chromium
 ### 2. Independent Saved Cities & In-Place Auto-Save
 
 1. Type a name in **New city name** (for example `Harbor Loop`) and click **Create city** to open a blank miniature city.
-2. Select road blocks in the **Road pieces** toolbar (such as **Urban Straight Road**, **Urban Road Corner**, or **Urban T-Junction**) and click open snapped grid cells on the **Stage** to build streets; click **Deselect** (or click the active piece button again) to hide the snapping grid and inspect the city.
+2. Select road blocks in the **Road pieces** toolbar (such as **Straight Road**, **Road Corner**, or **T-Junction**) and click open snapped grid cells on the **Stage** to build streets; click **Deselect** (or click the active piece button again) to hide the snapping grid and inspect the city.
 3. Create a second city (for example `Parkway Sprint`) and place a different road arrangement.
 4. Use **Saved cities** to switch between `Harbor Loop`, `Parkway Sprint`, and **Paper Harbor Commons**:
    - Confirm each city opens its own independent street layout.
    - Select a road piece on **Paper Harbor Commons** and place a road block on an open perimeter cell (for example `(0, 4)`), confirming the block count updates in place without creating a duplicate saved-city option and all starter markers (`S/F`, checkpoints `1`–`4`, and both `+ PIT` bays) remain intact.
-5. Reload the browser tab, click **City Builder**, and switch through **Saved cities** to confirm all edits to **Paper Harbor Commons** and your custom cities persisted across sessions under `paper-cars-4.saved-cities`.
+5. In **Autumn Scenery & Terrain**, select **Paint Pavement** and drag over several cells, including one with a road. Confirm pavement appears around the road. Undo and redo the stroke, then erase the road and confirm the pavement remains. Use **Paint Grass** to restore grass.
+6. Reload the browser tab on the same spec revision, click **City Builder**, and switch through **Saved cities** to confirm the layouts and ground paint persisted under `paper-cars-4.saved-cities`.
+
+During pre-alpha, any change under [specs/](specs/) resets the entire saved-city library on the next launch. The game opens with a fresh **Paper Harbor Commons**, and unrelated local storage keys keep their values.
 
 ### 3. Race Markers and Checkpoint Order
 
 1. Open a saved city with roads. Select **Start / Finish**, then click an unmarked road tile. Click another unmarked road tile to move the single `S/F` marker.
 2. Select **Repair slot** and click a different unmarked road tile to add a `+ PIT` marker. Clicking an empty cell does not add a marker or a road.
 3. Select **Route checkpoint** and click two distinct unmarked road tiles. Their badges show the next two numbers in click order. Existing checkpoints keep their numbers; there is no reorder or remove control.
-4. Reload and reopen the city. Confirm the marker locations and checkpoint numbers are unchanged. A city without Start / Finish, at least one route checkpoint, or at least one repair slot remains a draft even when saved.
+4. Reload on the same spec revision and reopen the city. Confirm the marker locations and checkpoint numbers are unchanged. A city without Start / Finish, at least one route checkpoint, or at least one repair slot remains a draft even when saved.
 
 ### 4. Race the Starter or a Saved City
 
@@ -73,7 +76,7 @@ Choose **2 Player** from launch, or open a race-ready saved city in City Builder
 
 | Kit | Version | Source | Local Assets & License | Role |
 | --- | --- | --- | --- | --- |
-| **Road Block Kit** | `2.0` | [kenney.nl/assets/road-block-kit](https://kenney.nl/assets/road-block-kit), [Kenney’s OpenGameArt archive](https://opengameart.org/content/road-block-kit) | `public/assets/kenney/road-block-kit/` (`License.txt`, original `Textures/colormap.png`) | Pavement, grass and verge-free roads, dirt roads, underpass, terrain, native trees and rocks |
+| **Road Block Kit** | `2.0` | [kenney.nl/assets/road-block-kit](https://kenney.nl/assets/road-block-kit), [Kenney’s OpenGameArt archive](https://opengameart.org/content/road-block-kit) | `public/assets/kenney/road-block-kit/` (`License.txt`, original `Textures/colormap.png`) | Road geometry, dirt roads, underpass, raised terrain, native trees and rocks |
 | **Nature Kit** | `2.1` | [kenney.nl/assets/nature-kit](https://kenney.nl/assets/nature-kit) | `public/assets/kenney/nature-kit/` (`License.txt`, 15 GLBs) | Autumn trees and boulder for placement, plus trees, bushes, boulder and logs for off-grid scene dressing |
 | **City Kit (Suburban)** | `2.0` | [kenney.nl/assets/city-kit-suburban](https://kenney.nl/assets/city-kit-suburban) | `public/assets/kenney/city-kit-suburban/` (`License.txt`, `Textures/colormap.png`, 4 GLBs) | Staged suburban props: two fences, a planter, and a sidewalk tree |
 | **Racing Kit** | `2.0` | [kenney.nl/assets/racing-kit](https://kenney.nl/assets/racing-kit) | `public/assets/kenney/racing-kit/` (`License.txt`, 10 GLBs) | Barriers, pylon, start-light gantry and covered grandstand for placement; other trackside props and reference race cars |

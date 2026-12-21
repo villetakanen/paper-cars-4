@@ -43,7 +43,6 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
 
   // Row z = -2: Leave both sides of Central Avenue free for the light gantry posts.
   block(-3, -2, 'dirt-path-straight'),
-  block(-2, -2, 'terrain-grass'),
   block(0, -2, 'grass-road-transition'),
   block(2, -2, 'tree-pine'),
   block(3, -2, 'grass-road-transition'),
@@ -123,6 +122,9 @@ const STARTER_TERRAIN: readonly TerrainTile[] = Object.freeze([
     const x = index - 5;
     return [terrainTile(x, -4, 1), terrainTile(x, -3, 1), terrainTile(x, -2, 1, 0)];
   }).flat(),
+  ...STARTER_BLOCKS
+    .filter(({ pieceId }) => pieceId.startsWith('pavement-road') || pieceId === 'empty-road')
+    .map(({ x, z }) => Object.freeze({ ...terrainTile(x, z, 0), paint: 'pavement' as const })),
   // The side of the terrace faces the perimeter road. The approach runs up from the south.
   terrainTile(4, 2, 4),
   terrainTile(5, 2, 4),
@@ -149,7 +151,7 @@ export function createStarterCity(): CityDefinition {
     name: STARTER_CITY.name,
     cellSize: STARTER_CITY.cellSize,
     blocks: STARTER_CITY.blocks.map(copyNormalizedBlock),
-    terrain: STARTER_TERRAIN.map((tile) => copyTerrainTile(tile, tile.corners)),
+    terrain: STARTER_TERRAIN.map((tile) => copyTerrainTile(tile, tile.corners, tile.paint)),
     markers: {
       startFinish:
         STARTER_CITY.markers.startFinish === null

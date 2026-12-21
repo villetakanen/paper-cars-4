@@ -25,8 +25,9 @@ import {
   type WorldPoint3D,
 } from '../city/index.js';
 import { resolvePlacementHeight } from '../city/placementHeight.js';
-import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from '../city/profile.js';
+import { createHeightProfile, HEIGHT_STEP, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
+import { extractRoadSurface } from '../render/roadSurface.js';
 import { getPlacedGroundPolygons, groundContainsPoint, isSingleCellFootprint } from '../city/footprints.js';
 import { getGroundBlockAt, planBlockPlacement, type BlockPlacementPlan } from '../city/grid.js';
 import {
@@ -75,7 +76,7 @@ import {
 
 export type CityStageState = 'loading' | 'ready' | 'error';
 
-export type CityStagePlacementMode = 'road' | 'piece' | 'marker' | 'erase' | null;
+export type CityStagePlacementMode = 'road' | 'piece' | 'marker' | 'erase' | 'paint' | null;
 
 export interface RenderedBlockSummary {
   readonly pieceId: RoadBlockPieceId;
@@ -508,7 +509,13 @@ export function mountCityStage(
   let appliedRendererSizeKey = '';
   const scene = new THREE.Scene();
   const graphicStyle = createGraphicStyle();
-  let terrainGroup = createCityTerrain(activeCity, heightProfile, graphicStyle.groundMaterial);
+  const { groundMaterial, pavementMaterial } = graphicStyle;
+  const sharedTerrainMaterials = new Set([groundMaterial, pavementMaterial]);
+  const indexPaving = (city: CityDefinition) => new Set(
+    (city.terrain ?? []).filter(({ paint }) => paint === 'pavement').map(gridCoordKey),
+  );
+  let pavedCells = indexPaving(activeCity);
+  let terrainGroup = createCityTerrain(activeCity, heightProfile, groundMaterial, pavementMaterial);
   const initialBounds = computeGridSceneBounds(getFramingBounds(), activeCity.cellSize);
   graphicStyle.setupScene(scene, initialBounds.radius);
   graphicStyle.syncSceneBounds(scene, initialBounds.center, initialBounds.radius);
@@ -576,7 +583,7 @@ export function mountCityStage(
   }
 
   function usesWorkingGridBounds(mode: CityStagePlacementMode): boolean {
-    return mode === 'road' || mode === 'piece';
+    return mode === 'road' || mode === 'piece' || mode === 'paint';
   }
 
   function getWorkingBounds(): GridBounds {
@@ -692,6 +699,18 @@ export function mountCityStage(
     if (hoveredEdit?.kind !== 'place') return wasVisible;
     const { candidate } = hoveredEdit.plan;
     const transform = placeCityPiece(activeGhost.object, candidate, activeCity.cellSize, heightProfile);
+    // The preview sits above paint that the committed road will replace.
+    placementPreviewGroup.position.y = 0;
+    if (pavedCells.size && isDrivableBlock(candidate)) {
+      const points = getPlacedGroundPolygons(candidate).flat();
+      const xs = points.map(([x]) => x + 0.5);
+      const zs = points.map(([, z]) => z + 0.5);
+      for (let x = Math.floor(Math.min(...xs)); x < Math.ceil(Math.max(...xs)); x += 1) {
+        for (let z = Math.floor(Math.min(...zs)); z < Math.ceil(Math.max(...zs)); z += 1) {
+          if (pavedCells.has(gridCoordKey({ x, z }))) placementPreviewGroup.position.y = PAVEMENT_HEIGHT;
+        }
+      }
+    }
     placementPreviewGroup.visible = true;
 
     stageEl.dataset.previewGhostVisible = 'true';
@@ -721,7 +740,8 @@ export function mountCityStage(
         : placementMode !== 'marker' && isNatureKitPiece(piece) ? 0 : getPieceSeatedTopY(piece);
       y = height + top;
     }
-    hoverReticleGroup.position.set(x, y, z);
+    const visibleY = pavedCells.has(gridCoordKey(coord)) ? Math.max(y, groundY + PAVEMENT_HEIGHT) : y;
+    hoverReticleGroup.position.set(x, visibleY, z);
     applyRoadGrade(hoverReticleGroup, block, size);
   }
 
@@ -744,6 +764,12 @@ export function mountCityStage(
       placementTextEl.textContent = targetStatus === 'free' && hoveredFreeCoord !== null
         ? `Road tile (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click to place marker`
         : 'Choose an unmarked road tile to place a marker';
+      return;
+    }
+    if (placementMode === 'paint') {
+      placementTextEl.textContent = targetStatus === 'free' && hoveredFreeCoord !== null
+        ? `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click or drag to paint`
+        : 'Click or drag over the ground to paint';
       return;
     }
     if (placementMode === 'erase') {
@@ -1084,6 +1110,7 @@ export function mountCityStage(
         activeCity.blocks,
         activeCity.cellSize,
         heightProfile,
+        pavedCells,
       );
       placementGridGroup.add(staticGridContentGroup);
       currentPlacementGridSignature = nextGridSignature;
@@ -1162,6 +1189,7 @@ export function mountCityStage(
           enforceExternalTexture: true,
           skipLegacyEdges: true,
         });
+        extractRoadSurface(gltf.scene, piece);
         graphicStyle.style(gltf.scene, getPieceGraphicRole(piece));
       } catch (processingError) {
         disposeObject3DResources(templateRoots);
@@ -1310,9 +1338,10 @@ export function mountCityStage(
   function applyCanonicalCity(nextCity: CityDefinition, revision: number): void {
     activeCity = nextCity;
     heightProfile = createHeightProfile(activeCity);
+    pavedCells = indexPaving(activeCity);
     terrainGroup.removeFromParent();
-    disposeObject3DResources([terrainGroup], new Set([graphicStyle.groundMaterial]));
-    terrainGroup = createCityTerrain(activeCity, heightProfile, graphicStyle.groundMaterial);
+    disposeObject3DResources([terrainGroup], sharedTerrainMaterials);
+    terrainGroup = createCityTerrain(activeCity, heightProfile, groundMaterial, pavementMaterial);
     scene.add(terrainGroup);
     settledRevision = revision;
     syncBusyState();
@@ -1395,7 +1424,12 @@ export function mountCityStage(
       if (hit.distance > planeDistance + 1e-4) break;
       const owner = extractBlockSurfaceOwner(hit.object);
       if (!owner) continue;
-      // The visible gantry beam is an erase target, but does not occupy ground for placement.
+      // Replacement through the beam targets the street it spans.
+      if (purpose === 'replace' && owner.block.pieceId === 'overhead-lights') {
+        const road = getGroundBlockAt(activeCity.blocks, toGridPoint(hit.point));
+        if (isDrivableBlock(road)) return { ground, surface: { block: road!, point: hit.point } };
+      }
+      // The visible beam itself remains an erase target.
       // Other expanded blocks only own the occupied portions of their ground footprint.
       if (
         owner.markerStructure ||
@@ -1440,10 +1474,14 @@ export function mountCityStage(
       return owner ? { kind: 'free', coord: owner, edit: { kind: 'erase', target: owner } } : { kind: 'off-grid' };
     }
 
-    const point = surfaces.surface?.point ?? surfaces.ground;
+    const point = placementMode === 'paint' && surfaces.surface && !isDrivableBlock(surfaces.surface.block)
+      ? surfaces.ground : surfaces.surface?.point ?? surfaces.ground;
     const snapped = point ? snapWorldPointToGridCell(
       point.x, point.z, getWorkingBounds(), activeCity.cellSize,
     ) : null;
+    if (placementMode === 'paint') {
+      return snapped ? { kind: 'free', coord: snapped } : { kind: 'off-grid' };
+    }
     if (placementMode === 'marker') {
       return snapped && (!owner || isDrivableBlock(owner)) && canPlaceMarkerAt(
         activeCity.blocks, activeCity.markers, snapped, markerPlacementType, activeCity.id, activeCity.terrain,
@@ -1684,7 +1722,7 @@ export function mountCityStage(
       return;
     }
     if (checkCanvasPointer(point.x, point.y) !== 'ok') return;
-    const paints = placementMode === 'piece' || placementMode === 'erase';
+    const paints = placementMode === 'piece' || placementMode === 'erase' || placementMode === 'paint';
     if (!paints || (event.buttons & 1) === 0) {
       pointerDownClientPos = point;
       return;

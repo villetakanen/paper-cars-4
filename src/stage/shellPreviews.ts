@@ -9,14 +9,18 @@ import {
   type PlacedRaceMarker,
   type PlacedRoadBlock,
   type RoadBlockPieceId,
+  type TerrainTile,
 } from '../city/index.js';
+import { createHeightProfile } from '../city/profile.js';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
+import { createCityTerrain } from '../render/cityTerrain.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createGraphicStyle, getPieceGraphicRole } from '../render/graphicStyle.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
+import { extractRoadSurface } from '../render/roadSurface.js';
 import { resolveAssetUrl } from './assets.js';
 import { createMarkerRoadQuery, createRaceMarker3D } from './markers3d.js';
-import { getPiecePlacementTransform, prepareLoadedPieceModel } from './pieceRendering.js';
+import { placeCityPiece, prepareLoadedPieceModel } from './pieceRendering.js';
 
 const MAX_MODEL_LOADS = 3;
 const MAX_CITY_IMAGES = 24;
@@ -26,14 +30,16 @@ interface Layout {
   readonly cellSize: number;
   readonly blocks: readonly PlacedRoadBlock[];
   readonly markers: readonly PlacedRaceMarker[];
+  readonly terrain?: readonly TerrainTile[];
 }
 
 function snapshot(city: CityDefinition): Layout {
   return {
     id: city.id,
     cellSize: city.cellSize,
-    blocks: city.blocks.map(({ x, z, rotation, pieceId }) => ({ x, z, rotation, pieceId })),
+    blocks: city.blocks.map((block) => ({ ...block })),
     markers: listCityMarkers(city.markers),
+    terrain: city.terrain,
   };
 }
 
@@ -91,6 +97,7 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, thumbnail: boo
             foliageEdgeMaterial: unusedLegacyInk,
             skipLegacyEdges: true,
           });
+          extractRoadSurface(gltf.scene, piece);
           // Keep the unstyled roots for disposal of original geometry, materials and
           // textures, even when the shared style replaces some of those resources.
           const template = gltf.scene.clone(true);
@@ -108,7 +115,9 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, thumbnail: boo
     if (disposed) throw disposedError();
     for (const result of results) if (result.status === 'rejected') throw result.reason;
 
-    const terrain: THREE.Object3D[] = [];
+    const profile = createHeightProfile(layout);
+    const ground = createCityTerrain(layout, profile, style.groundMaterial, style.pavementMaterial);
+    const terrain: THREE.Object3D[] = [ground];
     for (const block of layout.blocks) {
       const piece = getRoadBlockPiece(block.pieceId)!;
       let object: THREE.Object3D;
@@ -120,12 +129,10 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, thumbnail: boo
         object = templates.get(block.pieceId)!.clone(true);
         content.add(object);
       }
-      const { position, yawRadians, scale } = getPiecePlacementTransform(block.pieceId, block, block.rotation, layout.cellSize);
-      object.position.set(position.x, position.y, position.z);
-      object.rotation.set(0, yawRadians, 0);
-      object.scale.setScalar(scale);
+      placeCityPiece(object, block, layout.cellSize, profile);
       if (piece.drivable) terrain.push(object);
     }
+    content.add(ground);
     if (layout.markers.length) {
       content.updateMatrixWorld(true);
       const roadAt = createMarkerRoadQuery(layout.blocks);

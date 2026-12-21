@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T04:27:19Z"
+  at: "2026-12-21T05:08:40Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-20T04:58:21Z"
@@ -13,7 +13,7 @@ verified:
 
 Paper Cars pairs city construction with open-city racing: players build miniature streets with intersections and shortcuts rather than a single fixed track corridor, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
 
-Undo and redo let players revise recent layout and course edits without rebuilding them. Grouping a paint stroke into one edit lets players reverse the gesture as a whole.
+Undo and redo let players revise recent layout and course edits without rebuilding them. Grouping a drag stroke into one edit lets players reverse the gesture as a whole.
 
 ## Blueprint
 
@@ -23,15 +23,15 @@ City builder (Mode 1) composes five child capabilities:
 | --- | --- |
 | [Stage](stage/spec.md) | Presents the current city layout and marker locations, and targets placement on the grid |
 | [Toolbar](toolbar/spec.md) | Selects tools and placement rotation from the build palette and exposes edit history controls |
-| [Grid](grid/spec.md) | Owns headless grid-snapped block placement and layout editing |
+| [Grid](grid/spec.md) | Owns headless grid-snapped block placement, terrain paint, and layout editing |
 | [Race markers](race-markers/spec.md) | Owns headless Start/Finish, ordered route checkpoint, and repair slot placement and rules |
-| [Saved cities](saved-cities/spec.md) | Manages the local library of saved cities, including the preloaded starter city and automatic in-place persistence across sessions |
+| [Saved cities](saved-cities/spec.md) | Manages the local library of saved cities, including the preloaded starter city and automatic in-place persistence across sessions on the same spec revision |
 
 ### Constraints
 
 - Headless domain logic ([Grid](grid/spec.md), [Race markers](race-markers/spec.md), [Saved cities](saved-cities/spec.md)) stays decoupled from Three.js scene/mesh rendering and browser input/UI ([Stage](stage/spec.md), [Toolbar](toolbar/spec.md)).
 - [Mode 2 racing](../mode-2/spec.md) owns the race receiver, car selection, and in-race presentation. The shell selects and validates the saved city snapshot it passes to that receiver using the existing [Grid](grid/spec.md) and [Race markers](race-markers/spec.md) prerequisites.
-- Edit history is held in memory. Autosaving edits and restoring their results use the existing saved-city format.
+- Edit history is held in memory. Autosaving edits and restoring their results use the [saved-city library](saved-cities/spec.md).
 - Custom 3D model authoring tools beyond grid-snapped modular block placement are out of scope for v1.
 
 ## Scenarios
@@ -113,12 +113,12 @@ Feature: City builder
 
     Scenario Outline: Race the just-saved city without returning to launch
       Given the player is editing <city> in City Builder
-      And the player has just placed a road at a chosen rotation and added a route checkpoint on it
-      And both edits have auto-saved and the city remains race-ready
+      And the player has just placed a road at a chosen rotation, painted pavement beneath it, and added a route checkpoint on it
+      And the edits have auto-saved and the city remains race-ready
       When the player opens Race, chooses <mode>, and confirms the required car choices
       Then <mode> starts without going through the launch menu
-      And Mode 2 receives the exact current saved snapshot of the open city, including its identity, all placed blocks and their rotations, Start / Finish, ordered route checkpoints, and Repair slots
-      And the course includes the newly saved road at its chosen rotation and the new checkpoint at the end of the sequence
+      And Mode 2 receives the exact current saved snapshot of the open city, including its identity, terrain heights and paint, all placed blocks and their rotations, Start / Finish, ordered route checkpoints, and Repair slots
+      And the course includes the newly saved road at its chosen rotation, the pavement around it, and the new checkpoint at the end of the sequence
 
       Examples:
         | city                     | mode         |
@@ -127,9 +127,9 @@ Feature: City builder
         | a non-starter saved city | Time Trial   |
         | a non-starter saved city | Split-screen |
 
-  Rule: Edit history applies to the open city's layout and race markers
+  Rule: Edit history applies to the open city's layout, terrain paint, and race markers
 
-    Successful placements, replacements, erasures and marker edits each form one
+    Successful placements, replacements, erasures, ground paint edits, and marker edits each form one
     reversible edit, including any marker changes caused by the block edit. A
     completed [Stage paint stroke](stage/spec.md#scenarios) groups all its changes
     into one reversible edit. Tool selection and rotation of the placement preview
@@ -156,14 +156,14 @@ Feature: City builder
     Scenario: Reverse a completed paint stroke as one edit
       Given the last edit was a completed paint stroke that changed several cells
       When the player undoes once
-      Then every block and marker change from that stroke is reversed together
+      Then every change from that stroke is reversed together, including any block, terrain paint, or marker changes
       When the player redoes once
       Then all changes from that stroke return together
 
     Scenario: Auto-save a restored snapshot in place
       Given the city library contains the open city and at least one other city
       When the player undoes or redoes an edit
-      Then the restored layout and ordered markers are auto-saved under the open city's existing identity
+      Then the restored layout, ground paint, and ordered markers are auto-saved under the open city's existing identity
       And reopening the saved city shows that restored layout and the same marker order
       And the library contains each city exactly once and the other cities keep their saved contents
 

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import type { CityDefinition } from '../city/index.js';
-import { createHeightProfile, HEIGHT_STEP } from '../city/profile.js';
+import { getPlacedRoadSurface } from '../city/footprints.js';
+import { createHeightProfile, HEIGHT_STEP, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
+import { STARTER_CITY } from '../city/starterCity.js';
 import { createPlacementGridContent } from '../stage/placementGrid3d.js';
 import { createCityTerrain } from './cityTerrain.js';
 
@@ -31,7 +33,7 @@ it('renders and guides placement along a mixed cliff even when its corners blend
   for (const x of [0.49, 0.51]) {
     const ray = new THREE.Raycaster(new THREE.Vector3(x, 2, 0), new THREE.Vector3(0, -1, 0));
     const hit = ray.intersectObject(turf)[0];
-    expect(hit?.point.y).toBeCloseTo(profile.terrainOffset(x, 0) - 0.003, 5);
+    expect(hit?.point.y).toBeCloseTo(profile.terrainOffset(x, 0), 5);
   }
   const across = new THREE.Raycaster(new THREE.Vector3(0.25, 0.4, -0.1), new THREE.Vector3(1, 0, 0));
   const wallHit = across.intersectObject(terrain, true).find(({ object }) => object.name.startsWith('terrain-cliff'));
@@ -57,4 +59,54 @@ it('renders and guides placement along a mixed cliff even when its corners blend
     expect.closeTo(0.003), expect.closeTo(0.003),
     expect.closeTo(4 * HEIGHT_STEP + 0.003), expect.closeTo(4 * HEIGHT_STEP + 0.003),
   ]);
+});
+
+it('cuts paving around a rotated street on a slope and restores the paint when the road is erased', () => {
+  const city: CityDefinition = {
+    id: 'paved-hill', name: 'Paved Hill', cellSize: 1,
+    blocks: [{ x: 0, z: 0, rotation: 90, pieceId: 'pavement-road', elevation: 0,
+      slope: { uphill: 'east', highElevation: 1 } }],
+    markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
+    terrain: [-1, 0, 1].flatMap((z) => [-1, 0, 1].map((x) => ({
+      x,
+      z,
+      paint: x === 0 && z === 0 ? 'pavement' : undefined,
+      corners: { northwest: x <= 0 ? 0 : 1, northeast: x < 0 ? 0 : 1,
+        southeast: x < 0 ? 0 : 1, southwest: x <= 0 ? 0 : 1 },
+    }))),
+  };
+  const profile = createHeightProfile(city);
+  const terrain = createCityTerrain(city, profile);
+  const paved = terrain.getObjectByName('terrain-pavement')!;
+  const downAt = (x: number, z: number) =>
+    new THREE.Raycaster(new THREE.Vector3(x, 2, z), new THREE.Vector3(0, -1, 0));
+  expect(downAt(0.1, 0).intersectObject(paved)).toHaveLength(0);
+  expect(downAt(0.1, 0.4).intersectObject(paved)[0]?.point.y)
+    .toBeCloseTo(profile.terrainOffset(0.1, 0.4) + PAVEMENT_HEIGHT, 6);
+  const curb = terrain.getObjectByName('terrain-pavement-curbs')!;
+  const across = new THREE.Raycaster(
+    new THREE.Vector3(0.1, profile.terrainOffset(0.1, 0) + PAVEMENT_HEIGHT / 2, 0),
+    new THREE.Vector3(0, 0, 1),
+  );
+  expect(across.intersectObject(curb)[0]?.point.z).toBeCloseTo(0.25, 6);
+
+  const erased = { ...city, blocks: [] };
+  const erasedProfile = createHeightProfile(erased);
+  const erasedTerrain = createCityTerrain(erased, erasedProfile);
+  expect(downAt(0.1, 0).intersectObject(erasedTerrain.getObjectByName('terrain-pavement')!)[0]?.point.y)
+    .toBeCloseTo(erasedProfile.terrainOffset(0.1, 0) + PAVEMENT_HEIGHT, 6);
+});
+
+it('matches the starter bend and checkpoint approach to the terrain at their road edges', () => {
+  const { blocks, cellSize } = STARTER_CITY;
+  const profile = createHeightProfile(STARTER_CITY);
+  for (const z of [-3, -2]) {
+    const block = blocks.find(({ x, z: row }) => x === 3 && row === z)!;
+    for (const [gridX, gridZ] of getPlacedRoadSurface(block)!.polygons.flat()) {
+      // Sample just inside the tile so a shared edge resolves to the same facet.
+      const x = THREE.MathUtils.lerp(gridX, block.x, 1e-6) * cellSize;
+      const z = THREE.MathUtils.lerp(gridZ, block.z, 1e-6) * cellSize;
+      expect(profile.terrainOffset(x, z)).toBeCloseTo(roadHeightOffset(block, cellSize, x, z), 6);
+    }
+  }
 });

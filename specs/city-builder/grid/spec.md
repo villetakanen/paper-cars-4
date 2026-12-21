@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T15:15:16Z"
+  at: "2026-12-21T05:08:40Z"
 verified: []
 ---
 
@@ -11,7 +11,7 @@ verified: []
 
 Grid-snapped placement lets players assemble miniature streets, neighborhoods, and parks in [City builder](../spec.md) using modular Kenney pieces and generated buildings. Keeping grid data and validation headless allows core layout rules to be tested without Three.js or browser UI.
 
-Separate terrain and road heights let a bridge keep a level deck across a valley and let roads cross at different heights in the same cell.
+Independent ground paint lets players change the verge and surrounding ground without rebuilding the street. Separate terrain and road heights let a bridge keep a level deck across a valley and let roads cross at different heights in the same cell.
 
 ## Blueprint
 
@@ -22,7 +22,7 @@ For edits involving only ordinary single-cell blocks, a valid placement targetin
 ### Constraints
 
 - Existing city layouts (including the preloaded starter city and reloaded cities) remain editable on the grid.
-- [Mode 2 surface handling](../../mode-2/spec.md#driving-and-contact) derives drivable ground materials from the city layout, piece definitions, and placement transforms. A placed asphalt or dirt road supplies its road material over its transformed road surface. The five driving surfaces are road (asphalt), pavement, grass, sand, and dirt. Pavement and grass verges retain their material outside the road surface. No new fields are required in existing saved layouts, and raised scenery remains an obstacle.
+- [Mode 2 surface handling](../../mode-2/spec.md#driving-and-contact) derives drivable ground materials from the city layout, piece definitions, and placement transforms. A placed asphalt or dirt road supplies its road material over its transformed road surface. The five driving surfaces are road (asphalt), pavement, grass, sand, and dirt. Outside the road surface, the cell’s ground paint supplies grass or pavement. Raised scenery remains an obstacle.
 - Grid state and validation are headless and decoupled from Three.js rendering and browser UI.
 - Terrain tiles record four independent corner heights, including separate values for neighbouring tiles at the same boundary. A flat road deck records one height. A sloped road deck records a low endpoint, a higher endpoint, and the uphill cardinal direction. Terrain corners and road heights use integer steps from 0 through 20 inclusive. One step is 0.2 world units on the one-unit grid. Placement, rendering and driving share the [surface profile](../../../src/city/profile.ts).
 - Each generated building occupies exactly one editable cell. At every allowed rotation, its ground footprint stays within that cell and supplies the obstacle footprint for existing [Mode 2 driving contact](../../mode-2/spec.md#driving-and-contact). Decorative roof overhangs are not subject to the cell boundary and do not enlarge the contact footprint.
@@ -82,6 +82,33 @@ Feature: Grid
       | a building on a slope                     |
       | a road turned across a one-step incline   |
       | a direct road connection across a cliff   |
+
+  Rule: Ground paint belongs to the terrain cell independently of placed pieces
+
+    Scenario: Start with grass in an unpainted cell
+      Given a cell has no ground paint
+      When the player views that cell
+      Then exposed terrain in that cell is grass
+
+    Scenario Outline: Paint a terrain cell with or without a road
+      Given a terrain cell contains <contents>
+      When the player applies <paint> to the cell
+      Then the exposed terrain uses <paint>
+      And the terrain corner heights are unchanged
+      And any road keeps its piece, deck height, rotation, surface material, footprint, and joins
+
+      Examples:
+        | contents                            | paint    |
+        | exposed grass with no placed piece  | Pavement |
+        | a sloped road over grass            | Pavement |
+        | a rotated road over pavement       | Grass    |
+
+    Scenario: Keep ground paint when placing and erasing a road
+      Given an empty cell is painted with Pavement
+      When the player places a road on that cell
+      Then the road covers the pavement within its driving footprint and the surrounding pavement remains
+      When the player erases the road
+      Then the whole cell shows its existing pavement paint
 
   Rule: Terrain and road decks retain their own heights
 

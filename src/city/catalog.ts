@@ -7,8 +7,8 @@ import { FLAT_ROADS } from './catalogRoadData.js';
  */
 
 export const GRID_CELL_SIZE = 1;
-export const ROAD_SURFACE_Y = 0.2;
-export const CURB_SURFACE_Y = 0.21;
+export const ROAD_SURFACE_Y = 0;
+export const CURB_SURFACE_Y = 0.01;
 export const ROAD_BLOCK_ASSET_BASE_URL = '/assets/kenney/road-block-kit';
 export const CITY_KIT_SUBURBAN_ASSET_BASE_URL = '/assets/kenney/city-kit-suburban';
 export const NATURE_KIT_ASSET_BASE_URL = '/assets/kenney/nature-kit';

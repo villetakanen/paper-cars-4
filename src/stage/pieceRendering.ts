@@ -44,6 +44,8 @@ export function getPieceGroundOffsetY(
 }
 
 export function getPieceSeatedTopY(piece: RoadBlockPieceDefinition): number {
+  if (piece.roadShape === 'underpass') return piece.bounds.max[1] - (piece.roadSurface?.y ?? 0);
+  if (piece.drivable || piece.id === 'terrain-grass') return 0;
   return piece.bounds.max[1] + (piece.groundOffsetY ?? 0);
 }
 

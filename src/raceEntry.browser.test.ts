@@ -5,6 +5,7 @@ import { mountApp, type AppController } from './app.js';
 import {
   CITY_KIT_SUBURBAN_ASSET_BASE_URL,
   CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   GRID_CELL_SIZE,
   ROAD_SURFACE_Y,
@@ -110,6 +111,7 @@ function seedLegacyStarter(): { city: CityDefinition; raw: string } {
   };
   const raw = JSON.stringify({
     version: CITY_LIBRARY_FORMAT_VERSION,
+    specRevision: CITY_LIBRARY_SPEC_REVISION,
     cities: [{
       ...city,
       blocks: [...roads, ...houses.map(({ x, z, rotation, oldId }) => ({ x, z, rotation, pieceId: oldId }))],
@@ -617,7 +619,7 @@ test('locks Builder interactions during the race handoff and restores the active
   expect(toolbar.dataset.rotation).toBe('0');
 
   const refusedSave = JSON.stringify({
-    version: CITY_LIBRARY_FORMAT_VERSION, cities: [{ ...city, markers: { ...city.markers, repairSlots: [] } }],
+    version: CITY_LIBRARY_FORMAT_VERSION, specRevision: CITY_LIBRARY_SPEC_REVISION, cities: [{ ...city, markers: { ...city.markers, repairSlots: [] } }],
   });
   localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, refusedSave);
   await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/not race-ready.*Repair slot/);
@@ -641,7 +643,7 @@ test.each(['Time Trial', 'Split-screen'] as const)('starts %s directly from the 
   const added = { x: 12, z: 3, pieceId: 'pavement-road', rotation: 90 } as const;
   const canvas = page.getByTestId('city-stage-canvas');
   const stage = app.getStage()!;
-  await page.getByRole('button', { name: 'Urban Straight Road', exact: true }).click();
+  await page.getByRole('button', { name: 'Straight Road', exact: true }).click();
   await userEvent.keyboard('r');
   await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), added) });
   await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', '5');

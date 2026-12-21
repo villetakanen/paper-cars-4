@@ -42,7 +42,7 @@ export {
 } from './buildings.js';
 
 export type { BlockHeight, RoadSlope } from './elevation.js';
-export type { TerrainCorners, TerrainTile } from './terrain.js';
+export type { TerrainCorners, TerrainPaint, TerrainTile } from './terrain.js';
 
 export {
   canPlaceBlockAt,
@@ -108,6 +108,7 @@ export {
 
 export {
   CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_SPEC_REVISION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
   cloneCityDefinition,

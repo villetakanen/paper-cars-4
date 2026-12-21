@@ -6,6 +6,7 @@ import { getPlacedRoadSurface } from '../city/footprints.js';
 import { createCourseGeometry, supportsEveryStart } from '../mode2/courseGeometry.js';
 import { getPiecePlacementTransform, getPieceSeatedTopY } from './pieceRendering.js';
 import { disposeObject3DResources } from '../render/dispose.js';
+import { extractRoadSurface } from '../render/roadSurface.js';
 import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
 
 // Keep the real road mesh and transforms but omit external image loading in Node.
@@ -137,6 +138,7 @@ describe('shared race marker geometry', () => {
 
   async function checkRoad(piece: (typeof DRIVABLE_ROAD_BLOCK_PIECES)[number]) {
     const road = await loadRoadGeometry(piece.modelUrl);
+    extractRoadSurface(road, piece);
     road.name = piece.id;
     const covered = piece.id === 'tunnel-open';
     try {
@@ -166,7 +168,7 @@ describe('shared race marker geometry', () => {
             const entry = createRaceMarker3D(marker, roadAt(marker));
             try {
               entry.seatStructures([road]);
-              expect(entry.worldPosition).toEqual({ x, z, y: surface.y });
+              expect(entry.worldPosition).toEqual({ x, z, y: ROAD_SURFACE_Y });
               expectMarkerGeometry(entry, road, paintName, roofName, covered ? getPieceSeatedTopY(piece) : null);
             } finally {
               disposeObject3DResources([entry.object]);

@@ -974,27 +974,11 @@ body {
   border-top: 1px solid var(--ui-border);
 }
 
-@media (min-width: 641px) {
-  .road-toolbar__section > .road-toolbar__road-group:has(> .road-toolbar__road-group) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: start;
-  }
-
-  .road-toolbar__section > .road-toolbar__road-group > :is(h3, .road-toolbar__list) {
-    grid-column: 1 / -1;
-  }
-}
-
 .road-toolbar__road-group-title {
   margin: 0;
   color: #e2e8f0;
   font-size: 0.78rem;
   font-weight: 650;
-}
-
-h4.road-toolbar__road-group-title {
-  color: var(--ui-text-muted);
-  font-size: 0.69rem;
 }
 
 .road-toolbar__empty {
@@ -1108,6 +1092,14 @@ h4.road-toolbar__road-group-title {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.road-toolbar__swatch--grass {
+  background: #4b7454;
+}
+
+.road-toolbar__swatch--pavement {
+  background: #c3b9ab;
 }
 
 .road-piece-button__icon--rotatable {

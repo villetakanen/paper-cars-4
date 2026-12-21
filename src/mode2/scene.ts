@@ -14,6 +14,7 @@ import {
   populateAutumnFoliageGroup,
 } from '../render/autumnScenery.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
+import { extractRoadSurface } from '../render/roadSurface.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
   computeGridSceneBounds,
@@ -383,6 +384,7 @@ export async function loadRaceBlocks(
           enforceExternalTexture: false,
           skipLegacyEdges: true,
         });
+        extractRoadSurface(model, piece);
         const instances: THREE.Object3D[] = [];
         for (const [index, block] of blocks.entries()) {
           const instance = index === 0 ? model : model.clone(true);
@@ -417,7 +419,9 @@ export async function loadRaceBlocks(
     // Wait for GLBs and foliage before styling so rejected siblings retain their
     // original materials. Cache building paint surfaces before adding noninteractive ink.
     const buildings: RaceBuildingOccluder[] = [];
-    const terrainGroup = createCityTerrain(course.city, course.heightProfile, activeStyle.groundMaterial);
+    const terrainGroup = createCityTerrain(
+      course.city, course.heightProfile, activeStyle.groundMaterial, activeStyle.pavementMaterial,
+    );
     const terrain: THREE.Object3D[] = [terrainGroup];
     for (const { role, isBuilding, generated, drivable, instances } of styledTemplates) {
       if (drivable) terrain.push(...instances);

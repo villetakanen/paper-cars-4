@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T04:17:28Z"
+  at: "2026-12-21T05:08:40Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-20T04:58:21Z"
@@ -11,7 +11,7 @@ verified:
 
 ## Context
 
-Building a raceable city in [City builder](../spec.md) requires switching between roads, buildings, scenery, and race markers. A slim tray keeps the city in view. Browsing by road shape first lets builders find the street geometry before comparing verge treatments, and searching by name lets them find a piece without scrolling through every group. Rendering the actual pieces makes the tray a reference for how they will look on the city stage. The [Gate 0 asset disposition](../../../docs/design-notes/04-art-direction-and-gfx-engineering.md#5-gate-0-asset-disposition-record-approved) defines the approved scenery for the flat kit.
+Building a raceable city in [City builder](../spec.md) requires switching between roads, buildings, scenery, and race markers. A slim tray keeps the city in view. Browsing by road shape helps builders find the street geometry. Separate ground paint tools let them choose the surrounding material, and searching by name helps them find a piece without scrolling through every group. Rendering the actual pieces makes the tray a reference for how they will look on the city stage. The [Gate 0 asset disposition](../../../docs/design-notes/04-art-direction-and-gfx-engineering.md#5-gate-0-asset-disposition-record-approved) defines the approved scenery for the flat kit.
 
 ## Blueprint
 
@@ -53,11 +53,11 @@ Feature: Toolbar
     When the player presses Escape outside a text entry control
     Then the tool is deselected
 
-  Scenario: Find flat road variants by shape and verge
+  Scenario: Find a single road choice for each distinct geometry
     Given a city is open for editing
     When the player browses the road choices
-    Then the tray groups flat Road Block Kit variants by shape first
-    And choosing a shape lets the player choose among its pavement, grass, and no-verge variants where the kit provides them
+    Then the tray groups flat Road Block Kit choices by shape
+    And choices that differ only by their original verge treatment appear as a single road choice
     And the shape set includes straights, corners including sweeping corners, junctions, crossings, parking pieces, narrow roads, transitions, ends, and open edges
     And the tray offers both the roundabout parts and the assembled roundabout
     And flat dirt roads are identified separately within the road choices
@@ -66,11 +66,21 @@ Feature: Toolbar
   Scenario: Find approved scenery and racing props
     Given a city is open for editing
     When the player browses the tray
-    Then it offers the Gate 0-approved Road Block Kit turf, native pine and broadleaf trees, and grey rocks
+    Then it offers the Gate 0-approved Road Block Kit native pine and broadleaf trees and grey rocks
     And it offers the approved Nature Kit autumn oaks, detailed and fat fall trees, and boulder
     And it offers the approved Racing Kit red and white barriers, pylons, start-light gantry, and covered grandstand as placeable scenery distinct from race markers
-    And turf is the only flat terrain choice
     And the existing raised grass and raised sand remain available as raised terrain choices
+
+  Scenario Outline: Select a ground paint tool independently of road pieces
+    Given a city is open for editing
+    When the player selects <tool> in Autumn Scenery & Terrain
+    Then the active tool paints <material> on terrain cells
+    And the rotation control is disabled and the rotation readout is hidden
+
+    Examples:
+      | tool           | material |
+      | Paint Grass    | grass    |
+      | Paint Pavement | pavement |
 
   Scenario: Switch from a road block to a race marker
     Given a road block piece is selected in the toolbar
@@ -116,7 +126,7 @@ Feature: Toolbar
     Scenario: Search across all categories
       Given All is active
       When the player searches for "a"
-      Then matching choices across the palette groups are visible, including Urban Road Corner and Repair slot
+      Then matching choices across the palette groups are visible, including Road Corner and Repair slot
       And non-matching choices are excluded
 
     Scenario Outline: Place a search result and clear the query
@@ -130,7 +140,7 @@ Feature: Toolbar
 
       Examples:
         | category     | query  | choice            |
-        | Roads        | CORNER | Urban Road Corner |
+        | Roads        | CORNER | Road Corner       |
         | Race Markers | PAIR   | Repair slot       |
 
     Scenario: Search for and paint a generated building style

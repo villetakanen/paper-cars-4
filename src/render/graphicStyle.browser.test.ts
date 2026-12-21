@@ -130,6 +130,37 @@ describe('Northern Dusk shader', () => {
     });
   });
 
+  it('keeps the meadow behind flush asphalt at low driving angles', () => {
+    withGraphicScene(({ camera, scene, draw }) => {
+      const ground = scene.getObjectByName('graphic-ground')!;
+      const geometry = new THREE.PlaneGeometry(0.7, 1).rotateX(-Math.PI / 2);
+      const asphalt = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: '#28303c' }));
+      asphalt.position.set(-3, 0, -1);
+      scene.add(asphalt);
+      try {
+        camera.fov = 49;
+        camera.updateProjectionMatrix();
+        for (const offset of [-0.16, -0.08, 0, 0.08, 0.16]) {
+          camera.position.set(-3.073 + offset, 0.58, -3.18);
+          camera.lookAt(-3.073 - offset / 2, 0.327, -1.92);
+          ground.visible = false;
+          const unobstructed = draw();
+          ground.visible = true;
+          const withMeadow = draw();
+          for (const x of [-3.2, -3, -2.8]) {
+            for (const z of [-1.3, -1, -0.7]) {
+              const sample = new THREE.Vector3(x, 0, z);
+              expect(withMeadow(sample), `camera offset ${offset}, road point ${x}, ${z}`).toEqual(unobstructed(sample));
+            }
+          }
+        }
+      } finally {
+        geometry.dispose();
+        asphalt.material.dispose();
+      }
+    });
+  });
+
   it('adds rim light at grazing angles without lifting face-on paint or dark rubber', () => {
     withGraphicScene(({ scene, camera, style, draw }) => {
       camera.position.set(0, 1, 4);

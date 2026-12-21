@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PAVEMENT_COLOR } from './cityTerrain.js';
 import type { RoadBlockPieceDefinition } from '../city/catalog.js';
 import { buildCleanCreaseEdgesGeometry, shouldEnableWebGlAntialias } from './autumnScenery.js';
 import { isPostProcessingScenePass } from './postProcessing.js';
@@ -974,11 +975,16 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
   }));
   skyMaterial.onBeforeRender = syncHdrScene;
 
-  const groundGeometry = own(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+  // Subdivide the large meadow to preserve rasterized depth precision beneath
+  // flush roads when the camera looks along the ground.
+  const groundGeometry = own(new THREE.PlaneGeometry(1, 1, 64, 64).rotateX(-Math.PI / 2));
   // Rich, sunlit deep emerald-pine meadow (alive, Ghibli/Art-of-Rally energy, zero brown, zero neon lime).
   const groundSource = new THREE.MeshLambertMaterial({ color: 0x4b7454 });
   const groundMaterial = celMaterial(groundSource, 'ground');
   groundSource.dispose();
+  const pavementSource = new THREE.MeshLambertMaterial({ color: PAVEMENT_COLOR });
+  const pavementMaterial = celMaterial(pavementSource, 'ground');
+  pavementSource.dispose();
 
   const daySunColor = new THREE.Color(0xfff4e2);
   const duskSunColor = new THREE.Color(0xffc9a6);
@@ -1035,6 +1041,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
 
   return {
     groundMaterial,
+    pavementMaterial,
     configureRenderer(renderer: THREE.WebGLRenderer): void {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = preset.toneMapping === 'neutral' ? THREE.NeutralToneMapping : THREE.NoToneMapping;

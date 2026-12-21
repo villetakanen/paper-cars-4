@@ -1116,8 +1116,9 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
         });
         return count;
       };
-      // Curbed roads and structures still produce interior creases in the expanded layout.
-      expect(countNamedObjects(raceBlocks!, 'graphic-creases')).toBeGreaterThanOrEqual(33);
+      // Ground paint supplies the new curbs and the scenery keeps its cel creases.
+      expect(raceScene.getObjectByName('terrain-pavement-curbs')).toBeInstanceOf(THREE.Mesh);
+      expect(countNamedObjects(raceBlocks!, 'graphic-creases')).toBeGreaterThan(0);
       expect(countNamedObjects(raceFoliage!, 'graphic-hull')).toBeGreaterThanOrEqual(
         raceFoliage!.children.length,
       );
@@ -1295,6 +1296,24 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(target).toHaveBeenCalledExactlyOnceWith({ x: 0, z: 0 }, {
       kind: 'place', plan: { candidate: { ...first, rotation: 180 } },
     });
+  });
+
+  it('shows a road placement preview above existing pavement at its flush placement coordinate', async () => {
+    const city = {
+      ...createEmptyCity(),
+      terrain: [{ x: 0, z: 0, paint: 'pavement',
+        corners: { northwest: 0, northeast: 0, southeast: 0, southwest: 0 } }],
+    } satisfies CityDefinition;
+    const getScene = observeStageScene();
+    stage = mountCityStage(hostEl, city);
+    await stage.waitForReady();
+    stage.setPlacementMode('piece');
+    stage.setPlacementPreview('pavement-road', 0);
+    const position = projectWorldPointToViewport(stage.getSnapshot(), { x: 0, y: CURB_SURFACE_Y, z: 0 });
+    await page.getByTestId('city-stage-canvas').hover({ position });
+    await expect.poll(() => stage?.element.dataset.previewGhostVisible).toBe('true');
+    expect(stage.element.dataset.previewGhostPos).toBe('0,0,0');
+    expect(getScene().getObjectByName('placement-preview')?.position.y).toBe(CURB_SURFACE_Y);
   });
 
   it('uses the marked cell and selected marker eligibility instead of the road anchor', async () => {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { placeRaceMarker, type CityDefinition, type GridCoord } from '../city/index.js';
+import { placeRaceMarker, ROAD_SURFACE_Y, type CityDefinition, type GridCoord } from '../city/index.js';
 import { prepareRaceCourse } from '../mode2/race.js';
 import { loadRaceBlocks, populateRaceScenery } from '../mode2/scene.js';
 import { disposeObject3DResources } from '../render/dispose.js';
@@ -34,7 +34,7 @@ test('presents the same off-anchor checkpoint and ground-seated dirt pit in Buil
     await stage.waitForReady();
     stage.setPlacementMode('marker');
     stage.setMarkerPlacementType('route-checkpoint');
-    const position = projectWorldPointToViewport(stage.getSnapshot(), { x: 0.9, y: 0.2, z: 1 });
+    const position = projectWorldPointToViewport(stage.getSnapshot(), { x: 0.9, y: ROAD_SURFACE_Y, z: 1 });
     await page.getByTestId('city-stage-canvas').click({ position });
     expect(target).toHaveBeenCalledExactlyOnceWith({ x: 1, z: 1 });
     const edited = placeRaceMarker(city, 'route-checkpoint', target.mock.calls[0]![0]);
