@@ -625,15 +625,16 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
     await expect.element(page.getByText('Local best: —')).toBeVisible();
     await expect.element(page.getByRole('radiogroup', { name: 'Player 2', exact: true })).not.toBeInTheDocument();
     await expect.element(page.getByRole('heading', { name: 'Choose your car' })).toHaveFocus();
+    await expect.element(page.getByRole('radio', { name: 'Sports Car', exact: true })).toBeChecked();
+    const soloPreview = root.querySelectorAll('.mode2__garage-media');
+    expect(soloPreview).toHaveLength(1);
+    await expect.element(page.elementLocator(soloPreview[0]!)).toHaveAttribute('data-preview-state', 'ready');
     const jeep = page.getByRole('radio', { name: 'Jeep' });
-    const card = jeep.element().nextElementSibling!;
-    await expect.element(page.elementLocator(card).getByText('✓ Selected')).not.toBeVisible();
     // Native radio keyboard navigation must not accidentally start the race.
-    await userEvent.keyboard('{Tab}{ArrowRight}');
+    await userEvent.keyboard('{Tab}{ArrowRight}{ArrowRight}');
     await expect.element(jeep).toBeChecked();
     await expect.element(jeep).toHaveFocus();
-    await expect.element(page.elementLocator(card).getByText('✓ Selected')).toBeVisible();
-    expect(getComputedStyle(card).outlineStyle).toBe('solid');
+    expect(getComputedStyle(jeep.element().nextElementSibling!).outlineStyle).toBe('solid');
     expect(root.querySelector('.mode2__canvas')).toBeNull();
     await userEvent.keyboard('{Tab}');
     const start = page.getByRole('button', { name: 'Start Stage', exact: true });
@@ -715,25 +716,66 @@ test('finishes a Time Trial with the keyboard and restores the city best on remo
   }
 });
 
-test('renders all eight Garage previews without covering the cards', async () => {
+test('updates each split-screen Garage preview and stats independently and starts with both choices', async () => {
   const root = document.createElement('div');
   document.body.append(root);
   const mode = mountMode2(root, city, { onLeave: () => {} });
   try {
-    const slots = [...root.querySelectorAll<HTMLElement>('.mode2__garage-media')];
-    expect(slots).toHaveLength(8);
-    await expect.poll(() => slots.map(media => media.dataset.previewState)).toEqual(Array(8).fill('ready'));
-    for (const media of slots) {
-      const canvas = media.querySelector('canvas')!;
-      const { width, height } = canvas;
-      expect(media.clientHeight).toBeGreaterThan(0);
-      expect(canvas.getBoundingClientRect().height).toBeCloseTo(media.getBoundingClientRect().height, 0);
-      expect(canvas.getBoundingClientRect().width).toBeCloseTo(media.getBoundingClientRect().width, 0);
-      expect(getComputedStyle(media).overflow).toBe('hidden');
-      const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height);
-      expect(data[3]).toBe(0);
-      expect(data.some((value, i) => i % 4 === 3 && value === 255)).toBe(true);
+    const p1 = page.getByRole('radiogroup', { name: 'Player 1', exact: true });
+    const p2 = page.getByRole('radiogroup', { name: 'Player 2', exact: true });
+    const p1Sports = p1.getByRole('radio', { name: 'Sports Car', exact: true });
+    const p1Jeep = p1.getByRole('radio', { name: 'Jeep', exact: true });
+    const p2Family = p2.getByRole('radio', { name: 'Family Car', exact: true });
+    const p2Rally = p2.getByRole('radio', { name: 'Rally Car', exact: true });
+    await expect.element(p1Sports).toBeChecked();
+    await expect.element(p2Family).toBeChecked();
+
+    const preview = (pane: Element) => {
+      const media = pane.querySelectorAll<HTMLElement>('.mode2__garage-media');
+      expect(media).toHaveLength(1);
+      const canvas = media[0]!.querySelector('canvas')!;
+      const bounds = pane.getBoundingClientRect();
+      const rendered = canvas.getBoundingClientRect();
+      expect(rendered.width).toBeCloseTo(bounds.width, 0);
+      expect(rendered.height).toBeCloseTo(bounds.height, 0);
+      return { media: media[0]!, canvas };
+    };
+    const first = preview(p1.element());
+    const second = preview(p2.element());
+    const previews = [first, second];
+    await expect.poll(() => previews.map(({ media }) => media.dataset.previewState)).toEqual(['ready', 'ready']);
+    for (const { canvas } of previews) {
+      const context = canvas.getContext('2d')!;
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      expect(data.some((value, index) => index % 4 === 3 && value === 255)).toBe(true);
     }
+
+    const sports = first.canvas.toDataURL();
+    const family = second.canvas.toDataURL();
+    const stats = (pane: Element) => pane.querySelector('.mode2__garage-details:not([hidden]) .mode2__garage-stats');
+    expect(stats(p1.element())).toMatchTextContent(/Speed\s*4\/4.*Drift\s*4\/4.*Grip\s*1\/4/);
+    expect(stats(p2.element())).toMatchTextContent(/Speed\s*2\/4.*Drift\s*3\/4.*Grip\s*2\/4/);
+
+    await p1Jeep.click();
+    await expect.element(p1Jeep).toBeChecked();
+    await expect.element(p2Family).toBeChecked();
+    await expect.element(page.elementLocator(first.media)).toHaveAttribute('data-preview-state', 'ready');
+    expect(first.canvas.toDataURL() === sports, 'Player 1 preview should change').toBe(false);
+    expect(second.canvas.toDataURL() === family, 'Player 2 preview should remain on the Family Car').toBe(true);
+    expect(stats(p1.element())).toMatchTextContent(/Speed\s*1\/4.*Drift\s*1\/4.*Grip\s*4\/4/);
+    expect(stats(p2.element())).toMatchTextContent(/Speed\s*2\/4.*Drift\s*3\/4.*Grip\s*2\/4/);
+
+    await p2Rally.click();
+    await expect.element(p1Jeep).toBeChecked();
+    await expect.element(p2Rally).toBeChecked();
+    await expect.element(page.elementLocator(second.media)).toHaveAttribute('data-preview-state', 'ready');
+    expect(second.canvas.toDataURL() === family, 'Player 2 preview should change').toBe(false);
+    expect(stats(p2.element())).toMatchTextContent(/Speed\s*3\/4.*Drift\s*2\/4.*Grip\s*3\/4/);
+    expect(root.firstElementChild).toHaveAttribute('data-mode2-state', 'garage');
+    expect(root.querySelector('.mode2__canvas')).toBeNull();
+
+    await startRace(mode);
+    expect(mode.getRaceState().cars.map((car) => car?.archetype)).toEqual(['jeep', 'rally']);
   } finally {
     mode.dispose();
     root.remove();

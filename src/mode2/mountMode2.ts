@@ -91,7 +91,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const splitOverride = search.get('split');
   const enableTuning = import.meta.env.DEV && search.has('tune');
   const players: readonly PlayerIndex[] = solo ? [0] : [0, 1];
-  const defaults: CarChoices = solo ? ['family'] : ['sports', 'family'];
+  const defaults: CarChoices = solo ? ['sports'] : ['sports', 'family'];
   const keyCodes = new Set<string>(players.flatMap((player) => [...CONTROLS[player].keys, ...CONTROLS[player].brakeKeys]));
   const throttleCodes = new Set<string>(players.map((player) => CONTROLS[player].keys[0]));
   const best = solo ? createLocalBest(course.city.id, options.storage) : undefined;

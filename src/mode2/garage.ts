@@ -71,11 +71,6 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
   heading.textContent = 'Choose your car';
   heading.tabIndex = -1;
   intro.append(heading);
-  if (!solo) {
-    const caption = document.createElement('p');
-    caption.textContent = 'Pick a paper car for each player. Both can drive the same model.';
-    intro.append(caption);
-  }
   bay.append(intro);
   const selected: CarId[] = [...initial];
   const previews: { media: HTMLElement; canvas: HTMLCanvasElement; id: CarId; player: 0 | 1 }[] = [];
@@ -88,8 +83,17 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-labelledby', `${playerId}-title`);
     group.setAttribute('aria-describedby', `${playerId}-hint`);
-    const header = document.createElement('div');
-    header.className = 'mode2__garage-group-header';
+    const media = document.createElement('div');
+    media.className = 'mode2__garage-media';
+    const canvas = document.createElement('canvas');
+    canvas.className = 'mode2__garage-preview';
+    canvas.setAttribute('aria-hidden', 'true');
+    media.append(canvas);
+    const preview = { media, canvas, id: defaultCar, player: player as 0 | 1 };
+    previews.push(preview);
+
+    const panel = document.createElement('div');
+    panel.className = 'mode2__garage-panel';
     const title = document.createElement('h3');
     title.className = 'mode2__garage-player mode2__garage-plate';
     title.id = `${playerId}-title`;
@@ -98,11 +102,15 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
     hint.className = 'mode2__garage-hint';
     hint.id = `${playerId}-hint`;
     hint.textContent = scheme === 'keyboard' ? hints[player]! : mobileHint(scheme);
-    header.append(title, hint);
+    panel.append(title);
+    const selector = document.createElement('div');
+    selector.className = 'mode2__garage-selector';
     const choices = document.createElement('div');
     choices.className = 'mode2__garage-options';
-    group.append(header, choices);
-    for (const [index, id] of CAR_IDS.entries()) {
+    selector.append(hint, choices);
+    group.append(media, panel, selector);
+    let activeDetails: HTMLElement | undefined;
+    for (const id of CAR_IDS) {
       const archetype = CAR_ARCHETYPES[id];
       const label = document.createElement('label');
       label.className = 'mode2__garage-option';
@@ -111,39 +119,34 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
       input.name = playerId;
       input.value = id;
       input.checked = id === defaultCar;
-      input.addEventListener('change', () => { if (input.checked) selected[player] = id; });
-      const card = document.createElement('span');
-      card.className = 'mode2__garage-card';
-      const cardHeader = document.createElement('span');
-      cardHeader.className = 'mode2__garage-card-header';
-      const number = document.createElement('span');
-      number.className = 'mode2__garage-index';
-      number.textContent = String(index + 1).padStart(2, '0');
-      number.setAttribute('aria-hidden', 'true');
-      const name = document.createElement('strong');
-      name.id = `${playerId}-${id}-name`;
+      const name = document.createElement('span');
+      name.className = 'mode2__garage-car mode2__garage-plate';
       name.textContent = archetype.name;
-      input.setAttribute('aria-labelledby', name.id);
-      const cue = document.createElement('span');
-      cue.className = 'mode2__garage-selected';
-      cue.textContent = '✓ Selected';
-      cue.setAttribute('aria-hidden', 'true');
-      cardHeader.append(number, name, cue);
-      const media = document.createElement('span');
-      media.className = 'mode2__garage-media';
-      const canvas = document.createElement('canvas');
-      canvas.className = 'mode2__garage-preview';
-      canvas.setAttribute('aria-hidden', 'true');
-      media.append(canvas);
-      previews.push({ media, canvas, id, player: player as 0 | 1 });
-      const description = document.createElement('span');
+      const details = document.createElement('div');
+      details.className = 'mode2__garage-details';
+      details.hidden = !input.checked;
+      if (input.checked) activeDetails = details;
+      const selectedName = document.createElement('strong');
+      selectedName.className = 'mode2__garage-selected-name';
+      selectedName.textContent = archetype.name;
+      const description = document.createElement('p');
       description.className = 'mode2__garage-description';
       description.id = `${playerId}-${id}-description`;
       description.textContent = archetype.description;
       const stats = telemetry(id, `${playerId}-${id}-stats`);
       input.setAttribute('aria-describedby', `${description.id} ${stats.id}`);
-      card.append(cardHeader, media, description, stats);
-      label.append(input, card);
+      details.append(selectedName, description, stats);
+      panel.append(details);
+      input.addEventListener('change', () => {
+        if (!input.checked || details === activeDetails) return;
+        if (activeDetails) activeDetails.hidden = true;
+        details.hidden = false;
+        activeDetails = details;
+        selected[player] = id;
+        preview.id = id;
+        media.dispatchEvent(new Event('car-change'));
+      });
+      label.append(input, name);
       choices.append(label);
     }
     bay.append(group);

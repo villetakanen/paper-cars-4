@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T15:19:02Z"
+  at: "2026-12-22T06:43:46Z"
 verified: []
 ---
 
@@ -108,7 +108,7 @@ Modern high-design motorsport & broadcast telemetry (*Ridge Racer Type 4*, *Wipe
 
 - **Horizontal top and bottom edges with forward-slanted left and right edges** (`~4°–11°`, calibrated toward `Kanit` italic's `~10°–11°` forward lean; exact slant angle finalized on dev specimens).
 - **Kinetic & HUD elements** — buttons, Launch Menu bars, HUD timer and checkpoint strips, segmented checkpoint pips, `P1`/`P2` tags, Garage `START STAGE` CTA, category tabs, and active indicators — render as **skewed parallelogram plates**.
-- **Tall structural containers** — Builder piece dock, saved-city sheet, Garage card grids — use **orthogonal `0°` flat or translucent surfaces with crisp `0px–2px` corners** (still borderless and shadowless), hosting skewed parallelogram headers, tabs, and action bars inside so tall scrolling panels keep clean alignment.
+- **Tall structural containers** — Builder piece dock, saved-city sheet, Garage stats panes — use **orthogonal `0°` flat or translucent surfaces with crisp `0px–2px` corners** (still borderless and shadowless), hosting skewed parallelogram headers, tabs, and action bars inside so tall scrolling panels keep clean alignment.
 - **CSS implementation rule**: apply skew only to a visual background plate (`::before` with `transform: skewX(...)`) or `clip-path: polygon(...)` — **never skew-and-counter-skew text wrappers**, keeping monospace/UI glyphs razor-sharp and `:focus-visible` states clean.
 
 ### Surfaces & Optical Effects
@@ -141,7 +141,7 @@ Replacing legacy Tailwind blue (`#3b82f6`) and emerald (`#10b981`) with tokens d
 
 - **Mode 2 Race HUD**: 100% viewport height (no browser-style top bar during racing; quiet corner leave trigger). Floating motorsport corners with slanted `CP` counter + segmented LED pips + crisp bearing chevron, bold tabular split clock + quiet `BEST` anchored by a single slanted accent stripe, unobtrusive hardware keycaps, and vermilion `P1` / cobalt `P2` split-screen tags.
 - **Launch Menu**: Asymmetric editorial title lockup floating over the live 3D city backdrop (no centered SaaS modal card), with numbered skewed menu bars (`01 TIME TRIAL`, `02 SPLIT-SCREEN`, `03 CITY BUILDER`).
-- **Garage / Car Select**: Borderless homologation/spec cards with index numbers (`01` / `02` / `03`), car preview, segmented 3-bar handling telemetry (`SPEED / DRIFT / GRIP`), and a bold skewed `START STAGE` action (no HTML `<fieldset>` boxes or circular radio dots).
+- **Garage / Car Select**: Frame the selected car large against a straight paved road at dusk. Let warm light catch its rear and right edges. Float a compact, translucent `SPEED / DRIFT / GRIP` pane with segmented bars at top left and skewed car-name buttons along the bottom. Keep `START STAGE` distinct and leave the silhouette clear in each player’s view.
 - **City Builder**: Full-bleed 3D canvas with slim floating city badge + saved-city drawer trigger, compact slanted `RACE` / `MENU` triggers, and a crisp borderless/translucent piece dock with skewed category tabs and keycap-badged tools (`[R]`, `[X]`).
 
 ### UI Chrome Anti-Drift Guardrails

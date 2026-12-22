@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T16:55:38Z"
+  at: "2026-12-22T06:43:46Z"
 verified: []
 ---
 
@@ -131,21 +131,24 @@ Feature: Mode 2 racing
 
   Scenario Outline: Present car selection in the launch shell's visual style
     Given a race-ready city has been supplied for <mode>
-    When car selection opens
+    When car selection opens from the launch menu or City Builder
     Then it uses the shared shell style defined in City Builder
     And the heading, player choices, and Start race action have a clear visual hierarchy
     And each participating player can independently choose a Sports Car, Family Car, Jeep, or Rally Car by keyboard or pointer, with visible keyboard focus
     And each player's selected car is identifiable without relying on colour and exposed to assistive technology
-    And the Garage lets players compare the cars' existing speed, drift, and grip characteristics
-    And each card shows a 3D preview of the model and factory paint that player would race if they chose it
-    And the model and paint are recognizable from the preview in each supported layout
+    And the Garage fills the screen with a 3D view of the selected car, with one view per player in split-screen
+    And Player 1 starts with Sports Car selected and Player 2, when present, starts with Family Car
+    And each car sits on a straight paved road with light coming from behind and to the right
+    And each view shows the whole model in that player's factory paint
+    And a pane at the top left of each view shows the selected car's speed, drift and grip ratings
+    And four buttons labelled with the car names float along the bottom of each view
     And the Garage shows each participating player's driving and drift bindings
     When a player changes their choice
-    Then only that player's selection changes and no race starts
+    Then only that player's selection, model, paint and ratings update and no race starts
     And the separate Start race action shows visible focus when reached by keyboard
     When the player activates Start race by keyboard or pointer
     Then race setup uses each player's current choice
-    And each player's car on the starting grid matches their selected card's model and paint, even if both players chose the same model
+    And each player's car on the starting grid matches the model and paint in their preview, even if both players chose the same model
 
     Examples:
       | mode         |
