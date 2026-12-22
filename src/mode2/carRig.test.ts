@@ -4,11 +4,12 @@ import { CAR_ARCHETYPES, CAR_IDS } from './cars.js';
 import { createCarModel } from './carModel.js';
 import { getCarRig } from './carRig.js';
 import { createFamilyCar } from './familyCar.js';
+import { createTruck } from './truck.js';
 import { createSportsCar } from './sportsCar.js';
 import { createRallyCar } from './rallyCar.js';
 import { createJeepCar } from './jeepCar.js';
 
-const builders = { family: createFamilyCar, sports: createSportsCar, jeep: createJeepCar, rally: createRallyCar };
+const builders = { family: createFamilyCar, sports: createSportsCar, truck: createTruck, jeep: createJeepCar, rally: createRallyCar };
 const meshes = (root: THREE.Object3D) => {
   const found: THREE.Mesh[] = [];
   root.traverse(object => { if (object instanceof THREE.Mesh) found.push(object); });
@@ -64,12 +65,13 @@ describe('neutral car rig', () => {
       if (wheel.steering) expect(wheel.steering.parent).toBe(model);
       expect(wheel.tire.parent).toBe(wheel.spin);
     });
+    const axles = model.getObjectByName('live-axles');
+    if (id === 'jeep' || id === 'truck') expect(axles?.parent).toBe(model);
     if (id === 'jeep') {
-      expect(model.getObjectByName('live-axles')!.parent).toBe(model);
       expect(model.getObjectByName('tailgate-spare')!.parent).toBe(rig.roll);
     }
     const matrix = (part: THREE.Object3D) => part.matrixWorld.toArray();
-    const unsprung = [...rig.wheels.map(wheel => wheel.tire), ...(id === 'jeep' ? [model.getObjectByName('live-axles')!] : [])];
+    const unsprung = [...rig.wheels.map(wheel => wheel.tire), ...(axles ? [axles] : [])];
     const sprung = rig.roll.children.map(matrix);
     const fixed = unsprung.map(matrix);
     rig.pitch.rotation.x = 0.1;

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T11:01:54Z"
+  at: "2026-12-22T14:35:35Z"
 verified: []
 ---
 
@@ -26,9 +26,9 @@ On phones and tablets, tilt steering lets the player steer while keeping their t
 ### Race modes and car choice
 
 - **Time Trial** is a solo race in a single full-screen viewport. **Split-screen** is a shared-keyboard race: two players drive simultaneously in separate views of the same city. [City Builder and the launch menu](../city-builder/spec.md) select which city's snapshot to supply.
-- In the Garage for either race mode, each participating player independently chooses their car from these four options:
+- Both modes use the same [car roster and display order](../../src/mode2/cars.ts). Different models can share a handling profile.
 
-| Car | Handling |
+| Handling profile | Driving characteristics |
 | --- | --- |
 | Sports Car | Highest top speed, agile and drifty, with a light feel |
 | Family Car | Balanced speed, acceleration, and grip, with predictable handling |
@@ -39,7 +39,7 @@ The Rally Car is an angular 1980s rally coupé with a raised body, large tyres, 
 
 Each archetype is visually distinct; see the [Mode 2 car design notes](../../docs/design-notes/mode-2-car-design.md) for art direction. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
 
-All four archetypes use body proportions based on period cars at the [city grid scale](../city-builder/grid/spec.md#constraints). Each archetype's [body dimensions](../../src/mode2/cars.ts) set the size of its race model and contact bounds, with width and length defining its footprint and height used for vertical clearance.
+All cars use body proportions based on period cars at the [city grid scale](../city-builder/grid/spec.md#constraints). Each archetype's [body dimensions](../../src/mode2/cars.ts) set the size of its race model and contact bounds, with width and length defining its footprint and height used for vertical clearance.
 
 ### Driving and contact
 
@@ -50,7 +50,7 @@ Keyboard controls apply in split-screen and when Keyboard is selected in Time Tr
 | Player 1 (including Time Trial) | WASD | Left Shift or Space |
 | Player 2 | Arrow keys | Right Shift or Enter |
 
-In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away most readily, followed by the Family Car, Rally Car and Jeep. The handbrake reduces lateral grip while cornering. Handbrake drift response, grip, and speed differ noticeably by archetype. The four archetypes also have distinct rear-grip release and recovery under matched cornering inputs.
+In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away most readily, followed by the Family Car, Rally Car and Jeep. The handbrake reduces lateral grip while cornering. Handling profiles differ in handbrake drift response, grip, speed and rear-grip release and recovery under matched cornering inputs.
 
 Before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
 
@@ -133,14 +133,14 @@ Feature: Mode 2 racing
     When car selection opens from the launch menu or City Builder
     Then it uses the shared shell style defined in City Builder
     And the heading, player choices, and Start race action have a clear visual hierarchy
-    And each participating player can independently choose a Sports Car, Family Car, Jeep, or Rally Car by keyboard or pointer, with visible keyboard focus
+    And each participating player can independently choose any car in the roster by keyboard or pointer, with visible keyboard focus
     And each player's selected car is identifiable without relying on colour and exposed to assistive technology
     And the Garage fills the screen with a 3D view of the selected car, with one view per player in split-screen
     And each participating player starts with Sports Car selected
     And each car sits on a straight paved road with light coming from behind and to the right
     And each view shows the whole model in that player's factory paint
     And a pane at the top left of each view shows the selected car's speed, drift and grip ratings
-    And four buttons labelled with the car names float along the bottom of each view
+    And each view shows one button per available car along the bottom, labelled by name and in roster order
     And the Garage shows each participating player's driving and drift bindings
     When a player changes their choice
     Then only that player's selection, model, paint and ratings update and no race starts
@@ -260,10 +260,10 @@ Feature: Mode 2 racing
     When the player gives the same steering input without braking in both runs, lifting off the accelerator in one and holding it in the other
     Then the car rotates more readily into the bend after lifting off and carries momentum through the turn
 
-  Scenario: Distinguish rear release and recovery by archetype
-    Given each archetype approaches the same clear paved bend at the same attainable speed
-    When the player applies matching turn-in and recovery inputs that induce a slide in all four cars
-    Then the four cars differ in when the rear starts to slide and how long it takes to regain grip
+  Scenario: Distinguish rear release and recovery by handling profile
+    Given one car from each handling profile approaches the same clear paved bend at the same attainable speed
+    When the player applies matching turn-in and recovery inputs that induce a slide in every car
+    Then the cars differ in when the rear starts to slide and how long it takes to regain grip
 
   Scenario: Reduce a slide by countersteering
     Given two runs on a clear, flat course start from the same slide in the same car
@@ -273,9 +273,9 @@ Feature: Mode 2 racing
     And it is smaller than the slip angle in the run that continued steering into the turn
 
   Scenario: Reach noticeable slide onset in archetype order
-    Given the Sports Car, Family Car, Rally Car, and Jeep each start a separate run on the same clear, flat course at the same fast forward speed attainable by all four
+    Given the Sports Car, Family Car, Rally Car, and Jeep each start a separate run on the same clear, flat course at the same fast forward speed attainable by each car
     And each car starts with centred steering and its direction of travel aligned with its heading
-    When the player applies the same sustained steering and pedal inputs in all four runs without using the handbrake
+    When the player applies the same sustained steering and pedal inputs in each run without using the handbrake
     Then the Sports Car reaches a common noticeable slip-angle threshold first
     And the Family Car reaches that same threshold next, followed by the Rally Car and finally the Jeep
 

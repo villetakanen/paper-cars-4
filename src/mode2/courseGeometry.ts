@@ -21,14 +21,11 @@ type StartPoses = readonly [StartPose, StartPose?];
 const DIRECTIONS: readonly CardinalDirection[] = ['north', 'east', 'south', 'west'];
 const HEADINGS = [0, Math.PI / 2, Math.PI, -Math.PI / 2] as const;
 const EPSILON = 1e-10;
-// Established split-screen slots, measured from the grid midpoint in world units.
-// Keep the original numeric offsets for existing pairings. Rally pairings use
-// the same spacing as two Jeeps. Actual colliders still decide slot clearance.
-const START_SLOT_OFFSET: Readonly<Record<CarId, Readonly<Record<CarId, number>>>> = {
-  sports: { sports: 0.11, family: 0.11125, jeep: 0.11750000000000001, rally: 0.125 },
-  family: { sports: 0.11125, family: 0.1125, jeep: 0.11875000000000001, rally: 0.125 },
-  jeep: { sports: 0.11750000000000001, family: 0.11875000000000001, jeep: 0.125, rally: 0.125 },
-  rally: { sports: 0.125, family: 0.125, jeep: 0.125, rally: 0.125 },
+// Use lane centres by default. Preserve the tighter historical slots for
+// these pairs exactly. Actual colliders still decide slot clearance.
+const LEGACY_SLOTS: Partial<Record<CarId, Partial<Record<CarId, number>>>> = {
+  sports: { sports: 0.11, family: 0.11125, jeep: 0.11750000000000001 },
+  family: { family: 0.1125, jeep: 0.11875000000000001 },
 };
 
 interface CellRoad {
@@ -165,7 +162,7 @@ function spawnPoses(x: number, z: number, heading: number, choices: CarChoices,
     return { archetype, heading, x: px, z: pz, y: height(px, pz), grounded: true };
   };
   if (second === undefined) return [at(first, 0)];
-  const lane = START_SLOT_OFFSET[first][second];
+  const lane = LEGACY_SLOTS[first]?.[second] ?? LEGACY_SLOTS[second]?.[first] ?? 0.125;
   return [at(first, -lane), at(second, lane)];
 }
 
@@ -365,7 +362,8 @@ export function createCourseGeometry(
 export function supportsEveryStart(resolve: ReturnType<ReturnType<typeof createCourseGeometry>['startResolver']>) {
   // The widest pairing is often the limiting case; check it first, but still
   // verify all ordered choices.
-  if (!resolve(['jeep', 'jeep'])) return false;
+  const widest = CAR_IDS.reduce((a, b) => CAR_ARCHETYPES[a].width >= CAR_ARCHETYPES[b].width ? a : b);
+  if (!resolve([widest, widest])) return false;
   return CAR_IDS.every((first) => resolve([first]) && CAR_IDS.every((second) =>
-    (first === 'jeep' && second === 'jeep') || resolve([first, second])));
+    (first === widest && second === widest) || resolve([first, second])));
 }

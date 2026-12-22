@@ -176,7 +176,7 @@ export function mountGaragePreviews(cards: readonly Card[]): () => void {
         const solo = cards.length === 1;
         const camera = garageCamera(width, height, solo, card.player);
         car.visible = true;
-        if (!solo || width <= 360) fitGarageCamera(camera, model, media);
+        fitGarageCamera(camera, model, media);
         renderer.render(scene, camera);
         car.visible = false;
         canvas.width = renderer.domElement.width;

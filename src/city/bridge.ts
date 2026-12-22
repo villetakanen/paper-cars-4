@@ -3,6 +3,7 @@ import { getPlacedRoadOpenings, getPlacedRoadSurface, groundContainsPoint, groun
 import { oppositeCardinalDirection, type PlacedRoadBlock } from './grid.js';
 import { HEIGHT_STEP, isSuspendedRoad, PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from './profile.js';
 import { worldUnits } from './scale.js';
+import { CAR_ARCHETYPES } from '../mode2/cars.js';
 
 export interface BridgeBox {
   readonly minX: number;
@@ -38,7 +39,7 @@ type Road = {
 
 const EPSILON = 1e-8;
 const SLAB_DEPTH = worldUnits(1.2);
-export const BRIDGE_VEHICLE_CLEARANCE = worldUnits(2);
+export const BRIDGE_VEHICLE_CLEARANCE = Math.max(...Object.values(CAR_ARCHETYPES).map(car => car.height));
 
 export function isBridgePrism(volume: BridgeVolume): volume is BridgePrism {
   return 'footprint' in volume;

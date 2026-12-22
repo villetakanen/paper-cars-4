@@ -1,26 +1,30 @@
 import * as THREE from 'three';
 import '../dev-docs/tray.js';
 import { createCarModel } from '../mode2/carModel.js';
-import { CAR_ARCHETYPES, type CarId } from '../mode2/cars.js';
+import { CAR_ARCHETYPES, CAR_IDS, type CarId } from '../mode2/cars.js';
 import { CAR_PAINTS } from '../mode2/carPaint.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createCarContactShadow, createGraphicStyle } from '../render/graphicStyle.js';
 
 const briefs: Record<CarId, { status: string; intent: string }> = {
   sports: {
-    status: '01 / Weekend rally coupé',
+    status: 'Weekend rally coupé',
     intent: 'A light three-door coupé inspired by the Toyota AE86. A weekend gravel build with raised pop-ups, flared arches and mudflaps. Two simple brackets lift the wing clear of the glass hatch.',
   },
+  truck: {
+    status: 'Mountain race pickup',
+    intent: 'An extended-cab race pickup with four round lamps on the load bar. The steel guard frames the stepped headlights. Matching red outlines wrap around the bed corners.',
+  },
   family: {
-    status: '02 / German saloon',
+    status: 'German saloon',
     intent: 'A discreet sports saloon in the spirit of the E30 325i and E28 M5. Alpina Blue or Green, with champagne-gold pinstripes, a deep chin spoiler and twenty-spoke alloys.',
   },
   rally: {
-    status: '04 / Raised rally coupé',
+    status: 'Raised rally coupé',
     intent: 'A raised 1980s coupé on chunky tyres. Four auxiliary lamps, a rear wing and diagonal stripes pick out the rally car in either team colour.',
   },
   jeep: {
-    status: '03 / Short-wheelbase 4×4',
+    status: 'Short-wheelbase 4×4',
     intent: 'An early G-Class-inspired three-door. A raised, tapered bonnet sits between amber fender lights. Tall all-terrain tyres, open arches and a tubular lamp guard give it a trail stance.',
   },
 };
@@ -40,7 +44,19 @@ const viewLabel = document.querySelector('#view-label')!;
 const studyStatus = document.querySelector('#study-status')!;
 const carName = document.querySelector('#car-name')!;
 const carIntent = document.querySelector('#car-intent')!;
-const carButtons = document.querySelectorAll<HTMLButtonElement>('[data-car]');
+const picker = document.querySelector('.model-picker')!;
+const carButtons = CAR_IDS.map((id, index) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'plate';
+  button.dataset.car = id;
+  const number = document.createElement('span');
+  number.setAttribute('aria-hidden', 'true');
+  number.textContent = String(index + 1).padStart(2, '0');
+  button.append(number, ' ', CAR_ARCHETYPES[id].name);
+  picker.append(button);
+  return button;
+});
 const viewButtons = document.querySelectorAll<HTMLButtonElement>('[data-view]');
 const paintButtons = document.querySelectorAll<HTMLButtonElement>('[data-paint]');
 const reference = document.querySelector<HTMLAnchorElement>('.reference a')!;
@@ -67,7 +83,7 @@ function createPreview(renderer: THREE.WebGLRenderer) {
     new THREE.Vector3(-0.45, 0, -0.45), new THREE.Vector3(0.45, 0.3, 0.45),
   )]);
 
-  // At most six live factory variants. Reuse them without restyling or rebuilding on each switch.
+  // Reuse factory variants without restyling or rebuilding on each switch.
   const models = new Map<string, { root: THREE.Group; size: THREE.Vector3 }>();
   let current: ReturnType<typeof getModel> | undefined;
   let yaw: number = views.front.yaw;
@@ -174,7 +190,7 @@ function showCar() {
   const { name } = CAR_ARCHETYPES[car];
   carName.textContent = name;
   canvas.setAttribute('aria-label', `Live ${name} model — ${CAR_PAINTS[car][paint].name}`);
-  studyStatus.textContent = briefs[car].status;
+  studyStatus.textContent = `${String(CAR_IDS.indexOf(car) + 1).padStart(2, '0')} / ${briefs[car].status}`;
   carIntent.textContent = briefs[car].intent;
   for (const button of carButtons) button.setAttribute('aria-pressed', String(button.dataset.car === car));
   for (const button of paintButtons) {

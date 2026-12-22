@@ -32,7 +32,8 @@ function telemetry(id: CarId, descriptionId: string): HTMLSpanElement {
   stats.className = 'mode2__garage-stats';
   stats.id = descriptionId;
   for (const [label, value] of Object.entries(handling)) {
-    const score = 1 + CAR_IDS.filter((other) => value(other) < value(id)).length;
+    const levels = [...new Set(CAR_IDS.map(value))].sort((a, b) => a - b);
+    const score = 1 + levels.indexOf(value(id));
     const row = document.createElement('span');
     row.className = 'mode2__garage-stat';
     const title = document.createElement('span');
@@ -40,13 +41,13 @@ function telemetry(id: CarId, descriptionId: string): HTMLSpanElement {
     const segments = document.createElement('span');
     segments.className = 'mode2__garage-segments';
     segments.setAttribute('aria-hidden', 'true');
-    for (let index = 0; index < CAR_IDS.length; index++) {
+    for (let index = 0; index < levels.length; index++) {
       const segment = document.createElement('span');
       if (index < score) segment.className = 'mode2__garage-segment--filled';
       segments.append(segment);
     }
     const reading = document.createElement('span');
-    reading.textContent = `${score}/${CAR_IDS.length}`;
+    reading.textContent = `${score}/${levels.length}`;
     row.append(title, segments, reading);
     stats.append(row, ' ');
   }

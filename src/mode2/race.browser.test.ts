@@ -39,6 +39,28 @@ async function leaveByKeyboard(key: 'Space' | 'Enter'): Promise<void> {
   await userEvent.keyboard(`[${key}]`);
 }
 
+test('selects Truck after Sports Car by keyboard and starts both players in their chosen cars', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const mode = mountMode2(root, city, { onLeave: vi.fn() });
+  try {
+    const p1 = page.getByRole('radiogroup', { name: 'Player 1', exact: true });
+    const p2 = page.getByRole('radiogroup', { name: 'Player 2', exact: true });
+    const sports = p1.getByRole('radio', { name: 'Sports Car' });
+    (sports.element() as HTMLInputElement).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(p1.getByRole('radio', { name: 'Truck' })).toBeChecked();
+    expect(p2.getByRole('radio', { name: 'Sports Car' }).element()).toBeChecked();
+    await p2.getByRole('radio', { name: 'Truck' }).click();
+    await page.getByRole('button', { name: 'Start Stage' }).click();
+    expect(await mode.ready).toBe(true);
+    expect(mode.getRaceState().cars.map(car => car?.archetype)).toEqual(['truck', 'truck']);
+  } finally {
+    mode.dispose();
+    root.remove();
+  }
+}, 20_000);
+
 test('drives both split-screen cars with independent checkpoint cues, finishes, and leaves', { tags: ['smoke'], timeout: 20_000 }, async () => {
   await page.viewport(720, 400);
   const pixelRatio = vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1.4);

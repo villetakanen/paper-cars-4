@@ -36,7 +36,7 @@ test.each(CAR_IDS)('%s turns in further while lifting at the same entry speed', 
 });
 
 test('matched paved runs differ in when a slide builds and how long recovery takes', () => {
-  const samples = CAR_IDS.map((id) => {
+  function sample(id: CarId) {
     const start = approach(asphalt, id);
     const turning = advance(asphalt, start, poweredTurn, 30);
     const sliding = turning.cars[0];
@@ -44,14 +44,15 @@ test('matched paved runs differ in when a slide builds and how long recovery tak
       + sliding.velocityZ * Math.sin(sliding.heading)), sliding.speed);
     const recovered = advance(asphalt, turning, { ...idle, accelerate: true }, 32).cars[0];
     return { slip, unhealedFraction: recovered.corneringLoad / sliding.corneringLoad };
-  });
-  const [sports, family, jeep, rally] = samples;
-  expect(sports!.slip).toBeGreaterThan(family!.slip);
-  expect(family!.slip).toBeGreaterThan(rally!.slip);
-  expect(rally!.slip).toBeGreaterThan(jeep!.slip);
-  expect(sports!.unhealedFraction).toBeGreaterThan(family!.unhealedFraction);
-  expect(family!.unhealedFraction).toBeGreaterThan(rally!.unhealedFraction);
-  expect(rally!.unhealedFraction).toBeGreaterThan(jeep!.unhealedFraction);
+  }
+  const sports = sample('sports'), family = sample('family'), jeep = sample('jeep'), rally = sample('rally');
+  expect(sample('truck')).toEqual(sports);
+  expect(sports.slip).toBeGreaterThan(family.slip);
+  expect(family.slip).toBeGreaterThan(rally.slip);
+  expect(rally.slip).toBeGreaterThan(jeep.slip);
+  expect(sports.unhealedFraction).toBeGreaterThan(family.unhealedFraction);
+  expect(family.unhealedFraction).toBeGreaterThan(rally.unhealedFraction);
+  expect(rally.unhealedFraction).toBeGreaterThan(jeep.unhealedFraction);
 });
 
 test.each(['grass', 'sand', 'dirt'] as const)('eases into %s and recovers on returning to asphalt', (surface) => {

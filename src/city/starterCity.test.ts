@@ -367,12 +367,10 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
   it('preserves the starter grid for every car choice and lets both split lanes pull away together', () => {
     const course = prepareRaceCourse(STARTER_CITY);
     // The pre-resize grid offsets are a position contract, not car widths.
-    const slots = [
-      [0.11, 0.11125, 0.1175, 0.125],
-      [0.11125, 0.1125, 0.11875, 0.125],
-      [0.1175, 0.11875, 0.125, 0.125],
-      [0.125, 0.125, 0.125, 0.125],
-    ];
+    const slots: Record<string, number> = {
+      'sports+sports': 0.11, 'family+sports': 0.11125, 'jeep+sports': 0.1175,
+      'family+family': 0.1125, 'family+jeep': 0.11875,
+    };
     const choices: CarChoices[] = CAR_IDS.flatMap((first): CarChoices[] => [
       [first], ...CAR_IDS.map((second) => [first, second] as const),
     ]);
@@ -386,7 +384,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       if (second) {
         expect(second.x).toBe(first.x);
         expect(second.heading).toBe(first.heading);
-        const lane = slots[CAR_IDS.indexOf(first.archetype)]![CAR_IDS.indexOf(second.archetype)]!;
+        const lane = slots[[first.archetype, second.archetype].sort().join('+')] ?? 0.125;
         expect(first.z).toBe(3 - lane);
         expect(second.z).toBe(3 + lane);
         expect(isCarPoseClear(course, second)).toBe(true);

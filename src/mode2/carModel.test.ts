@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { metres } from '../city/scale.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { CAR_PAINTS } from './carPaint.js';
 import { CAR_COLORS, createCarModel } from './scene.js';
@@ -13,6 +14,7 @@ const tiresOf = (object: THREE.Object3D) => {
 };
 
 const expectedMetres = {
+  truck: [2.19, 5.59, 2.32],
   sports: [1.625, 4.20, 1.335],
   family: [1.70, 4.40, 1.43],
   jeep: [1.80, 4.10, 2.00],
@@ -91,6 +93,16 @@ describe('Mode 2 folded car models', () => {
     const tires = tiresOf(model);
     expect(tires).toHaveLength(4);
     for (const tire of tires) expect(boundsOf(tire).min.y).toBeCloseTo(bounds.min.y, 6);
+  });
+
+  it('clears 40 cm under the lifted truck, including its skid plate and axles', () => {
+    const truck = createCarModel(CAR_COLORS[0], 'truck');
+    const underbody = new THREE.Box3();
+    truck.traverse(part => {
+      if (part instanceof THREE.Mesh && part.name !== 'tire') underbody.union(boundsOf(part));
+    });
+    expect(metres(underbody.min.y)).toBeCloseTo(.40, 5);
+    expect(metres(readProfile('truck').tireDiameter)).toBeCloseTo(.98, 5);
   });
 
   it.each(['family', 'jeep', 'rally'] as const)('makes %s from closed card shells with depth-tested ink creases', (id) => {

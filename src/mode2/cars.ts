@@ -1,6 +1,6 @@
 import { worldUnits } from '../city/scale.js';
 
-export const CAR_IDS = ['sports', 'family', 'jeep', 'rally'] as const;
+export const CAR_IDS = ['sports', 'truck', 'family', 'jeep', 'rally'] as const;
 export type CarId = typeof CAR_IDS[number];
 export const DEFAULT_CAR = 'sports' satisfies CarId;
 
@@ -21,12 +21,21 @@ interface CarArchetype {
   readonly mass: number;
 }
 
+const sportsHandling = {
+  topSpeed: 2.85, acceleration: 3.25, steering: 2.65,
+  grip: 7, corneringGrip: 4.7, driftGrip: 1.6, mass: 0.8,
+};
+
 export const CAR_ARCHETYPES: Readonly<Record<CarId, CarArchetype>> = {
   sports: {
     name: 'Sports Car', description: 'Fast and agile, with loose drifts.',
     width: worldUnits(1.625), length: worldUnits(4.20), height: worldUnits(1.335),
-    topSpeed: 2.85, acceleration: 3.25, steering: 2.65,
-    grip: 7, corneringGrip: 4.7, driftGrip: 1.6, mass: 0.8,
+    ...sportsHandling,
+  },
+  truck: {
+    name: 'Truck', description: 'Off-road pickup with Sports Car handling.',
+    width: worldUnits(2.19), length: worldUnits(5.59), height: worldUnits(2.32),
+    ...sportsHandling,
   },
   family: {
     name: 'Family Car', description: 'Balanced speed and predictable grip.',

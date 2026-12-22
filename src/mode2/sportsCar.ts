@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Panels, stock } from './carPanels.js';
 
 // Card pattern (nose at -Z), scaled to the car's width, length and height.
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -6,48 +7,6 @@ const up = v(0, 1, 0), down = v(0, -1, 0), front = v(0, 0, -1), rear = v(0, 0, 1
 const mirror = (p: THREE.Vector3, side = -1) => v(p.x * side, p.y, p.z);
 const mix = THREE.MathUtils.lerp;
 type Quad = readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
-
-// Hard normals at folds; batch by stock so trim needn't be individual meshes.
-class Panels {
-  private readonly batches = new Map<THREE.Material, number[]>();
-
-  face(stock: THREE.Material, outward: THREE.Vector3, ...corners: THREE.Vector3[]) {
-    const batch = this.batches.get(stock) ?? [];
-    for (let i = 1; i < corners.length - 1; i++) {
-      const a = corners[0]!, b = corners[i]!, c = corners[i + 1]!;
-      const normal = b.clone().sub(a).cross(c.clone().sub(a));
-      if (normal.lengthSq() < 1e-10) continue;
-      for (const p of normal.dot(outward) < 0 ? [a, c, b] : [a, b, c]) batch.push(p.x, p.y, p.z);
-    }
-    this.batches.set(stock, batch);
-  }
-
-  mesh(name: string, scale: THREE.Vector3) {
-    const geometry = new THREE.BufferGeometry();
-    const positions: number[] = [];
-    const materials: THREE.Material[] = [];
-    for (const [stock, batch] of this.batches) {
-      if (!batch.length) continue;
-      geometry.addGroup(positions.length / 3, batch.length / 3, materials.length);
-      materials.push(stock);
-      for (let i = 0; i < batch.length; i += 3) {
-        positions.push(batch[i]! * scale.x, (batch[i + 1]! - CONTACT) * scale.y, batch[i + 2]! * scale.z);
-      }
-    }
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, materials);
-    mesh.name = name;
-    return mesh;
-  }
-}
-
-function stock(name: string, color: THREE.ColorRepresentation, celSurface?: 'glow') {
-  const material = new THREE.MeshStandardMaterial({ name, color, roughness: .88, flatShading: true });
-  if (celSurface) material.userData.celSurface = celSurface;
-  if (celSurface === 'glow') material.emissive.set(color).multiplyScalar(.45);
-  return material;
-}
 
 // Side-elevation hardpoints measured from the front bumper, not the bonnet.
 const Z = (fromNose: number) => (fromNose - .5) * 380;
@@ -159,7 +118,7 @@ export function createSportsCar(color: number, width: number, length: number, he
   const sidewall = stock('tire sidewall', 0x21232a);
   const chassis = new Panels(), cabin = new Panels(), details = new Panels(), bumpers = new Panels();
   const panes = new Panels(), interior = new Panels(), kit = new Panels();
-  const finish = (panels: Panels, name: string) => panels.mesh(name, scale);
+  const finish = (panels: Panels, name: string) => panels.mesh(name, scale, CONTACT);
 
   const cuts = flankCuts();
   const stocks = [trim, body, trim, body, body];
