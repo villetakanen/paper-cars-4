@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T16:29:38Z"
+  at: "2026-12-21T19:04:26Z"
 verified: []
 ---
 
@@ -42,6 +42,12 @@ mentions or multi-step requests do not activate it.
 Specs in `specs/` describe expected behaviour; implementation and observation
 establish actual behaviour. Discrepancies require a human decision about which
 to revise.
+
+**Pre-alpha bias** — Keep player journeys working. When a fundamental
+parameter changes, accept the resulting changes in proportions, timing and
+feel. Only compensate when an explicit requirement calls for it or playtesting
+reveals a player-facing problem. For example, changing tile size alone is
+no reason to retune cars to preserve their previous speed.
 
 During pre-alpha, let compatible saves load normally. Skip migrations,
 recovery tooling and compatibility guarantees. A spec edit alone is never
@@ -94,18 +100,21 @@ player value.
 ## Verification
 
 - Docs/planning only: check changed text and links; no game run.
-- During edits run focused tests. At developer handoff run `pnpm check`
-  (typecheck + fast headless) and affected Chromium cases for UI, input,
-  rendering or race changes: `pnpm test:browser <file> -t '<name>'`.
-  Playtest changed interactions/visuals where applicable. Add
-  `pnpm test:geometry` for road assets, catalog, placement or marker geometry.
-- Reviewers inspect the diff and evidence. Reuse passing results for unchanged
-  inputs; reproduce specific concerns and rerun affected checks after fixes.
-- At integrated handoff verify `pnpm check` and `pnpm test:smoke` on the combined
-  change. Run `pnpm build` for bundle or asset changes.
-- Run `pnpm test:full` (both projects) for broad cross-system risk, iteration
-  closure and release. Honour explicit gates; never report focused results as
-  a full pass. Report commands, failures and gaps.
+- During edits use `pnpm test` for fast headless feedback. Run `pnpm check`
+  at handoff for typechecking and the same tests.
+- For UI, input, rendering or race changes, playtest the changed journey and
+  run focused Chromium cases with `pnpm test:browser <file> -t '<name>'`.
+  Exercise autosave, multiple cities, undo and developer tools when the change
+  could affect them. Add `pnpm test:geometry` for road assets, catalog,
+  placement or marker geometry and `pnpm build` for bundle or asset changes.
+- At integration add `pnpm test:smoke` for Builder targeting, solo launch
+  and split-screen racing. Reuse passing results on unchanged inputs.
+  Reviewers reproduce specific concerns. Rerun affected checks after fixes.
+- Reserve `pnpm test:full` for iteration closure, release and explicit requests.
+  Report failures and gaps. During pre-alpha, record unrelated failures in
+  unfinished features without blocking delivery. Investigate regressions in
+  changed journeys, core gameplay and data loss. Honour explicit gates and
+  distinguish focused results from a full pass.
 - At iteration closure [review test value](.agents/skills/test-konmari/SKILL.md)
   before final verification. No automatic pruning.
 
@@ -135,6 +144,21 @@ See [verification commands and budgets](README.md#verification--build-commands).
   in both or neither.
 - Use OKF v0.3 `generated` and `verified` frontmatter on maintained Markdown,
   with `verified: []` until a human reviews the text.
+
+## Codex Project Workers
+
+In Codex, work directly by default. When explicitly requested, first mate
+coordinates native specialists from `.codex/agents/` as needed. Do not use
+preset workflows, `fab-run` or Pi dispatch in Codex. The factory, Pi worker
+and blueprint instructions below apply only to Pi.
+
+- Use `scout` for reconnaissance, `architect` for proposed designs and plans,
+  and `spec-writer` and `spec-reviewer` for living specs.
+- Use `developer` for implementation, `ux-design-neon` for interface design
+  and copy, and `reviewer` for independent code review.
+
+Workers do not delegate. All spec and approval gates still apply. The human
+makes the final acceptance decision.
 
 ## Factory
 
