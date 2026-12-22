@@ -213,9 +213,9 @@ test('drives both split-screen cars with independent checkpoint paint, finishes,
     await userEvent.keyboard('{ArrowLeft}');
     await expect.element(p1Jeep).toHaveFocus();
     await expect.element(p1Jeep).toBeChecked();
-    await expect.element(p2.getByRole('radio', { name: 'Family Car' })).toBeChecked();
+    await expect.element(p2.getByRole('radio', { name: 'Sports Car' })).toBeChecked();
     await userEvent.keyboard('{Tab}');
-    await expect.element(p2.getByRole('radio', { name: 'Family Car' })).toHaveFocus();
+    await expect.element(p2.getByRole('radio', { name: 'Sports Car' })).toHaveFocus();
     const p2Rally = p2.getByRole('radio', { name: 'Rally Car', exact: true });
     await p2Rally.click();
     await expect.element(p2Rally).toBeChecked();
@@ -725,10 +725,10 @@ test('updates each split-screen Garage preview and stats independently and start
     const p2 = page.getByRole('radiogroup', { name: 'Player 2', exact: true });
     const p1Sports = p1.getByRole('radio', { name: 'Sports Car', exact: true });
     const p1Jeep = p1.getByRole('radio', { name: 'Jeep', exact: true });
-    const p2Family = p2.getByRole('radio', { name: 'Family Car', exact: true });
+    const p2Sports = p2.getByRole('radio', { name: 'Sports Car', exact: true });
     const p2Rally = p2.getByRole('radio', { name: 'Rally Car', exact: true });
     await expect.element(p1Sports).toBeChecked();
-    await expect.element(p2Family).toBeChecked();
+    await expect.element(p2Sports).toBeChecked();
 
     const preview = (pane: Element) => {
       const media = pane.querySelectorAll<HTMLElement>('.mode2__garage-media');
@@ -751,25 +751,26 @@ test('updates each split-screen Garage preview and stats independently and start
     }
 
     const sports = first.canvas.toDataURL();
-    const family = second.canvas.toDataURL();
+    const secondSports = second.canvas.toDataURL();
+    expect(secondSports === sports, 'Sports Cars use distinct player paints').toBe(false);
     const stats = (pane: Element) => pane.querySelector('.mode2__garage-details:not([hidden]) .mode2__garage-stats');
     expect(stats(p1.element())).toMatchTextContent(/Speed\s*4\/4.*Drift\s*4\/4.*Grip\s*1\/4/);
-    expect(stats(p2.element())).toMatchTextContent(/Speed\s*2\/4.*Drift\s*3\/4.*Grip\s*2\/4/);
+    expect(stats(p2.element())).toMatchTextContent(/Speed\s*4\/4.*Drift\s*4\/4.*Grip\s*1\/4/);
 
     await p1Jeep.click();
     await expect.element(p1Jeep).toBeChecked();
-    await expect.element(p2Family).toBeChecked();
+    await expect.element(p2Sports).toBeChecked();
     await expect.element(page.elementLocator(first.media)).toHaveAttribute('data-preview-state', 'ready');
     expect(first.canvas.toDataURL() === sports, 'Player 1 preview should change').toBe(false);
-    expect(second.canvas.toDataURL() === family, 'Player 2 preview should remain on the Family Car').toBe(true);
+    expect(second.canvas.toDataURL() === secondSports, 'Player 2 preview should remain on the Sports Car').toBe(true);
     expect(stats(p1.element())).toMatchTextContent(/Speed\s*1\/4.*Drift\s*1\/4.*Grip\s*4\/4/);
-    expect(stats(p2.element())).toMatchTextContent(/Speed\s*2\/4.*Drift\s*3\/4.*Grip\s*2\/4/);
+    expect(stats(p2.element())).toMatchTextContent(/Speed\s*4\/4.*Drift\s*4\/4.*Grip\s*1\/4/);
 
     await p2Rally.click();
     await expect.element(p1Jeep).toBeChecked();
     await expect.element(p2Rally).toBeChecked();
     await expect.element(page.elementLocator(second.media)).toHaveAttribute('data-preview-state', 'ready');
-    expect(second.canvas.toDataURL() === family, 'Player 2 preview should change').toBe(false);
+    expect(second.canvas.toDataURL() === secondSports, 'Player 2 preview should change').toBe(false);
     expect(stats(p2.element())).toMatchTextContent(/Speed\s*3\/4.*Drift\s*2\/4.*Grip\s*3\/4/);
     expect(root.firstElementChild).toHaveAttribute('data-mode2-state', 'garage');
     expect(root.querySelector('.mode2__canvas')).toBeNull();

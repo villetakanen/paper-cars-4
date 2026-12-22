@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T19:24:04Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-21T19:24:04Z"
+  at: "2026-12-22T11:01:54Z"
+verified: []
 ---
 
 # Toolbar
@@ -91,6 +89,30 @@ Feature: Toolbar
     When the player selects Flatten
     Then a height picker offers every whole step from 0 through 20 inclusive
     And each choice shows its target height in metres alongside the step number
+
+  Scenario: Choose automatic ground placement or a fixed road step
+    Given the city is open in Builder
+    When the player opens the road height picker
+    Then automatic ground placement is available and starts selected on opening Builder
+    And the picker offers explicit whole steps from 0 through 20 with their heights in metres
+    When the player adjusts an explicit road step using the step controls
+    Then the active step changes by the chosen increment of ±1 or ±4 within the allowed range
+
+  Scenario Outline: Choose a grade for a straight road
+    Given a straight road is selected at explicit step <start>
+    When the player views the grade thumbnails
+    Then Flat and ramps rising one, two or three steps are offered
+    And choices whose upper endpoint would exceed step 20 are disabled
+    When the player selects <grade>
+    Then the toolbar displays exit step <exit>
+
+    Examples:
+      | start | grade               | exit |
+      | 3     | Flat                | 3    |
+      | 3     | rise of one step    | 4    |
+      | 3     | rise of two steps   | 5    |
+      | 17    | rise of three steps | 20   |
+      | 20    | Flat                | 20   |
 
   Scenario: Switch from a road block to a race marker
     Given a road block piece is selected in the toolbar

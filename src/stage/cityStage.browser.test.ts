@@ -1588,6 +1588,86 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
   });
 
+  it('inspects, replaces and erases just the selected road deck beneath a faded bridge', async () => {
+    const coord = { x: 0, z: 0 };
+    const lower = { ...coord, pieceId: 'pavement-road', rotation: 90, elevation: 0 } as const;
+    const upper = { ...lower, rotation: 0, elevation: 4 } as const;
+    const city = { ...createEmptyCity(), blocks: [lower, upper] };
+    const getScene = observeStageScene();
+    const target = vi.fn<(coord: GridCoord, edit?: CityStageBlockEdit) => void>();
+    const erase = vi.fn<(coord: GridCoord, target: PlacedRoadBlock) => void>();
+    const handle = mountCityStage(hostEl, city, { onTargetCell: target, onEraseCell: erase });
+    stage = handle;
+    await handle.waitForReady();
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pill = page.getByTestId('stage-placement-pill');
+    const position = (step: number) => projectWorldPointToViewport(handle.getSnapshot(), {
+      x: 0, y: step * HEIGHT_STEP, z: 0,
+    });
+    const span = getScene().getObjectByName('bridge-span')!;
+    const fascia = span.getObjectByName('bridge-fascia') as THREE.Mesh;
+    const opaque = fascia.material as THREE.Material;
+    expect(opaque.opacity).toBe(1);
+
+    handle.setRoadHeight(0, 0);
+    await canvas.hover({ position: position(0) });
+    await expect.element(pill).toHaveTextContent('Road Step 0 (0 m) · Urban Straight Road');
+    expect((fascia.material as THREE.Material).opacity).toBeLessThan(0.3);
+    expect(fascia.castShadow).toBe(false);
+
+    handle.setPlacementMode('piece');
+    handle.setPlacementPreview(lower.pieceId, 270);
+    await canvas.hover({ position: position(0) });
+    await expect.element(pill).toMatchTextContent(/Click or drag to replace/);
+    expect(handle.element.dataset.previewGhostPos).toBe('0,0,0');
+    await canvas.click({ position: position(0) });
+    expect(target).toHaveBeenLastCalledWith(coord, {
+      kind: 'place', plan: { candidate: { ...lower, rotation: 270 }, target: lower },
+    });
+
+    handle.setPlacementMode('erase');
+    await canvas.click({ position: position(0) });
+    expect(target).toHaveBeenLastCalledWith(coord, { kind: 'erase', target: lower });
+    await canvas.click({ position: position(0), button: 'right' });
+    expect(erase).toHaveBeenLastCalledWith(coord, lower);
+    handle.setRoadHeight(4, 0);
+    expect(fascia.material).toBe(opaque);
+    await canvas.click({ position: position(4), button: 'right' });
+    expect(erase).toHaveBeenLastCalledWith(coord, upper);
+  });
+
+  it('previews the rotated ramp at its deck height and explains blocked clearance', async () => {
+    const coord = { x: 0, z: 0 };
+    const upper = { ...coord, pieceId: 'pavement-road', rotation: 0, elevation: 7 } as const;
+    const target = vi.fn<(coord: GridCoord, edit?: CityStageBlockEdit) => void>();
+    const handle = mountCityStage(hostEl, { ...createEmptyCity(), blocks: [upper] }, { onTargetCell: target });
+    stage = handle;
+    await handle.waitForReady();
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pill = page.getByTestId('stage-placement-pill');
+    const position = (step: number) => projectWorldPointToViewport(handle.getSnapshot(), {
+      x: 0, y: step * HEIGHT_STEP, z: 0,
+    });
+    handle.setPlacementMode('piece');
+    handle.setPlacementPreview(upper.pieceId, 90);
+    handle.setRoadHeight(3, 1);
+    await canvas.hover({ position: position(3) });
+    await expect.element(pill).toMatchTextContent(/four steps of clearance/);
+    await canvas.click({ position: position(3) });
+    expect(target).not.toHaveBeenCalled();
+
+    handle.setRoadHeight(2, 1);
+    await canvas.hover({ position: position(2) });
+    await expect.element(pill).toMatchTextContent(/east exit Step 3 [(]4[.]5 m[)]/);
+    expect(Number(handle.element.dataset.previewGhostPos?.split(',')[1])).toBeCloseTo(2.5 * HEIGHT_STEP);
+    await canvas.click({ position: position(2) });
+    expect(target).toHaveBeenCalledExactlyOnceWith(coord, {
+      kind: 'place', plan: { candidate: {
+        ...coord, pieceId: upper.pieceId, rotation: 90, elevation: 2, slope: { uphill: 'east', highElevation: 3 },
+      } },
+    });
+  });
+
   it('picks the roundabout overhang owner but keeps the empty part of a touched cell editable', async () => {
     const roundabout = { x: 0, z: 0, pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90 } as const;
     const city = { ...createEmptyCity(), blocks: [roundabout] };

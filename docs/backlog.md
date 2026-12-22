@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-20T15:02:30Z"
+  at: "2026-12-20T19:50:27Z"
 verified: []
 ---
 
@@ -27,7 +27,8 @@ with the outcome they enable.
 
 ### 1. Leave the road surface
 
-[0.5.0](plans/0-5.md) covers terrain sculpting and grounded elevated roads. Future work can build
+[0.5.0](plans/0-5.md) covers independent ground painting, road shapes,
+terrain sculpting and elevated roads. Future work can build
 on that foundation using the [kit inventory](design-notes/road-block-kit-inventory.md)
 and the Mode 2, grid, stage, toolbar and race marker specs.
 
@@ -40,13 +41,28 @@ and the Mode 2, grid, stage, toolbar and race marker specs.
 - Explore sunken roads, tunnels, river crossings and the kit’s 2.5-cell
   bridges. Check tunnel visibility in both directions and both split panes.
 
+### 2. Restyle a street without rebuilding its route
+
+After [0.5.0](plans/0-5.md), extend the shape and ground tools with independent
+street finishes. Keep these options out of the road shape list.
+
+- Resurface a connected street in one edit. Try asphalt, dirt and a new
+  cobblestone finish. Drive across each transition and check grip and sound
+  where available. Keep the route, painted ground and checkpoints intact.
+- Add or remove a curb, sidewalk or shoulder along one side of a street.
+  Check a bend and a junction at chase height. Preserve the opposite side
+  and the ground beneath each treatment through undo, redo and reload.
+- Place individual markings, signs and lights without replacing the road.
+  Check visibility and collision in both race views. The visual pass below
+  covers how markings look, separate from player placement.
+
 ---
 
 **Visual & Look-Dev iterations (small steps).** Each seed below follows
 [DESIGN.md](../DESIGN.md) and starts on `lookdev.html` with live sliders before
 rolling out into City Builder and Mode 2.
 
-### 2. Add classic-anime surface craft and dusk light pools to procedural buildings
+### 3. Add classic-anime surface craft and dusk light pools to procedural buildings
 
 Specs: `specs/city-builder/stage/spec.md`.
 
@@ -58,7 +74,7 @@ Specs: `specs/city-builder/stage/spec.md`.
 - Project grounded warm dusk glow pools onto the sidewalk beneath lit
   storefronts and wall lanterns without adding expensive dynamic point lights.
 
-### 3. Add graphic road markings and asphalt surface polish (Look-Dev first)
+### 4. Add graphic road markings and asphalt surface polish (Look-Dev first)
 
 Specs: `specs/city-builder/stage/spec.md`, `specs/mode-2/spec.md`.
 

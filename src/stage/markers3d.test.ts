@@ -3,11 +3,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it, vi } from 'vitest';
 import { BLOCK_ROTATIONS, DRIVABLE_ROAD_BLOCK_PIECES, ROAD_SURFACE_Y, type PlacedRaceMarker } from '../city/index.js';
 import { getPlacedRoadSurface } from '../city/footprints.js';
+import { HEIGHT_STEP } from '../city/profile.js';
+import { worldUnits } from '../city/scale.js';
 import { createCourseGeometry, supportsEveryStart } from '../mode2/courseGeometry.js';
 import { getPiecePlacementTransform, getPieceSeatedTopY } from './pieceRendering.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
-import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from './markers3d.js';
+import { createMarkerRoadQuery, createRaceMarker3D, isStartUnderBridge, type RaceMarker3DEntry } from './markers3d.js';
 
 // Keep the real road mesh and transforms but omit external image loading in Node.
 async function loadRoadGeometry(modelUrl: string): Promise<THREE.Group> {
@@ -209,6 +211,31 @@ describe('shared race marker geometry', () => {
         expect(box.max[clearance] <= center - 0.25 || box.min[clearance] >= center + 0.25).toBe(true);
       }
       disposeObject3DResources([entry.object]);
+    }
+  });
+
+  it('aligns a lower start and upper checkpoint to their decks at minimum clearance', () => {
+    const lower = { ...coord, pieceId: 'pavement-road', rotation: 90, elevation: 3 } as const;
+    const upper = { ...lower, rotation: 0, elevation: 7 } as const;
+    const blocks = [upper, lower];
+    const roadAt = createMarkerRoadQuery(blocks);
+    const [start] = cases[0]!;
+    const [checkpoint] = cases[1]!;
+    expect(roadAt(start)).toBeUndefined();
+    const markedStart = { ...start, elevation: 3 };
+    const markedCheckpoint = { ...checkpoint, elevation: 7 };
+    expect(roadAt(markedStart)).toBe(lower);
+    expect(roadAt(markedCheckpoint)).toBe(upper);
+    const below = createRaceMarker3D(markedStart, lower, 1, isStartUnderBridge(markedStart, lower, 1, blocks));
+    const above = createRaceMarker3D(markedCheckpoint, upper);
+    try {
+      expect(below.worldPosition.y).toBeCloseTo(3 * HEIGHT_STEP);
+      expect(above.worldPosition.y).toBeCloseTo(7 * HEIGHT_STEP);
+      expect(bounds(below.object).max.y).toBeLessThan(above.worldPosition.y - worldUnits(1.2));
+      const line = below.object.getObjectByName('start-finish-line')!;
+      expect(bounds(line).getSize(new THREE.Vector3()).z).toBeCloseTo(0.455);
+    } finally {
+      disposeObject3DResources([below.object, above.object]);
     }
   });
 

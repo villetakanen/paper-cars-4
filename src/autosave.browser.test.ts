@@ -14,12 +14,14 @@ import {
   getRoadBlockPiece,
   listCityMarkers,
   openCityLibrary,
+  type CityDefinition,
   type CityLibraryStorage,
   type DrivableRoadBlockPieceId,
   type GridCoord,
   type PlacedRoadBlock,
 } from './city/index.js';
 import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from './city/profile.js';
+import { createStarterCity } from './city/starterCity.js';
 import {
   projectGridCellToViewport,
   projectWorldPointToViewport,
@@ -27,6 +29,18 @@ import {
   type RenderedBlockSummary,
 } from './stage/index.js';
 import { getPiecePlacementTransform } from './stage/pieceRendering.js';
+
+vi.mock('./city/starterCity.js', { spy: true });
+
+function createAutosaveStarter(): CityDefinition {
+  return {
+    id: STARTER_CITY_ID,
+    name: STARTER_CITY.name,
+    cellSize: GRID_CELL_SIZE,
+    blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: DEFAULT_BLOCK_ROTATION }],
+    markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
+  };
+}
 
 function toRenderedBlocks(blocks: readonly PlacedRoadBlock[], starter = false): RenderedBlockSummary[] {
   const profile = starter ? createHeightProfile({ ...STARTER_CITY, blocks }) : undefined;
@@ -466,6 +480,11 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
   it('surfaces an alert and keeps Stage and stored layout consistent when storage writes fail during placement', async () => {
     const backingStore = new Map<string, string>();
+    const starter = createAutosaveStarter();
+    backingStore.set(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [starter],
+    }));
     let failWrites = false;
     const flakyStorage: CityLibraryStorage = {
       getItem(key: string): string | null {
@@ -480,8 +499,8 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     };
 
     const currentApp = remountFreshApp(flakyStorage);
-    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
-    await waitForStageIdle(currentApp, STARTER_CITY.blocks.length);
+    currentApp.openCityBuilder();
+    await waitForStageIdle(currentApp, starter.blocks.length);
 
     await createSavedCity('Quota Ridge');
     const stage = await waitForStageIdle(currentApp, 0);
@@ -536,6 +555,9 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     };
     foreground(1);
 
+    // Keep both apps on the real empty-library path with a smaller first-launch layout.
+    const starterFactory = vi.mocked(createStarterCity);
+    starterFactory.mockImplementation(createAutosaveStarter);
     let tab2App: AppController | null = null;
     try {
       const tab1App = remountFreshApp();
@@ -559,15 +581,15 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       };
 
       // Both tabs open City Builder while localStorage is still empty.
-      await tab1.getByRole('button', { name: 'City Builder', exact: true }).click();
-      foreground(2);
-      await tab2.getByRole('button', { name: 'City Builder', exact: true }).click();
-      await tab1App.getStage()!.waitForReady();
-      await tab2App.getStage()!.waitForReady();
+      const tab1Stage = tab1App.openCityBuilder();
+      const tab2Stage = tab2App.openCityBuilder();
+      await Promise.all([tab1Stage.waitForReady(), tab2Stage.waitForReady()]);
       await expect.element(tab1.getByTestId('city-stage')).toHaveAttribute('data-stage-busy', 'false');
       await expect.element(tab2.getByTestId('city-stage')).toHaveAttribute('data-stage-busy', 'false');
+      expect(window.localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
 
       // Trigger a validation error in Tab 2 to verify an unrelated cross-tab storage update guards current errors.
+      foreground(2);
       await openSheet(tab2);
       await sheetFor(tab2).getByRole('button', { name: 'Create city' }).click();
       await expect.element(sheetFor(tab2).getByRole('alert')).toMatchTextContent(/Enter a city name/);
@@ -712,6 +734,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       expect((tab1.getByTestId('builder-error').element() as HTMLElement).hidden).toBe(true);
       expect(await listSavedCities(tab1)).toEqual([STARTER_CITY.name, 'Harbor Loop', 'Summit Pass']);
     } finally {
+      starterFactory.mockReset();
       tab2App?.dispose();
       tab2Root.remove();
     }

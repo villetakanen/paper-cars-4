@@ -5,8 +5,10 @@ import {
   type BlockRotation,
   type RoadBlockPieceId,
 } from './catalog.js';
-import { isValidBlockHeight, sameBlockHeight, type BlockHeight } from './elevation.js';
+import { isElevation, isValidBlockHeight, sameBlockHeight, type BlockHeight } from './elevation.js';
 import {
+  blockOverlapReason,
+  canPlaceBlockAt,
   eraseBlockAt,
   getGroundBlockAt,
   gridCoordKey,
@@ -15,42 +17,36 @@ import {
   normalizeGridCoord,
   placeBlockAt,
   sameGridCoord,
-  sharesPlacementLayer,
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
-import { getPlacedGroundPolygons, groundPolygonsOverlap } from './footprints.js';
 import { resolvePlacementHeight } from './placementHeight.js';
 import { createHeightProfile } from './profile.js';
 import { sameTerrain, type TerrainTile } from './terrain.js';
-import { createCourseGeometry, supportsEveryStart } from '../mode2/courseGeometry.js';
+import { createCourseGeometry, findMarkerRoads, findRoadsInCell, supportsEveryStart } from '../mode2/courseGeometry.js';
 
 export type RaceMarkerType = 'start-finish' | 'route-checkpoint' | 'repair-slot';
 
-export interface CityMarkers {
-  readonly startFinish: GridCoord | null;
-  readonly routeCheckpoints: readonly GridCoord[];
-  readonly repairSlots: readonly GridCoord[];
+export interface MarkerCoord extends GridCoord {
+  /** Low elevation step of the selected road, including the low end of a ramp. */
+  readonly elevation?: number;
 }
 
-export type PlacedRaceMarker =
-  | {
-      readonly type: 'start-finish';
-      readonly x: number;
-      readonly z: number;
-    }
+export interface CityMarkers {
+  readonly startFinish: MarkerCoord | null;
+  readonly routeCheckpoints: readonly MarkerCoord[];
+  readonly repairSlots: readonly MarkerCoord[];
+}
+
+export type PlacedRaceMarker = MarkerCoord & (
+  | { readonly type: 'start-finish' }
   | {
       readonly type: 'route-checkpoint';
-      readonly x: number;
-      readonly z: number;
       /** 1-based checkpoint order preserved for Mode 2 racing. */
       readonly order: number;
     }
-  | {
-      readonly type: 'repair-slot';
-      readonly x: number;
-      readonly z: number;
-    };
+  | { readonly type: 'repair-slot' }
+);
 
 export interface CityDefinition {
   readonly id: string;
@@ -94,65 +90,54 @@ export interface CityValidationResult {
 }
 
 export function listCityMarkers(markers: CityMarkers): readonly PlacedRaceMarker[] {
-  const result: PlacedRaceMarker[] = [];
+  const placed: PlacedRaceMarker[] = [];
   if (markers.startFinish !== null) {
-    result.push({
-      type: 'start-finish',
-      x: markers.startFinish.x,
-      z: markers.startFinish.z,
-    });
+    placed.push({ ...copyMarkerCoord(markers.startFinish), type: 'start-finish' });
   }
-  for (let index = 0; index < markers.routeCheckpoints.length; index += 1) {
-    const checkpoint = markers.routeCheckpoints[index]!;
-    result.push({
-      type: 'route-checkpoint',
-      x: checkpoint.x,
-      z: checkpoint.z,
-      order: index + 1,
-    });
+  markers.routeCheckpoints.forEach((coord, index) => {
+    placed.push({ ...copyMarkerCoord(coord), type: 'route-checkpoint', order: index + 1 });
+  });
+  for (const coord of markers.repairSlots) {
+    placed.push({ ...copyMarkerCoord(coord), type: 'repair-slot' });
   }
-  for (const repairSlot of markers.repairSlots) {
-    result.push({
-      type: 'repair-slot',
-      x: repairSlot.x,
-      z: repairSlot.z,
-    });
-  }
-  return result;
+  return placed;
+}
+
+export function markerCoordKey(coord: MarkerCoord, road?: PlacedRoadBlock): string {
+  const elevation = coord.elevation ?? (road ? road.elevation ?? 0 : '');
+  return `${gridCoordKey(coord)}@${elevation}`;
+}
+
+function isMarkerCoord(coord: MarkerCoord): boolean {
+  return isIntegerGridCoord(coord) && (coord.elevation === undefined || isElevation(coord.elevation));
+}
+
+function copyMarkerCoord({ x, z, elevation }: MarkerCoord): MarkerCoord {
+  return { x, z, ...(elevation === undefined ? {} : { elevation }) };
+}
+
+function normalizeMarkerCoord(coord: MarkerCoord): MarkerCoord {
+  return {
+    ...normalizeGridCoord(coord),
+    ...(coord.elevation === undefined ? {} : { elevation: 0 + coord.elevation }),
+  };
+}
+
+function sameMarkerCoord(a: MarkerCoord, b: MarkerCoord): boolean {
+  return sameGridCoord(a, b) && a.elevation === b.elevation;
 }
 
 export function getMarkerAt(
   markers: CityMarkers,
-  coord: GridCoord,
+  coord: MarkerCoord,
+  blocks?: readonly PlacedRoadBlock[],
 ): PlacedRaceMarker | undefined {
-  if (markers.startFinish !== null && sameGridCoord(markers.startFinish, coord)) {
-    return {
-      type: 'start-finish',
-      x: markers.startFinish.x,
-      z: markers.startFinish.z,
-    };
-  }
-  for (let index = 0; index < markers.routeCheckpoints.length; index += 1) {
-    const checkpoint = markers.routeCheckpoints[index]!;
-    if (sameGridCoord(checkpoint, coord)) {
-      return {
-        type: 'route-checkpoint',
-        x: checkpoint.x,
-        z: checkpoint.z,
-        order: index + 1,
-      };
-    }
-  }
-  for (const repairSlot of markers.repairSlots) {
-    if (sameGridCoord(repairSlot, coord)) {
-      return {
-        type: 'repair-slot',
-        x: repairSlot.x,
-        z: repairSlot.z,
-      };
-    }
-  }
-  return undefined;
+  const targetRoad = blocks && coord.elevation === undefined ? roadForMarker({ blocks }, coord) : undefined;
+  return listCityMarkers(markers).find((marker) => sameGridCoord(marker, coord) && (
+    sameMarkerCoord(marker, coord) || (blocks !== undefined && markerCoordKey(
+      marker, marker.elevation === undefined ? roadForMarker({ blocks }, marker) : undefined,
+    ) === markerCoordKey(coord, targetRoad))
+  ));
 }
 
 type CourseGeometry = ReturnType<typeof createCourseGeometry>;
@@ -162,12 +147,35 @@ function markerGeometry({ id, blocks, terrain }: Pick<CityDefinition, 'id' | 'bl
   return createCourseGeometry(blocks, GRID_CELL_SIZE, id, profile, terrain);
 }
 
-function isEligible(geometry: CourseGeometry, coord: GridCoord, type: RaceMarkerType): boolean {
-  if (!isIntegerGridCoord(coord) || geometry.isBridgeCell(coord)) return false;
+function preferredRoad(
+  roads: ReturnType<typeof findMarkerRoads>, coord: MarkerCoord,
+): PlacedRoadBlock | undefined {
+  return (roads.find(({ block }) => sameGridCoord(block, coord)) ?? roads[0])?.block;
+}
+
+function resolvedRoad(geometry: CourseGeometry, coord: MarkerCoord): PlacedRoadBlock | undefined {
+  return isMarkerCoord(coord) ? preferredRoad(geometry.markerRoads(coord), coord) : undefined;
+}
+
+export function roadForMarker(
+  city: Pick<CityDefinition, 'blocks'>,
+  coord: MarkerCoord,
+): PlacedRoadBlock | undefined {
+  return isMarkerCoord(coord) ? preferredRoad(findMarkerRoads(city.blocks, coord), coord) : undefined;
+}
+
+export function hasAmbiguousMarkerDecks(blocks: readonly PlacedRoadBlock[], coord: GridCoord): boolean {
+  const roads = findRoadsInCell(blocks, coord);
+  const firstStep = roads[0]?.block.elevation ?? 0;
+  return roads.some(({ block }) => (block.elevation ?? 0) !== firstStep);
+}
+
+function isEligible(geometry: CourseGeometry, coord: MarkerCoord, type: RaceMarkerType): boolean {
+  if (!resolvedRoad(geometry, coord)) return false;
   switch (type) {
     case 'start-finish': return supportsEveryStart(geometry.startResolver(coord));
     case 'route-checkpoint': return geometry.isCheckpointCell(coord);
-    case 'repair-slot': return geometry.roadsInCell(coord).length > 0;
+    case 'repair-slot': return true;
   }
 }
 
@@ -175,25 +183,44 @@ function isEligible(geometry: CourseGeometry, coord: GridCoord, type: RaceMarker
 export function canPlaceMarkerAt(
   blocks: readonly PlacedRoadBlock[],
   markers: CityMarkers,
-  coord: GridCoord,
+  coord: MarkerCoord,
   type: RaceMarkerType = 'repair-slot',
   cityId = '',
   terrain?: readonly TerrainTile[],
 ): boolean {
-  return isIntegerGridCoord(coord) && getMarkerAt(markers, coord) === undefined
-    && isEligible(markerGeometry({ blocks, id: cityId, terrain }), coord, type);
+  return targetRoadForPlacement(blocks, markers, coord, type, cityId, terrain) !== undefined;
+}
+
+function targetRoadForPlacement(
+  blocks: readonly PlacedRoadBlock[],
+  markers: CityMarkers,
+  coord: MarkerCoord,
+  type: RaceMarkerType,
+  cityId: string,
+  terrain?: readonly TerrainTile[],
+): PlacedRoadBlock | undefined {
+  const road = roadForMarker({ blocks }, coord);
+  if (!road) return undefined;
+  const key = markerCoordKey(coord, road);
+  const occupied = listCityMarkers(markers).some((marker) => {
+    if (!sameGridCoord(marker, coord)) return false;
+    const support = roadForMarker({ blocks }, marker);
+    return (marker.elevation === undefined && !support) || markerCoordKey(marker, support) === key;
+  });
+  return !occupied && (type === 'repair-slot' || isEligible(markerGeometry({ blocks, id: cityId, terrain }), coord, type))
+    ? road : undefined;
 }
 
 /** Place on an unmarked eligible cell, preserving existing route checkpoint order. */
 export function placeRaceMarker(
   city: CityDefinition,
   type: RaceMarkerType,
-  coord: GridCoord,
+  coord: MarkerCoord,
 ): CityDefinition | undefined {
-  if (!canPlaceMarkerAt(city.blocks, city.markers, coord, type, city.id, city.terrain)) {
-    return undefined;
-  }
-  const target = normalizeGridCoord(coord);
+  const road = targetRoadForPlacement(city.blocks, city.markers, coord, type, city.id, city.terrain);
+  if (!road) return undefined;
+  const elevation = coord.elevation ?? (road.slope || road.elevation ? road.elevation : undefined);
+  const target = normalizeMarkerCoord({ ...coord, elevation });
   switch (type) {
     case 'start-finish':
       return { ...city, markers: { ...city.markers, startFinish: target } };
@@ -207,59 +234,52 @@ export function placeRaceMarker(
   }
 }
 
-function cloneNormalizedMarkers(markers: CityMarkers): CityMarkers {
+export function cloneNormalizedMarkers(markers: CityMarkers): CityMarkers {
   return {
-    startFinish: markers.startFinish === null ? null : normalizeGridCoord(markers.startFinish),
-    routeCheckpoints: markers.routeCheckpoints.map((checkpoint) => normalizeGridCoord(checkpoint)),
-    repairSlots: markers.repairSlots.map((slot) => normalizeGridCoord(slot)),
+    startFinish: markers.startFinish === null ? null : normalizeMarkerCoord(markers.startFinish),
+    routeCheckpoints: markers.routeCheckpoints.map(normalizeMarkerCoord),
+    repairSlots: markers.repairSlots.map(normalizeMarkerCoord),
   };
 }
 
-/**
- * Clears any race marker (Start / Finish, route checkpoint, or Repair slot) at `coord`,
- * preserving the relative order of all remaining route checkpoints and repair slots.
- */
-export function clearMarkerAt(markers: CityMarkers, coord: GridCoord): CityMarkers {
-  if (!isIntegerGridCoord(coord)) {
-    return cloneNormalizedMarkers(markers);
-  }
-  const startFinish =
-    markers.startFinish !== null && sameGridCoord(markers.startFinish, coord)
-      ? null
-      : markers.startFinish === null
-        ? null
-        : normalizeGridCoord(markers.startFinish);
-  const routeCheckpoints = markers.routeCheckpoints
-    .filter((checkpoint) => !sameGridCoord(checkpoint, coord))
-    .map((checkpoint) => normalizeGridCoord(checkpoint));
-  const repairSlots = markers.repairSlots
-    .filter((slot) => !sameGridCoord(slot, coord))
-    .map((slot) => normalizeGridCoord(slot));
-  return {
-    startFinish,
-    routeCheckpoints,
-    repairSlots,
-  };
+/** Clears the marker at the supplied cell and elevation, preserving the remaining order. */
+export function clearMarkerAt(markers: CityMarkers, coord: MarkerCoord): CityMarkers {
+  if (!isMarkerCoord(coord)) return cloneNormalizedMarkers(markers);
+  return cloneNormalizedMarkers({
+    startFinish: markers.startFinish !== null && sameMarkerCoord(markers.startFinish, coord) ? null : markers.startFinish,
+    routeCheckpoints: markers.routeCheckpoints.filter((checkpoint) => !sameMarkerCoord(checkpoint, coord)),
+    repairSlots: markers.repairSlots.filter((slot) => !sameMarkerCoord(slot, coord)),
+  });
 }
 
 function applyBlockEdit(city: CityDefinition, blocks: readonly PlacedRoadBlock[]): CityDefinition {
   const before = markerGeometry(city);
   const after = markerGeometry({ ...city, blocks });
-  let markers = cloneNormalizedMarkers(city.markers);
-  for (const marker of listCityMarkers(city.markers)) {
-    // Compare the two snapshots rather than using a piece anchor as the affected
-    // cell. Overhangs and changed solid clearance can affect other cells.
-    if (isEligible(after, marker, marker.type)) continue;
 
-    // Legacy markers can lack type-specific clearance, but the library still
-    // requires local road support. Preserve them unless the edit removes it.
-    const lostRoadSupport = after.roadsInCell(marker).length === 0
-      && before.roadsInCell(marker).length > 0;
-    if (lostRoadSupport || isEligible(before, marker, marker.type)) {
-      markers = clearMarkerAt(markers, marker);
-    }
+  function preserveMarker(coord: MarkerCoord, type: RaceMarkerType): MarkerCoord[] {
+    const originalRoad = resolvedRoad(before, coord);
+    const bound = originalRoad && coord.elevation === undefined ? { ...coord, elevation: originalRoad.elevation ?? 0 } : coord;
+    const retainedRoad = resolvedRoad(after, bound);
+    // Compare the selected decks across the two snapshots. A second road must
+    // neither steal an existing marker nor keep it alive after its deck is erased.
+    const lostLegacySupport = coord.elevation === undefined && before.roadsInCell(coord).length > 0
+      && after.roadsInCell(coord).length === 0;
+    if (!retainedRoad && (originalRoad || lostLegacySupport)) return [];
+    if (!isEligible(after, bound, type) && isEligible(before, coord, type)) return [];
+    // Preserve legacy marker shape until a second road makes the old reference ambiguous.
+    const reference = retainedRoad && resolvedRoad(after, coord) !== retainedRoad ? bound : coord;
+    return [normalizeMarkerCoord(reference)];
   }
-  return { ...city, blocks, markers };
+
+  return {
+    ...city,
+    blocks,
+    markers: {
+      startFinish: city.markers.startFinish && (preserveMarker(city.markers.startFinish, 'start-finish')[0] ?? null),
+      routeCheckpoints: city.markers.routeCheckpoints.flatMap((coord) => preserveMarker(coord, 'route-checkpoint')),
+      repairSlots: city.markers.repairSlots.flatMap((coord) => preserveMarker(coord, 'repair-slot')),
+    },
+  };
 }
 
 /** Commit the block edit and clear markers that lose eligibility or all local road support. */
@@ -271,12 +291,14 @@ export function placeCityBlock(
   replace?: PlacedRoadBlock | null,
   height?: BlockHeight,
 ): CityDefinition | undefined {
-  if (height === undefined && city.terrain?.length) {
-    const placement = resolvePlacementHeight(city, { x: coord.x, z: coord.z, pieceId, rotation });
-    if (!placement.height) return undefined;
-    height = placement.height;
-  }
-  const blocks = placeBlockAt(city.blocks, pieceId, coord, rotation, replace, height);
+  if (!canPlaceBlockAt(pieceId, coord, rotation)) return undefined;
+  const placement = resolvePlacementHeight(city, {
+    x: coord.x, z: coord.z, pieceId, rotation,
+    elevation: replace?.elevation,
+    slope: getRoadBlockPiece(pieceId)?.drivable ? replace?.slope : undefined,
+  }, undefined, height, replace);
+  if (!placement.height) return undefined;
+  const blocks = placeBlockAt(city.blocks, pieceId, coord, rotation, replace, placement.height);
   return blocks && applyBlockEdit(city, blocks);
 }
 
@@ -294,7 +316,7 @@ export function eraseCityBlock(
  * - consistent positive cellSize matching `GRID_CELL_SIZE`
  * - non-empty grid of valid, non-overlapping modular pieces with at least one drivable road cell
  * - one Start / Finish checkpoint, >= 1 ordered route checkpoint, and >= 1 repair slot
- * - every marker occupies a distinct cell eligible for its type
+ * - every marker occupies a distinct deck within a cell eligible for its type
  */
 export function validateCityMarkerPrerequisites(city: CityDefinition): CityValidationResult {
   const errors: CityValidationError[] = [];
@@ -307,7 +329,7 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
   }
 
   const usableBlocks: PlacedRoadBlock[] = [];
-  const footprints: Array<{ block: PlacedRoadBlock; polygons: ReturnType<typeof getPlacedGroundPolygons> }> = [];
+  const footprints: PlacedRoadBlock[] = [];
   let drivableCount = 0;
 
   for (const block of city.blocks) {
@@ -350,18 +372,16 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
       continue;
     }
 
-    const polygons = getPlacedGroundPolygons(block);
-    const overlap = footprints.find((other) => sharesPlacementLayer(block, other.block)
-      && groundPolygonsOverlap(other.polygons, polygons));
+    const overlap = footprints.find((other) => blockOverlapReason(block, other));
     if (overlap) {
-      const sameAnchor = sameGridCoord(block, overlap.block);
+      const sameAnchor = sameGridCoord(block, overlap);
       errors.push({
         code: sameAnchor ? 'duplicate-block-cell' : 'overlapping-block-footprint',
-        message: `Placed block at (${block.x}, ${block.z}) overlaps the block at (${overlap.block.x}, ${overlap.block.z}).`,
+        message: `Placed block at (${block.x}, ${block.z}) overlaps the block at (${overlap.x}, ${overlap.z}).`,
         coord,
       });
     }
-    footprints.push({ block, polygons });
+    footprints.push(block);
     usableBlocks.push(block);
   }
 
@@ -398,28 +418,31 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
   const placedMarkers = listCityMarkers(city.markers);
 
   for (const marker of placedMarkers) {
-    const coord: GridCoord = { x: marker.x, z: marker.z };
-    if (!isIntegerGridCoord(coord)) {
+    const { x, z, elevation } = marker;
+    const coord = { x, z, ...(elevation === undefined ? {} : { elevation }) };
+    if (!isMarkerCoord(coord)) {
       errors.push({
         code: 'invalid-marker-coord',
-        message: `Marker "${marker.type}" coordinate (${String(marker.x)}, ${String(marker.z)}) must use integer grid indices.`,
+        message: `Marker "${marker.type}" coordinate (${String(marker.x)}, ${String(marker.z)}) must use integer grid indices and a valid elevation step if supplied.`,
         coord,
       });
       continue;
     }
 
-    const key = gridCoordKey(coord);
-    if (geometry.isBridgeCell(coord)) {
+    const road = resolvedRoad(geometry, coord);
+    const hasLocalRoad = geometry.roadsInCell(coord).length > 0;
+    const key = markerCoordKey(coord, road);
+    if (!road && hasLocalRoad && coord.elevation === undefined) {
       errors.push({
         code: 'marker-on-bridge-cell',
-        message: `Marker "${marker.type}" at (${marker.x}, ${marker.z}) requires a single driving height.`,
+        message: `Marker "${marker.type}" at (${marker.x}, ${marker.z}) requires a single driving height or a selected road elevation.`,
         coord,
       });
-    } else if (geometry.roadsInCell(coord).length === 0) {
+    } else if (!road) {
       const occupied = getGroundBlockAt(usableBlocks, coord) !== undefined;
       errors.push({
         code: occupied ? 'marker-on-non-road-cell' : 'marker-on-empty-cell',
-        message: `Marker "${marker.type}" at (${marker.x}, ${marker.z}) requires drivable road in its cell.`,
+        message: `Marker "${marker.type}" at (${marker.x}, ${marker.z}) requires drivable road at its selected location.`,
         coord,
       });
     } else if (!isEligible(geometry, coord, marker.type)) {
@@ -435,7 +458,7 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
     if (occupiedMarkerCells.has(key)) {
       errors.push({
         code: 'duplicate-marker-cell',
-        message: `Grid cell (${marker.x}, ${marker.z}) cannot hold more than one race marker.`,
+        message: `Grid cell (${marker.x}, ${marker.z}) cannot hold more than one race marker on the same road deck.`,
         coord,
       });
     } else {
@@ -453,19 +476,19 @@ export function hasMarkerPrerequisites(city: CityDefinition): boolean {
   return validateCityMarkerPrerequisites(city).valid;
 }
 
-function sameOptionalCoord(a: GridCoord | null, b: GridCoord | null): boolean {
+function sameOptionalCoord(a: MarkerCoord | null, b: MarkerCoord | null): boolean {
   if (a === null || b === null) {
     return a === b;
   }
-  return a.x === b.x && a.z === b.z;
+  return sameMarkerCoord(a, b);
 }
 
-function sameCoordList(a: readonly GridCoord[], b: readonly GridCoord[]): boolean {
+function sameCoordList(a: readonly MarkerCoord[], b: readonly MarkerCoord[]): boolean {
   if (a.length !== b.length) {
     return false;
   }
   for (let i = 0; i < a.length; i += 1) {
-    if (a[i]!.x !== b[i]!.x || a[i]!.z !== b[i]!.z) {
+    if (!sameMarkerCoord(a[i]!, b[i]!)) {
       return false;
     }
   }

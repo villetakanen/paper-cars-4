@@ -112,6 +112,7 @@ export interface RoadPiecesToolbarOptions {
   readonly initialSculptHeight?: number;
   readonly onSelectTool: (tool: PlacementTool | null) => void;
   readonly onSculptHeightChange?: (height: number) => void;
+  readonly onRoadHeightChange?: (step: number | null, rise: number) => void;
   readonly onRotate?: () => void;
   readonly onUndo?: () => void;
   readonly onRedo?: () => void;
@@ -162,6 +163,8 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   let category: PaletteCategoryId = 'all';
   let shape: RoadShape | 'all' = 'all';
   let selectedTool: PlacementTool | null = null;
+  let roadStep: number | null = null;
+  let roadRise = 0;
   let disabled = false;
   let disposed = false;
   const listeners = new AbortController();
@@ -252,7 +255,83 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   }, listenerOptions);
   heightField.append(heightSelect);
   sculptControls.append(terrainScale, heightField);
-  top.append(header, actions, searchRow, categoryBar);
+
+  const roadHeightControls = element('div', 'road-toolbar__road-height');
+  roadHeightControls.setAttribute('role', 'group');
+  roadHeightControls.setAttribute('aria-label', 'Road elevation');
+  const roadHeightField = element('label', 'road-toolbar__sculpt-height', 'Road height');
+  const roadHeightSelect = element('select', 'city-library-select');
+  const autoHeight = element('option', '', 'Auto · Ground');
+  autoHeight.value = 'auto';
+  roadHeightSelect.append(autoHeight);
+  for (let step = 0; isElevation(step); step++) {
+    const option = element('option', '', `Step ${step} · ${metres(step * HEIGHT_STEP)} m`);
+    option.value = String(step);
+    roadHeightSelect.append(option);
+  }
+  roadHeightField.append(roadHeightSelect);
+  const heightButtons = element('div', 'road-toolbar__height-buttons');
+  const stepButtons = [-4, -1, 1, 4].map((delta) => {
+    const label = delta < 0 ? `−${-delta}` : `+${delta}`;
+    const control = button('road-toolbar__action', label);
+    control.setAttribute('aria-label', `${delta < 0 ? 'Lower' : 'Raise'} road height by ${Math.abs(delta)} ${Math.abs(delta) === 1 ? 'step' : 'steps'}`);
+    control.addEventListener('click', () => {
+      setRoadHeight(Math.min(20, Math.max(0, (roadStep ?? 0) + delta)), roadRise);
+    }, listenerOptions);
+    heightButtons.append(control);
+    return { delta, control };
+  });
+  roadHeightSelect.addEventListener('change', () => {
+    setRoadHeight(roadHeightSelect.value === 'auto' ? null : Number(roadHeightSelect.value), roadRise);
+  }, listenerOptions);
+
+  const roadGrades = element('div', 'road-toolbar__road-grades');
+  roadGrades.setAttribute('role', 'group');
+  roadGrades.setAttribute('aria-label', 'Straight road profile');
+  const gradeButtons = [0, 1, 2, 3].map((rise) => {
+    const control = button('road-toolbar__action road-toolbar__grade-button');
+    const diagram = element('span', 'road-toolbar__grade-diagram');
+    diagram.style.setProperty('--grade-angle', `${-11 * rise}deg`);
+    diagram.setAttribute('aria-hidden', 'true');
+    control.append(diagram, rise === 0 ? 'Flat' : `+${rise}`);
+    control.setAttribute('aria-label', rise === 0 ? 'Flat' : `Ramp up ${rise} ${rise === 1 ? 'step' : 'steps'}`);
+    control.addEventListener('click', () => setRoadHeight(roadStep, rise), listenerOptions);
+    roadGrades.append(control);
+    return control;
+  });
+  const roadExit = element('span', 'road-toolbar__road-exit');
+  roadExit.setAttribute('role', 'status');
+  roadHeightControls.append(roadHeightField, heightButtons, roadGrades, roadExit);
+  top.append(header, actions, searchRow, categoryBar, roadHeightControls);
+
+  function setRoadHeight(step: number | null, rise: number): void {
+    if (disabled || interactionBlocked()) return;
+    roadStep = step;
+    roadRise = step !== null && isElevation(step + rise) ? rise : 0;
+    syncRoadHeight();
+    options.onRoadHeightChange?.(roadStep, roadRise);
+  }
+
+  function syncRoadHeight(): void {
+    const piece = selectedTool !== null && isPieceTool(selectedTool)
+      ? pieces.find(({ id }) => id === selectedTool)
+      : undefined;
+    roadHeightControls.hidden = selectedTool !== null && !isEraseTool(selectedTool) &&
+      !isMarkerTool(selectedTool) && piece?.drivable !== true;
+    roadHeightSelect.value = roadStep === null ? 'auto' : String(roadStep);
+    roadHeightSelect.disabled = disabled;
+    for (const { delta, control } of stepButtons) {
+      const current = roadStep ?? 0;
+      control.disabled = disabled || (delta < 0 ? current === 0 : !isElevation(current + 1));
+    }
+    roadGrades.hidden = piece?.roadShape !== 'straight';
+    for (const [rise, control] of gradeButtons.entries()) {
+      control.disabled = disabled || roadStep === null || !isElevation(roadStep + rise);
+      control.setAttribute('aria-pressed', String(roadStep !== null && roadRise === rise));
+    }
+    const exitStep = roadStep === null ? null : roadStep + (roadGrades.hidden ? 0 : roadRise);
+    roadExit.textContent = piece?.drivable && exitStep !== null ? `Exit step ${exitStep}` : '';
+  }
 
   const body = element('div', 'road-toolbar__body');
   const noMatches = element('p', 'road-toolbar__empty', 'No matching pieces or markers.');
@@ -493,6 +572,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     heightField.hidden = selectedTool !== 'flatten';
     heightSelect.disabled = disabled;
     deselect.disabled = disabled || selectedTool === null;
+    syncRoadHeight();
   }
 
   function onSearch(): void {

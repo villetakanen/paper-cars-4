@@ -6,7 +6,7 @@ import {
   type BlockRotation,
   type RoadBlockPieceId,
 } from './catalog.js';
-import { isValidBlockHeight, type BlockHeight } from './elevation.js';
+import { isElevation, isValidBlockHeight, type BlockHeight } from './elevation.js';
 import {
   copyNormalizedBlock,
   gridCoordKey,
@@ -19,12 +19,16 @@ import {
 } from './grid.js';
 import {
   areCityDefinitionsEqual,
+  cloneNormalizedMarkers,
   eraseCityBlock,
+  markerCoordKey,
   listCityMarkers,
   placeCityBlock,
   placeRaceMarker,
+  roadForMarker,
   type CityDefinition,
   type CityMarkers,
+  type MarkerCoord,
   type RaceMarkerType,
 } from './markers.js';
 import { createStarterCity, STARTER_CITY_ID } from './starterCity.js';
@@ -33,7 +37,7 @@ import {
   copyTerrainTile, editTerrainTile, isTerrainCorners, isTerrainPaint, paintTerrainTile,
   type TerrainCorners, type TerrainPaint, type TerrainTile,
 } from './terrain.js';
-import { createCourseGeometry } from '../mode2/courseGeometry.js';
+import { findRoadsInCell } from '../mode2/courseGeometry.js';
 
 export const CITY_LIBRARY_STORAGE_KEY = 'paper-cars-4.saved-cities';
 const LEGACY_CITY_LIBRARY_FORMAT_VERSION = 1;
@@ -62,7 +66,7 @@ export type CityEditAction =
   | { readonly kind: 'sculpt'; readonly stroke: SculptStroke }
   | { readonly kind: 'paint'; readonly coord: GridCoord; readonly paint: TerrainPaint }
   | { readonly kind: 'erase'; readonly target: GridCoord | PlacedRoadBlock }
-  | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: GridCoord };
+  | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: MarkerCoord };
 
 export interface CityLibrary {
   list(): readonly CityDefinition[];
@@ -86,7 +90,7 @@ export interface CityLibrary {
     pieceId: RoadBlockPieceId,
     coord: GridCoord,
   ): CityDefinition | undefined;
-  placeMarker(id: string, type: RaceMarkerType, coord: GridCoord): CityDefinition | undefined;
+  placeMarker(id: string, type: RaceMarkerType, coord: MarkerCoord): CityDefinition | undefined;
 }
 
 export type CityLibraryHandle = CityLibrary;
@@ -120,12 +124,7 @@ export function cloneCityDefinition(city: CityDefinition): CityDefinition {
     name: city.name,
     cellSize: city.cellSize,
     blocks: city.blocks.map(copyNormalizedBlock),
-    markers: {
-      startFinish:
-        city.markers.startFinish === null ? null : normalizeGridCoord(city.markers.startFinish),
-      routeCheckpoints: city.markers.routeCheckpoints.map((coord) => normalizeGridCoord(coord)),
-      repairSlots: city.markers.repairSlots.map((coord) => normalizeGridCoord(coord)),
-    },
+    markers: cloneNormalizedMarkers(city.markers),
     ...(city.terrain === undefined ? {} : { terrain: city.terrain.map((tile) => copyTerrainTile(tile, tile.corners, tile.paint)) }),
   };
 }
@@ -147,14 +146,24 @@ function parseGridCoord(value: unknown, context: string): GridCoord {
   return normalizeGridCoord(candidate);
 }
 
-function parseCoordArray(value: unknown, context: string): GridCoord[] {
+function parseMarkerCoord(value: unknown, context: string): MarkerCoord {
+  const coord = parseGridCoord(value, context);
+  const elevation = (value as Record<string, unknown>)['elevation'];
+  if (elevation === undefined) return coord;
+  if (!isElevation(elevation)) {
+    throw new CityLibraryError('malformed-storage-data', `Invalid marker elevation for ${context}: expected an integer step from 0 to 20.`);
+  }
+  return { ...coord, elevation: 0 + elevation };
+}
+
+function parseMarkerCoordArray(value: unknown, context: string): MarkerCoord[] {
   if (!Array.isArray(value)) {
     throw new CityLibraryError(
       'malformed-storage-data',
       `Invalid ${context}: expected an array of grid coordinates.`,
     );
   }
-  return value.map((item, index) => parseGridCoord(item, `${context}[${index}]`));
+  return value.map((item, index) => parseMarkerCoord(item, `${context}[${index}]`));
 }
 
 function parseTerrain(value: unknown, cityId: string): readonly TerrainTile[] | undefined {
@@ -288,12 +297,12 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
   const startFinish =
     rawStartFinish === null
       ? null
-      : parseGridCoord(rawStartFinish, `city "${id}" markers.startFinish`);
-  const routeCheckpoints = parseCoordArray(
+      : parseMarkerCoord(rawStartFinish, `city "${id}" markers.startFinish`);
+  const routeCheckpoints = parseMarkerCoordArray(
     rawMarkers['routeCheckpoints'],
     `city "${id}" markers.routeCheckpoints`,
   );
-  const repairSlots = parseCoordArray(
+  const repairSlots = parseMarkerCoordArray(
     rawMarkers['repairSlots'],
     `city "${id}" markers.repairSlots`,
   );
@@ -305,11 +314,12 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
   };
 
   const occupiedMarkerCells = new Set<string>();
-  const geometry = createCourseGeometry(blocks, cellSize, id);
   for (const marker of listCityMarkers(markers)) {
-    const key = gridCoordKey(marker);
-    // Keep saved markers editable even when they fail current race eligibility.
-    if (geometry.roadsInCell(marker).length === 0) {
+    const road = roadForMarker({ blocks }, marker);
+    const key = markerCoordKey(marker, road);
+    // Keep unqualified legacy markers editable when they fail race eligibility.
+    const supported = road !== undefined || (marker.elevation === undefined && findRoadsInCell(blocks, marker).length > 0);
+    if (!supported) {
       throw new CityLibraryError(
         'malformed-storage-data',
         `Marker "${marker.type}" at (${marker.x}, ${marker.z}) in city "${id}" has no drivable road support.`,
@@ -318,7 +328,7 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
     if (occupiedMarkerCells.has(key)) {
       throw new CityLibraryError(
         'malformed-storage-data',
-        `Multiple markers occupy cell (${marker.x}, ${marker.z}) in city "${id}".`,
+        `Multiple markers occupy the same deck in cell (${marker.x}, ${marker.z}) in city "${id}".`,
       );
     }
     occupiedMarkerCells.add(key);

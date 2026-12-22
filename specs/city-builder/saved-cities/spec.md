@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T16:31:18Z"
+  at: "2026-12-22T11:01:54Z"
 verified: []
 ---
 
@@ -16,7 +16,7 @@ Players should be able to race or start editing immediately on launch without bu
 - City builder stores the local library under `paper-cars-4.saved-cities`. Compatibility depends on the stored format and the game’s ability to read the layout. Editing specs never resets cities.
 - On first launch, the library includes a race-ready preloaded starter city containing placed road blocks from [Grid](../grid/spec.md) and a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot from [Race markers](../race-markers/spec.md), so players can jump straight into racing or start editing right away.
 - Edits to an open city auto-save in place to that city, replacing its previous saved state rather than creating a copy.
-- Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations, terrain heights and paint, and all [Race markers](../race-markers/spec.md) with route-checkpoint order across sessions. A block replacement or erase and its marker changes are saved together.
+- Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations, terrain heights and paint, and all [Race markers](../race-markers/spec.md) with their recorded road steps and route-checkpoint order across sessions. A block replacement or erase and its marker changes are saved together.
 - Persistence logic is headless and decoupled from Three.js rendering and browser UI.
 
 ## Scenarios
@@ -107,11 +107,28 @@ Feature: Saved cities
 
   Rule: Elevation round-trips with the city layout
 
+    Scenario: Reopen a hillside start and a crossing with two checkpoints
+      Given a city has Start / Finish on a ramp and consecutive route checkpoints on different decks of the same crossing
+      When the city auto-saves and the player reopens it in a later session
+      Then Start / Finish keeps its recorded road step and follows the ramp surface
+      And both checkpoints keep their cells, decks and order
+
     Scenario: Reopen the edited starter crossing
       Given the player paints the terrain beneath the starter's crossing and the edit auto-saves
       When the player reopens the starter in a later session
       Then the terrain retains its new paint and both road decks keep their original heights and joins
       And the starter keeps its identity and race markers in their saved order
+
+    Scenario: Save erasing and restoring one deck of a crossing
+      Given two roads cross at steps 0 and 4 above painted terrain
+      And each carries a route checkpoint at the crossing, numbered 1 and 2 respectively
+      When the player erases the step 0 road and undoes the erase
+      Then both decks are present in Builder and in the saved city
+      And both checkpoints have their original road steps and numbers
+      When the player redoes the erase and reopens the city
+      Then only the step 4 road remains at the crossing
+      And its position, piece, rotation, height and joins are preserved along with the terrain paint
+      And its checkpoint stays on step 4 and is numbered 1
 
     Scenario Outline: Reload an elevation layout
       Given a city layout includes <feature>
@@ -126,6 +143,7 @@ Feature: Saved cities
         | a plateau with all four terrain corners at step 20                   |
         | a four-step cliff between flat terrain tiles at steps 0 and 4        |
         | a level bridge deck at step 7 crossing a valley road deck at step 3  |
+        | two unfinished routes at steps 0 and 4 with separate open ends       |
 
     Scenario Outline: Reject malformed elevation before replacing a good save
       Given a city has a valid saved layout
@@ -136,6 +154,7 @@ Feature: Saved cities
         | invalid_elevation                          |
         | a terrain corner at step -1                |
         | a road deck at step 21                     |
+        | a race marker at step 21                    |
         | a fractional terrain corner height         |
         | a tile missing a corner height             |
         | a slope with a fractional endpoint         |

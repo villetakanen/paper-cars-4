@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T07:51:59Z"
+  at: "2026-12-22T09:20:00Z"
 verified: []
 ---
 
@@ -55,6 +55,15 @@ lamps to 82%. Barrier shadow casting is disabled to avoid stripes across
 the pavement at preview resolution. The [signs](../../render/roadFurniture.ts)
 are original geometry. In the game the wide sweeping bend uses the
 chevrons, curved lamps and inner barrier when it cuts through a bank.
+
+## Tile 01G · Market Corner
+
+[Market Corner](../marketCorner.ts) places three [generated buildings](../../city/buildings.ts)
+along one raised pavement. The study uses the playable city's building
+renderer, storey heights and materials. The starter city seed determines the
+roofs, colours and window counts. The Sports Car provides scale across the
+board. Driver uses the race camera's stationary pose. Compare the views at
+`/lookdev.html#market-corner`.
 
 ## Tile 06 · Foliage
 

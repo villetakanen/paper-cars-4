@@ -1,10 +1,11 @@
 import { BRIDGE_VEHICLE_CLEARANCE, createBridgeSpans, type BridgeSpan } from './bridge.js';
 import type { GroundPolygon } from './catalog.js';
 import { isElevation } from './elevation.js';
-import { getPlacedGroundPolygons, getPlacedRoadOpenings, groundPolygonsOverlap } from './footprints.js';
+import { getPlacedGroundPolygons, groundPolygonsOverlap } from './footprints.js';
 import { gridCoordKey, isDrivableBlock, isIntegerGridCoord, type GridCoord } from './grid.js';
 import type { CityDefinition } from './markers.js';
-import { createHeightProfile, PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from './profile.js';
+import { cliffBlocksOpening } from './placementHeight.js';
+import { createHeightProfile, PAVEMENT_HEIGHT, type HeightProfile } from './profile.js';
 import { copyTerrainTile, type TerrainCorners, type TerrainTile } from './terrain.js';
 
 export type SculptTool = 'raise' | 'lower' | 'flatten' | 'smooth';
@@ -108,14 +109,25 @@ function obstructsBridgeClearance(
   if ((x + 0.5) * cellSize <= minX || (x - 0.5) * cellSize >= maxX
     || (z + 0.5) * cellSize <= minZ || (z - 0.5) * cellSize >= maxZ) return false;
 
-  const heightLimit = minY - BRIDGE_VEHICLE_CLEARANCE - paintHeight + epsilon;
   const oldTriangles = before.terrainTriangles(x, z);
-  return after.terrainTriangles(x, z).some((triangle) => {
-    let underSlab = clipTerrain(triangle, point => point.x - minX);
-    underSlab = clipTerrain(underSlab, point => maxX - point.x);
-    underSlab = clipTerrain(underSlab, point => point.z - minZ);
-    underSlab = clipTerrain(underSlab, point => maxZ - point.z);
-    if (!underSlab.some(point => point.y > heightLimit)) return false;
+  const faces = bridge.shapedDeck?.faces ?? [{
+    footprint: [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]] as const,
+    base: () => minY,
+  }];
+  return after.terrainTriangles(x, z).some(triangle => faces.some(({ footprint, base }) => {
+    const winding = Math.sign(footprint.reduce((area, [x, z], i) => {
+      const [ex, ez] = footprint[(i + 1) % footprint.length]!;
+      return area + x * ez - z * ex;
+    }, 0));
+    let underSlab: readonly TerrainVertex[] = triangle;
+    for (const [i, [x, z]] of footprint.entries()) {
+      const [ex, ez] = footprint[(i + 1) % footprint.length]!;
+      underSlab = clipTerrain(underSlab, point =>
+        winding * ((ex - x) * (point.z - z) - (ez - z) * (point.x - x)));
+    }
+    const aboveLimit = ({ x, y, z }: TerrainVertex) =>
+      y - base(x, z) + BRIDGE_VEHICLE_CLEARANCE + paintHeight - epsilon;
+    if (!underSlab.some(point => aboveLimit(point) > 0)) return false;
 
     return oldTriangles.some(([a, b, c]) => {
       // Rounded cells have more facets. Skip disjoint pairs before clipping.
@@ -130,17 +142,17 @@ function obstructsBridgeClearance(
       let overlap = clipTerrain(underSlab, weightA);
       overlap = clipTerrain(overlap, weightB);
       overlap = clipTerrain(overlap, weightC);
-      if (!overlap.some(point => point.y > heightLimit)) return false;
+      if (!overlap.some(point => aboveLimit(point) > 0)) return false;
 
       // On the shared facet, both heights are affine. The rise below the slab
       // reaches its maximum at a vertex of the portion above the clearance limit.
-      const tooHigh = clipTerrain(overlap, point => point.y - heightLimit);
+      const tooHigh = clipTerrain(overlap, aboveLimit);
       return tooHigh.some(point => {
         const oldY = a.y + weightB(point) * (b.y - a.y) + weightC(point) * (c.y - a.y);
         return point.y - oldY > epsilon;
       });
     });
-  });
+  }));
 }
 
 function safetyReason(
@@ -177,28 +189,8 @@ function safetyReason(
     }
   }
 
-  for (const block of blocks.filter(isDrivableBlock)) {
-    const openings = getPlacedRoadOpenings(block);
-    for (const { x1, z1, x2, z2, a1, a2, b1, b2 } of cliffs) {
-      const alongZ = x1 === x2;
-      for (const { from, to } of openings) {
-        const axis = alongZ ? 0 : 1;
-        const face = alongZ ? x1 : z1;
-        if (Math.abs(from[axis]! * cellSize - face) > epsilon
-          || Math.abs(to[axis]! * cellSize - face) > epsilon) continue;
-        const start = alongZ ? z1 : x1;
-        const end = alongZ ? z2 : x2;
-        const low = Math.max(start, Math.min(from[1 - axis]!, to[1 - axis]!) * cellSize);
-        const high = Math.min(end, Math.max(from[1 - axis]!, to[1 - axis]!) * cellSize);
-        if (high - low <= epsilon) continue;
-        const obstructed = [low, high].some((point) => {
-          const t = (point - start) / (end - start);
-          const height = Math.max(a1 + (a2 - a1) * t, b1 + (b2 - b1) * t);
-          return height > roadHeightOffset(block, cellSize, alongZ ? face : point, alongZ ? point : face) + epsilon;
-        });
-        if (obstructed) return 'This stroke would block a road opening with a cliff.';
-      }
-    }
+  if (blocks.some(block => isDrivableBlock(block) && cliffBlocksOpening(block, cellSize, cliffs))) {
+    return 'This stroke would block a road opening with a cliff.';
   }
   return undefined;
 }

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T11:49:36Z"
+  at: "2026-12-22T11:01:54Z"
 verified: []
 ---
 
@@ -10,6 +10,8 @@ verified: []
 ## Context
 
 In [City builder](../spec.md), race markers turn a collection of streets into an open-city race course. Placing markers directly on the [Grid](../grid/spec.md) keeps course metadata aligned with the city layout while staying decoupled from rendering and UI.
+
+Binding markers to a specific road deck lets a course use both routes at a crossing, including checkpoints directly above one another.
 
 Roadside structures and asphalt markings make the course recognizable in the editor and from the race camera, without relying on floating text to identify landmarks.
 
@@ -23,11 +25,11 @@ Three marker types can be placed at [Grid](../grid/spec.md) locations:
 | Route checkpoint | Pass-through point cleared in order during Mode 2 racing; racers may take any route between points |
 | Repair slot | Designated pit spot for the planned [damage and repair loop](../../../vision.md#paper-car-mechanics); visual only in current [Mode 2 racing](../../mode-2/spec.md) |
 
-- To be race-ready, a city requires a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot. Every marker in the snapshot must be on a cell eligible for its type.
+- To be race-ready, a city requires a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot. Every marker in the snapshot must be on a road deck eligible for its type.
 - Route checkpoints are numbered in placement order. Each new checkpoint is appended to the sequence and gets the next number; existing checkpoints keep their order and numbers. There is no standalone route checkpoint removal or reordering tool. When a road edit clears a checkpoint, the remaining checkpoints keep their relative order and are renumbered consecutively for Mode 2 racing.
-- A city has at most one Start / Finish checkpoint; placing a new Start / Finish checkpoint on an eligible, unmarked road cell replaces the existing Start / Finish checkpoint.
-- Markers are keyed by integer [Grid](../grid/spec.md) cell, not by a piece anchor or a position along a road. A cell can hold at most one marker.
-- Marker eligibility uses the placed road geometry from [Grid](../grid/spec.md) and the [Mode 2 starting poses and cell-entry trigger](../../mode-2/spec.md#race-progress-and-presentation), not render geometry.
+- A city has at most one Start / Finish checkpoint. Placing a new Start / Finish checkpoint on an eligible, unmarked deck in a cell replaces the existing Start / Finish checkpoint.
+- A [marker coordinate](../../../src/city/markers.ts) consists of the integer [Grid](../grid/spec.md) cell it occupies and, when specified, the road's elevation step. On a ramp, the step identifies the low endpoint while the road profile gives the local surface height. The marker cell can differ from the road piece's anchor.
+- Marker eligibility uses the placed road geometry from [Grid](../grid/spec.md) and the [Mode 2 starting poses and deck entry rules](../../mode-2/spec.md#race-progress-and-presentation), not render geometry.
 
 ### Shared presentation
 
@@ -118,14 +120,12 @@ Feature: Race markers
     Then the checkered marker remains recognizable from the chase camera, with its painted line aligned to the underpass road
     And cars can drive through the underpass without being obstructed by the marker
 
-  Rule: A cell-based race marker requires an unambiguous driving height
+  Rule: Each marker identifies a road deck within its cell, and each deck in a cell holds at most one marker
 
-    Scenario Outline: Reject markers where cars can pass at two heights
-      Given cars can drive through the same cell at two heights
-      When the player attempts to place <marker> there
-      Then the placement is rejected and existing markers are unchanged
-      When race readiness is checked for a layout that already records <marker> there
-      Then the layout is rejected for racing and cannot use that marker for starting poses or race progress
+    Scenario Outline: Place a marker on either eligible deck of a crossing
+      Given two unmarked road decks in one cell are each eligible for <marker>
+      When the player selects either deck and places <marker> in that cell
+      Then the marker is recorded on the selected deck and shown at its road height
 
       Examples:
         | marker             |
@@ -133,12 +133,30 @@ Feature: Race markers
         | a route checkpoint |
         | a Repair slot      |
 
+    Scenario: Number checkpoints directly above one another by placement order
+      Given roads cross at steps 3 and 7 in a city with no route checkpoints
+      When the player places a route checkpoint at step 7 and another in the same cell at step 3
+      Then the upper checkpoint is number 1 and the lower checkpoint is number 2
+      When the player attempts to place a Repair slot on either marked deck in that cell
+      Then the placement is rejected and the checkpoints are unchanged
+
+    Scenario: Check an existing marker without a recorded road step
+      Given a saved marker omits its road step and its cell has exactly one driving height
+      When race readiness is checked
+      Then the marker resolves only if the road at that height is eligible for its type
+
+    Scenario: An existing marker without a road step is ambiguous at a crossing
+      Given a saved marker omits its road step and the roads in its cell have two distinct driving heights
+      And only one of those decks is eligible for the marker type
+      When race readiness is checked
+      Then the snapshot is rejected because the marker does not identify a deck
+
   Rule: Start / Finish requires safe starting poses on drivable road for every selectable solo car and every selectable split-screen pairing
 
-    Scenario Outline: Reject a Start / Finish cell that cannot support every car choice
-      Given an unmarked cell with drivable road surface
-      And the road in that cell <limitation>
-      When the player attempts to place Start / Finish there
+    Scenario Outline: Reject a Start / Finish deck that cannot support every car choice
+      Given an unmarked deck with drivable road surface
+      And the selected deck <limitation>
+      When the player attempts to place Start / Finish on that deck
       Then placement is rejected and existing markers are unchanged
 
       Examples:
@@ -148,8 +166,8 @@ Feature: Race markers
 
   Rule: A route checkpoint requires local usable drivable ground for a car's centre to enter its cell
 
-    Scenario: Reject road coverage that does not support car-centre entry
-      Given an unmarked cell has only a sliver of drivable road surface that does not support car-centre entry on the road
+    Scenario: Reject road coverage that does not support car-centre entry on the selected deck
+      Given an unmarked deck has only a sliver of drivable road surface in the cell that does not support car-centre entry
       When the player attempts to place a route checkpoint there
       Then placement is rejected and existing markers are unchanged
 
@@ -171,7 +189,18 @@ Feature: Race markers
       When the player places a Repair slot there
       Then the slot is recorded in that cell
 
-  Rule: A block edit keeps eligible markers in every affected cell and removes newly ineligible markers in the same edit
+  Rule: A block edit keeps markers that remain eligible on their original decks and removes newly ineligible markers in the same edit
+
+    Scenario: Keep a marker on its original deck when another road is added
+      Given a cell has one eligible road deck and a route checkpoint without a recorded road step
+      When the player adds a second road deck and the original deck remains eligible
+      Then the route checkpoint keeps its number and records its original deck's road step
+
+    Scenario: Erase only the checkpoint on the erased deck
+      Given checkpoints 1 and 2 occupy the lower and upper decks of the same crossing, respectively
+      When the player erases the lower road
+      Then checkpoint 1 is removed with that road
+      And the upper checkpoint stays on the upper deck and is now numbered 1
 
     Scenario: Clear only the marker that loses road support in an edit
       Given two route checkpoints occupy different cells served by one roundabout

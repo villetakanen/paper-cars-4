@@ -1,7 +1,9 @@
-import { Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { createStarterCity, ROAD_SURFACE_Y } from '../city/index.js';
-import { createHeightProfile } from '../city/profile.js';
+import { rotateLocalPointXZ } from '../city/footprints.js';
+import { createHeightProfile, HEIGHT_STEP } from '../city/profile.js';
+import { createCityTerrain } from '../render/cityTerrain.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createCarContactShadow } from '../render/graphicStyle.js';
 import {
@@ -31,6 +33,58 @@ function motion(heading: number, speed: number, lateral = 0) {
 }
 
 describe('Mode 2 follow camera math', () => {
+  test('keeps the starter climb and cut in view in both directions', () => {
+    const city = createStarterCity();
+    const profile = createHeightProfile(city);
+    const terrain = createCityTerrain(city, profile);
+    const bend = city.blocks.find(({ x, z, pieceId }) => x === -12 && z === 1 && pieceId === 'road-curve')!;
+    expect(profile.cutRoads.has(bend)).toBe(true);
+    function cut(arc: number) {
+      const local = rotateLocalPointXZ({ x: -0.5 + 1.5 * Math.sin(arc), z: 1.5 - 1.5 * Math.cos(arc) }, bend.rotation);
+      return { x: bend.x + local.x, z: bend.z + local.z, y: 3 * HEIGHT_STEP };
+    }
+    function climb(x: number) {
+      return { x, z: -3, y: profile.offset(x, -3) };
+    }
+    terrain.updateMatrixWorld(true);
+    const camera = new PerspectiveCamera(48, 0.8, 0.1, 80);
+    const raycaster = new Raycaster();
+    try {
+      for (const [path, from, to, step] of [[cut, 0.25, 1.25, 0.125], [climb, -8, -4.75, 0.25]] as const) {
+        for (let t = from; t <= to; t += step) {
+          for (const direction of [-1, 1]) {
+            const car = { ...path(t), impact: 0 };
+            const tangent = path(t + 0.01 * direction);
+            const heading = Math.atan2(tangent.x - car.x, car.z - tangent.z);
+            for (const speed of [0, 0.3, 2.8]) {
+              const driving = motion(heading, speed);
+              const state = stepFollowCamera(createFollowCameraState(driving), driving, 4);
+              const pose = getRaceCameraPose(state, car, profile.terrainOffset, profile.offset);
+              camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+              camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+              camera.fov = pose.fov;
+              camera.updateProjectionMatrix();
+              camera.updateMatrixWorld();
+              const ahead = path(t + 2 * step * direction);
+              for (const point of [new Vector3(car.x, car.y + 0.17, car.z), new Vector3(ahead.x, ahead.y + 0.025, ahead.z)]) {
+                const projected = point.clone().project(camera);
+                const context = JSON.stringify({ car, heading, speed, point });
+                expect(Math.max(Math.abs(projected.x), Math.abs(projected.y)), context).toBeLessThan(1);
+                raycaster.set(camera.position, point.clone().sub(camera.position).normalize());
+                raycaster.far = camera.position.distanceTo(point);
+                // The authored wall faces are ray targets for the rock and
+                // masonry detail, whose own picking is disabled.
+                expect(raycaster.intersectObject(terrain, true).map(({ object }) => object.name), context).toEqual([]);
+              }
+            }
+          }
+        }
+      }
+    } finally {
+      disposeObject3DResources([terrain]);
+    }
+  });
+
   test.each([0, 0.3, 0.6, 1.8])('keeps the family car and the upcoming crest in frame on the starter grass climb at speed %s', (speed) => {
     const city = createStarterCity();
     const { offset, terrainOffset } = createHeightProfile(city);

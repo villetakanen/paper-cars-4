@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T06:43:46Z"
+  at: "2026-12-22T11:01:54Z"
 verified: []
 ---
 
@@ -83,8 +83,7 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 
 ### Race progress and presentation
 
-- Every car starts on the city's Start / Finish cell. [Start / Finish validation](../city-builder/race-markers/spec.md) and actual race launch use the same deterministic, road-aligned starting poses (positions and headings) for the same city snapshot, race mode, and ordered car choices. On already supported layouts, the default is the established heading and starting positions (centred in Time Trial and laterally offset in split-screen). If the current car footprints make an established start unsafe, use safe fallback poses when available, even if this changes historical positions or headings, including those of earlier fallback poses. At both default and fallback poses, each car's footprint must be fully covered by drivable road, stay within the board, and clear obstacles and the other car. The implementation may choose how to resolve poses for newly supported road geometry.
-- Marker entry is based on the car's center entering the cell, not a body's edge crossing it. Each player's progress advances only on entering their next required checkpoint; entering a later checkpoint early does not clear it. After clearing every checkpoint in order, the player must enter Start / Finish again to finish. Spawning there is not a finish. In split-screen, the first player to finish wins the run.
+- [Start / Finish validation](../city-builder/race-markers/spec.md) and race launch share a deterministic resolver for road-aligned positions, surface heights and headings on the selected deck. Both use the same city snapshot, race mode, and ordered car choices.
 - The Time Trial HUD shows checkpoint progress and elapsed time during the run, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
 - Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation).
 - Time Trial and both split-screen layouts use the [shared post-processing](../city-builder/stage/spec.md#post-processing). The chase presets apply a stronger atmospheric fade to distant scenery than Builder uses.
@@ -95,7 +94,7 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 - The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, terrain corners and paint, placed pieces with coordinates, rotations and road heights, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
 - The receiver uses the existing [grid and marker prerequisites](../city-builder/race-markers/spec.md), without adding a connectivity requirement. An unready snapshot does not start a race.
 - Driving, countdown, race timing, and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
-- Headless car state records vertical position (`y`), vertical velocity (`vy`), and whether the car is grounded or airborne. Flat courses keep each car grounded at the supporting surface with zero vertical velocity, including through drift and impact. Vertical state is race-local and does not change the saved-city format or the planar checkpoint and finish rules.
+- Headless car state records vertical position (`y`), vertical velocity (`vy`), and whether the car is grounded or airborne. Flat courses keep each car grounded at the supporting surface with zero vertical velocity, including through drift and impact. Vertical state is race-local. The simulation tests explicit marker entry against the selected deck's road surface within the marked cell.
 - The live `?tune` panel is available only in the development race. It adjusts handling and surface parameters without changing saved cities or shipped defaults.
 - Each split-screen pane processes and composites its own camera view within its viewport and scissor bounds. Bloom and atmospheric perspective use that pane's scene data and do not bleed across the divider or change the following pane's viewport or scissor.
 - `/chrome.html` is a standalone dev-docs entry registered in [Vite's multi-page build](../../vite.config.ts). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
@@ -137,7 +136,7 @@ Feature: Mode 2 racing
     And each participating player can independently choose a Sports Car, Family Car, Jeep, or Rally Car by keyboard or pointer, with visible keyboard focus
     And each player's selected car is identifiable without relying on colour and exposed to assistive technology
     And the Garage fills the screen with a 3D view of the selected car, with one view per player in split-screen
-    And Player 1 starts with Sports Car selected and Player 2, when present, starts with Family Car
+    And each participating player starts with Sports Car selected
     And each car sits on a straight paved road with light coming from behind and to the right
     And each view shows the whole model in that player's factory paint
     And a pane at the top left of each view shows the selected car's speed, drift and grip ratings
@@ -368,6 +367,7 @@ Feature: Mode 2 racing
 
   Scenario: Take a shortcut through an unobstructed gap
     Given the next required checkpoint is on an isolated straight road across an unobstructed gap of level lawn within the board
+    And the checkpoint is a legacy marker without a recorded road step
     When the player drives across the lawn and the car's centre enters the checkpoint cell
     Then the car crosses the gap and clears the checkpoint without following a connected road route
 
@@ -379,7 +379,10 @@ Feature: Mode 2 racing
 
   Scenario: Move the active checkpoint cue in Time Trial
     Given checkpoint 1 is active and checkpoint 2 is visible ahead in the Time Trial viewport
-    When the player's car center enters checkpoint 1's cell
+    And checkpoint 1 marks the upper road of a crossing
+    When the player's car enters checkpoint 1's cell on the lower road
+    Then checkpoint 1 still carries the active cue
+    When the player's car clears checkpoint 1 on the marked upper road
     Then checkpoint 2 carries the active accent, distinguishing it from cleared and upcoming checkpoints at racing speed
     And checkpoint 1 no longer has the active cue
 
@@ -452,8 +455,11 @@ Feature: Mode 2 racing
       | their pane in stacked split-screen      |
 
   Scenario Outline: Retire the active cue after the final route checkpoint
-    Given a player in <mode> has reached the final required route checkpoint of a course with any valid number of route checkpoints
-    When the player's car center enters that checkpoint's cell
+    Given a player in <mode> races a course with any valid number of route checkpoints
+    And the final required checkpoint marks the lower road of a crossing
+    When the player's car enters that checkpoint's cell on the upper road
+    Then the active cue and direction arrow still guide the player to that checkpoint
+    When the player's car clears that checkpoint on the marked lower road
     Then the checkpoint loses its active cue in that player's view, including its occluded accent
     And the player's direction arrow switches to Start / Finish without adding a 3D accent there
 
@@ -660,6 +666,12 @@ Feature: Mode 2 racing
 
   Rule: A bridge crossing provides two independent driving routes
 
+    Scenario: Drive an authored ascent, bridge and descent
+      Given a race-ready Builder city has an elevated bridge with connected straight ramps at both ends
+      When a player drives across the bridge from either direction
+      Then the car stays grounded from the approach through both ramps and the level span
+      And contact follows the road grade while supports and edge protection leave the connected exits open
+
     Scenario Outline: Drive both ways through the starter crossing and finish the race
       Given a player is racing on the starter city in <mode>
       When the followed car drives over the bridge and under it from both directions
@@ -702,6 +714,85 @@ Feature: Mode 2 racing
         | upper deck  | a guardrail along an exposed deck edge |
         | lower deck  | a support beside the lower lane        |
         | either deck | the other car on the same deck         |
+
+    Scenario: Recover on the same route at a stacked crossing
+      Given an upper road at step 7 crosses a lower road at step 3
+      And the player is driving on the upper road
+      When a guardrail collision at the crossing triggers automatic recovery
+      Then the car resumes on the upper road at step 7
+      And the player can continue through the upper road's connected exit
+
+    Scenario Outline: Keep the chase view readable through elevation changes
+      Given a player is driving toward <feature> in Time Trial or a split-screen pane
+      When the player drives through that feature in either direction
+      Then the chase view keeps the followed car and the route ahead readable
+      And any cutaway or fade in that view leaves the other pane's visibility unchanged in split-screen
+
+      Examples:
+        | feature             |
+        | a road cutting      |
+        | a cliff-side turn   |
+        | a hill crest        |
+        | a bridge transition |
+
+  Rule: Start / Finish and checkpoint progress use the marked deck
+
+    For a marker with a recorded road step, entry occurs when the car's centre moves onto
+    that road surface within the marked cell. For a compatible marker without
+    a recorded step, entry occurs when the car's centre enters the cell at the eligible
+    deck's level. Each racer advances on entry at their next required checkpoint.
+    After the last checkpoint, re-entry at Start / Finish completes the run.
+    The first racer to finish in split-screen wins.
+
+    Scenario Outline: Stage the cars at the local height of the marked road
+      Given a race-ready city has Start / Finish on <road>
+      When the player starts Time Trial or split-screen
+      Then each car starts grounded in the marked cell at its pose's height on that road
+      And the starting poses are road-aligned, fully supported by drivable road on that deck or its joins, within the board and clear of obstacles and the other car
+      And spawning does not count as a finish
+
+      Examples:
+        | road                                        |
+        | a hillside ramp                             |
+        | the lower road at step 3 under a bridge at 7 |
+        | the upper bridge at step 7 over a road at 3   |
+
+    Scenario: Preserve the established start when it remains safe
+      Given an already supported layout has an established heading and starting positions
+      When a run starts with cars that fit at those poses
+      Then those poses are used, centred in Time Trial and laterally offset in split-screen
+      When a run starts with cars that need different poses and safe fallback poses exist
+      Then the cars use the safe poses on the marked road
+
+    Scenario: Give vertically aligned checkpoints independent progress in split-screen
+      Given checkpoint 1 is on the upper deck and checkpoint 2 is on the lower deck in the same cell
+      When both car centres enter the cell, Player 1 on the upper road and Player 2 on the lower road
+      Then only Player 1 clears checkpoint 1 and receives checkpoint 2 as the next target
+      When both re-enter the cell on the opposite roads
+      Then Player 1 clears checkpoint 2 and Player 2 clears checkpoint 1
+
+    Scenario Outline: Check entry on level lawn beside a checkpoint's road
+      Given the next checkpoint has <road_step> and its cell has one eligible level road deck
+      When the car's centre enters the checkpoint cell on passable lawn at that deck's level
+      Then <result>
+
+      Examples:
+        | road_step             | result                                   |
+        | no recorded road step | the checkpoint clears                    |
+        | a recorded road step  | the checkpoint remains the next target   |
+
+    Scenario: Clear an explicit checkpoint after entering its cell across the verge
+      Given the next checkpoint has a recorded road step
+      And the car has entered the checkpoint cell on lawn outside the marked road surface
+      When the car's centre reaches that road surface without leaving the cell
+      Then the checkpoint clears
+
+    Scenario: Finish Time Trial on the selected deck after clearing the route
+      Given the player has cleared every checkpoint in order and Start / Finish is on the upper road of a crossing
+      When the car's centre enters that cell on the lower road
+      Then the timer continues
+      When the car's centre re-enters the cell on the upper road
+      Then the run finishes
 
   Rule: Results let players replay, change cars, or return to the originating view
 

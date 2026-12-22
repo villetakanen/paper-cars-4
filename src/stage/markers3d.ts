@@ -6,6 +6,7 @@ import {
   getRoadBlockPiece,
   gridCoordToWorldPosition,
   rotationToYawRadians,
+  type MarkerCoord,
   type PlacedRaceMarker,
   type PlacedRoadBlock,
   type WorldPoint3D,
@@ -117,12 +118,17 @@ export function createMarkerRoadQuery(blocks: readonly PlacedRoadBlock[]) {
     const surface = getPlacedRoadSurface(block);
     return surface ? [{ block, polygons: surface.polygons }] : [];
   });
-  return ({ x, z }: PlacedRaceMarker): PlacedRoadBlock | undefined => {
+  return ({ x, z, elevation }: MarkerCoord): PlacedRoadBlock | undefined => {
     const cell: GroundPolygon = [[x - 0.5, z - 0.5], [x + 0.5, z - 0.5], [x + 0.5, z + 0.5], [x - 0.5, z + 0.5]];
     let bestArea = 0;
     let support: PlacedRoadBlock | undefined;
+    let deck: number | undefined;
     for (const { block, polygons } of surfaces) {
+      const step = block.elevation ?? 0;
+      if (elevation !== undefined && step !== elevation) continue;
       if (!groundPolygonsOverlap([cell], polygons)) continue;
+      if (deck !== undefined && deck !== step) return undefined;
+      deck = step;
       const overlap = polygons.reduce((sum, poly) => sum + area(clipRect(poly, x - 0.5, x + 0.5, z - 0.5, z + 0.5)), 0);
       if (overlap > bestArea + 1e-10 || (Math.abs(overlap - bestArea) <= 1e-10 && block.x === x && block.z === z)) {
         bestArea = overlap;
@@ -131,6 +137,21 @@ export function createMarkerRoadQuery(blocks: readonly PlacedRoadBlock[]) {
     }
     return support;
   };
+}
+
+export function isStartUnderBridge(
+  marker: PlacedRaceMarker,
+  road: PlacedRoadBlock | undefined,
+  cellSize: number,
+  blocks: readonly PlacedRoadBlock[],
+): boolean {
+  if (marker.type !== 'start-finish' || !road) return false;
+  const { x, z } = marker;
+  const cell: GroundPolygon = [[x - 0.5, z - 0.5], [x + 0.5, z - 0.5], [x + 0.5, z + 0.5], [x - 0.5, z + 0.5]];
+  const height = (block: PlacedRoadBlock) => roadHeightOffset(block, cellSize, x * cellSize, z * cellSize);
+  const lowerHeight = height(road);
+  return blocks.some(block => block !== road && height(block) > lowerHeight &&
+    groundPolygonsOverlap([cell], getPlacedRoadSurface(block)?.polygons ?? []));
 }
 
 function adaptiveRoadFrame(marker: PlacedRaceMarker, block: PlacedRoadBlock, cellSize: number): RoadFrame {
@@ -307,7 +328,9 @@ function outlinedBox(
 type GroundHeight = (x: number, z: number, halfWidth: number, halfDepth: number) => number;
 type SeatStructure = (heightAt: GroundHeight) => void;
 
-function buildStartFinish(root: THREE.Group, frame: RoadFrame, roofY: number | null, seats: SeatStructure[]): number {
+function buildStartFinish(
+  root: THREE.Group, frame: RoadFrame, roofY: number | null, seats: SeatStructure[], underBridge: boolean,
+): number {
   const dark = paint(INK);
   const light = paint(IVORY);
   const line = groupAt(root, 'start-finish-line', 0, PAINT_LIFT, frame.z);
@@ -320,7 +343,7 @@ function buildStartFinish(root: THREE.Group, frame: RoadFrame, roofY: number | n
   // without lowering clearance or moving the asphalt line to a different cell.
   const gantry = groupAt(root, roofY === null ? 'start-finish-gantry' : 'start-finish-roof-header', 0,
     roofY ?? (frame.adaptive ? 0 : CURB_Y), frame.z);
-  const base = roofY === null ? 0.34 : 0;
+  const base = roofY === null ? (underBridge ? 0.17 : 0.34) : 0;
   const beamCenter = frame.adaptive ? (frame.postX[0] + frame.postX[1]) / 2 : 0;
   const beamWidth = roofY !== null ? 0.65 : frame.adaptive ? frame.postX[1] - frame.postX[0] + 0.064
     : Math.max(...frame.postX.map(Math.abs)) * 2 + 0.064;
@@ -413,6 +436,7 @@ export function createRaceMarker3D(
   marker: PlacedRaceMarker,
   underlyingBlock: PlacedRoadBlock | undefined,
   cellSize: number = GRID_CELL_SIZE,
+  underBridge = false,
 ): RaceMarker3DEntry {
   const piece = underlyingBlock && getRoadBlockPiece(underlyingBlock.pieceId);
   const surfaceY = ROAD_SURFACE_Y;
@@ -431,6 +455,7 @@ export function createRaceMarker3D(
   root.position.set(rootX, surfaceY + deckHeight(rootX, rootZ), rootZ);
   root.rotation.y = frame.yaw;
   root.userData = { kind: 'race-marker', markerType: marker.type, x: marker.x, z: marker.z,
+    elevation: underlyingBlock?.elevation ?? marker.elevation ?? 0,
     order: marker.type === 'route-checkpoint' ? marker.order : undefined };
 
   const seats: SeatStructure[] = [];
@@ -440,7 +465,9 @@ export function createRaceMarker3D(
     checkpointAccent = buildCheckpoint(root, frame, roofY);
     visualTop = (roofY ?? 0) + 0.15;
   } else {
-    visualTop = marker.type === 'start-finish' ? buildStartFinish(root, frame, roofY, seats) : buildPit(root, frame, roofY, seats);
+    visualTop = marker.type === 'start-finish'
+      ? buildStartFinish(root, frame, roofY, seats, underBridge)
+      : buildPit(root, frame, roofY, seats);
   }
   const roadCheckpoint = marker.type === 'route-checkpoint' && roofY === null;
   const labelAnchor = new THREE.Vector3(
@@ -452,7 +479,8 @@ export function createRaceMarker3D(
   root.localToWorld(labelAnchor);
   function seatStructures(terrain: THREE.Object3D[]) {
     if (!seats.length) return;
-    const ray = new THREE.Raycaster();
+    // Keep a footing on its deck if a verge sample extends past the bridge edge.
+    const ray = new THREE.Raycaster(undefined, undefined, 0, 0.18);
     const down = new THREE.Vector3(0, -1, 0);
     // Limit this to terrain (not marker meshes or overhead scenery). The lowest
     // footprint sample keeps the footing seated even on a bevel or a lawn edge.
@@ -464,7 +492,7 @@ export function createRaceMarker3D(
         ray.set(point.setY(deckY + 0.09), down);
         const hits = ray.intersectObjects(terrain, true);
         const hit = hits.find(({ object }) => object instanceof THREE.Mesh);
-        ground = Math.min(ground, (hit?.point.y ?? -0.004) - deckY);
+        ground = Math.min(ground, hit ? hit.point.y - deckY : -0.004);
       }
       return ground;
     });

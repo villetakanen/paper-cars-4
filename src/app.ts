@@ -19,7 +19,7 @@ import {
   type CityEditAction,
   type CityLibrary,
   type CityLibraryStorage,
-  type GridCoord,
+  type MarkerCoord,
   type PlacedRoadBlock,
   type RoadBlockPieceId,
 } from './city/index.js';
@@ -307,6 +307,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   let selectedTool: PlacementTool | null = null;
   let selectedRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
   let sculptHeight = 0;
+  let roadStep: number | null = null;
+  let roadRise = 0;
 
   function syncStageTool(handle: CityStageHandle | null = stageHandle): void {
     if (!handle) return;
@@ -325,6 +327,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       else mode = piece ? 'piece' : 'marker';
     }
     handle.setPlacementMode(mode);
+    handle.setRoadHeight(roadStep, piece && getRoadBlockPiece(piece)?.roadShape === 'straight' ? roadRise : 0);
     handle.setPlacementPreview(piece, selectedRotation);
   }
   let stageHandle: CityStageHandle | null = null;
@@ -899,6 +902,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         syncStageTool();
         setStatus(buildDefaultStatusForCurrentState());
       },
+      onRoadHeightChange: (step, rise) => {
+        if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
+        roadStep = step;
+        roadRise = rise;
+        clearAppError();
+        syncStageTool();
+        setStatus(buildDefaultStatusForCurrentState());
+      },
       onRotate: rotateSelectedPiece,
       onUndo: () => applyHistory('Undo'),
       onRedo: () => applyHistory('Redo'),
@@ -1059,7 +1070,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       });
     }
 
-    function handleStageTargetCell(coord: GridCoord, sourceStage: CityStageHandle, edit?: CityStageBlockEdit): void {
+    function handleStageTargetCell(coord: MarkerCoord, sourceStage: CityStageHandle, edit?: CityStageBlockEdit): void {
       if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement() ||
           !activeCity || selectedTool === null) return;
 
@@ -1085,12 +1096,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       let target: string;
       if (isMarkerTool(tool)) {
         action = { kind: 'marker', type: tool, coord };
-        target = 'an unmarked road tile';
+        target = 'an unmarked road tile at the selected height';
       } else {
         if (edit?.kind !== 'place' || edit.plan.candidate.pieceId !== tool) return;
         const { candidate, target: replacement } = edit.plan;
         action = { kind: 'place', pieceId: tool, coord: candidate, rotation: candidate.rotation,
-          replace: replacement ?? null, height: candidate };
+          replace: replacement ?? null,
+          ...(roadStep !== null && getRoadBlockPiece(tool)?.drivable ? { height: candidate } : {}),
+        };
         target = 'a grid cell';
       }
       saveStageEdit(action, {
@@ -1718,6 +1731,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     stageUpdateFailed = false;
     selectedTool = null;
     selectedRotation = DEFAULT_BLOCK_ROTATION;
+    roadStep = null;
+    roadRise = 0;
     activeCity = null;
     library = null;
   }

@@ -10,6 +10,7 @@ import {
   gridCoordKey,
   placeCityBlock,
   type CityDefinition,
+  type PlacedRoadBlock,
 } from '../city/index.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { createBridgeSpans } from '../city/bridge.js';
@@ -285,6 +286,206 @@ test.each([false, true])('crosses the starter bridge both ways above and below w
   }
 });
 
+test.each([3, 7])('spawns every solo and split-screen car choice on the selected crossing step %s', (elevation) => {
+  const marker = { x: 0, z: 0, elevation };
+  const otherDeck = { ...marker, elevation: elevation === 3 ? 7 : 3 };
+  const course = prepareRaceCourse({
+    ...crossingCity,
+    markers: { ...crossingCity.markers, startFinish: marker, routeCheckpoints: [otherDeck] },
+  });
+  for (const first of CAR_IDS) {
+    for (const choices of [[first] as const, ...CAR_IDS.map((second) => [first, second] as const)]) {
+      const state = atGo(createRaceState(course, choices));
+      for (const car of state.cars) {
+        expect(car).toMatchObject({ y: elevation * HEIGHT_STEP, grounded: true, surface: 'road' });
+        expect(isCarPoseClear(course, car!)).toBe(true);
+      }
+      expect(stepRace(course, state, [], 1 / 120).cars).toEqual(state.cars);
+    }
+  }
+});
+
+test('a narrow upper road cannot borrow start clearance from a wider deck beneath it', () => {
+  const narrow = crossingCity.blocks.map((block) => block.x === 0 && block.z === 0 && block.elevation === 7
+    ? { ...block, pieceId: 'grass-road-small' as const } : block);
+  const course = prepareRaceCourse({
+    ...crossingCity,
+    blocks: narrow,
+    markers: { ...crossingCity.markers, startFinish: { x: 0, z: 0, elevation: 3 } },
+  });
+  expect(createRaceState(course, ['jeep', 'jeep']).cars.every(({ y }) => y === 3 * HEIGHT_STEP)).toBe(true);
+  const upper = createCourseGeometry(narrow, course.city.cellSize, course.city.id, course.heightProfile)
+    .startResolver({ x: 0, z: 0, elevation: 7 });
+  expect(upper(['sports'])?.[0].y).toBe(7 * HEIGHT_STEP);
+  expect(upper(['jeep', 'jeep'])).toBeUndefined();
+  expect(() => prepareRaceCourse({ ...course.city, markers: { ...course.city.markers,
+    startFinish: { x: 0, z: 0, elevation: 7 },
+  } })).toThrow(/requires safe starting poses/);
+});
+
+test('legacy cell entry accepts level lawn while an explicitly marked road needs road contact', () => {
+  const checkpoint = city.markers.routeCheckpoints[0]!;
+  for (const elevation of [undefined, 0]) {
+    const course = prepareRaceCourse({ ...city, markers: {
+      ...city.markers, routeCheckpoints: [{ ...checkpoint, elevation }],
+    } });
+    const start = atGo(createRaceState(course, ['sports']));
+    const car = moving(start.cars[0], checkpoint.x + 0.37, checkpoint.z + 0.56, 0, 1.5);
+    const crossed = run(course, { ...start, cars: [car] }, [forward], 10).cars[0];
+    expect(crossed.z).toBeLessThan(checkpoint.z + 0.5);
+    expect(crossed.surface).toBe('grass');
+    expect(crossed.checkpointsCleared).toBe(elevation === undefined ? 1 : 0);
+  }
+});
+
+test('clears an explicit checkpoint and finishes when approaching their decks across the verge', () => {
+  const startFinish = { x: 8, z: 0, elevation: 0 };
+  const checkpoint = { x: 8, z: -1, elevation: 0 };
+  const course = prepareRaceCourse({ ...openCity, markers: {
+    ...openCity.markers, startFinish, routeCheckpoints: [checkpoint],
+  } });
+  const start = atGo(createRaceState(course, ['sports']));
+
+  function enterVerge(state: RaceState, marker: typeof checkpoint): RaceState {
+    const car = moving(state.cars[0], marker.x + 0.51, marker.z + 0.2, -Math.PI / 2, 1.5);
+    const onLawn = run(course, { ...state, cars: [car] }, [forward], 3);
+    expect(onLawn.cars[0].x).toBeLessThan(marker.x + 0.5);
+    expect(onLawn.cars[0].surface).toBe('grass');
+    expect(onLawn.cars[0].checkpointsCleared).toBe(car.checkpointsCleared);
+    expect(onLawn.finishSeconds).toBeNull();
+    return onLawn;
+  }
+
+  const cleared = run(course, enterVerge(start, checkpoint), [forward], 34);
+  expect(cleared.cars[0].surface).toBe('road');
+  expect(cleared.cars[0].checkpointsCleared).toBe(1);
+  expect(cleared.finishSeconds).toBeNull();
+
+  const onStart = { ...start.cars[0], checkpointsCleared: 1 };
+  expect(stepRace(course, { ...start, cars: [onStart] }, [idle], 1 / 120).finishSeconds).toBeNull();
+
+  const finished = run(course, enterVerge(cleared, startFinish), [forward], 34);
+  expect(finished.cars[0].surface).toBe('road');
+  expect(finished.finishSeconds).not.toBeNull();
+});
+
+test('spawns on a hillside at the local ramp height and follows it through GO', () => {
+  const coord = { x: 0, z: -1 };
+  const source: CityDefinition = {
+    ...crossingCity,
+    blocks: crossingCity.blocks.map((block) => block.x === coord.x && block.z === coord.z
+      ? { ...block, elevation: 5, slope: { highElevation: 7, uphill: 'south' } } : block),
+    terrain: crossingCity.terrain!.map((tile) => tile.x === coord.x && tile.z === coord.z
+      ? { ...tile, corners: { northwest: 5, northeast: 5, southwest: 7, southeast: 7 } } : tile),
+    markers: { ...crossingCity.markers, startFinish: coord },
+  };
+  for (const startFinish of [coord, { ...coord, elevation: 5 }]) {
+    const course = prepareRaceCourse({ ...source, markers: { ...source.markers, startFinish } });
+    const state = atGo(createRaceState(course, ['rally']));
+    const first = state.cars[0];
+    expect(first).toMatchObject({ ...coord, y: 6 * HEIGHT_STEP, grounded: true, surface: 'road' });
+    const moved = run(course, state, [forward], 18).cars[0];
+    expect(moved.z).toBeLessThan(first.z);
+    expect(moved.y).toBeLessThan(first.y);
+    expect(moved.y).toBeCloseTo((6 + 2 * (moved.z - coord.z)) * HEIGHT_STEP);
+  }
+});
+
+test('split-screen scores vertically aligned 3/7 checkpoints independently and in order', () => {
+  const course = prepareRaceCourse({
+    ...crossingCity,
+    markers: { ...crossingCity.markers, routeCheckpoints: [
+      { x: 0, z: 0, elevation: 7 }, { x: 0, z: 0, elevation: 3 },
+    ] },
+  });
+  function approach(car: RaceCar, deck: 3 | 7): RaceCar {
+    const upper = deck === 7;
+    return { ...moving(car, upper ? 0 : -0.56, upper ? -0.56 : 0, upper ? Math.PI : Math.PI / 2, 1.5),
+      y: deck * HEIGHT_STEP };
+  }
+  const start = atGo(createRaceState(course, ['sports', 'jeep']));
+  const first = run(course, { ...start, cars: [approach(start.cars[0], 7), approach(start.cars[1], 3)] },
+    [forward, forward], 40);
+  expect(first.cars.map((car) => car?.checkpointsCleared)).toEqual([1, 0]);
+  expect(first.cars.map((car) => car?.impact)).toEqual([0, 0]);
+  const second = run(course, { ...first, cars: [approach(first.cars[0], 3), approach(first.cars[1]!, 7)] },
+    [forward, forward], 40);
+  expect(second.cars.map((car) => car?.checkpointsCleared)).toEqual([2, 1]);
+  expect(second.cars.map((car) => car?.impact)).toEqual([0, 0]);
+});
+
+test('Time Trial finishes on the selected Start / Finish deck after the aligned checkpoint', () => {
+  const startFinish = { x: 0, z: 0, elevation: 7 };
+  const course = prepareRaceCourse({
+    ...crossingCity,
+    markers: { ...crossingCity.markers, startFinish, routeCheckpoints: [{ ...startFinish, elevation: 3 }] },
+  });
+  const start = atGo(createRaceState(course, ['sports']));
+  function enter(state: RaceState, deck: 3 | 7) {
+    const upper = deck === 7;
+    const car = moving(state.cars[0], upper ? 0 : -0.56, upper ? -0.56 : 0, upper ? Math.PI : Math.PI / 2, 1.5);
+    return run(course, { ...state, cars: [{ ...car, y: deck * HEIGHT_STEP }] }, [forward], 10);
+  }
+  const checkpoint = enter(start, 3);
+  expect(checkpoint.cars[0].checkpointsCleared).toBe(1);
+  expect(enter(checkpoint, 3).finishSeconds).toBeNull();
+  const finish = enter(checkpoint, 7);
+  expect(finish.finishSeconds).not.toBeNull();
+  expect(finish.cars[0].y).toBe(7 * HEIGHT_STEP);
+});
+
+test('a five-level spiral keeps aligned checkpoints distinct and carries cars over the ramp joins', () => {
+  const floors = [0, 4, 8, 12, 16];
+  const markers = floors.map((elevation) => ({ x: 1, z: 0, elevation }));
+  const blocks = floors.flatMap((elevation): PlacedRoadBlock[] => {
+    const level: PlacedRoadBlock[] = [
+      { pieceId: 'pavement-road-corner', rotation: 0, x: 0, z: 0, elevation },
+      { pieceId: 'pavement-road', rotation: 90, x: 1, z: 0, elevation },
+    ];
+    if (elevation === 16) return level;
+    return [...level,
+      { pieceId: 'pavement-road-corner', rotation: 90, x: 2, z: 0, elevation },
+      { pieceId: 'pavement-road', rotation: 180, x: 2, z: 1, elevation,
+        slope: { highElevation: elevation + 2, uphill: 'south' } },
+      { pieceId: 'pavement-road-corner', rotation: 180, x: 2, z: 2, elevation: elevation + 2 },
+      { pieceId: 'pavement-road', rotation: 90, x: 1, z: 2, elevation: elevation + 2 },
+      { pieceId: 'pavement-road-corner', rotation: 270, x: 0, z: 2, elevation: elevation + 2 },
+      { pieceId: 'pavement-road', rotation: 0, x: 0, z: 1, elevation: elevation + 2,
+        slope: { highElevation: elevation + 4, uphill: 'north' } },
+    ];
+  });
+  const course = prepareRaceCourse({
+    ...city, blocks,
+    markers: {
+      startFinish: markers[0]!, routeCheckpoints: markers.slice(1),
+      repairSlots: [{ x: 1, z: 2, elevation: 2 }],
+    },
+  });
+  const start = atGo(createRaceState(course, ['sports']));
+  const approach = (race: RaceState, elevation: number) => run(course, { ...race, cars: [{
+    ...moving(race.cars[0], 0.44, 0, Math.PI / 2, 1.5), y: elevation * HEIGHT_STEP,
+  }] }, [forward], 10);
+  let race = approach(start, 16);
+  expect(race.cars[0].checkpointsCleared).toBe(0);
+  for (const [index, elevation] of floors.slice(1).entries()) {
+    race = approach(race, elevation);
+    expect(race.cars[0]).toMatchObject({ y: elevation * HEIGHT_STEP, checkpointsCleared: index + 1 });
+    // Sample both directions across a real ramp/high-corner join at each level.
+    for (const uphill of [false, true]) {
+      const z = uphill ? 0.56 : 0.44;
+      const y = course.sampleGround(0, z, elevation * HEIGHT_STEP).y;
+      const car = moving(race.cars[0], 0, z, uphill ? 0 : Math.PI, 1.5);
+      const traversed = run(course, { ...race, cars: [{ ...car, y }] }, [forward], 10).cars[0];
+      expect(traversed.impact).toBe(0);
+      expect(traversed.grounded).toBe(true);
+      expect(uphill ? traversed.z < 0.5 : traversed.z > 0.5).toBe(true);
+      expect(traversed.y).toBeCloseTo((elevation - 2 * Math.max(0, traversed.z - 0.5)) * HEIGHT_STEP);
+    }
+  }
+  expect(approach(race, 16).finishSeconds).toBeNull();
+  expect(approach(race, 0).finishSeconds).not.toBeNull();
+});
+
 test('a grounded car keeps driving when the other deck has to roll back a blocked car', () => {
   const course = prepareRaceCourse(crossingCity);
   const start = createRaceState(course, ['jeep', 'sports']);
@@ -503,7 +704,7 @@ function extent(car: RaceCar, axis: 'x' | 'z'): number {
 test('preserves established starts for every archetype pairing at the new body sizes', () => {
   const course = prepareRaceCourse(city);
   expect(CAR_IDS).toEqual(['sports', 'family', 'jeep', 'rally']);
-  expect(createRaceState(course).cars.map((car) => car.archetype)).toEqual(['family', 'family']);
+  expect(createRaceState(course).cars.map((car) => car.archetype)).toEqual(['sports', 'sports']);
   const establishedLanes = [
     [0.11, 0.11125, 0.1175, 0.125],
     [0.11125, 0.1125, 0.11875, 0.125],
@@ -543,9 +744,9 @@ test('newly supported starts launch with the same deterministic poses used for v
   for (const first of CAR_IDS) {
     for (const choices of [[first] as const, ...CAR_IDS.map((second) => [first, second] as const)]) {
       const spawned = () => createRaceState(course, choices).cars.map((car) => {
-        const { x, z, heading, archetype } = car!;
+        const { x, z, heading, archetype, y, grounded } = car!;
         expect({ x: Math.floor(x + 0.5), z: Math.floor(z + 0.5) }).toEqual(start);
-        return { x, z, heading, archetype };
+        return { x, z, heading, archetype, y, grounded };
       });
       const expected = validated(choices);
       expect(spawned()).toEqual(expected);

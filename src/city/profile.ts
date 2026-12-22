@@ -1,13 +1,13 @@
 import { CURB_SURFACE_Y, getRoadBlockPiece, type GroundPolygon } from './catalog.js';
+import { HEIGHT_STEP, roadHeightOffset } from './elevation.js';
 import { getPlacedRoadSurface, groundContainsPoint } from './footprints.js';
 import { gridCoordKey, type GridCoord, type PlacedRoadBlock } from './grid.js';
 import type { CityDefinition } from './markers.js';
 import { clipRoadCutCliff, createRoadCutWalls, roadCutMouthHeight, roadCutPolygons, supportsRoadCut } from './roadCut.js';
-import { worldUnits } from './scale.js';
 import type { TerrainCorners } from './terrain.js';
 
 export const PAVEMENT_HEIGHT = CURB_SURFACE_Y;
-export const HEIGHT_STEP = worldUnits(1.5);
+export { HEIGHT_STEP, roadHeightOffset } from './elevation.js';
 const CLIFF_STEPS = 4;
 const PATCH_DIVISIONS = 4;
 const HEIGHT_EPSILON = 1e-8;
@@ -60,25 +60,19 @@ export interface HeightProfile {
   readonly cutWalls: readonly CliffSegment[];
 }
 
-export function roadHeightOffset(block: PlacedRoadBlock, cellSize: number, x: number, z: number): number {
-  const low = block.elevation ?? 0;
-  if (!block.slope) return low * HEIGHT_STEP;
-  const dx = x / cellSize - block.x;
-  const dz = z / cellSize - block.z;
-  const along = { north: -dz, east: dx, south: dz, west: -dx }[block.slope.uphill];
-  const fraction = Math.min(1, Math.max(0, along + 0.5));
-  return (low + (block.slope.highElevation - low) * fraction) * HEIGHT_STEP;
-}
-
 type TerrainSurface = Pick<HeightProfile, 'terrainCorners' | 'terrainTriangles' | 'terrainOffset'>;
 
-export function isSuspendedStraight(
+export function isSuspendedRoad(
   block: PlacedRoadBlock, cellSize: number, terrain: Pick<HeightProfile, 'terrainOffset'>,
 ): boolean {
-  if (block.slope || getRoadBlockPiece(block.pieceId)?.roadShape !== 'straight') return false;
-  const x = block.x * cellSize;
-  const z = block.z * cellSize;
-  return roadHeightOffset(block, cellSize, x, z) - terrain.terrainOffset(x, z) >= HEIGHT_STEP - 1e-8;
+  const surface = getPlacedRoadSurface(block);
+  if (!surface) return false;
+  return surface.polygons.some(polygon => {
+    const [sumX, sumZ] = polygon.reduce(([x, z], [px, pz]) => [x + px, z + pz], [0, 0] as const);
+    const x = sumX * cellSize / polygon.length;
+    const z = sumZ * cellSize / polygon.length;
+    return roadHeightOffset(block, cellSize, x, z) - terrain.terrainOffset(x, z) > PAVEMENT_HEIGHT + HEIGHT_EPSILON;
+  });
 }
 
 interface TerrainPieceGrade {
@@ -396,7 +390,7 @@ export function createHeightProfile({
     const maxX = Math.floor(Math.max(...xs) + indexTolerance);
     const minZ = Math.floor(Math.min(...zs) - indexTolerance);
     const maxZ = Math.floor(Math.max(...zs) + indexTolerance);
-    const road = { block, polygons: surface.polygons, suspended: isSuspendedStraight(block, cellSize, {
+    const road = { block, polygons: surface.polygons, suspended: isSuspendedRoad(block, cellSize, {
       terrainOffset: originalTerrainOffset,
     }) };
     for (let dz = 0; dz <= maxZ - minZ; dz += 1) {

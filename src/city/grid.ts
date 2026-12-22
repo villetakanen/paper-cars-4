@@ -9,12 +9,17 @@ import {
   type CardinalDirection,
   type RoadBlockPieceId,
 } from './catalog.js';
-import { copyBlockHeight, isValidBlockHeight, sameBlockHeight, type BlockHeight } from './elevation.js';
+import {
+  copyBlockHeight, HEIGHT_STEP, isValidBlockHeight, ROAD_CLEARANCE_STEPS, roadHeightOffset, sameBlockHeight,
+  type BlockHeight,
+} from './elevation.js';
 import {
   getPlacedGroundPolygons,
   getPlacedRoadOpenings,
+  getPlacedRoadSurface,
   groundContainsPoint,
   groundPolygonsOverlap,
+  intersectGroundPolygons,
   isSingleCellFootprint,
   rotateCardinalDirection,
   sameOpeningSegment,
@@ -266,7 +271,7 @@ export interface BlockPlacementPlan {
   readonly target?: PlacedRoadBlock;
 }
 
-function findMatchingBlock(blocks: readonly PlacedRoadBlock[], target: PlacedRoadBlock): PlacedRoadBlock | undefined {
+export function findMatchingBlock(blocks: readonly PlacedRoadBlock[], target: PlacedRoadBlock): PlacedRoadBlock | undefined {
   return blocks.find((block) => sameGridCoord(block, target) &&
     block.pieceId === target.pieceId && block.rotation === target.rotation && sameBlockHeight(block, target));
 }
@@ -274,6 +279,34 @@ function findMatchingBlock(blocks: readonly PlacedRoadBlock[], target: PlacedRoa
 /** Separate road elevations may share a footprint. Scenery still uses the existing occupancy rules. */
 export function sharesPlacementLayer(a: PlacedRoadBlock, b: PlacedRoadBlock): boolean {
   return (a.elevation ?? 0) === (b.elevation ?? 0) || !isDrivableBlock(a) || !isDrivableBlock(b);
+}
+
+export function blockOverlapReason(a: PlacedRoadBlock, b: PlacedRoadBlock): string | undefined {
+  if (sharesPlacementLayer(a, b)) {
+    return groundPolygonsOverlap(getPlacedGroundPolygons(a), getPlacedGroundPolygons(b))
+      ? 'This piece overlaps an occupied space.' : undefined;
+  }
+  const aSurface = getPlacedRoadSurface(a);
+  const bSurface = getPlacedRoadSurface(b);
+  if (!aSurface || !bSurface) return undefined;
+  const aLow = a.elevation ?? 0;
+  const bLow = b.elevation ?? 0;
+  if (aLow - (b.slope?.highElevation ?? bLow) >= ROAD_CLEARANCE_STEPS
+    || bLow - (a.slope?.highElevation ?? aLow) >= ROAD_CLEARANCE_STEPS) return undefined;
+  const minClearance = ROAD_CLEARANCE_STEPS * HEIGHT_STEP - 1e-8;
+  for (const aPolygon of aSurface.polygons) {
+    for (const bPolygon of bSurface.polygons) {
+      const intersection = intersectGroundPolygons(aPolygon, bPolygon);
+      if (!intersection.length) continue;
+      const gaps = intersection.map(([x, z]) => roadHeightOffset(a, 1, x, z) - roadHeightOffset(b, 1, x, z));
+      // Supported ramps are affine on their road footprint. A consistent
+      // sign also rules out ramps that cross through one another.
+      if (Math.min(...gaps) < minClearance && Math.max(...gaps) > -minClearance) {
+        return 'Crossing roads need at least four steps of clearance throughout the overlap.';
+      }
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -309,9 +342,7 @@ export function planBlockPlacement(
     if (owner && sameGridCoord(owner, coord) && isSingleCellFootprint(owner)) target = owner;
   }
 
-  const footprint = getPlacedGroundPolygons(candidate);
-  if (blocks.some((block) => block !== target && sharesPlacementLayer(candidate, block)
-    && groundPolygonsOverlap(footprint, getPlacedGroundPolygons(block)))) {
+  if (blocks.some((block) => block !== target && blockOverlapReason(candidate, block))) {
     return null;
   }
   return target ? { candidate, target } : { candidate };
@@ -394,7 +425,9 @@ export function validateRoadNetworkConnectivity(
       let matched = false;
       for (const [otherIndex, other] of roads.entries()) {
         if (index === otherIndex) continue;
-        if (other.openings.some((mouth) => mouth.direction === opposite && sameOpeningSegment(opening, mouth))) {
+        if (other.openings.some((mouth) => mouth.direction === opposite && sameOpeningSegment(opening, mouth)
+          && [opening.from, opening.to].every(([x, z]) =>
+            Math.abs(roadHeightOffset(block, 1, x, z) - roadHeightOffset(other.block, 1, x, z)) < 1e-8))) {
           neighbors.add(otherIndex);
           matched = true;
         }

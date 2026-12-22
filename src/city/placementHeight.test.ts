@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { BlockHeight } from './elevation.js';
+import { validateRoadNetworkConnectivity, type PlacedRoadBlock } from './grid.js';
 import { openCityLibrary } from './library.js';
 import { resolvePlacementHeight } from './placementHeight.js';
 import { eraseCityBlock, placeCityBlock } from './markers.js';
@@ -92,5 +94,142 @@ describe('Large sweeping corner cuts', () => {
     expect(resolvePlacementHeight({ ...base, terrain: terrace }, bend).height).toEqual({ elevation: 4 });
     const dip = terrace.map(t => t.x === 1 && t.z === 1 ? tile(1, 1, 0) : t);
     expect(resolvePlacementHeight({ ...base, terrain: dip }, bend).reason).toBeDefined();
+  });
+});
+
+describe('Explicit road elevations', () => {
+  const city = { ...createStarterCity(), blocks: [], terrain: [], markers: {
+    startFinish: null, routeCheckpoints: [], repairSlots: [],
+  } };
+  const road = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 } as const;
+  const cross = { ...road, rotation: 90 } as const;
+  const ramp = (elevation: number, highElevation: number, uphill: 'east' | 'west') =>
+    ({ elevation, slope: { highElevation, uphill } });
+
+  it.each([1, 2, 3, 4, 5])('checks a step %i opposing opening in both placement modes', elevation => {
+    const neighbor = { ...cross, x: -1, elevation };
+    const initial = { ...city, blocks: [neighbor] };
+    for (const height of [undefined, { elevation: 0 }]) {
+      const preview = resolvePlacementHeight(initial, cross, undefined, height, null);
+      const placed = placeCityBlock(initial, cross.pieceId, cross, cross.rotation, null, height);
+      if (elevation < 4) {
+        expect(preview.reason).toMatch(/same height/);
+        expect(placed).toBeUndefined();
+      } else {
+        expect(preview.height).toBeDefined();
+        expect(placed?.blocks).toHaveLength(2);
+      }
+    }
+  });
+
+  it('uses the ramp exit height on flat ground and preserves different-width automatic joins', () => {
+    const ground = { ...city, terrain: [
+      { x: 0, z: 0, corners: { northwest: 0, northeast: 0, southwest: 0, southeast: 0 } },
+    ] };
+    const wide = { ...road, pieceId: 'road-straight' } as const;
+    const left = { ...cross, x: -1 };
+    const uphillByExit = { ...ground, blocks: [{ ...left, ...ramp(0, 2, 'east') }] };
+    expect(resolvePlacementHeight(uphillByExit, wide).reason).toMatch(/same height/);
+    expect(placeCityBlock(uphillByExit, wide.pieceId, wide, wide.rotation)).toBeUndefined();
+
+    const downhillByExit = { ...ground, blocks: [{ ...left, ...ramp(0, 2, 'west') }] };
+    expect(resolvePlacementHeight(downhillByExit, wide).height).toEqual({});
+    expect(placeCityBlock(downhillByExit, wide.pieceId, wide, wide.rotation)?.blocks).toContainEqual(wide);
+    expect(resolvePlacementHeight(downhillByExit, wide, undefined, { elevation: 0 }).reason).toMatch(/Align/);
+  });
+
+  it('keeps the existing deck height when automatically replacing a road without terrain', () => {
+    const height = ramp(2, 4, 'east');
+    const target = { ...cross, ...height };
+    const neighbor = { ...cross, x: -1, elevation: 2 };
+    const replacement = { ...target, pieceId: 'dirt-path-straight' } as const;
+    const initial = { ...city, blocks: [neighbor, target] };
+    expect(resolvePlacementHeight(initial, replacement, undefined, undefined, target).height).toEqual(height);
+    expect(placeCityBlock(initial, replacement.pieceId, replacement, replacement.rotation, target)?.blocks)
+      .toEqual([neighbor, replacement]);
+  });
+
+  it.each([0, 3])('checks four steps of crossing clearance above step %i in either order', elevation => {
+    for (const [first, second] of [[road, cross], [cross, road]] as const) {
+      for (const [one, two] of [[elevation, elevation + 3], [elevation + 3, elevation]]) {
+        expect(resolvePlacementHeight({ ...city, blocks: [{ ...first, elevation: one }] },
+          second, undefined, { elevation: two }).reason).toMatch(/four steps/);
+      }
+      for (const [one, two] of [[elevation, elevation + 4], [elevation + 4, elevation]]) {
+        expect(resolvePlacementHeight({ ...city, blocks: [{ ...first, elevation: one }] },
+          second, undefined, { elevation: two }).height).toEqual({ elevation: two });
+      }
+    }
+  });
+
+  it('checks the edges of overlap for rotated ramps in both placement orders', () => {
+    const height: BlockHeight = { elevation: 0, slope: { highElevation: 3, uphill: 'south' } };
+    expect(resolvePlacementHeight({ ...city, blocks: [{ ...road, ...height }] },
+      cross, undefined, { elevation: 6 }).reason).toMatch(/clearance/);
+    expect(resolvePlacementHeight({ ...city, blocks: [{ ...cross, elevation: 6 }] },
+      road, undefined, height).reason).toMatch(/clearance/);
+    expect(resolvePlacementHeight({ ...city, blocks: [{ ...road, ...height }] },
+      cross, undefined, { elevation: 7 }).height).toEqual({ elevation: 7 });
+    expect(resolvePlacementHeight({ ...city, blocks: [{ ...cross, elevation: 7 }] },
+      road, undefined, height).height).toEqual(height);
+  });
+
+  it('validates grades, terrain cliffs and foundations while allowing incomplete roads', () => {
+    const plateau = { x: 1, z: 0, corners: { northwest: 4, northeast: 4, southwest: 4, southeast: 4 } };
+    const valley = { ...city, terrain: [plateau] };
+    expect(resolvePlacementHeight(valley, cross, undefined, { elevation: 0 }).reason).toMatch(/cliff/);
+    expect(resolvePlacementHeight(valley, cross, undefined, { elevation: 4 }).height).toEqual({ elevation: 4 });
+    const terrace = { ...city, terrain: Array.from({ length: 9 }, (_, i) =>
+      ({ ...plateau, x: i % 3, z: Math.floor(i / 3) - 1 })) };
+    expect(resolvePlacementHeight(terrace, { ...road, x: 1 }, undefined, { elevation: 3 }).reason).toMatch(/bury/);
+    expect(resolvePlacementHeight(city, cross, undefined, ramp(0, 4, 'east')).reason).toMatch(/one to three/);
+    expect(resolvePlacementHeight(city, road, undefined, ramp(0, 2, 'east')).reason).toMatch(/aligned/);
+    expect(resolvePlacementHeight(city, cross, undefined, ramp(19, 21, 'east')).reason).toMatch(/0 through step 20/);
+    expect(resolvePlacementHeight(city, cross, undefined, ramp(0, 2, 'east')).height).toEqual(ramp(0, 2, 'east'));
+    const building = { ...road, pieceId: 'building-cottage' } as const;
+    expect(resolvePlacementHeight({ ...city, blocks: [building] }, cross, undefined, { elevation: 4 })
+      .reason).toMatch(/occupied/);
+  });
+
+  it('extends one floor above two connected roads on a lower floor', () => {
+    const lower = [{ ...cross }, { ...cross, x: 1 }];
+    const initial = { ...city, blocks: lower };
+    const upperLeft = placeCityBlock(initial, cross.pieceId, cross, cross.rotation, null, { elevation: 4 })!;
+    const right = { ...cross, x: 1 };
+    const upperRight = placeCityBlock(upperLeft, right.pieceId, right, right.rotation, null, { elevation: 4 })!;
+    expect(upperRight.blocks).toHaveLength(4);
+    expect(validateRoadNetworkConnectivity(upperRight.blocks).componentCount).toBe(2);
+  });
+
+  it('saves an ascent, level crossing and descent, and undoes edits to a selected deck', () => {
+    let save: string | null = null;
+    const storage = { getItem: () => save, setItem: (_: string, value: string) => { save = value; } };
+    const library = openCityLibrary(storage);
+    const base = library.create('bridge', 'Bridge');
+    const place = (block: PlacedRoadBlock, height: BlockHeight, replace?: PlacedRoadBlock) =>
+      library.placeBlock(base.id, block.pieceId, block, block.rotation, replace ?? null, height);
+    expect(place({ ...cross, x: -2 }, ramp(0, 2, 'east'))).toBeDefined();
+    const lastGood = save;
+    expect(place({ ...cross, x: -1 }, { elevation: 1 })).toBeUndefined();
+    expect(save).toBe(lastGood);
+    expect(place({ ...cross, x: -1 }, ramp(2, 4, 'east'))).toBeDefined();
+    const upper = { ...cross, elevation: 4 };
+    expect(place(upper, upper)).toBeDefined();
+    expect(place({ ...cross, x: 1 }, ramp(2, 4, 'west'))).toBeDefined();
+    expect(place({ ...cross, x: 2 }, ramp(0, 2, 'west'))).toBeDefined();
+    const lower = { ...road, elevation: 0 };
+    expect(place(lower, lower)).toBeDefined();
+    const painted = library.applyEdit(base.id, { kind: 'paint', coord: road, paint: 'pavement' })!.after;
+    expect(validateRoadNetworkConnectivity(painted.blocks).componentCount).toBe(2);
+    expect(openCityLibrary(storage).get(base.id)).toEqual(painted);
+    const erase = library.applyEdit(base.id, { kind: 'erase', target: upper })!;
+    expect(erase.after.terrain).toEqual(painted.terrain);
+    expect(erase.after.blocks).toContainEqual(lower);
+    expect(library.restoreLayout(erase.after, erase.before)).toEqual(painted);
+    expect(library.restoreLayout(erase.before, erase.after)).toEqual(erase.after);
+    expect(library.restoreLayout(erase.after, erase.before)).toEqual(painted);
+    const replacement = { ...lower, pieceId: 'dirt-path-straight' } as const;
+    expect(place(replacement, replacement, lower)?.blocks).toContainEqual(upper);
+    expect(library.get(base.id)?.blocks).toContainEqual(replacement);
   });
 });

@@ -1,8 +1,14 @@
-import type { CardinalDirection } from './catalog.js';
-import { copyBlockHeight, isElevation, type BlockHeight } from './elevation.js';
-import { getPlacedGroundPolygons, groundPolygonsOverlap, isSingleCellFootprint } from './footprints.js';
+import { getRoadBlockPiece, type CardinalDirection, type GroundPolygon } from './catalog.js';
 import {
-  getPlacedBlockConnections, isDrivableBlock, oppositeCardinalDirection,
+  copyBlockHeight, isElevation, isValidBlockHeight, ROAD_CLEARANCE_STEPS, roadHeightOffset, type BlockHeight,
+} from './elevation.js';
+import {
+  getPlacedGroundPolygons, getPlacedRoadOpenings, getPlacedRoadSurface, groundPolygonsOverlap,
+  intersectGroundPolygons, intersectOpeningSegments, isSingleCellFootprint, sameOpeningSegment,
+} from './footprints.js';
+import {
+  blockOverlapReason, findMatchingBlock, getGroundBlockAt, getPlacedBlockConnections, isDrivableBlock,
+  oppositeCardinalDirection, sameGridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
 import type { CityDefinition } from './markers.js';
@@ -10,13 +16,162 @@ import { createHeightProfile, HEIGHT_STEP, type HeightProfile } from './profile.
 import { roadCutMouthHeight, roadCutPolygons, supportsRoadCut } from './roadCut.js';
 
 type PlacementHeight = { height: BlockHeight; reason?: never } | { reason: string; height?: never };
+const EPSILON = 1e-8;
 
-/** Builder tools follow the ground. Explicit deck edits have their own stored profile. */
+function terrainAboveRoad(
+  road: PlacedRoadBlock, polygons: readonly GroundPolygon[], cellSize: number, profile: HeightProfile,
+): boolean {
+  for (const polygon of polygons) {
+    const xs = polygon.map(([x]) => x + 0.5);
+    const zs = polygon.map(([, z]) => z + 0.5);
+    for (let z = Math.floor(Math.min(...zs)); z < Math.ceil(Math.max(...zs)); z += 1) {
+      for (let x = Math.floor(Math.min(...xs)); x < Math.ceil(Math.max(...xs)); x += 1) {
+        for (const triangle of profile.terrainTriangles(x, z)) {
+          const facet = triangle.map(point => [point.x / cellSize, point.z / cellSize] as const);
+          const overlap = intersectGroundPolygons(polygon, facet);
+          const [a, b, c] = triangle;
+          const determinant = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+          if (overlap.some(([px, pz]) => {
+            const dx = px * cellSize - a.x;
+            const dz = pz * cellSize - a.z;
+            const u = (dx * (c.z - a.z) - dz * (c.x - a.x)) / determinant;
+            const v = ((b.x - a.x) * dz - (b.z - a.z) * dx) / determinant;
+            const terrain = a.y + u * (b.y - a.y) + v * (c.y - a.y);
+            return terrain > roadHeightOffset(road, cellSize, px * cellSize, pz * cellSize) + EPSILON;
+          })) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+export function cliffBlocksOpening(
+  road: PlacedRoadBlock, cellSize: number, cliffs: HeightProfile['cliffs'],
+): boolean {
+  const openings = getPlacedRoadOpenings(road);
+  return cliffs.some(({ x1, z1, x2, z2, a1, a2, b1, b2 }) => {
+    const alongZ = x1 === x2;
+    const axis = alongZ ? 0 : 1;
+    const face = alongZ ? x1 : z1;
+    const start = alongZ ? z1 : x1;
+    const end = alongZ ? z2 : x2;
+    return openings.some(({ from, to }) => {
+      if (Math.abs(from[axis]! * cellSize - face) > EPSILON
+        || Math.abs(to[axis]! * cellSize - face) > EPSILON) return false;
+      const low = Math.max(start, Math.min(from[1 - axis]!, to[1 - axis]!) * cellSize);
+      const high = Math.min(end, Math.max(from[1 - axis]!, to[1 - axis]!) * cellSize);
+      if (high - low <= EPSILON) return false;
+      return [low, high].some(point => {
+        const t = (point - start) / (end - start);
+        const height = Math.max(a1 + (a2 - a1) * t, b1 + (b2 - b1) * t);
+        return height > roadHeightOffset(road, cellSize, alongZ ? face : point, alongZ ? point : face) + EPSILON;
+      });
+    });
+  });
+}
+
+function placementTarget(
+  blocks: CityDefinition['blocks'], road: PlacedRoadBlock, replace?: PlacedRoadBlock | null,
+): PlacedRoadBlock | undefined {
+  if (replace) return findMatchingBlock(blocks, replace);
+  if (replace !== undefined || !isSingleCellFootprint(road)) return undefined;
+  const owner = getGroundBlockAt(blocks, road, road.elevation ?? 0);
+  return owner && sameGridCoord(owner, road) && isSingleCellFootprint(owner) ? owner : undefined;
+}
+
+function roadOpeningConflict(
+  road: PlacedRoadBlock, blocks: CityDefinition['blocks'], target: PlacedRoadBlock | undefined,
+  requireAlignedWidths: boolean,
+): string | undefined {
+  const openings = getPlacedRoadOpenings(road);
+  if (!openings.length) return undefined;
+  const neighbors = blocks.flatMap(block => {
+    if (block === target || (!requireAlignedWidths && !road.slope && !block.slope
+      && (block.elevation ?? 0) === (road.elevation ?? 0))) return [];
+    return getPlacedRoadOpenings(block).map(mouth => ({ block, mouth }));
+  });
+  const clearance = ROAD_CLEARANCE_STEPS * HEIGHT_STEP - EPSILON;
+  const reason = 'Align the road openings and bring them to the same height.';
+  for (const opening of openings) {
+    const opposite = oppositeCardinalDirection(opening.direction);
+    let levelNeighbor = false;
+    let alignedNeighbor = false;
+    for (const { block, mouth } of neighbors) {
+      if (mouth.direction !== opposite) continue;
+      const overlap = intersectOpeningSegments(opening, mouth);
+      if (!overlap.length) continue;
+      const gaps = overlap.map(([x, z]) => roadHeightOffset(block, 1, x, z) - roadHeightOffset(road, 1, x, z));
+      if (gaps.every(gap => Math.abs(gap) < EPSILON)) {
+        levelNeighbor = true;
+        alignedNeighbor ||= sameOpeningSegment(opening, mouth);
+      } else if (Math.min(...gaps) < clearance && Math.max(...gaps) > -clearance) {
+        return reason;
+      }
+    }
+    if (requireAlignedWidths && levelNeighbor && !alignedNeighbor) return reason;
+  }
+  return undefined;
+}
+
+function resolveExplicitHeight(
+  city: CityDefinition, candidate: PlacedRoadBlock, height: BlockHeight, profile: HeightProfile,
+  replace?: PlacedRoadBlock | null,
+): PlacementHeight {
+  const drivable = isDrivableBlock(candidate);
+  if (!isValidBlockHeight(height, drivable)) return { reason: 'Choose road heights from step 0 through step 20.' };
+  const road = { ...candidate, elevation: height.elevation, slope: height.slope };
+  if (!drivable) return { reason: 'Use automatic ground placement for this piece.' };
+  if (road.slope) {
+    const directions = getPlacedBlockConnections(road);
+    if (getRoadBlockPiece(road.pieceId)?.roadShape !== 'straight'
+      || !directions.includes(road.slope.uphill) || !directions.includes(oppositeCardinalDirection(road.slope.uphill))
+      || road.slope.highElevation - (road.elevation ?? 0) > 3) {
+      return { reason: 'A ramp needs a straight road aligned with a rise of one to three steps.' };
+    }
+  }
+  const target = placementTarget(city.blocks, road, replace);
+  if (replace && (!target || (target.elevation ?? 0) !== (road.elevation ?? 0))) {
+    return { reason: 'Choose the occupied deck at the active step to replace it.' };
+  }
+  const rest = city.blocks.filter(block => block !== target);
+  for (const block of rest) {
+    const reason = blockOverlapReason(road, block);
+    if (reason) return { reason };
+  }
+  const level = (height.elevation ?? 0) * HEIGHT_STEP;
+  const cut = !road.slope && supportsRoadCut(road)
+    && Math.abs((roadCutMouthHeight(road, city.cellSize, profile.terrainTriangles) ?? Infinity) - level) < EPSILON
+    && roadCutPolygons(road, city.cellSize, profile.terrainTriangles, level);
+  if (!cut && cliffBlocksOpening(road, city.cellSize, profile.cliffs)) {
+    return { reason: 'Roads cannot join across a cliff that reaches their opening.' };
+  }
+  if (!cut && terrainAboveRoad(road, getPlacedRoadSurface(road)?.polygons ?? [], city.cellSize, profile)) {
+    return { reason: 'Terrain would bury the road at this height.' };
+  }
+  const reason = roadOpeningConflict(road, rest, undefined, true);
+  return reason ? { reason } : { height: copyBlockHeight(height) };
+}
+
+/** Resolve the automatic terrain profile or validate the road profile chosen by the player. */
 export function resolvePlacementHeight(
   city: CityDefinition, candidate: PlacedRoadBlock, cachedProfile?: HeightProfile,
+  explicitHeight?: BlockHeight, replace?: PlacedRoadBlock | null,
 ): PlacementHeight {
-  if (!city.terrain?.length) return { height: copyBlockHeight(candidate) };
-  const profile = cachedProfile ?? createHeightProfile(city);
+  if (explicitHeight !== undefined) {
+    return resolveExplicitHeight(city, candidate, explicitHeight, cachedProfile ?? createHeightProfile(city), replace);
+  }
+  const placement = city.terrain?.length
+    ? resolveTerrainHeight(city, candidate, cachedProfile ?? createHeightProfile(city))
+    : { height: copyBlockHeight(candidate) };
+  if (!placement.height || !isDrivableBlock(candidate)) return placement;
+  const road = { ...candidate, elevation: placement.height.elevation, slope: placement.height.slope };
+  const target = placementTarget(city.blocks, road, replace);
+  const reason = roadOpeningConflict(road, city.blocks, target, false);
+  return reason ? { reason } : placement;
+}
+
+function resolveTerrainHeight(city: CityDefinition, candidate: PlacedRoadBlock, profile: HeightProfile): PlacementHeight {
   if (supportsRoadCut(candidate)) {
     const height = roadCutMouthHeight(candidate, city.cellSize, profile.terrainTriangles);
     const step = Math.round((height ?? NaN) / HEIGHT_STEP);

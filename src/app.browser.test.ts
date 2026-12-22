@@ -27,6 +27,8 @@ import {
   type CityStageSnapshot,
   type RenderedMarkerSummary,
 } from './stage/index.js';
+import { disposeObject3DResources } from './render/dispose.js';
+import { createMarkerRoadQuery, createRaceMarker3D, isStartUnderBridge } from './stage/markers3d.js';
 import { getPiecePlacementTransform } from './stage/pieceRendering.js';
 
 interface CanvasSampleStats {
@@ -109,43 +111,74 @@ function sampleStageCanvasPixels(
   };
 }
 
-function hasWebGlPixelBelowMarker(
+type Rgb = readonly [number, number, number];
+
+function sampleMarkerPixels(
   gl: WebGLRenderingContext | WebGL2RenderingContext,
-  viewport: { readonly width: number; readonly height: number },
-  markerScreenPos: { readonly x: number; readonly y: number },
-  predicate: (r: number, g: number, b: number) => boolean,
-): boolean {
-  const scaleX = gl.drawingBufferWidth / Math.max(1, viewport.width);
-  const scaleY = gl.drawingBufferHeight / Math.max(1, viewport.height);
+  snapshot: CityStageSnapshot,
+  { marker }: RenderedMarkerSummary,
+): Rgb[] {
+  // Use the marker mesh only as a screen-space mask. Its colors come from the live framebuffer.
+  const { blocks, cellSize } = STARTER_CITY;
+  const road = createMarkerRoadQuery(blocks)(marker);
+  const { object, checkpointAccent } = createRaceMarker3D(
+    marker, road, cellSize, isStartUnderBridge(marker, road, cellSize, blocks),
+  );
+  const surface = checkpointAccent ?? (
+    marker.type === 'start-finish'
+      ? object.getObjectByName('start-finish-gantry') ?? object.getObjectByName('start-finish-roof-header')
+      : object.getObjectByName('pit-roof-box') ?? object.getObjectByName('pit-road-box')
+  );
+  expect(surface, marker.type).toBeDefined();
 
-  const centerX = Math.round(markerScreenPos.x * scaleX);
-  // WebGL readPixels Y=0 is bottom of canvas; 3D marker sits directly below its overhead labelAnchor.
-  const anchorGlY = Math.round((viewport.height - markerScreenPos.y) * scaleY);
-  const halfSpanX = Math.max(12, Math.round(17 * scaleX));
-  // The elevated starter frames a wider board. A second row of markers can
-  // otherwise enter this sample (in particular the gantry below checkpoint 1).
-  const downSpanY = Math.max(24, Math.round(36 * scaleY));
-  const upPadY = Math.max(4, Math.round(8 * scaleY));
+  const triangles: THREE.Triangle[] = [];
+  const bounds = new THREE.Box2();
+  const scaleX = gl.drawingBufferWidth / snapshot.viewport.width;
+  const scaleY = gl.drawingBufferHeight / snapshot.viewport.height;
+  surface!.traverse((mesh) => {
+    if (!(mesh instanceof THREE.Mesh)) return;
+    const positions = mesh.geometry.getAttribute('position');
+    const indices = mesh.geometry.getIndex();
+    const vertices = Array.from({ length: positions.count }, (_, i) => {
+      const world = mesh.localToWorld(new THREE.Vector3().fromBufferAttribute(positions, i));
+      const { x, y } = projectWorldPointToViewport(snapshot, world);
+      const pixel = new THREE.Vector2(x * scaleX, (snapshot.viewport.height - y) * scaleY);
+      bounds.expandByPoint(pixel);
+      return new THREE.Vector3(pixel.x, pixel.y, 0);
+    });
 
-  const x0 = Math.max(0, centerX - halfSpanX);
-  const x1 = Math.min(gl.drawingBufferWidth, centerX + halfSpanX);
-  const y0 = Math.max(0, anchorGlY - downSpanY);
-  const y1 = Math.min(gl.drawingBufferHeight, anchorGlY + upPadY);
-  const w = x1 - x0;
-  const h = y1 - y0;
-  if (w <= 0 || h <= 0) {
-    return false;
-  }
+    for (let i = 0; i < (indices?.count ?? vertices.length); i += 3) {
+      const a = vertices[indices?.getX(i) ?? i]!;
+      const b = vertices[indices?.getX(i + 1) ?? i + 1]!;
+      const c = vertices[indices?.getX(i + 2) ?? i + 2]!;
+      triangles.push(new THREE.Triangle(a, b, c));
+    }
+  });
+  disposeObject3DResources([object]);
+  expect(triangles.length, marker.type).toBeGreaterThan(0);
 
-  const buf = new Uint8Array(w * h * 4);
-  gl.readPixels(x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  const x0 = Math.max(0, Math.floor(bounds.min.x));
+  const y0 = Math.max(0, Math.floor(bounds.min.y));
+  const width = Math.min(gl.drawingBufferWidth, Math.ceil(bounds.max.x)) - x0;
+  const height = Math.min(gl.drawingBufferHeight, Math.ceil(bounds.max.y)) - y0;
+  expect(width, marker.type).toBeGreaterThan(0);
+  expect(height, marker.type).toBeGreaterThan(0);
 
-  for (let i = 0; i < buf.length; i += 4) {
-    if (predicate(buf[i] ?? 0, buf[i + 1] ?? 0, buf[i + 2] ?? 0)) {
-      return true;
+  const buffer = new Uint8Array(width * height * 4);
+  gl.readPixels(x0, y0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+  const pixels: Rgb[] = [];
+  const center = new THREE.Vector3();
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      center.set(x0 + x + 0.5, y0 + y + 0.5, 0);
+      if (triangles.some((triangle) => triangle.containsPoint(center))) {
+        const i = (y * width + x) * 4;
+        pixels.push([buffer[i]!, buffer[i + 1]!, buffer[i + 2]!]);
+      }
     }
   }
-  return false;
+  expect(pixels.length, marker.type).toBeGreaterThan(0);
+  return pixels;
 }
 
 function findRenderedMarker(
@@ -161,11 +194,11 @@ function findRenderedMarker(
   return match!;
 }
 
-const isRedGantryPixel = (r: number, g: number, b: number): boolean =>
+const isRedGantryPixel = ([r, g, b]: Rgb): boolean =>
   r > 65 && r - g > 42 && r - b > 45;
-const isBlueCheckpointPixel = (r: number, g: number, b: number): boolean =>
+const isBlueCheckpointPixel = ([r, g, b]: Rgb): boolean =>
   b > 170 && g > 145 && g - r > 65 && b - g > 8;
-const isPetrolPitPixel = (r: number, g: number, b: number): boolean =>
+const isPetrolPitPixel = ([r, g, b]: Rgb): boolean =>
   r < 65 && g > 75 && g < 120 && g - r > 42 && Math.abs(g - b) < 14;
 
 function getBuilderVisibleBand(): { top: number; bottom: number } {
@@ -451,47 +484,21 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     const gl = (stage!.canvas.getContext('webgl2') ?? stage!.canvas.getContext('webgl'))!;
     expect(gl.getContextAttributes()?.preserveDrawingBuffer).toBe(true);
 
-    // Confirm the 3D WebGL scene itself rendered the distinct red gantry, blue checkpoint gates,
-    // and emerald pit bays directly beneath each projected marker callout (HTML badges are outside <canvas>).
-
-    expect(
-      hasWebGlPixelBelowMarker(gl, snapshot.viewport, startFinish.screenPosition, isRedGantryPixel),
-    ).toBe(true);
-    expect(
-      hasWebGlPixelBelowMarker(gl, snapshot.viewport, cp1.screenPosition, isRedGantryPixel),
-    ).toBe(false);
-    expect(
-      hasWebGlPixelBelowMarker(
-        gl,
-        snapshot.viewport,
-        startFinish.screenPosition,
-        isPetrolPitPixel,
-      ),
-    ).toBe(false);
-    expect(
-      hasWebGlPixelBelowMarker(
-        gl,
-        snapshot.viewport,
-        pitSouth.screenPosition,
-        isBlueCheckpointPixel,
-      ),
-    ).toBe(false);
+    // Check the colors of the 3D gantry, checkpoint glyphs and pit bays in the live drawing buffer.
+    const gantryPixels = sampleMarkerPixels(gl, snapshot, startFinish);
+    expect(gantryPixels.some(isRedGantryPixel)).toBe(true);
+    expect(gantryPixels.some(isPetrolPitPixel)).toBe(false);
 
     for (const checkpoint of [cp1, cp2, cp3, cp4]) {
-      expect(
-        hasWebGlPixelBelowMarker(
-          gl,
-          snapshot.viewport,
-          checkpoint.screenPosition,
-          isBlueCheckpointPixel,
-        ),
-      ).toBe(true);
+      const pixels = sampleMarkerPixels(gl, snapshot, checkpoint);
+      expect(pixels.some(isBlueCheckpointPixel), `checkpoint at (${checkpoint.marker.x}, ${checkpoint.marker.z})`).toBe(true);
+      if (checkpoint === cp1) expect(pixels.some(isRedGantryPixel)).toBe(false);
     }
 
     for (const pitSlot of [pitSouth, pitNorth]) {
-      expect(
-        hasWebGlPixelBelowMarker(gl, snapshot.viewport, pitSlot.screenPosition, isPetrolPitPixel),
-      ).toBe(true);
+      const pixels = sampleMarkerPixels(gl, snapshot, pitSlot);
+      expect(pixels.some(isPetrolPitPixel), `pit at (${pitSlot.marker.x}, ${pitSlot.marker.z})`).toBe(true);
+      if (pitSlot === pitSouth) expect(pixels.some(isBlueCheckpointPixel)).toBe(false);
     }
   });
 
@@ -541,30 +548,9 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       'repair-slot',
       STARTER_CITY.markers.repairSlots[0]!,
     );
-    expect(
-      hasWebGlPixelBelowMarker(
-        thirdGl,
-        thirdSnapshot.viewport,
-        startFinish.screenPosition,
-        isRedGantryPixel,
-      ),
-    ).toBe(true);
-    expect(
-      hasWebGlPixelBelowMarker(
-        thirdGl,
-        thirdSnapshot.viewport,
-        cp1.screenPosition,
-        isBlueCheckpointPixel,
-      ),
-    ).toBe(true);
-    expect(
-      hasWebGlPixelBelowMarker(
-        thirdGl,
-        thirdSnapshot.viewport,
-        pitSouth.screenPosition,
-        isPetrolPitPixel,
-      ),
-    ).toBe(true);
+    expect(sampleMarkerPixels(thirdGl, thirdSnapshot, startFinish).some(isRedGantryPixel)).toBe(true);
+    expect(sampleMarkerPixels(thirdGl, thirdSnapshot, cp1).some(isBlueCheckpointPixel)).toBe(true);
+    expect(sampleMarkerPixels(thirdGl, thirdSnapshot, pitSouth).some(isPetrolPitPixel)).toBe(true);
   });
 
   it('frees late async GLTF template geometries, materials, textures, and ImageBitmaps when disposed or failed mid-load', async () => {
@@ -819,8 +805,8 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
       expectHealthyWebGlTabletopFrame(stage, snapshot, vp.width === 1280);
       if (vp.width === 375) {
         const checkpoint = findRenderedMarker(snapshot.markers, 'route-checkpoint', STARTER_CITY.markers.routeCheckpoints[0]!);
-        expect(hasWebGlPixelBelowMarker(stage.canvas.getContext('webgl2')!, snapshot.viewport,
-          checkpoint.screenPosition, isBlueCheckpointPixel)).toBe(true);
+        expect(sampleMarkerPixels(stage.canvas.getContext('webgl2')!, snapshot, checkpoint)
+          .some(isBlueCheckpointPixel)).toBe(true);
       }
     }
   });

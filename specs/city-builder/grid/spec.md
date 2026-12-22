@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T09:33:49Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-22T09:39:22Z"
+  at: "2026-12-22T11:03:32Z"
+verified: []
 ---
 
 # Grid
@@ -180,7 +178,7 @@ Feature: Grid
       Then both decks retain their individual heights, pieces, and rotations at the same cell coordinate
 
     Scenario Outline: Reject a road edit that requires choosing a deck
-      Given two drivable decks occupy the targeted cell and the Builder tools have no deck selection
+      Given two drivable decks occupy the targeted cell and automatic ground placement is active
       When the player attempts to <edit> a road there
       Then the edit is rejected and the Builder explains that the cell has multiple road decks
       And both decks, the terrain, the markers, and edit history are unchanged
@@ -195,6 +193,80 @@ Feature: Grid
       Given a road deck rises from step 3 to step 4 toward the east
       When the layout is read
       Then the deck has a low endpoint at 3, a high endpoint at 4, and an eastward uphill direction
+
+  Rule: Explicit road decks can be built one piece at a time
+
+    In automatic ground placement and on explicitly selected decks, opposing
+    road openings conflict when they are one to three steps apart. At four or
+    more steps apart they can remain open ends on independent routes, provided
+    the placement meets the other road rules.
+
+    Scenario: Build a bridge approach with matching ramp ends
+      Given there is room above the ground for a straight ramp from step 1 to step 4
+      When the player places the ramp with its high end facing east
+      And places a level road at step 1 to its west and another at step 4 to its east with aligned openings
+      Then both joins meet at the ramp endpoints and form one continuous route
+
+    Scenario: Extend two unfinished decks independently
+      Given an unfinished level road at step 0 ends beside an empty cell
+      When the player places an otherwise valid level road at step 4 in that empty cell with an opposing opening
+      Then placement succeeds and the two roads form separate routes
+      When the player extends either route through the same cells with matching openings at its own step
+      Then only openings on that route join and the other route keeps its own deck
+
+    Scenario Outline: Check the height gap between opposing openings
+      Given an unfinished level road at step <step> opens toward an empty neighbouring cell on level ground at step 0
+      When the player places an otherwise valid level road at step 0 in that cell with its opening facing the unfinished road, using either automatic ground placement or a selected deck
+      Then Builder <result>
+
+      Examples:
+        | step | result                                                     |
+        | 1    | rejects the placement and explains the height mismatch    |
+        | 2    | rejects the placement and explains the height mismatch    |
+        | 3    | rejects the placement and explains the height mismatch    |
+        | 4    | places the road as a separate route with its own open end  |
+        | 5    | places the road as a separate route with its own open end  |
+
+    Scenario Outline: Reject an invalid explicit road placement
+      Given the proposed edit is made on an explicitly selected road deck
+      When the player attempts <edit>
+      Then Builder explains the conflict
+      And the layout, markers, edit history and saved city stay as they were
+
+      Examples:
+        | edit                                                                  |
+        | a ramp rising four steps                                              |
+        | a ramp on a non-straight piece                                        |
+        | a ramp with an endpoint above step 20                                 |
+        | joining a step 1 ramp exit to an aligned step 2 road opening          |
+        | an adjacent join whose openings are at the same height but misaligned |
+        | a road opening blocked by a cliff                                     |
+        | placing a road where the terrain would bury it                        |
+
+  Rule: Crossing road surfaces are at least four steps apart across their full overlap
+
+    Scenario Outline: Check clearance between level roads in either placement order
+      Given two level roads would cross at steps <lower> and <upper>
+      When the player attempts to place them in either order
+      Then Builder <result>
+
+      Examples:
+        | lower | upper | result                                               |
+        | 0     | 3     | rejects the second road and explains the clearance   |
+        | 0     | 4     | keeps both roads                                     |
+        | 3     | 6     | rejects the second road and explains the clearance   |
+        | 3     | 7     | keeps both roads                                     |
+
+    Scenario Outline: Check the entire overlap with a rotated ramp
+      Given a rotated straight ramp rises from step 3 to step 4
+      And the flat crossing would overlap the ramp where its surface is above step 3
+      When the player attempts to place both roads in either order with the flat crossing at step <upper>
+      Then Builder <result>
+
+      Examples:
+        | upper | result                                             |
+        | 7     | rejects the second road and explains the clearance |
+        | 8     | keeps both roads                                   |
 
   Rule: Terrain sculpting authors only the tiles in the stroke
 

@@ -149,9 +149,47 @@ export function groundPolygonsOverlap(a: readonly GroundPolygon[], b: readonly G
   ));
 }
 
+/** Intersection vertices for two convex ground polygons with positive-area overlap. */
+export function intersectGroundPolygons(a: GroundPolygon, b: GroundPolygon): GroundPolygon {
+  if (!groundPolygonsOverlap([a], [b])) return [];
+  const winding = Math.sign(b.reduce((area, [x, z], i) => {
+    const [nextX, nextZ] = b[(i + 1) % b.length]!;
+    return area + x * nextZ - nextX * z;
+  }, 0));
+  let polygon = a;
+  for (const [[ax, az], [bx, bz]] of b.map((point, i) => [point, b[(i + 1) % b.length]!] as const)) {
+    const distance = ([x, z]: GroundPoint) => winding * ((bx - ax) * (z - az) - (bz - az) * (x - ax));
+    const next: GroundPoint[] = [];
+    for (const [i, end] of polygon.entries()) {
+      const start = polygon[(i + polygon.length - 1) % polygon.length]!;
+      const from = distance(start);
+      const to = distance(end);
+      if ((from < 0 && to > 0) || (from > 0 && to < 0)) {
+        const t = from / (from - to);
+        next.push([start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t]);
+      }
+      if (to >= 0) next.push(end);
+    }
+    polygon = next;
+  }
+  return polygon;
+}
+
 export function sameOpeningSegment(a: RoadOpening, b: RoadOpening): boolean {
   const coincides = (p: GroundPoint, q: GroundPoint) =>
     Math.abs(p[0] - q[0]) <= EPSILON && Math.abs(p[1] - q[1]) <= EPSILON;
   return (coincides(a.from, b.from) && coincides(a.to, b.to)) ||
     (coincides(a.from, b.to) && coincides(a.to, b.from));
+}
+
+/** Returns the shared length of collinear mouths, excluding point contact. */
+export function intersectOpeningSegments(a: RoadOpening, b: RoadOpening): readonly GroundPoint[] {
+  const across = a.direction === 'north' || a.direction === 'south' ? 0 : 1;
+  const along = across === 0 ? 1 : 0;
+  const edge = a.from[along];
+  if (Math.abs(b.from[along] - edge) > EPSILON || Math.abs(b.to[along] - edge) > EPSILON) return [];
+  const near = Math.max(Math.min(a.from[across], a.to[across]), Math.min(b.from[across], b.to[across]));
+  const far = Math.min(Math.max(a.from[across], a.to[across]), Math.max(b.from[across], b.to[across]));
+  if (far - near <= EPSILON) return [];
+  return across === 0 ? [[near, edge], [far, edge]] : [[edge, near], [edge, far]];
 }

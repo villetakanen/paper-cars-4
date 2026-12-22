@@ -1,5 +1,5 @@
 import { generateBuildingDescriptor } from '../city/buildings.js';
-import type { BridgeBox } from '../city/bridge.js';
+import { isBridgePrism, type BridgePrism, type BridgeVolume } from '../city/bridge.js';
 import { getRoadBlockPiece, type GroundPoint, type RoadBlockPieceDefinition } from '../city/catalog.js';
 import { getPlacedGroundPolygons } from '../city/footprints.js';
 import {
@@ -19,7 +19,7 @@ export interface Footprint {
   readonly maxZ: number;
 }
 
-interface BridgeStructure extends BridgeBox { readonly deck?: boolean }
+type BridgeStructure = BridgeVolume & { readonly deck?: boolean };
 
 export interface CollisionField {
   readonly board: Footprint;
@@ -192,6 +192,28 @@ function boxContact(a: Box, b: Box): Contact | undefined {
   return result;
 }
 
+function prismContact(box: Box, prism: BridgePrism): Contact | undefined {
+  const { footprint } = prism;
+  const axes = footprint.map(([x, z], i) => {
+    const [ex, ez] = footprint[(i + 1) % footprint.length]!;
+    const length = Math.hypot(ex - x, ez - z);
+    return { x: (z - ez) / length, z: (ex - x) / length };
+  });
+  let contact: Contact | undefined;
+  for (const axis of [...axes, box.across, box.along]) {
+    const span = footprint.map(([x, z]) => (x - box.x) * axis.x + (z - box.z) * axis.z);
+    const radius = radiusOn(box, axis);
+    const forward = Math.max(...span) + radius;
+    const backward = radius - Math.min(...span);
+    const depth = Math.min(forward, backward);
+    if (depth <= EPSILON) return undefined;
+    if (!contact || depth < contact.depth - EPSILON) {
+      contact = { depth, normal: forward < backward ? axis : { x: -axis.x, z: -axis.z } };
+    }
+  }
+  return contact;
+}
+
 export function carCorners(pose: CarPose): readonly GroundPoint[] {
   const { x, z, across, along, halfWidth, halfLength } = carBox(pose);
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([side, end]) => [
@@ -280,18 +302,28 @@ function* staticContacts(field: CollisionField, car: CarPose, previous?: CarPose
   for (const bridge of field.bridgeStructures ?? []) {
     // Keep the approach height during projection so a contact cannot knock
     // the car down to the road below the rail it just struck.
-    const y = car.y ?? contactHeight(field, car);
-    if (y + CAR_ARCHETYPES[car.archetype].height <= bridge.minY + EPSILON || y >= bridge.maxY - EPSILON) continue;
     if (box.x !== car.x || box.z !== car.z) box = { ...box, x: car.x, z: car.z };
     if (box.x + rx <= bridge.minX || box.x - rx >= bridge.maxX
       || box.z + rz <= bridge.minZ || box.z - rz >= bridge.maxZ) continue;
-    if (bridge.deck && field.collisionGround) {
+    const y = car.y ?? contactHeight(field, car);
+    const height = CAR_ARCHETYPES[car.archetype].height;
+    if (y + height <= bridge.minY + EPSILON || y >= bridge.maxY - EPSILON) continue;
+    const shaped = isBridgePrism(bridge);
+    if (bridge.deck && field.collisionGround && (!shaped || followsGround(car))) {
       // The leading end may reach the slab before the car's centre leaves
-      // a rising approach. A drivable continuation at the slab top is clear.
+      // a rising approach. Check the local deck height at the overlapping end.
       const reachX = Math.min(bridge.maxX - 1e-6, Math.max(bridge.minX + 1e-6, car.x));
       const reachZ = Math.min(bridge.maxZ - 1e-6, Math.max(bridge.minZ + 1e-6, car.z));
       const deck = field.collisionGround(reachX, reachZ, y);
-      if (Math.abs(deck.y - bridge.maxY) < EPSILON) continue;
+      const top = shaped ? bridge.base(reachX, reachZ) + bridge.depth : bridge.maxY;
+      if ((!shaped || deck.surface === 'road' || deck.surface === 'dirt') && Math.abs(deck.y - top) < EPSILON) continue;
+    }
+    if (shaped) {
+      const base = bridge.base(previous?.x ?? car.x, previous?.z ?? car.z);
+      if (y + height <= base + EPSILON || y >= base + bridge.depth - EPSILON) continue;
+      const contact = prismContact(box, bridge);
+      if (contact) yield contact;
+      continue;
     }
     const contact = boxContact(box, staticBox(bridge));
     if (contact) yield contact;

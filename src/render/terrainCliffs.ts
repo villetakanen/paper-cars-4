@@ -3,7 +3,7 @@ import { getRoadBlockPiece } from '../city/catalog.js';
 import { groundContainsPoint } from '../city/footprints.js';
 import { gridCoordKey, type GridCoord } from '../city/grid.js';
 import type { CityDefinition } from '../city/markers.js';
-import { HEIGHT_STEP, isSuspendedStraight, PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from '../city/profile.js';
+import { HEIGHT_STEP, isSuspendedRoad, PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from '../city/profile.js';
 import type { IndexedRoadPolygon, indexRoads } from './terrainRoadIndex.js';
 
 type Cliff = HeightProfile['cliffs'][number];
@@ -345,7 +345,7 @@ function supportsRoad(
 function bordersGroundedRoad(
   clips: readonly IndexedRoadPolygon[], at: FacePoint, lowCell: GridCoord, cellSize: number, east: boolean, profile: HeightProfile,
 ): boolean {
-  return clips.some(({ block, polygons }) => !isSuspendedStraight(block, cellSize, profile) &&
+  return clips.some(({ block, polygons }) => !isSuspendedRoad(block, cellSize, profile) &&
     [0.28, 0.72].every((t) => {
       const [edgeX, low, edgeZ] = at(t, 0);
       if (Math.abs(roadHeightOffset(block, cellSize, edgeX, edgeZ) - low) >= HEIGHT_STEP / 2) return false;

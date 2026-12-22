@@ -1,6 +1,6 @@
 import { GRID_CELL_SIZE, type BlockRotation, type CardinalDirection, type RoadBlockPieceId } from './catalog.js';
 import { copyNormalizedBlock, type PlacedRoadBlock } from './grid.js';
-import type { CityDefinition, CityMarkers } from './markers.js';
+import { cloneNormalizedMarkers, type CityDefinition, type CityMarkers } from './markers.js';
 import { copyTerrainTile, type TerrainTile } from './terrain.js';
 
 export const STARTER_CITY_ID = 'starter-city';
@@ -97,7 +97,7 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
 
   // Opposite the grandstand, a low terminal keeps the pit straight open.
   block(-2, 4, 'tree-pine'),
-  block(-1, 4, 'tree-oak-fall'),
+  block(-1, 4, 'rocks-grey'),
   block(0, 4, 'building-terminal'),
   block(1, 4, 'tree-detailed-fall'),
   block(2, 4, 'building-shopfront'),
@@ -331,22 +331,6 @@ export function createStarterCity(): CityDefinition {
     cellSize: STARTER_CITY.cellSize,
     blocks: STARTER_CITY.blocks.map(copyNormalizedBlock),
     terrain: STARTER_TERRAIN.map((tile) => copyTerrainTile(tile, tile.corners, tile.paint)),
-    markers: {
-      startFinish:
-        STARTER_CITY.markers.startFinish === null
-          ? null
-          : {
-              x: STARTER_CITY.markers.startFinish.x,
-              z: STARTER_CITY.markers.startFinish.z,
-            },
-      routeCheckpoints: STARTER_CITY.markers.routeCheckpoints.map((coord) => ({
-        x: coord.x,
-        z: coord.z,
-      })),
-      repairSlots: STARTER_CITY.markers.repairSlots.map((coord) => ({
-        x: coord.x,
-        z: coord.z,
-      })),
-    },
+    markers: cloneNormalizedMarkers(STARTER_CITY.markers),
   };
 }

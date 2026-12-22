@@ -206,7 +206,7 @@ test('clears an already-ineligible start only when an edit removes its last loca
   expect(placeCityBlock(city, 'pavement-road', origin, 90, sweeping)?.markers).toEqual(expected);
 });
 
-test.each(['stacked roads', 'a span over grass'] as const)('rejects every marker type on %s', (feature) => {
+test('requires a selected deck for every marker type on stacked roads', () => {
   const start = { x: -3, z: 0 };
   const checkpoint = { x: 0, z: -3 };
   const repair = { x: 3, z: 0 };
@@ -214,7 +214,7 @@ test.each(['stacked roads', 'a span over grass'] as const)('rejects every marker
   const upper = { ...lower, rotation: 0, elevation: 4 } as const;
   const city = draft([
     ...[start, checkpoint, repair].map((coord) => ({ ...upper, ...coord, elevation: 0 })),
-    ...(feature === 'stacked roads' ? [lower, upper] : [upper]),
+    lower, upper,
   ], { startFinish: start, routeCheckpoints: [checkpoint], repairSlots: [repair] });
   expect(hasMarkerPrerequisites(city)).toBe(true);
 
@@ -225,6 +225,10 @@ test.each(['stacked roads', 'a span over grass'] as const)('rejects every marker
   ] as const;
   for (const { type, markers } of invalidMarkers) {
     expect(placeRaceMarker(city, type, origin)).toBeUndefined();
+    for (const elevation of [0, 4]) {
+      const qualified = placeRaceMarker(city, type, { ...origin, elevation });
+      expect(qualified && hasMarkerPrerequisites(qualified)).toBe(true);
+    }
     const invalid = { ...city, markers };
     expect(validateCityMarkerPrerequisites(invalid).errors).toMatchObject([
       { code: 'marker-on-bridge-cell', coord: origin },
@@ -247,4 +251,22 @@ test('preserves an existing ambiguous marker on reload so its race readiness can
   expect(library.restoreLayout(base, city)).toEqual(city);
   expect(openCityLibrary(storage).get(base.id)).toEqual(city);
   expect(validateCityMarkerPrerequisites(city).errors.map(({ code }) => code)).toContain('marker-on-bridge-cell');
+});
+
+test.each([0, 4])('keeps an existing checkpoint on step %i when another road is added, then clears only its deck', (elevation) => {
+  const lower = { ...origin, pieceId: 'pavement-road', rotation: 90 } as const;
+  const upper = { ...lower, rotation: 0, elevation: 4 } as const;
+  const first = elevation === 0 ? lower : upper;
+  const second = elevation === 0 ? upper : lower;
+  const firstCoord = { ...origin, elevation };
+  const secondCoord = { ...origin, elevation: second === upper ? 4 : 0 };
+  // An unqualified checkpoint from before the crossing existed still has a known road.
+  const legacy = draft([first], { startFinish: null, routeCheckpoints: [origin], repairSlots: [] });
+  const stacked = placeCityBlock(legacy, second.pieceId, origin, second.rotation, null, { elevation: secondCoord.elevation })!;
+  expect(stacked.markers.routeCheckpoints).toEqual([firstCoord]);
+  const both = placeRaceMarker(stacked, 'route-checkpoint', secondCoord)!;
+  expect(both.markers.routeCheckpoints).toEqual([firstCoord, secondCoord]);
+  expect(placeRaceMarker(both, 'repair-slot', firstCoord)).toBeUndefined();
+  expect(eraseCityBlock(both, first)?.markers.routeCheckpoints).toEqual([secondCoord]);
+  expect(eraseCityBlock(both, second)?.markers.routeCheckpoints).toEqual([firstCoord]);
 });

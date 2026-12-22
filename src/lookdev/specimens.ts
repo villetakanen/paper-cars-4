@@ -13,9 +13,10 @@ import {
 } from '../city/catalog.js';
 import { generateBuildingDescriptor } from '../city/buildings.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
+import { createFollowCameraState, getFollowCameraPose } from '../mode2/camera.js';
 import { createCarModel } from '../mode2/carModel.js';
 import { CAR_PAINTS } from '../mode2/carPaint.js';
-import { CAR_ARCHETYPES, type CarId } from '../mode2/cars.js';
+import { CAR_ARCHETYPES, DEFAULT_CAR } from '../mode2/cars.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
   createCarContactShadow,
@@ -36,6 +37,7 @@ import {
   RACING_KIT_CATALOG,
   normalizeNatureKitMaterials,
 } from '../stage/kenneyKits.js';
+import { marketBuildings, marketRoads } from './marketCorner.js';
 import { connectedStreet, streetAssets } from './connectedStreet.js';
 import { meadowHeight, roadEdgeStudies } from './roadEdges.js';
 import rocksGreyUrl from './assets/rocks-grey.glb?url';
@@ -373,7 +375,7 @@ function createRacingCurbs(zStart: number, zEnd: number): THREE.Group {
 
 export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
   const styleOf = (scene: THREE.Scene) =>
-    [...Object.keys(cityRoads), 'connected-street', 'mountain-road', 'pass-furniture', 'builder-overview', 'low-chase', terrainBendId].includes(scene.name) ? duskStyle : referenceStyle;
+    [...Object.keys(cityRoads), 'connected-street', 'market-corner', 'mountain-road', 'pass-furniture', 'builder-overview', 'low-chase', terrainBendId].includes(scene.name) ? duskStyle : referenceStyle;
   const loader = new GLTFLoader();
   // The unmodified comparison GLBs reference the same colormap as the vendored roads.
   const foliageLoader = new GLTFLoader().setResourcePath(resolveAssetUrl(`${ROAD_BLOCK_ASSET_BASE_URL}/`));
@@ -437,9 +439,9 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     prop(scene, RACING_KIT_CATALOG[id], at, scale, yaw,
       id === 'grand-stand-covered' || id === 'overhead-lights' ? 'structure' : 'prop');
 
-  function car(scene: THREE.Scene, archetype: CarId, paint: number, at: Point, yaw = 0, withHeadlights = true, pitch = 0) {
-    const color = paint === 0 || paint === 1 ? CAR_PAINTS[archetype][paint].color : paint;
-    const root = createCarModel(color, archetype);
+  function car(scene: THREE.Scene, paint: 0 | 1, at: Point, yaw = 0, withHeadlights = true, pitch = 0) {
+    const color = CAR_PAINTS[DEFAULT_CAR][paint].color;
+    const root = createCarModel(color, DEFAULT_CAR);
     // The production model's legacy ink is replaced only on this new scene instance.
     const legacyInk = root.getObjectsByProperty('name', 'ink-creases');
     disposeObject3DResources(legacyInk);
@@ -542,7 +544,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
       pine.rotation.y = yaw;
       add(scene, pine, 'foliage');
     }
-    car(scene, 'rally', 0xf6f1e8, at, 0.17, false, pitch);
+    car(scene, 0, at, 0.17, false, pitch);
 
     // Orient the cutting toward the shared sun while preserving all relative camera positions.
     const set = new THREE.Group();
@@ -640,6 +642,47 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
       }
     }
 
+    const approach: Point = [-0.18, 0.01, 0.18];
+    const pose = getFollowCameraPose(createFollowCameraState({ heading: 0 }),
+      { x: approach[0], z: approach[2] }, approach[1]);
+    const driver = perspective(pose.fov, [pose.position.x, pose.position.y, pose.position.z],
+      [pose.target.x, pose.target.y, pose.target.z], approach);
+    const market = specimen('market-corner', 'Paper Harbor · Market Corner',
+      'Three buildings from the game’s generator share a paved corner. Use the Sports Car for scale or switch to Driver for the race camera.',
+      4,
+      orthographic(3.36, [3, 3.8, 3.7], [-0.93, 0.48, -0.93]),
+      driver,
+      perspective(51, [0.75, 0.18, 0.7], [-1.03, 0.68, -0.91]),
+      perspective(52, [1.38, 0.18, -0.17], [-1.05, 0.6, -0.69]),
+      orthographic(4.05, [-1, 6, -1], [-1, 0, -1]));
+    const marketLighting = new Set(market.children);
+    add(market, marketRoads(templates.get(cityRoads['single-road'])!,
+      templates.get(streetAssets.crossroads)!, templates.get(streetAssets.crossing)!), 'ground');
+    for (const house of marketBuildings()) {
+      market.add(house);
+      styleProceduralBuilding(house, duskStyle);
+    }
+    nature(market, 'tree-detailed-fall', [-2.71, 0.02, -0.83], 0.55);
+    nature(market, 'tree-oak-fall', [-0.9, 0.02, -2.65], 0.65);
+    nature(market, 'tree-fat-fall', [-1.89, 0.02, -1.99], 0.84);
+    nature(market, 'tree-fat-fall', [-3.24, meadowHeight, -0.84], 0.87);
+    nature(market, 'tree-detailed-fall', [-0.86, meadowHeight, -3.2], 0.66);
+    nature(market, 'tree-oak-fall', [0.79, meadowHeight, -2.25], 0.82);
+    nature(market, 'tree-detailed-fall', [-2.32, meadowHeight, 0.82], 0.74);
+    car(market, 0, approach, 0, false);
+    // Place the block across the sun so the façades cast shadows onto the street.
+    const block = new THREE.Group();
+    for (const child of [...market.children]) if (!marketLighting.has(child)) block.add(child);
+    market.add(block);
+    block.rotation.y = -Math.PI / 2;
+    const turn = new THREE.Matrix4().makeRotationY(block.rotation.y);
+    for (const { camera } of specimens[specimens.length - 1]!.views) {
+      camera.updateMatrixWorld();
+      camera.applyMatrix4(turn);
+    }
+    duskStyle.syncSceneBounds(market, new THREE.Vector3(0.9, 0.4, -0.9), 2.45);
+    market.getObjectByName('graphic-ground')!.position.y = meadowHeight;
+
     const cluster = specimen('road-cluster', 'Road Corner + Intersection',
       'Follow the connected turn through the four-way intersection, checking joins and shadows across the curb and crosswalk.',
       2.8, orthographic(3.05, [2.4, 3.8, 3.9], [0, 0.26, 0]));
@@ -656,22 +699,22 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     building(cluster, 0.90, 1, -Math.PI / 2, 1, lawn);
 
     // Keep the side profile filling its panel as the body dimensions change.
-    const heroSpan = CAR_ARCHETYPES.family.length * 1.17;
-    const heroAim: Point = [0, CAR_ARCHETYPES.family.height * 0.45, 0];
-    const hero = specimen('hero-car', 'Hero Paper Car',
-      `The ${CAR_PAINTS.family[0].name} Family Car from three-quarter rear (left) and side (right). Check the folded panels, dark glass and tire-contact shadow.`,
+    const heroSpan = CAR_ARCHETYPES[DEFAULT_CAR].length * 1.17;
+    const heroAim: Point = [0, CAR_ARCHETYPES[DEFAULT_CAR].height * 0.45, 0];
+    const hero = specimen('hero-car', 'Hero Sports Car',
+      `The ${CAR_PAINTS[DEFAULT_CAR][0].name} Sports Car from three-quarter rear (left) and side (right). Check the folded panels, dark glass and tire-contact shadow.`,
       0.65,
       orthographic(heroSpan, [0.38, 0.235, 0.48], heroAim),
       orthographic(heroSpan, [0.57, 0.245, 0], heroAim));
-    car(hero, 'family', 0, [0, 0, 0], 0, false);
+    car(hero, 0, [0, 0, 0], 0, false);
 
     const contrast = specimen('car-on-road', 'Cars on Road: Scale & Contrast',
       `Sports Cars in ${CAR_PAINTS.sports[0].name.toLowerCase()} and ${CAR_PAINTS.sports[1].name.toLowerCase()} on indigo-slate pavement. The cars, lane and curbs are all at native game scale.`,
       1.8, orthographic(1.32, [0.87, 0.97, 1.41], [0, 0.21, 0]));
     for (let z = -1; z <= 1; z++) tile(contrast, 'pavement-road', 0, z);
     add(contrast, createRoadDashes(-1.3, 1.3), 'ground');
-    car(contrast, 'sports', 0, [0.125, ROAD_SURFACE_Y, 0.24]);
-    car(contrast, 'sports', 1, [-0.125, ROAD_SURFACE_Y, -0.25]);
+    car(contrast, 0, [0.125, ROAD_SURFACE_Y, 0.24]);
+    car(contrast, 1, [-0.125, ROAD_SURFACE_Y, -0.25]);
 
     const canyon = specimen('street-canyon', 'Prototype Façade + Street Canyon',
       'Left: standalone façade and folded architectural details. Right: the same construction at street level, repeated to show window rhythm, cornices and cast shadows.',
@@ -731,8 +774,8 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
         } else nature(overview, z === 0 ? 'tree-oak-fall' : 'tree-fat-fall', [x, lawn, z], 0.69);
       }
     }
-    car(overview, 'sports', 0, [0.12, ROAD_SURFACE_Y, 0.94]);
-    car(overview, 'family', 1, [1.88, ROAD_SURFACE_Y, -0.76], Math.PI);
+    car(overview, 0, [0.12, ROAD_SURFACE_Y, 0.94]);
+    car(overview, 1, [1.88, ROAD_SURFACE_Y, -0.76], Math.PI);
 
     const chaseCar: Point = [0.065, ROAD_SURFACE_Y, 0.82];
     const chase = specimen('low-chase', 'Low Chase Reference',
@@ -755,7 +798,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     add(chase, createRoadDashes(-5.35, -2.65), 'ground');
     add(chase, createRoadDashes(-8.8, -6.65), 'ground');
     add(chase, createRacingCurbs(-8.8, 1.8), 'ground');
-    car(chase, 'sports', 0, chaseCar, 0.09);
+    car(chase, 0, chaseCar, 0.09);
     racing(chase, 'overhead-lights', [0, CURB_SURFACE_Y, -4.5], 0.6);
     // Subtle crimson anime glow halo on the start-light gantry facing the racer.
     const gantryGlow = new THREE.Sprite(new THREE.SpriteMaterial({

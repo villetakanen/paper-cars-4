@@ -1008,6 +1008,7 @@ describe('Headless editable grid & saved-city library', () => {
     // Reject invalid rotations, unknown pieces, non-integer coordinates, and unknown cities without writing storage.
     const writesBeforeRejects = storage.setCalls;
     for (const badRot of [45, -90, 360, Number.NaN, null] as unknown as BlockRotation[]) {
+      expect(writer.placeBlock('full-catalog', 'pavement-road', { x: 50, z: 50 }, badRot)).toBeUndefined();
       expect(
         writer.placeBlock('full-catalog', 'building-rowhouse', { x: 50, z: 50 }, badRot),
       ).toBeUndefined();

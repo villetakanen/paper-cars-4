@@ -2,6 +2,7 @@ import { worldUnits } from '../city/scale.js';
 
 export const CAR_IDS = ['sports', 'family', 'jeep', 'rally'] as const;
 export type CarId = typeof CAR_IDS[number];
+export const DEFAULT_CAR = 'sports' satisfies CarId;
 
 interface CarArchetype {
   readonly name: string;

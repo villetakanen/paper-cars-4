@@ -2,17 +2,21 @@ import { type CardinalDirection, type GroundPoint, type GroundPolygon } from '..
 import { curveChevrons, curveLamps } from '../city/cityKitRoads.js';
 import { createBridgeSpans } from '../city/bridge.js';
 import {
-  getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap, includeGroundFootprints,
+  getPlacedRoadOpenings, getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap,
+  includeGroundFootprints, intersectOpeningSegments,
 } from '../city/footprints.js';
 import {
-  rotateLocalPointXZ, getGridBounds, getPlacedBlockConnections, gridCoordKey, sameGridCoord, type GridCoord, type PlacedRoadBlock,
+  rotateLocalPointXZ, getGridBounds, getPlacedBlockConnections, oppositeCardinalDirection,
+  sameGridCoord, type GridCoord, type PlacedRoadBlock,
 } from '../city/grid.js';
-import { HEIGHT_STEP, type HeightProfile } from '../city/profile.js';
+import type { MarkerCoord } from '../city/markers.js';
+import { HEIGHT_STEP, PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from '../city/profile.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { carCorners, createCollisionField, isCarPoseClear, type CarPose, type Footprint } from './collision.js';
 
 export type CarChoices = readonly [CarId] | readonly [CarId, CarId];
-type StartPoses = readonly [CarPose, CarPose?];
+type StartPose = CarPose & { readonly y: number; readonly grounded: true };
+type StartPoses = readonly [StartPose, StartPose?];
 
 const DIRECTIONS: readonly CardinalDirection[] = ['north', 'east', 'south', 'west'];
 const HEADINGS = [0, Math.PI / 2, Math.PI, -Math.PI / 2] as const;
@@ -152,14 +156,57 @@ function roadHeadings(block: PlacedRoadBlock, polygons: readonly GroundPolygon[]
   return headings;
 }
 
-function spawnPoses(x: number, z: number, heading: number, choices: CarChoices): StartPoses {
+function spawnPoses(x: number, z: number, heading: number, choices: CarChoices,
+  height: (x: number, z: number) => number): StartPoses {
   const [first, second] = choices;
-  const at = (archetype: CarId, lane: number): CarPose => ({
-    archetype, heading, x: x + Math.cos(heading) * lane, z: z + Math.sin(heading) * lane,
-  });
+  const at = (archetype: CarId, lane: number): StartPose => {
+    const px = x + Math.cos(heading) * lane;
+    const pz = z + Math.sin(heading) * lane;
+    return { archetype, heading, x: px, z: pz, y: height(px, pz), grounded: true };
+  };
   if (second === undefined) return [at(first, 0)];
   const lane = START_SLOT_OFFSET[first][second];
   return [at(first, -lane), at(second, lane)];
+}
+
+function roadSurfaces(blocks: readonly PlacedRoadBlock[]): CellRoad[] {
+  return blocks.flatMap((block) => {
+    const surface = getPlacedRoadSurface(block);
+    return surface ? [{ block, polygons: surface.polygons }] : [];
+  });
+}
+
+function roadsOverlappingCell(roads: readonly CellRoad[], coord: GridCoord): readonly CellRoad[] {
+  const cell = rectangle(coord.x - 0.5, coord.x + 0.5, coord.z - 0.5, coord.z + 0.5);
+  return roads.filter(({ polygons }) => groundPolygonsOverlap([cell], polygons));
+}
+
+function selectMarkerRoads(roads: readonly CellRoad[], coord: MarkerCoord): readonly CellRoad[] {
+  if (coord.elevation !== undefined) {
+    return roads.filter(({ block }) => (block.elevation ?? 0) === coord.elevation);
+  }
+  const first = roads[0]?.block.elevation ?? 0;
+  return roads.every(({ block }) => (block.elevation ?? 0) === first) ? roads : [];
+}
+
+/** Resolve the authored deck from road geometry without constructing collision data. */
+export function findMarkerRoads(blocks: readonly PlacedRoadBlock[], coord: MarkerCoord): readonly CellRoad[] {
+  return selectMarkerRoads(findRoadsInCell(blocks, coord), coord);
+}
+
+export function findRoadsInCell(blocks: readonly PlacedRoadBlock[], coord: GridCoord): readonly CellRoad[] {
+  return roadsOverlappingCell(roadSurfaces(blocks), coord);
+}
+
+function atSameLevelOrJoined(a: PlacedRoadBlock, b: PlacedRoadBlock, cellSize: number): boolean {
+  if (a === b || (!a.slope && !b.slope && (a.elevation ?? 0) === (b.elevation ?? 0))) return true;
+  return getPlacedRoadOpenings(a).some((opening) => getPlacedRoadOpenings(b).some((other) => {
+    if (oppositeCardinalDirection(opening.direction) !== other.direction) return false;
+    const segment = intersectOpeningSegments(opening, other);
+    return segment.length > 0 && segment.every(([x, z]) =>
+      Math.abs(roadHeightOffset(a, cellSize, x * cellSize, z * cellSize)
+        - roadHeightOffset(b, cellSize, x * cellSize, z * cellSize)) <= EPSILON);
+  }));
 }
 
 /** Shared, renderer-free surface and contact query for marker placement, edits, and race launch. */
@@ -167,25 +214,16 @@ export function createCourseGeometry(
   blocks: readonly PlacedRoadBlock[], cellSize: number, cityId: string,
   profile?: HeightProfile, terrain: readonly GridCoord[] = [],
 ) {
-  const road: CellRoad[] = blocks.flatMap((block) => {
-    const surface = getPlacedRoadSurface(block);
-    return surface ? [{ block, polygons: surface.polygons }] : [];
-  });
+  const road = roadSurfaces(blocks);
   const bounds = includeGroundFootprints(getGridBounds([...blocks, ...terrain]), blocks);
   const spans = profile ? createBridgeSpans(blocks, cellSize, profile) : [];
-  const bridges = new Set(spans.map(({ block }) => gridCoordKey(block)));
-  const deckHeights = new Map<string, number>();
-  for (const { block } of road) {
-    const key = gridCoordKey(block);
-    const elevation = block.elevation ?? 0;
-    const first = deckHeights.get(key);
-    if (first === undefined) deckHeights.set(key, elevation);
-    else if (first !== elevation) bridges.add(key);
-  }
   // The inside rail follows the twelve GLB chords. Use the same oriented
   // wall contacts as the rock face, plus the small footprints of the posts.
   const walls = profile ? [...profile.cliffs, ...profile.cutWalls] : [];
-  const structures = spans.flatMap(({ slab, guardrails, pillars }) => [{ ...slab, deck: true }, ...guardrails, ...pillars]);
+  const structures = spans.flatMap(({ slab, shapedDeck, guardrails, pillars }) => [
+    ...(shapedDeck?.faces ?? [slab]).map(face => ({ ...face, deck: true })),
+    ...guardrails, ...pillars,
+  ]);
   for (const block of profile?.cutRoads ?? []) {
     if (block.pieceId !== 'road-curve') continue;
     const y = (block.elevation ?? 0) * HEIGHT_STEP;
@@ -219,52 +257,57 @@ export function createCourseGeometry(
     },
   };
 
-  function isBridgeCell(coord: GridCoord): boolean {
-    return bridges.has(gridCoordKey(coord));
-  }
-
   function roadsInCell(coord: GridCoord): readonly CellRoad[] {
-    const cell = rectangle(coord.x - 0.5, coord.x + 0.5, coord.z - 0.5, coord.z + 0.5);
-    return road.filter(({ polygons }) => groundPolygonsOverlap([cell], polygons));
+    return roadsOverlappingCell(road, coord);
   }
 
-  function startResolver(coord: GridCoord): (choices: CarChoices) => StartPoses | undefined {
-    const supporting = roadsInCell(coord);
-    if (!field || isBridgeCell(coord) || supporting.length === 0) return () => undefined;
+  function markerRoads(coord: MarkerCoord): readonly CellRoad[] {
+    return selectMarkerRoads(roadsInCell(coord), coord);
+  }
+
+  function startResolver(coord: MarkerCoord): (choices: CarChoices) => StartPoses | undefined {
+    const supporting = markerRoads(coord);
+    if (!field || supporting.length === 0) return () => undefined;
     // Include neighbouring road surfaces if a car's body overhangs its start cell.
     const reach = 0.5 + Math.max(...CAR_IDS.map((id) => Math.hypot(CAR_ARCHETYPES[id].width,
       CAR_ARCHETYPES[id].length) / (2 * cellSize)));
     const region = rectangle(coord.x - reach, coord.x + reach, coord.z - reach, coord.z + reach);
-    const surface = road.flatMap(({ polygons }) => polygons.filter((face) => groundPolygonsOverlap([region], [face])));
-    const anchored = supporting.find(({ block }) => sameGridCoord(block, coord));
-    const legacy = anchored && HEADINGS.find((_, index) =>
-      getPlacedBlockConnections(anchored.block).includes(DIRECTIONS[index]!));
-
-    const safe = (poses: StartPoses) => poses.every((pose) => {
+    const nearby = road.filter(({ polygons }) => groundPolygonsOverlap([region], polygons));
+    const safe = (poses: StartPoses, surface: readonly GroundPolygon[], selected: CellRoad) => poses.every((pose) => {
       if (!pose) return true;
       const x = pose.x / cellSize;
       const z = pose.z / cellSize;
       return x >= coord.x - 0.5 && x < coord.x + 0.5 && z >= coord.z - 0.5 && z < coord.z + 0.5
+        && groundContainsPoint(selected.polygons, { x, z })
+        && (!profile || Math.abs(profile.sampleGround(pose.x, pose.z, pose.y).y - pose.y) <= EPSILON)
         && isCarPoseClear(field, pose, pose === poses[0] ? poses[1] : undefined)
         && isCovered(carCorners(pose).map(([a, b]) => [a / cellSize, b / cellSize]), surface);
     });
 
-    const candidates = supporting.map(({ block, polygons }) => ({
-      polygons,
-      headings: roadHeadings(block, polygons),
-      samples: polygons.map((face) => inCell(face, coord)).filter((face) => Math.abs(signedArea(face)) > EPSILON),
-    }));
+    const candidates = supporting.map((selected) => {
+      const { block, polygons } = selected;
+      return {
+        selected,
+        surface: nearby.flatMap((other) => atSameLevelOrJoined(block, other.block, cellSize) ? other.polygons : []),
+        height: (x: number, z: number) => roadHeightOffset(block, cellSize, x, z),
+        headings: roadHeadings(block, polygons),
+        samples: polygons.map((face) => inCell(face, coord)).filter((face) => Math.abs(signedArea(face)) > EPSILON),
+      };
+    });
     return (choices) => {
-      if (legacy !== undefined) {
-        const poses = spawnPoses(coord.x * cellSize, coord.z * cellSize, legacy, choices);
-        if (safe(poses)) return poses;
+      const anchored = candidates.find(({ selected }) => sameGridCoord(selected.block, coord));
+      const legacy = anchored && HEADINGS.find((_, index) =>
+        getPlacedBlockConnections(anchored.selected.block).includes(DIRECTIONS[index]!));
+      if (anchored && legacy !== undefined) {
+        const poses = spawnPoses(coord.x * cellSize, coord.z * cellSize, legacy, choices, anchored.height);
+        if (safe(poses, anchored.surface, anchored.selected)) return poses;
       }
-      for (const { polygons, headings, samples } of candidates) {
+      for (const { selected, surface, height, headings, samples } of candidates) {
         for (const [x, z] of cellSamples(coord, samples)) {
-          if (!groundContainsPoint(polygons, { x, z })) continue;
+          if (!groundContainsPoint(selected.polygons, { x, z })) continue;
           for (const heading of headings) {
-            const poses = spawnPoses(x * cellSize, z * cellSize, heading, choices);
-            if (safe(poses)) return poses;
+            const poses = spawnPoses(x * cellSize, z * cellSize, heading, choices, height);
+            if (safe(poses, surface, selected)) return poses;
           }
         }
       }
@@ -272,9 +315,12 @@ export function createCourseGeometry(
     };
   }
 
-  function isCheckpointCell(coord: GridCoord): boolean {
-    if (!field || isBridgeCell(coord)) return false;
-    const surface = roadsInCell(coord).flatMap(({ polygons }) => polygons);
+  function isCheckpointCell(coord: MarkerCoord): boolean {
+    if (!field) return false;
+    const selected = markerRoads(coord).map(({ block, polygons }) => ({
+      block, polygons, headings: [...roadHeadings(block, polygons), 0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4],
+    }));
+    const surface = selected.flatMap(({ polygons }) => polygons);
     if (surface.length === 0) return false;
     const { width } = CAR_ARCHETYPES.sports;
     const halfWidth = width / (2 * cellSize);
@@ -291,13 +337,29 @@ export function createCourseGeometry(
         || !isCovered(clearance.map(([dx, dz]) => [x + dx, z + dz]), surface)) continue;
       // Test local usable ground, not the route to get there. In particular an
       // unrelated obstacle between checkpoints cannot become a connectivity gate.
-      if ([0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4].some((heading) =>
-        isCarPoseClear(field, { archetype: 'sports', x: x * cellSize, z: z * cellSize, heading }))) return true;
+      for (const { block, polygons, headings } of selected) {
+        if (!groundContainsPoint(polygons, { x, z })) continue;
+        const px = x * cellSize;
+        const pz = z * cellSize;
+        const y = roadHeightOffset(block, cellSize, px, pz);
+        if (headings.some((heading) =>
+          isCarPoseClear(field, { archetype: 'sports', x: px, z: pz, heading, y, grounded: true }))) return true;
+      }
     }
     return false;
   }
 
-  return { bounds, field, roadsInCell, isBridgeCell, startResolver, isCheckpointCell };
+  function markerContact(coord: MarkerCoord): (car: { x: number; z: number; y: number }) => boolean {
+    const selected = markerRoads(coord);
+    const explicit = coord.elevation !== undefined;
+    const tolerance = explicit ? EPSILON : PAVEMENT_HEIGHT + EPSILON;
+    return ({ x, z, y }) => selected.some(({ block, polygons }) => {
+      return Math.abs(y - roadHeightOffset(block, cellSize, x, z)) <= tolerance
+        && (!explicit || groundContainsPoint(polygons, { x: x / cellSize, z: z / cellSize }));
+    });
+  }
+
+  return { bounds, field, roadsInCell, markerRoads, startResolver, isCheckpointCell, markerContact };
 }
 
 export function supportsEveryStart(resolve: ReturnType<ReturnType<typeof createCourseGeometry>['startResolver']>) {

@@ -26,7 +26,7 @@ import {
 } from '../render/graphicStyle.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import { resolveAssetUrl } from '../stage/assets.js';
-import { createMarkerRoadQuery, createRaceMarker3D, type RaceMarker3DEntry } from '../stage/markers3d.js';
+import { createMarkerRoadQuery, createRaceMarker3D, isStartUnderBridge, type RaceMarker3DEntry } from '../stage/markers3d.js';
 import {
   placeCityPiece,
   prepareLoadedPieceModel,
@@ -111,7 +111,9 @@ export function populateRaceScenery(
   raceSceneMarkers.set(scene, markerEntries);
   const roadAt = createMarkerRoadQuery(city.blocks);
   for (const marker of listCityMarkers(city.markers)) {
-    const entry = createRaceMarker3D(marker, roadAt(marker), city.cellSize);
+    const road = roadAt(marker);
+    const entry = createRaceMarker3D(marker, road, city.cellSize,
+      isStartUnderBridge(marker, road, city.cellSize, city.blocks));
     markerEntries.push(entry);
     scene.add(entry.object);
     if (marker.type === 'route-checkpoint' && entry.checkpointAccent !== null) {
@@ -427,11 +429,11 @@ export async function loadRaceBlocks(
     loadedBlockRoots.add(terrainGroup);
     const bridge = createBridgeStructure(course.city, course.heightProfile, activeStyle);
     loadedBlockRoots.add(bridge);
-    for (const root of bridge.children) {
-      if (root.name !== 'bridge-support' && root.name !== 'bridge-guardrail') continue;
+    bridge.traverse((root) => {
+      if (root.name !== 'bridge-support' && root.name !== 'bridge-guardrail') return;
       const surfaces = root.children.filter((part): part is THREE.Mesh => part instanceof THREE.Mesh);
       buildings.push({ root, surfaces, bounds: new THREE.Box3().setFromObject(root) });
-    }
+    });
     const terrain: THREE.Object3D[] = [terrainGroup];
     for (const { role, isBuilding, generated, drivable, instances } of styledTemplates) {
       if (drivable) terrain.push(...instances);

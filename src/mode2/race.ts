@@ -5,8 +5,9 @@ import {
   type CityDefinition,
   type GridBounds,
   type GridCoord,
+  type MarkerCoord,
 } from '../city/index.js';
-import { CAR_ARCHETYPES, type CarId } from './cars.js';
+import { CAR_ARCHETYPES, DEFAULT_CAR, type CarId } from './cars.js';
 import { createHeightProfile, type HeightProfile } from '../city/profile.js';
 import { resolveContacts, type CollisionField } from './collision.js';
 import { createCourseGeometry, type CarChoices } from './courseGeometry.js';
@@ -66,12 +67,14 @@ export interface RaceState {
 
 export interface RaceCourse extends CollisionField {
   readonly city: CityDefinition;
-  readonly start: GridCoord;
-  readonly checkpoints: readonly GridCoord[];
+  readonly start: MarkerCoord;
+  readonly checkpoints: readonly MarkerCoord[];
   readonly bounds: GridBounds;
   readonly heightProfile: HeightProfile;
   readonly sampleGround: SampleGround;
   readonly resolveStart: ReturnType<ReturnType<typeof createCourseGeometry>['startResolver']>;
+  readonly startContact: ReturnType<ReturnType<typeof createCourseGeometry>['markerContact']>;
+  readonly checkpointContacts: readonly RaceCourse['startContact'][];
 }
 
 export const MAX_FRAME_SECONDS = 0.1;
@@ -98,22 +101,23 @@ export function prepareRaceCourse(source: CityDefinition): RaceCourse {
     throw new Error(validation.errors[0]?.message ?? 'This city is not race-ready.');
   }
   const heightProfile = createHeightProfile(city);
-  const { bounds, field, startResolver } = createCourseGeometry(city.blocks, city.cellSize, city.id,
+  const { bounds, field, startResolver, markerContact } = createCourseGeometry(city.blocks, city.cellSize, city.id,
     heightProfile, city.terrain);
   if (!bounds || !field) throw new Error('This city is not race-ready.');
   return { city, start, checkpoints: city.markers.routeCheckpoints, bounds, ...field, heightProfile,
-    sampleGround: heightProfile.sampleGround, resolveStart: startResolver(start) };
+    sampleGround: heightProfile.sampleGround, resolveStart: startResolver(start),
+    startContact: markerContact(start), checkpointContacts: city.markers.routeCheckpoints.map(markerContact) };
 }
 
 export function createRaceState(course: RaceCourse, choices?: readonly [CarId, CarId]):
   Omit<RaceState, 'cars'> & { readonly cars: readonly [RaceCar, RaceCar] };
 export function createRaceState(course: RaceCourse, choices: CarChoices): RaceState;
-export function createRaceState(course: RaceCourse, choices: CarChoices = ['family', 'family']): RaceState {
+export function createRaceState(course: RaceCourse, choices: CarChoices = [DEFAULT_CAR, DEFAULT_CAR]): RaceState {
   const poses = course.resolveStart(choices);
   if (!poses) throw new Error('Start / Finish does not support these car choices.');
   const [first, second] = poses;
   function spawn(pose: typeof first): RaceCar {
-    const { surface, y } = course.sampleGround(pose.x, pose.z);
+    const { surface, y } = course.sampleGround(pose.x, pose.z, pose.y);
     const { grip, drag } = DEFAULT_TUNING.surfaces[surface];
     return { ...pose, y, vy: 0, grounded: true, surface, surfaceGrip: grip, surfaceDrag: drag,
       impact: 0, angularVelocity: 0, steeringLevel: 0, corneringLoad: 0,
@@ -254,10 +258,15 @@ export function stepRace(
       car.grounded = true;
       car.speed = car.velocityX * Math.sin(car.heading) - car.velocityZ * Math.cos(car.heading);
       const cell = cellAt(car.x, car.z, course.city.cellSize);
-      if (sameGridCoord(cell, cellAt(old.x, old.z, course.city.cellSize))) continue;
-      const target = course.checkpoints[car.checkpointsCleared];
-      if (target && sameGridCoord(cell, target)) car.checkpointsCleared += 1;
-      if (!target && sameGridCoord(cell, course.start)) winner ??= player;
+      const checkpoint = course.checkpoints[car.checkpointsCleared];
+      const target = checkpoint ?? course.start;
+      if (!sameGridCoord(cell, target)) continue;
+      const contact = checkpoint ? course.checkpointContacts[car.checkpointsCleared] : course.startContact;
+      if (!contact?.(car)) continue;
+      const oldCell = cellAt(old.x, old.z, course.city.cellSize);
+      if (sameGridCoord(oldCell, target) && (target.elevation === undefined || contact(old))) continue;
+      if (checkpoint) car.checkpointsCleared += 1;
+      else winner ??= player;
     }
     cars = next;
     if (winner !== null) {

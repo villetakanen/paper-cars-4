@@ -246,6 +246,45 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
     clearCreaseEdgesCache();
   });
 
+  it('cuts a shaped bridge rail only in the pane where it hides the followed car', async () => {
+    const course = prepareRaceCourse({
+      ...multiPieceCity,
+      blocks: [...multiPieceCity.blocks, {
+        pieceId: 'empty-road', x: 2, z: 0, rotation: 0, elevation: 4,
+        slope: { uphill: 'east', highElevation: 7 },
+      }],
+    });
+    vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(async () => createTrackedMockGltf(0.9).gltf);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Unavailable', { status: 503 }));
+    const scene = new THREE.Scene();
+    const style = createGraphicStyle();
+    const car = box(0.18, 0.18, 0.2, 0, 0, 0);
+    try {
+      const occluders = await loadRaceBlocks(scene, course, '/', () => false, style);
+      const span = scene.getObjectByName('bridge-span')!;
+      const rail = span.getObjectsByProperty('name', 'bridge-guardrail')
+        .sort((a, b) => new THREE.Box3().setFromObject(b).max.z - new THREE.Box3().setFromObject(a).max.z)[0]!;
+      const bounds = new THREE.Box3().setFromObject(rail);
+      const center = bounds.getCenter(new THREE.Vector3());
+      const soffit = span.getObjectByName('bridge-soffit')!;
+      const camera = new THREE.PerspectiveCamera(48, 0.8, 0.1, 80);
+      car.position.set(center.x, center.y, center.z - 0.7);
+      camera.position.set(center.x, center.y, center.z + 0.6);
+      camera.lookAt(car.position);
+
+      drawWithRaceBuildingCutaways(occluders, camera, car, () => {
+        expect(rail.visible).toBe(false);
+        expect(soffit.visible).toBe(true);
+      });
+      camera.position.z = center.z - 1.3;
+      camera.lookAt(car.position);
+      drawWithRaceBuildingCutaways(occluders, camera, car, () => expect(rail.visible).toBe(true));
+    } finally {
+      disposeObject3DResources([scene, car]);
+      style.dispose();
+    }
+  });
+
   it('cuts away whole generated building instances only for the obstructed draw, independently of target accent', async () => {
     const course = prepareRaceCourse({
       ...multiPieceCity,

@@ -302,10 +302,10 @@ describe('Mode 2 folded car models', () => {
     }
   });
 
-  it('keeps the legacy one-argument call on the family profile', () => {
-    const legacy = createCarModel(CAR_COLORS[0]);
-    const family = createCarModel(CAR_COLORS[0], 'family');
-    expect(boundsOf(legacy)).toEqual(boundsOf(family));
-    expect(readProfile('family').roofY).toBeCloseTo(boundsOf(legacy).max.y, 6);
+  it('uses the sports profile when no model is specified', () => {
+    const model = createCarModel(CAR_COLORS[0]);
+    const sports = createCarModel(CAR_COLORS[0], 'sports');
+    expect(boundsOf(model)).toEqual(boundsOf(sports));
+    expect(readProfile('sports').roofY).toBeCloseTo(boundsOf(model).max.y, 6);
   });
 });

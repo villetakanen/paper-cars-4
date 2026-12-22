@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T09:33:49Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-22T09:39:22Z"
+  at: "2026-12-22T11:01:54Z"
+verified: []
 ---
 
 # Stage
@@ -38,7 +36,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 
 ### Architecture
 
-- The stage does not own city layout, marker, or persistence state; it reads from and targets the headless domain models. For placements and replacements involving expanded footprints, the valid preview and the commit use the same [Grid](../grid/spec.md)-validated position and orientation. The marker tool targets the cell being marked and uses [Race markers](../race-markers/spec.md) eligibility, independently of the block edit target.
+- The stage does not own city layout, marker, or persistence state; it reads from and targets the headless domain models. For placements and replacements involving expanded footprints, the valid preview and the commit use the same [Grid](../grid/spec.md)-validated position and orientation. The marker tool targets the marked cell and road deck and uses [Race markers](../race-markers/spec.md) eligibility, independently of the block edit target.
 - Stage previews and submits start-light gantry placements that straddle a road as add-only edits, never as replacements.
 - The stage and [Mode 2 racing](../../mode-2/spec.md) share their renderer configuration (`NoToneMapping`, `SRGBColorSpace`, `PCFShadowMap`) and cel/ink/shadow/sky pipeline. [Look-Dev](../../../lookdev.html) uses the shared dusk pipeline as a tuning reference and can override specimen settings.
 - Look-Dev, Builder, and Mode 2 share lightweight Three.js WebGL rendering for selective bloom and atmospheric perspective with no new third-party dependencies. The shared WebGL treatment is the sole source of these effects in Look-Dev. Software WebGL, including SwiftShader, automatically draws the ordinary cel scene with both effects bypassed. Each owning view releases replaced post-processing targets and passes on resize and disposes its remaining post-processing resources on unmount.
@@ -109,10 +107,45 @@ Feature: Stage
       | reopened from a save      |
 
   Scenario: Target a road on the elevated boulevard
-    Given the player is editing the elevated starter
+    Given the player is editing the elevated starter using automatic ground placement
     When the player points at a raised road or an approach
     Then the preview and edit target agree with the visible surface
     And a valid replacement follows the terrain at that location
+
+  Scenario: Reveal and inspect a lower road deck
+    Given a road at step 7 crosses a road at step 3
+    When the player selects road step 3 with no placement tool active
+    Then the upper road and its bridge structure fade so the lower road is visible and targetable
+    When the player points at the lower road
+    Then the stage identifies the lower road and displays its step and height
+    When the player returns to automatic ground placement
+    Then the upper road and its bridge structure return to their normal appearance
+
+  Scenario Outline: Target only the selected road deck
+    Given a road at step 4 crosses a road at step 0
+    And the player has selected explicit road step 0
+    When the player points at the lower road with <tool>
+    Then the upper road and its bridge structure fade and the edit preview targets the lower road
+    When the player commits the edit
+    Then <result>
+    And the upper road and terrain paint are preserved
+
+    Examples:
+      | tool                  | result                                          |
+      | a compatible road     | the new road replaces the lower road at step 0  |
+      | Erase                 | only the lower road is erased                   |
+
+  Scenario: Preview a rotated ramp at the selected step
+    Given the player has selected a straight road at explicit step 3 with a one-step rise
+    When the player rotates the ramp to rise east and points at a valid location
+    Then the preview rises from step 3 to step 4 in that direction
+    And its uphill exit shows east, step 4 and its height in metres
+
+  Scenario: Inspect a ramp using its lower endpoint
+    Given a placed ramp rises from step 3 to step 4
+    And the player has selected explicit road step 3 with no placement tool active
+    When the player points at the ramp toward its higher end
+    Then the stage identifies the ramp on step 3 and displays its uphill exit at step 4
 
   Scenario: Preview post-processing changes in Look-Dev
     Given a hardware-rendered Look-Dev specimen contains lights of different brightness and geometry at different depths
@@ -284,6 +317,18 @@ Feature: Stage
     Then no marker is placed or moved
     When the player clicks an eligible cell
     Then the marker is placed there under the Race markers rules
+
+  Scenario: Select a deck to place and inspect markers at a crossing
+    Given the route checkpoint tool is selected and two unmarked roads cross at steps 3 and 7
+    When the player targets the crossing in automatic ground placement
+    Then the stage asks the player to choose a road height and a click leaves the crossing unmarked
+    When the player selects road step 3 and clicks the lower road at the crossing
+    Then the upper road and bridge structure fade and the checkpoint is placed on the lower road
+    When the player selects road step 7 and clicks the upper road at the crossing
+    Then a second checkpoint is placed on the upper road
+    And the stage shows the selected deck's checkpoint number at the crossing
+    When the player selects road step 3 again
+    Then the stage shows the lower deck's checkpoint number at the crossing
 
   Scenario: Keep camera gestures from painting
     Given a placeable piece, Erase, or a ground paint tool is selected

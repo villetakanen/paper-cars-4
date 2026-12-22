@@ -36,6 +36,19 @@ describe('City Builder edit history', () => {
     localStorage.removeItem(CITY_LIBRARY_STORAGE_KEY);
   });
 
+  function libraryWithSmallStarter() {
+    const library = openCityLibrary(localStorage);
+    // Keep a separate saved city for switching without loading the full starter scene.
+    const starter = library.restoreLayout(STARTER_CITY, {
+      ...STARTER_CITY,
+      blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 }],
+      terrain: [],
+      markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
+    });
+    expect(starter).toBeDefined();
+    return library;
+  }
+
   async function enterBuilder() {
     app = mountApp(root);
     await button('City Builder').click();
@@ -70,8 +83,67 @@ describe('City Builder edit history', () => {
     await expect.element(button('Redo'))[redo ? 'toBeEnabled' : 'toBeDisabled']();
   }
 
+  it('builds a bridge over an existing road and erases just the selected lower deck', { timeout: 35_000 }, async () => {
+    const library = libraryWithSmallStarter();
+    const city = library.create('editable-crossing', 'Editable Crossing');
+    const crossing = { x: 0, z: 0 };
+    library.placeBlock(city.id, 'pavement-road', crossing, 0);
+    const savedCity = () => openCityLibrary(localStorage).get(city.id)!;
+    const deckSteps = () => savedCity().blocks.map(({ elevation }) => elevation ?? 0).sort((a, b) => a - b);
+    const picker = page.getByRole('combobox', { name: 'Road height' });
+    const raiseFour = button('Raise road height by 4 steps');
+    const lowerOne = button('Lower road height by 1 step');
+    const raiseOne = button('Raise road height by 1 step');
+    const ramp = button('Ramp up 3 steps');
+
+    await enterBuilder();
+    await openCity(city.id, city.name);
+    await expect.element(picker).toHaveValue('auto');
+    await button('Straight Road').click();
+    await expect.element(ramp).toBeDisabled();
+    raiseFour.element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(picker).toHaveValue('4');
+    await ramp.click();
+    await expect.element(ramp).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(page.getByText('Exit step 7', { exact: true })).toBeVisible();
+    await button('Flat').click();
+    await canvas().element().focus();
+    await userEvent.keyboard('r');
+
+    await lowerOne.click();
+    await canvas().click({ position: position(crossing, 3 * HEIGHT_STEP) });
+    expect(deckSteps()).toEqual([0]);
+    await expectHistory({ undo: false, redo: false });
+
+    await raiseOne.click();
+    await canvas().click({ position: position(crossing, 4 * HEIGHT_STEP) });
+    await waitForBlocks(2);
+    expect(deckSteps()).toEqual([0, 4]);
+    const stackedCity = savedCity();
+
+    await button('Erase').click();
+    await picker.selectOptions('0');
+    await canvas().click({ position: position(crossing, ROAD_SURFACE_Y) });
+    await waitForBlocks(1);
+    expect(deckSteps()).toEqual([4]);
+
+    await button('Undo').click();
+    await waitForBlocks(2);
+    expect(savedCity()).toEqual(stackedCity);
+    await button('Redo').click();
+    await waitForBlocks(1);
+    expect(deckSteps()).toEqual([4]);
+
+    const editedCity = savedCity();
+    app?.dispose();
+    await enterBuilder();
+    await openCity(city.id, city.name);
+    expect(app?.getActiveCity()).toEqual(editedCity);
+  });
+
   it('sculpts and reopens a saved approach and preserves redo after rejecting a stroke over a road', { timeout: 35_000 }, async () => {
-    const library = openCityLibrary(localStorage);
+    const library = libraryWithSmallStarter();
     const city = library.create('sculpt-bay', 'Sculpt Bay');
     const roadCell = { x: 0, z: 2 };
     library.placeBlock(city.id, 'pavement-road', roadCell, 90);
@@ -152,7 +224,7 @@ describe('City Builder edit history', () => {
   });
 
   it('cuts a large bend through a painted hill and restores the hill after erase', { timeout: 35_000 }, async () => {
-    const city = openCityLibrary(localStorage).create('cut-bend', 'Cut Bend');
+    const city = libraryWithSmallStarter().create('cut-bend', 'Cut Bend');
     const hill = { x: 1, z: 0 };
     const anchor = { x: 0, z: 0 };
     const saved = () => openCityLibrary(localStorage).get(city.id)!;
@@ -211,7 +283,7 @@ describe('City Builder edit history', () => {
   });
 
   it('paints and erases intervening cells in one edit per primary drag', { timeout: 35_000 }, async () => {
-    const city = openCityLibrary(localStorage).create('paint-bay', 'Paint Bay');
+    const city = libraryWithSmallStarter().create('paint-bay', 'Paint Bay');
     const west = { x: -1, z: 0 };
     const center = { x: 0, z: 0 };
     const east = { x: 1, z: 0 };

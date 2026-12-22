@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 
-const live = 'Live · 15 specimens · Draft preset';
+const live = 'Live · 16 specimens · Draft preset';
 let importShimId: string;
 
 beforeAll(async () => {
@@ -75,12 +75,11 @@ function heroShadowContrast(hero: HTMLCanvasElement) {
 }
 
 function assertHeroFillAndShadow(hero: HTMLCanvasElement) {
-  // Blue body panels, away from the chrome strip, glass and ink in both panes.
+  // Porcelain white Sports Car panels, away from the glass, trim and ink.
   for (const [x, y] of [[0.19, 0.60], [0.77, 0.55]] as const) {
     const { red, green, blue } = pixel(hero, x, y);
-    expect(blue).toBeGreaterThan(100);
-    expect(blue - green).toBeGreaterThan(35);
-    expect(green - red).toBeGreaterThan(15);
+    expect(Math.min(red, green, blue)).toBeGreaterThan(165);
+    expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(35);
   }
   const contrast = heroShadowContrast(hero);
   expect(contrast).toBeGreaterThan(20);
@@ -114,7 +113,7 @@ it('loads the dev page, paints each specimen on scroll and tunes a resettable dr
     await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
     const doc = iframe.contentDocument!;
     const canvases = [...doc.querySelectorAll<HTMLCanvasElement>('.tile-frame canvas')];
-    expect(canvases).toHaveLength(15);
+    expect(canvases).toHaveLength(16);
     const single = doc.querySelector<HTMLCanvasElement>('#single-road canvas')!;
     const roadCamera = doc.querySelector<HTMLSelectElement>('#single-road-camera')!;
     single.scrollIntoView({ block: 'center' });
@@ -249,6 +248,39 @@ it('keeps both Kenney turns continuous across the three edge treatments', async 
     iframe.remove();
   }
 }, 25_000);
+
+it('shows Market Corner from both streets and keeps a paved path to the shops', async () => {
+  const iframe = openLookDev();
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    const canvas = doc.querySelector<HTMLCanvasElement>('#market-corner canvas')!;
+    const camera = doc.querySelector<HTMLSelectElement>('#market-corner-camera')!;
+    canvas.scrollIntoView({ block: 'center' });
+    await expect.poll(() => sampleColors(canvas)).toBeGreaterThan(5);
+    const builder = canvas.toDataURL();
+    for (const [value, name] of [['1', 'Driver'], ['2', 'Frontage'], ['3', 'Side street'], ['4', 'Overhead']] as const) {
+      const before = canvas.toDataURL();
+      setInput(camera, value, 'change');
+      expect(canvas.getAttribute('aria-label')).toContain(name);
+      await expect.poll(() => canvas.toDataURL() !== before).toBe(true);
+    }
+    // The building shadow crosses this join at z = -1. Compare like-lit
+    // parts of the kerb and plaza on either side of the shadow boundary.
+    const paving = (x: number, z: number) => pixel(canvas,
+      0.5 + (x + 1) * canvas.height / (4.05 * canvas.width), 0.5 + (z + 1) / 4.05);
+    for (const z of [-0.7, -1.2]) {
+      const kerb = paving(-0.44, z);
+      for (const x of [-0.48, -0.52, -0.54]) expect(paving(x, z)).toEqual(kerb);
+    }
+    expect(paving(-0.44, -1.2).red).toBeGreaterThan(170);
+    expect(paving(-0.44, -0.7).red).toBeLessThan(120);
+    setInput(camera, '0', 'change');
+    await expect.poll(() => canvas.toDataURL() === builder).toBe(true);
+  } finally {
+    iframe.remove();
+  }
+});
 
 it('links the park loop to paved junctions and a marked crossing in the street study', async () => {
   const iframe = openLookDev();
@@ -409,20 +441,19 @@ it('replaces Live with a diagnostic when a newly compiled specimen shader fails'
   }
 }, 18_000);
 
-it('changes the actual car fill when a cel band crosses the roof light angle', async () => {
+it('changes the actual car fill when a cel band crosses the side panel light angle', async () => {
   const iframe = openLookDev();
   try {
     await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
     const doc = iframe.contentDocument!;
     const hero = doc.querySelector<HTMLCanvasElement>('[data-specimen="hero-car"] canvas')!;
     hero.scrollIntoView({ block: 'center' });
-    const roofBlue = () => pixel(hero, 0.71, 0.35).blue;
-    await expect.poll(roofBlue).toBeGreaterThan(100);
-    const lit = roofBlue();
-    // A roughly horizontal roof faces the 38° sun at sin(38°) ≈ 0.62.
+    const panelBlue = () => pixel(hero, 0.76, 0.52).blue;
+    await expect.poll(panelBlue).toBeGreaterThan(100);
+    const lit = panelBlue();
     // Moving the high band from 0.57 to 0.95 should demote it to the mid band.
     setInput(doc.querySelector<HTMLInputElement>('#preset-highBand')!, '0.95');
-    await expect.poll(roofBlue).toBeLessThan(lit - 12);
+    await expect.poll(panelBlue).toBeLessThan(lit - 12);
   } finally {
     iframe.remove();
   }

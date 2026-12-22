@@ -20,7 +20,7 @@ import { createGraphicStyle, getPieceGraphicRole } from '../render/graphicStyle.
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
 import { resolveAssetUrl } from './assets.js';
-import { createMarkerRoadQuery, createRaceMarker3D } from './markers3d.js';
+import { createMarkerRoadQuery, createRaceMarker3D, isStartUnderBridge } from './markers3d.js';
 import { placeCityPiece, prepareLoadedPieceModel } from './pieceRendering.js';
 
 const MAX_MODEL_LOADS = 3;
@@ -140,7 +140,9 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, view: 'backdro
       content.updateMatrixWorld(true);
       const roadAt = createMarkerRoadQuery(layout.blocks);
       for (const marker of layout.markers) {
-        const entry = createRaceMarker3D(marker, roadAt(marker), layout.cellSize);
+        const road = roadAt(marker);
+        const entry = createRaceMarker3D(marker, road, layout.cellSize,
+          isStartUnderBridge(marker, road, layout.cellSize, layout.blocks));
         content.add(entry.object);
         entry.seatStructures(terrain);
       }

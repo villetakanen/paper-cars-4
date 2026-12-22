@@ -992,6 +992,64 @@ body {
   padding: 2px 6px;
 }
 
+.road-toolbar__road-height {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+}
+
+.road-toolbar__road-height .city-library-select {
+  height: 30px;
+}
+
+.road-toolbar__height-buttons,
+.road-toolbar__road-grades {
+  display: flex;
+  gap: 4px;
+}
+
+.road-toolbar__road-height .road-toolbar__action {
+  height: 30px;
+  padding-inline: 6px;
+  border-radius: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.road-toolbar__grade-button[aria-pressed='true'] {
+  color: var(--shell-accent);
+  background: var(--shell-accent-wash);
+  border-color: var(--shell-accent-line);
+}
+
+.road-toolbar__grade-diagram {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 16px;
+  border-bottom: 1px solid var(--ui-border-strong);
+}
+
+.road-toolbar__grade-diagram::before {
+  content: '';
+  width: 16px;
+  height: 3px;
+  background: currentColor;
+  transform: rotate(var(--grade-angle));
+}
+
+.road-toolbar__road-exit {
+  color: var(--ui-text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.road-toolbar__road-exit:empty {
+  display: none;
+}
+
 .road-toolbar__body {
   flex: 1 1 auto;
   padding: 8px 10px 10px;

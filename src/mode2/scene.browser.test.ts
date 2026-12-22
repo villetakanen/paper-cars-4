@@ -85,8 +85,11 @@ test('keeps the car and route visible in both chase panes through a bridge cross
     populateRaceScenery(scene, course, style);
     const occluders = await loadRaceBlocks(scene, course, import.meta.env.BASE_URL, () => false, style);
     const bridge = scene.getObjectByName('bridge-structure')!;
-    expect(bridge.getObjectsByProperty('name', 'bridge-support')).toHaveLength(4);
-    expect(bridge.getObjectsByProperty('name', 'bridge-guardrail')).toHaveLength(2);
+    const supports = bridge.getObjectsByProperty('name', 'bridge-support');
+    const rails = bridge.getObjectsByProperty('name', 'bridge-guardrail');
+    expect(supports).toHaveLength(4);
+    expect(rails).toHaveLength(2);
+    expect(new Set(occluders.map(({ root }) => root))).toEqual(new Set([...supports, ...rails]));
     const grounding = cars.map((car, index) => {
       scene.add(car, shadows[index]!);
       return createCarGrounding(car, shadows[index]!, course.heightProfile.offset);
@@ -124,7 +127,7 @@ test('keeps the car and route visible in both chase panes through a bridge cross
               point.set(car.x + distance * Math.sin(car.heading), car.y + (distance ? 0.025 : CAR_ARCHETYPES.family.height),
                 car.z - distance * Math.cos(car.heading));
               const projected = point.clone().project(camera);
-              expect(Math.abs(projected.y)).toBeLessThan(1);
+              expect(Math.max(Math.abs(projected.x), Math.abs(projected.y))).toBeLessThan(1);
               raycaster.set(camera.position, eye.copy(point).sub(camera.position).normalize());
               raycaster.far = camera.position.distanceTo(point);
               const hits = raycaster.intersectObject(bridge, true).filter(({ object }) => object.parent?.visible);

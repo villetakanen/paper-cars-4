@@ -434,6 +434,7 @@ test('1 Player reports unreadable storage without starting a race or writing dat
 });
 
 test('1 Player does not fall back when the last opened city is missing from saves', async () => {
+  seedEditedStarter();
   seedCourse(true);
   app = mountApp(root);
   await openBuilder();
@@ -795,6 +796,7 @@ test('a draft and an edited unready starter cannot start or fall back to another
 });
 
 test('1 Player rejects the last-opened draft instead of falling back to the race-ready starter', async () => {
+  seedEditedStarter();
   seedCourse(false);
   const saved = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
   app = mountApp(root);

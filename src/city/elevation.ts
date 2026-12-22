@@ -1,4 +1,8 @@
 import { CARDINAL_DIRECTIONS, type CardinalDirection } from './catalog.js';
+import { worldUnits } from './scale.js';
+
+export const HEIGHT_STEP = worldUnits(1.5);
+export const ROAD_CLEARANCE_STEPS = 4;
 
 export interface RoadSlope {
   readonly highElevation: number;
@@ -36,4 +40,16 @@ export function sameBlockHeight(a: BlockHeight, b: BlockHeight): boolean {
   return (a.elevation ?? 0) === (b.elevation ?? 0)
     && a.slope?.highElevation === b.slope?.highElevation
     && a.slope?.uphill === b.slope?.uphill;
+}
+
+export function roadHeightOffset(
+  block: BlockHeight & { readonly x: number; readonly z: number }, cellSize: number, x: number, z: number,
+): number {
+  const low = block.elevation ?? 0;
+  if (!block.slope) return low * HEIGHT_STEP;
+  const dx = x / cellSize - block.x;
+  const dz = z / cellSize - block.z;
+  const along = { north: -dz, east: dx, south: dz, west: -dx }[block.slope.uphill];
+  const fraction = Math.min(1, Math.max(0, along + 0.5));
+  return (low + (block.slope.highElevation - low) * fraction) * HEIGHT_STEP;
 }

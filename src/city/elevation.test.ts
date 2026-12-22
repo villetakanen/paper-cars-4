@@ -223,3 +223,44 @@ describe('Saved city elevation', () => {
     expect(openLibrary(storage).get(STARTER_CITY.id)).toEqual(storedStarter);
   });
 });
+
+describe('Saved race marker decks', () => {
+  it('round-trips a hillside start and two vertically aligned checkpoints through an edit restore and reload', () => {
+    const storage = createStorage();
+    const library = openLibrary(storage);
+    const base = library.create('marker-decks', 'Marker Decks');
+    const start = { x: slope.x, z: slope.z, elevation: slope.elevation };
+    const lower = { x: lowerRoad.x, z: lowerRoad.z, elevation: lowerRoad.elevation };
+    const upper = { ...lower, elevation: 7 };
+    const city = {
+      ...raisedCity(base),
+      markers: { startFinish: start, routeCheckpoints: [upper, lower], repairSlots: [repairSlot] },
+    };
+
+    expect(library.restoreLayout(base, city)).toEqual(city);
+    expect(openLibrary(storage).get(base.id)).toEqual(city);
+
+    const swap = { ...city, markers: { ...city.markers, routeCheckpoints: [lower, upper] } };
+    expect(library.restoreLayout(city, swap)).toEqual(swap);
+    const reopened = openLibrary(storage);
+    expect(reopened.get(base.id)).toEqual(swap);
+    expect(reopened.restoreLayout(swap, city)).toEqual(city);
+
+    const edited = reopened.eraseBlock(city.id, lowerRoad);
+    expect(edited?.markers).toEqual({ ...city.markers, routeCheckpoints: [upper] });
+    expect(openLibrary(storage).get(base.id)).toEqual(edited);
+  });
+
+  it.each([-1, 21, 3.5, '7', null, 8])('does not open a city with an invalid or unsupported marker deck (%s)', (elevation) => {
+    const base = { ...STARTER_CITY, id: 'invalid-marker-deck' };
+    const fixture = raisedCity(base);
+    const target = {
+      ...fixture,
+      markers: { ...fixture.markers, routeCheckpoints: [{ x: lowerRoad.x, z: lowerRoad.z, elevation }] },
+    };
+    const raw = savedCities([STARTER_CITY, target]);
+    const storage = createStorage(raw);
+    expect(() => openLibrary(storage)).toThrow(CityLibraryError);
+    expect(storage.get(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
+  });
+});

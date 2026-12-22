@@ -1,3 +1,4 @@
+import { marketCameras } from './marketCorner.js';
 import { mountainCameras } from './mountainRoad.js';
 import * as THREE from 'three';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
@@ -68,6 +69,7 @@ function wireCopy(button: HTMLButtonElement, source: HTMLTextAreaElement, status
 // Gate 0 approved disposition record; see assets/README.md for the vendored GLBs and license.
 const assetRoster = `APPROVED — Gate 0 asset disposition
 Kenney City Kit Roads 2.0 (01A–01F) — under review
+Market Corner (01G) — procedural architecture study
 Kenney Road Block Kit (tiles 02, 04): APPROVED (ground role)
 Foliage (06), Nature Kit autumn trees and boulder: APPROVED (trees foliage, boulder prop)
 Foliage (06), official Kenney Road Block Kit 2.0: APPROVED for evergreen contrast
@@ -230,7 +232,7 @@ function createTile(specimen: LookDevSpecimen, index: number, signal: AbortSigna
   const number = document.createElement('span');
   number.className = 'tile-number';
   // Keep the existing art references (in particular Tile 05) numbered as before.
-  number.textContent = ['01A', '01B', '01C', '01D', '01E', '01F'][index] ?? String(index - 4).padStart(2, '0');
+  number.textContent = ['01A', '01B', '01C', '01D', '01E', '01F', '01G'][index] ?? String(index - 5).padStart(2, '0');
   heading.append(number, specimen.title);
   const description = document.createElement('p');
   description.textContent = specimen.description;
@@ -242,7 +244,8 @@ function createTile(specimen: LookDevSpecimen, index: number, signal: AbortSigna
     : undefined);
   const tile: Tile = { specimen, frame, canvas, copy, revision: -1, ortho };
   const road = Boolean(specimen.variants);
-  const streetViews = specimen.id === 'connected-street' ? streetCameras : ['mountain-road', 'pass-furniture'].includes(specimen.id) ? mountainCameras : undefined;
+  const streetViews = specimen.id === 'market-corner' ? marketCameras
+    : specimen.id === 'connected-street' ? streetCameras : ['mountain-road', 'pass-furniture'].includes(specimen.id) ? mountainCameras : undefined;
   if (streetViews || road || specimen.id === terrainBendId) {
     const labels = streetViews ?? (road ? ['Three-quarter', 'Overhead', 'Curb height'] : bendCameraLabels);
     tile.cameraIndex = 0;
@@ -359,7 +362,7 @@ function start() {
   const { signal } = lifecycle;
   const status = element('lookdev-status');
   const board = element('lookdev-tiles');
-  const liveStatus = 'Live · 15 specimens · Draft preset';
+  const liveStatus = 'Live · 16 specimens · Draft preset';
   // Keep the approved reference (Tile 05) and other specimens on their existing baseline.
   const referenceStyle = createGraphicStyle({ legacyLookDev: true });
   const duskStyle = createGraphicStyle();
@@ -450,17 +453,17 @@ function start() {
       const { specimens } = built;
       resourceRoots = built.resourceRoots;
       if (signal.aborted) return;
-      if (specimens.length !== 15 || specimens.some(specimen => !specimen.views.length)) {
-        throw new Error('Expected fifteen specimens with at least one view each');
+      if (specimens.length !== 16 || specimens.some(specimen => !specimen.views.length)) {
+        throw new Error('Expected sixteen specimens with at least one view each');
       }
       tiles = specimens.map((specimen, i) => createTile(specimen, i, signal, schedule));
       board.replaceChildren(...tiles.map(tile => tile.frame.closest('article')!));
-      if (['#single-road', '#road-bend', '#road-curve', '#connected-street', '#mountain-road', '#pass-furniture'].includes(location.hash)) {
+      if (['#single-road', '#road-bend', '#road-curve', '#connected-street', '#mountain-road', '#pass-furniture', '#market-corner'].includes(location.hash)) {
         document.getElementById(location.hash.slice(1))?.scrollIntoView();
       }
       board.setAttribute('aria-busy', 'false');
       setBenchReady(true);
-      if (!contextLost) report('15 specimens loaded · Scroll to inspect the live previews');
+      if (!contextLost) report('16 specimens loaded · Scroll to inspect the live previews');
       for (const { frame: target } of tiles) {
         intersections.observe(target);
         sizes.observe(target);

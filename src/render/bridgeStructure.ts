@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createBridgeSpans, type BridgeBox } from '../city/bridge.js';
+import { createBridgeSpans, isBridgePrism, type BridgeBox, type BridgePrism } from '../city/bridge.js';
+import type { GroundPoint } from '../city/catalog.js';
 import type { CityDefinition } from '../city/index.js';
 import type { HeightProfile } from '../city/profile.js';
 import type { GraphicStyle } from './graphicStyle.js';
@@ -10,10 +11,10 @@ export function createBridgeStructure(
   profile: HeightProfile,
   style: GraphicStyle,
 ): THREE.Group {
-  const group = new THREE.Group();
-  group.name = 'bridge-structure';
+  const structure = new THREE.Group();
+  structure.name = 'bridge-structure';
   const spans = createBridgeSpans(city.blocks, city.cellSize, profile);
-  if (!spans.length) return group;
+  if (!spans.length) return structure;
 
   const stone = new THREE.MeshStandardMaterial({ color: 0xc3bdb3, roughness: 0.9 });
   const girder = new THREE.MeshStandardMaterial({ color: 0x384756, roughness: 0.88 });
@@ -42,9 +43,57 @@ export function createBridgeStructure(
     parent.add(mesh);
   }
 
-  for (const { slab, guardrails, pillars } of spans) {
-    box(group, 'bridge-soffit', { ...slab, maxY: slab.minY + 0.025 }, girder, true);
-    box(group, 'bridge-fascia', { ...slab, minY: slab.minY + 0.025 }, stone, true);
+  function surface(parent: THREE.Group, name: string, positions: number[], material: THREE.MeshStandardMaterial) {
+    if (!positions.length) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.userData.noHull = mesh.userData.noCreases = true;
+    parent.add(mesh);
+  }
+
+  function appendFace(out: number[], points: readonly GroundPoint[], height: BridgePrism['base'], top = false) {
+    const [x0, z0] = points[0]!;
+    const signedArea = points.reduce((area, [x, z], i) => {
+      const [ex, ez] = points[(i + 1) % points.length]!;
+      return area + (x - x0) * (ez - z0) - (z - z0) * (ex - x0);
+    }, 0);
+    const polygon = (signedArea < 0) !== top ? [...points].reverse() : points;
+    for (let i = 1; i < polygon.length - 1; i += 1) {
+      for (const [x, z] of [polygon[0]!, polygon[i]!, polygon[i + 1]!]) out.push(x, height(x, z), z);
+    }
+  }
+
+  function appendSide(out: number[], [x, z]: GroundPoint, [ex, ez]: GroundPoint,
+    base: BridgePrism['base'], low: number, high: number) {
+    const a = base(x, z), b = base(ex, ez);
+    out.push(x, a + low, z, x, a + high, z, ex, b + high, ez,
+      x, a + low, z, ex, b + high, ez, ex, b + low, ez);
+  }
+
+  for (const { block, slab, shapedDeck, guardrails, pillars } of spans) {
+    const group = new THREE.Group();
+    group.name = 'bridge-span';
+    group.userData.block = block;
+    structure.add(group);
+    if (shapedDeck) {
+      const soffit: number[] = [];
+      const fascia: number[] = [];
+      const { faces, edges } = shapedDeck;
+      const { base, depth } = faces[0]!;
+      for (const face of faces) appendFace(soffit, face.footprint, face.base);
+      for (const [a, b] of edges) {
+        appendSide(soffit, a, b, base, 0, 0.025);
+        appendSide(fascia, a, b, base, 0.025, depth);
+      }
+      surface(group, 'bridge-soffit', soffit, girder);
+      surface(group, 'bridge-fascia', fascia, stone);
+    } else {
+      box(group, 'bridge-soffit', { ...slab, maxY: slab.minY + 0.025 }, girder, true);
+      box(group, 'bridge-fascia', { ...slab, minY: slab.minY + 0.025 }, stone, true);
+    }
     for (const pillar of pillars) {
       const footingTop = Math.min(pillar.maxY, pillar.minY + 0.054);
       const capBottom = Math.max(footingTop, pillar.maxY - 0.034);
@@ -65,6 +114,26 @@ export function createBridgeStructure(
 
     const slabAlongX = slab.maxX - slab.minX > slab.maxZ - slab.minZ;
     for (const rail of guardrails) {
+      const barrier = new THREE.Group();
+      barrier.name = 'bridge-guardrail';
+      group.add(barrier);
+      if (isBridgePrism(rail)) {
+        const { base, depth, footprint } = rail;
+        const bands = [
+          ['bridge-curb', 0, 0.035, stone],
+          ['bridge-rail', 0.035, depth - 0.018, railPaint],
+          ['bridge-rail-cap', depth - 0.018, depth, girder],
+        ] as const;
+        for (const [name, low, high, material] of bands) {
+          const positions: number[] = [];
+          for (const [i, point] of footprint.entries()) {
+            appendSide(positions, point, footprint[(i + 1) % footprint.length]!, base, low, high);
+          }
+          if (high === depth) appendFace(positions, footprint, (x, z) => base(x, z) + depth, true);
+          surface(barrier, name, positions, material);
+        }
+        continue;
+      }
       // End rails meet the side rails between their inside faces.
       const width = rail.maxX - rail.minX;
       const depth = rail.maxZ - rail.minZ;
@@ -73,9 +142,6 @@ export function createBridgeStructure(
       const edge = alongX
         ? { ...rail, minX: rail.minX + trim, maxX: rail.maxX - trim }
         : { ...rail, minZ: rail.minZ + trim, maxZ: rail.maxZ - trim };
-      const barrier = new THREE.Group();
-      barrier.name = 'bridge-guardrail';
-      group.add(barrier);
       box(barrier, 'bridge-curb', { ...edge, maxY: edge.minY + 0.035 }, stone);
       box(barrier, 'bridge-rail', { ...edge, minY: edge.minY + 0.035, maxY: edge.maxY - 0.018 }, railPaint);
       const low = alongX ? edge.minX : edge.minZ;
@@ -91,7 +157,7 @@ export function createBridgeStructure(
     }
   }
 
-  style.style(group, 'structure');
+  style.style(structure, 'structure');
   for (const material of materials) material.dispose();
-  return group;
+  return structure;
 }
