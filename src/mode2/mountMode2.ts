@@ -114,7 +114,8 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   leave.type = 'button';
   // Music plays from the Garage on; engines join at the countdown.
   const audio = createRaceAudio(options.storage);
-  header.append(title, audio.button, leave);
+  // Leave stays first in tab order; the header shows Sound before it.
+  header.append(title, leave, audio.button);
 
   const field = element('div', `mode2__field${solo ? ' mode2__field--solo' : ''}`);
   field.tabIndex = 0;
@@ -441,7 +442,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     leave.classList.remove('mode2__garage-plate', 'mode2__results-action');
     leave.classList.add('mode2__race-leave', 'mode2__rally-plate');
     leave.textContent = 'Leave race';
-    field.append(audio.button, leave);
+    field.append(leave, audio.button);
   }
 
   function beginCountdown(redrawGrid: boolean): void {
@@ -566,7 +567,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     leave.classList.remove('mode2__results-action', 'mode2__rally-plate');
     leave.classList.add('mode2__garage-plate');
     leave.textContent = 'Leave race';
-    header.append(audio.button, leave);
+    header.append(leave, audio.button);
     if (solo) garage.updateBest(bestText());
     // Reattach the same Garage (including caller-provided shell branding and selections).
     view.replaceChildren(header, garage.garage);

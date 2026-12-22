@@ -722,6 +722,7 @@
   outline-offset: 2px;
 }
 .mode2[data-mode2-state='garage'] .mode2__sound { min-block-size: 44px; }
+.mode2__header .mode2__leave { order: 1; }
 .mode2__field .mode2__sound {
   position: absolute;
   inset-inline-end: var(--hud-inset);
