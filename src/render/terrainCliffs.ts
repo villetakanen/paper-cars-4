@@ -195,7 +195,7 @@ function cliffMesh(name: string, batch: FaceBatch, material: THREE.Material): TH
 export function addTerrainCliffs(
   group: THREE.Group, city: TerrainCity, profile: HeightProfile, roadCells: ReturnType<typeof indexRoads>,
 ): void {
-  if (!profile.cliffs.length) return;
+  if (!profile.cliffs.length && !profile.cutWalls.length) return;
   const { blocks, cellSize, terrain = [] } = city;
   const paved = new Set(terrain.filter(({ paint }) => paint === 'pavement').map(gridCoordKey));
   const buildings = new Set<string>();
@@ -257,6 +257,32 @@ export function addTerrainCliffs(
       append(cliff, crossing, 1, to > 0);
     } else {
       append(cliff, 0, 1, from + to > 0);
+    }
+  }
+
+  for (const cut of profile.cutWalls) {
+    const dx = cut.x2 - cut.x1;
+    const dz = cut.z2 - cut.z1;
+    const length = Math.hypot(dx, dz);
+    if (length <= EPSILON) continue;
+    const lerp = THREE.MathUtils.lerp;
+    const point: FacePoint = (along, height, recess = 0) => {
+      const low = lerp(cut.a1, cut.a2, along);
+      const high = lerp(cut.b1, cut.b2, along);
+      const depth = Math.min(recess * cellSize, length * Math.min(along, 1 - along) * 0.4,
+        Math.max(0, high - low) * Math.min(height, 1 - height) * 0.48);
+      // The road is to the left of the directed segment. Recess details into the bank.
+      return [
+        lerp(cut.x1, cut.x2, along) + dz / length * depth,
+        lerp(low, high, height),
+        lerp(cut.z1, cut.z2, along) - dx / length * depth,
+      ];
+    };
+    band(targeting, point, false, 0, 1, 0);
+    if (paved.has(gridCoordKey({ x: cut.cellX, z: cut.cellZ }))) {
+      addRetainingWall(walls, point, false, length, cellSize);
+    } else {
+      addRock(rock, soil, point, false, cut.x1 / cellSize, cut.z1 / cellSize, walls);
     }
   }
 

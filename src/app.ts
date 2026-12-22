@@ -183,6 +183,42 @@ function createShellLogo(tag: 'h1' | 'p'): HTMLElement {
   return logo;
 }
 
+function createLaunchAction(
+  index: string,
+  label: string,
+  testId: string,
+  instanceId: string,
+  players?: string,
+): HTMLButtonElement {
+  const action = document.createElement('button');
+  action.type = 'button';
+  action.className = 'entry-menu__action';
+  action.dataset.testid = testId;
+
+  const number = document.createElement('span');
+  number.className = 'entry-menu__number';
+  number.setAttribute('aria-hidden', 'true');
+  number.textContent = index;
+
+  const title = document.createElement('span');
+  title.className = 'entry-menu__label';
+  title.textContent = label;
+  action.append(number, title);
+
+  if (players) {
+    const descriptor = document.createElement('span');
+    descriptor.className = 'entry-menu__players';
+    descriptor.textContent = players;
+    descriptor.id = `${testId}-players-${instanceId}`;
+    title.id = `${testId}-mode-${instanceId}`;
+    action.setAttribute('aria-labelledby', descriptor.id);
+    action.setAttribute('aria-describedby', title.id);
+    action.append(descriptor);
+  }
+
+  return action;
+}
+
 export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppController {
   mountInstanceCounter += 1;
   const instanceId = String(mountInstanceCounter);
@@ -204,7 +240,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   appEl.dataset.view = 'entry';
 
   const entryEl = document.createElement('main');
-  entryEl.className = 'entry-screen shell-screen';
+  entryEl.className = 'entry-screen';
   entryEl.dataset.testid = 'entry-screen';
 
   const backdropEl = document.createElement('div');
@@ -212,52 +248,39 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   backdropEl.setAttribute('aria-hidden', 'true');
   backdropEl.inert = true;
 
-  const cardEl = document.createElement('div');
-  cardEl.className = 'entry-card shell-panel';
-  cardEl.dataset.testid = 'entry-card';
+  const menuEl = document.createElement('div');
+  menuEl.className = 'entry-menu';
+  menuEl.dataset.testid = 'entry-card';
 
   const eyebrowEl = document.createElement('p');
-  eyebrowEl.className = 'entry-card__eyebrow';
+  eyebrowEl.className = 'entry-menu__eyebrow';
   eyebrowEl.textContent = `Slicks & Stunts over three.js · v${version}`;
 
   const titleEl = createShellLogo('h1');
-  titleEl.classList.add('entry-card__title', 'shell-heading');
+  titleEl.classList.add('entry-menu__title');
 
   const summaryEl = document.createElement('p');
-  summaryEl.className = 'entry-card__summary';
+  summaryEl.className = 'entry-menu__summary';
   summaryEl.textContent = 'Build open-grid streets and race across the tracks.';
 
-  const onePlayerButtonEl = document.createElement('button');
-  onePlayerButtonEl.type = 'button';
-  onePlayerButtonEl.className = 'entry-card__button shell-action';
-  onePlayerButtonEl.dataset.testid = 'launch-1-player';
-  onePlayerButtonEl.textContent = '1 Player';
-
-  const twoPlayerButtonEl = document.createElement('button');
-  twoPlayerButtonEl.type = 'button';
-  twoPlayerButtonEl.className = 'entry-card__button entry-card__button--accent shell-action shell-action--primary';
-  twoPlayerButtonEl.dataset.testid = 'launch-2-player';
-  twoPlayerButtonEl.textContent = '2 Player';
-
-  const openButtonEl = document.createElement('button');
-  openButtonEl.type = 'button';
-  openButtonEl.className = 'entry-card__button shell-action';
-  openButtonEl.dataset.testid = 'open-city-builder';
-  openButtonEl.textContent = 'City Builder';
+  const onePlayerButtonEl = createLaunchAction('01', 'Time Trial', 'launch-1-player', instanceId, '1 Player');
+  const twoPlayerButtonEl = createLaunchAction('02', 'Split-screen', 'launch-2-player', instanceId, '2 Player');
+  twoPlayerButtonEl.classList.add('entry-menu__action--primary');
+  const openButtonEl = createLaunchAction('03', 'City Builder', 'open-city-builder', instanceId);
 
   const entryActionsEl = document.createElement('div');
-  entryActionsEl.className = 'entry-card__actions';
+  entryActionsEl.className = 'entry-menu__actions';
   entryActionsEl.dataset.testid = 'entry-actions';
   entryActionsEl.append(onePlayerButtonEl, twoPlayerButtonEl, openButtonEl);
 
   const entryAlertEl = document.createElement('p');
-  entryAlertEl.className = 'entry-card__alert';
+  entryAlertEl.className = 'entry-menu__alert';
   entryAlertEl.dataset.testid = 'entry-alert';
   entryAlertEl.setAttribute('role', 'alert');
   entryAlertEl.hidden = true;
 
-  cardEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryAlertEl);
-  entryEl.append(backdropEl, cardEl);
+  menuEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryAlertEl);
+  entryEl.append(backdropEl, menuEl);
   appEl.append(entryEl);
   root.replaceChildren(appEl);
 

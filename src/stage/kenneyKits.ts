@@ -1,3 +1,4 @@
+import { CITY_ROADS_URL } from '../city/cityKitRoads.js';
 import * as THREE from 'three';
 import {
   KENNEY_ROAD_BLOCK_KIT_PROVENANCE,
@@ -37,6 +38,7 @@ export const CITY_KIT_SUBURBAN_ASSET_BASE_URL = '/assets/kenney/city-kit-suburba
 export const RACING_KIT_ASSET_BASE_URL = '/assets/kenney/racing-kit';
 
 export type KenneyKitId =
+  | 'city-kit-roads'
   | 'road-block-kit'
   | 'nature-kit'
   | 'city-kit-suburban'
@@ -159,6 +161,17 @@ export const KENNEY_RACING_KIT_PROVENANCE: KenneyKitProvenance = Object.freeze({
 
 export const KENNEY_KIT_PROVENANCE_BY_ID: Readonly<Record<KenneyKitId, KenneyKitProvenance>> =
   Object.freeze({
+    'city-kit-roads': Object.freeze({
+      ...KENNEY_ROAD_BLOCK_KIT_SUMMARY,
+      kitId: 'city-kit-roads',
+      packageName: 'City Kit Roads',
+      releaseDate: '2025-03-13',
+      creditText: 'City Kit Roads (2.0) by Kenney (www.kenney.nl)',
+      sourceUrl: 'https://kenney.nl/assets/city-kit-roads',
+      assetBaseUrl: CITY_ROADS_URL,
+      licenseFileUrl: `${CITY_ROADS_URL}/License.txt`,
+      sharedTextureUrl: `${CITY_ROADS_URL}/Textures/colormap.png`,
+    }),
     'road-block-kit': KENNEY_ROAD_BLOCK_KIT_SUMMARY,
     'nature-kit': KENNEY_NATURE_KIT_PROVENANCE,
     'city-kit-suburban': KENNEY_CITY_KIT_SUBURBAN_PROVENANCE,

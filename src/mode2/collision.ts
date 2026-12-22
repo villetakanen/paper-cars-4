@@ -33,6 +33,7 @@ export interface CollisionField {
 interface CliffEdge {
   readonly x1: number; readonly z1: number; readonly x2: number; readonly z2: number;
   readonly a1?: number; readonly a2?: number; readonly b1?: number; readonly b2?: number;
+  readonly roadCut?: true;
 }
 
 interface CliffWall extends Footprint { readonly edge?: CliffEdge }
@@ -157,6 +158,19 @@ function carBox(car: CarPose): Box {
 function staticBox({ minX, maxX, minZ, maxZ }: Footprint): Box {
   return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, across: X, along: Z,
     halfWidth: (maxX - minX) / 2, halfLength: (maxZ - minZ) / 2 };
+}
+
+function cliffBox(wall: CliffWall): Box {
+  const edge = wall.edge;
+  if (!edge?.roadCut) return staticBox(wall);
+  const dx = edge.x2 - edge.x1;
+  const dz = edge.z2 - edge.z1;
+  const length = Math.hypot(dx, dz);
+  return {
+    x: (edge.x1 + edge.x2) / 2, z: (edge.z1 + edge.z2) / 2,
+    across: { x: -dz / length, z: dx / length }, along: { x: dx / length, z: dz / length },
+    halfWidth: 0, halfLength: length / 2,
+  };
 }
 
 function radiusOn(box: Box, axis: Axis): number {
@@ -289,12 +303,15 @@ function* staticContacts(field: CollisionField, car: CarPose, previous?: CarPose
       || Math.min(box.x, previous?.x ?? box.x) - rx > edge.maxX
       || Math.max(box.z, previous?.z ?? box.z) + rz < edge.minZ
       || Math.min(box.z, previous?.z ?? box.z) - rz > edge.maxZ) continue;
-    const wall = staticBox(edge);
+    const wall = cliffBox(edge);
     // A cliff is a two-sided, zero-thickness wall. A competing contact can
     // displace the centre beyond it. In that case recover to the approach side.
-    const across = edge.minX === edge.maxX ? X : Z;
-    const along = across === X ? Z : X;
-    if (roadContinuesAcrossCliff(field, car, edge, across)) continue;
+    const cut = edge.edge?.roadCut;
+    const across = cut ? wall.across : edge.minX === edge.maxX ? X : Z;
+    const along = cut ? wall.along : across === X ? Z : X;
+    if (cut && car.grounded === false && car.y !== undefined
+      && car.y >= Math.max(edge.edge?.b1 ?? 0, edge.edge?.b2 ?? 0) - EPSILON) continue;
+    if (!cut && roadContinuesAcrossCliff(field, car, edge, across)) continue;
     if (previous) {
       const before = (previous.x - wall.x) * across.x + (previous.z - wall.z) * across.z;
       const after = (box.x - wall.x) * across.x + (box.z - wall.z) * across.z;

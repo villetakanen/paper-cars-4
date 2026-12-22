@@ -86,11 +86,12 @@ async function resolvePublicDir(): Promise<{
 }
 
 describe('Vendored Kenney CC0 asset kits provenance, GLBs & material handling', () => {
-  it('retains unmodified official License.txt and CC0 provenance across all four Kenney kits', async () => {
+  it('retains unmodified official License.txt and CC0 provenance across all five Kenney kits', async () => {
     const { fs, path, publicDir } = await resolvePublicDir();
-    expect(KENNEY_KIT_PROVENANCES).toHaveLength(4);
+    expect(KENNEY_KIT_PROVENANCES).toHaveLength(5);
 
     const expectedHeaderSnippets: Record<string, string> = {
+      'city-kit-roads': 'City Kit Roads (2.0)',
       'road-block-kit': 'Road Block Kit (2.0)',
       'nature-kit': 'Nature Kit (2.1)',
       'city-kit-suburban': 'City Kit Suburban (2.0)',

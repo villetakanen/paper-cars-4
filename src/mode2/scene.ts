@@ -1,3 +1,4 @@
+import { loadPiece } from '../stage/loadPiece.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
@@ -365,7 +366,7 @@ export async function loadRaceBlocks(
       const url = resolveAssetUrl(piece.modelUrl, assetBaseUrl);
       let gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>>;
       try {
-        gltf = await loader.loadAsync(url);
+        gltf = await loadPiece(loader, id, url, assetBaseUrl);
       } catch (cause) {
         failed = true;
         throw new Error(`Could not load road piece ${piece.label}.`, { cause });

@@ -47,6 +47,19 @@ input { accent-color: var(--accent); }
 .export textarea { width: 100%; resize: vertical; margin-block: 0.3rem; background: #f5f3ee; border: 1px solid #757b8c; padding: 0.45rem; font: 0.75rem/1.35 ui-monospace, monospace; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
 .tile { min-width: 0; overflow: hidden; background: var(--paper); border: 1px solid var(--border); }
+.road-study { grid-column: 1 / -1; }
+[data-compare] .tile-frame { aspect-ratio: 4 / 1; }
+[data-compare] .tile-frame::after {
+  content: ""; position: absolute; inset: 0 33.3333%; pointer-events: none;
+  border-inline: 1px solid rgb(255 255 255 / 45%);
+}
+.road-labels:not([hidden]) { display: grid; grid-template-columns: repeat(3, 1fr); background: #eae8df; }
+.road-labels span { padding: 0.5rem 0.15rem; text-align: center; font-size: clamp(0.7rem, 1.25vw, 0.87rem); font-weight: 650; }
+.road-labels span + span { border-left: 1px solid var(--border); }
+.road-camera { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.85rem; margin-bottom: 0.5rem; }
+@media (min-width: 80rem) {
+  .road-camera { float: right; margin: 0 0 0.4rem 1rem; }
+}
 .tile-copy { padding: 0.7rem 0.85rem 0.85rem; }
 .tile h3 { margin: 0; font-size: 1rem; line-height: 1.25; }
 .tile p { margin: 0.25rem 0 0; }

@@ -70,7 +70,7 @@ export function palettePieceLabel(piece: RoadBlockPieceDefinition): string {
 function roadPalettePieces(pieces: readonly RoadBlockPieceDefinition[]): RoadBlockPieceDefinition[] {
   const byShape = new Map<string, RoadBlockPieceDefinition>();
   for (const piece of pieces) {
-    const key = piece.roadShape && piece.id !== 'pavement-road-roundabout-assembled-grid'
+    const key = !piece.id.startsWith('road-') && piece.roadShape && piece.id !== 'pavement-road-roundabout-assembled-grid'
       ? `${piece.surface}:${piece.roadShape}` : piece.id;
     const previous = byShape.get(key);
     if (!previous || (previous.verge !== 'pavement' && piece.verge === 'pavement')) byShape.set(key, piece);

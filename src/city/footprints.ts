@@ -8,7 +8,7 @@ import {
   type RoadBlockPieceDefinition,
   type RoadOpening,
 } from './catalog.js';
-import type { GridCoord, PlacedRoadBlock } from './grid.js';
+import type { GridBounds, GridCoord, PlacedRoadBlock } from './grid.js';
 
 // Roundoff tolerance in grid units, well below the catalog's 1e-5 unit precision.
 const EPSILON = 1e-10;
@@ -41,7 +41,7 @@ function placePoint([x, z]: GroundPoint, block: PlacedRoadBlock): GroundPoint {
   return [block.x + rotated.x, block.z + rotated.z];
 }
 
-function placePolygons(polygons: readonly GroundPolygon[], block: PlacedRoadBlock): readonly GroundPolygon[] {
+export function placePolygons(polygons: readonly GroundPolygon[], block: PlacedRoadBlock): readonly GroundPolygon[] {
   return polygons.map((polygon) => polygon.map((point) => placePoint(point, block)));
 }
 
@@ -49,6 +49,27 @@ function placePolygons(polygons: readonly GroundPolygon[], block: PlacedRoadBloc
 export function getPlacedGroundPolygons(block: PlacedRoadBlock): readonly GroundPolygon[] {
   const piece = getRoadBlockPiece(block.pieceId);
   return piece ? placePolygons(piece.footprint ?? CELL_POLYGONS, block) : [];
+}
+
+/** Expand whole-cell bounds to include each transformed footprint beyond its anchor. */
+export function includeGroundFootprints(
+  bounds: GridBounds | null,
+  blocks: readonly PlacedRoadBlock[],
+): GridBounds | null {
+  if (!bounds) return null;
+  let { minX, maxX, minZ, maxZ } = bounds;
+  for (const block of blocks) {
+    for (const polygon of getPlacedGroundPolygons(block)) {
+      for (const [x, z] of polygon) {
+        // Exact boundary contact does not occupy the adjacent cell.
+        minX = Math.min(minX, Math.floor(x + 0.5 + EPSILON));
+        maxX = Math.max(maxX, Math.ceil(x - 0.5 - EPSILON));
+        minZ = Math.min(minZ, Math.floor(z + 0.5 + EPSILON));
+        maxZ = Math.max(maxZ, Math.ceil(z - 0.5 - EPSILON));
+      }
+    }
+  }
+  return { minX, maxX, minZ, maxZ, width: maxX - minX + 1, depth: maxZ - minZ + 1 };
 }
 
 /** Drivable top height and polygons in world grid units. */

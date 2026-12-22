@@ -1,3 +1,5 @@
+import { furnitureAssets, passFurniture, passSigns } from './passFurniture.js';
+import { mountainBank, mountainRoad, slopeAsset } from './mountainRoad.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -34,11 +36,18 @@ import {
   RACING_KIT_CATALOG,
   normalizeNatureKitMaterials,
 } from '../stage/kenneyKits.js';
+import { connectedStreet, streetAssets } from './connectedStreet.js';
+import { meadowHeight, roadEdgeStudies } from './roadEdges.js';
 import rocksGreyUrl from './assets/rocks-grey.glb?url';
 import treePineUrl from './assets/tree-pine.glb?url';
 import treeUrl from './assets/tree.glb?url';
 
-// These specimens display the uncut kit, including its original foundations.
+// The City Kit straight and Road Block Kit references use separate palettes.
+const cityRoads = {
+  'single-road': 'assets/kenney/city-kit-roads/road-straight.glb',
+  'road-bend': 'assets/kenney/city-kit-roads/road-bend.glb',
+  'road-curve': 'assets/kenney/city-kit-roads/road-curve.glb',
+} as const;
 const ROAD_SURFACE_Y = ROAD_BLOCK_CATALOG['pavement-road'].roadSurface!.y;
 const CURB_SURFACE_Y = ROAD_BLOCK_CATALOG['pavement-road'].bounds.max[1];
 
@@ -55,6 +64,7 @@ export interface LookDevSpecimen {
   scene: THREE.Scene;
   style: Style;
   views: LookDevView[];
+  variants?: THREE.Object3D[];
 }
 
 type Point = [x: number, y: number, z: number];
@@ -363,7 +373,7 @@ function createRacingCurbs(zStart: number, zEnd: number): THREE.Group {
 
 export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
   const styleOf = (scene: THREE.Scene) =>
-    ['builder-overview', 'low-chase', terrainBendId].includes(scene.name) ? duskStyle : referenceStyle;
+    [...Object.keys(cityRoads), 'connected-street', 'mountain-road', 'pass-furniture', 'builder-overview', 'low-chase', terrainBendId].includes(scene.name) ? duskStyle : referenceStyle;
   const loader = new GLTFLoader();
   // The unmodified comparison GLBs reference the same colormap as the vendored roads.
   const foliageLoader = new GLTFLoader().setResourcePath(resolveAssetUrl(`${ROAD_BLOCK_ASSET_BASE_URL}/`));
@@ -374,6 +384,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
   // specimens. Release all owners together with the original (unstyled) roots.
   const resourceRoots = () => [...templates.values(), ...facades.values(), ...specimens.map(({ scene }) => scene)];
   const assets = [
+    ...Object.values({ ...cityRoads, ...streetAssets, ...furnitureAssets, slopeAsset }).map(modelUrl => ({ modelUrl })),
     ...GROUND_TILES.map((id) => ROAD_BLOCK_CATALOG[id]),
     ROAD_BLOCK_CATALOG['pavement-road-corner-large'],
     ...NATURE_MODELS.map((id) => NATURE_KIT_CATALOG[id]),
@@ -553,10 +564,81 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     const failed = loads.find((load) => load.status === 'rejected');
     if (failed) throw failed.reason;
 
-    const single = specimen('single-road', 'Single Road Block',
-      'Kenney Road Block Kit pavement: check the original asphalt and concrete colors, curb creases, and the absence of a bold tile outline.',
-      1.2, orthographic(1.43, [1.25, 1.32, 1.45], [0, 0.09, 0]));
-    tile(single, 'pavement-road', 0, 0);
+    for (const id of Object.keys(cityRoads) as (keyof typeof cityRoads)[]) {
+      const size = id === 'single-road' ? undefined : id === 'road-bend' ? 1 : 2;
+      const span = size ?? 1;
+      const title = !size ? 'Straight' : size === 1 ? '90° corner' : 'Sweeping corner';
+      const description = size
+        ? `${size === 1 ? 'One tile' : '2 × 2 tiles'} · ${(span - 0.5) * 16} m centreline radius. The mixed edge keeps the outer pavement and puts grass inside the turn.`
+        : 'The same 12.8 m road with raised 1.6 m pavement or a 40 cm gravel shoulder meeting the grass.';
+      // Frame the arc itself, which leaves more of the outer corner empty
+      // on the tight bend than on the sweeping bend.
+      const offset = size === 1 ? 0.13 : 0.08;
+      const scene = specimen(id, `City Kit Roads · ${title}`, description, 1.2 * span,
+        size ? orthographic(1.13 * span, [1.05 - offset, 1.5, 1.8 + offset], [-offset, 0.01, offset])
+          : orthographic(1.13, [1.05, 1.5, 1.8], [0, 0.01, 0]),
+        orthographic(1.12 * span, [0, 2, 0], [0, 0, 0]),
+        size ? perspective(50, [-span / 2 - 0.46, 0.14, 0.5 - span / 2], [0, 0.035, 0.2 - span / 2 * 0.5])
+          : perspective(42, [0.96, 0.14, 0], [0, 0.035, 0]));
+      const roads = roadEdgeStudies(templates.get(cityRoads[id])!, size);
+      specimens[specimens.length - 1]!.variants = roads;
+      scene.getObjectByName('graphic-ground')!.position.y = meadowHeight;
+      for (const road of roads) add(scene, road, 'ground');
+    }
+
+    const street = specimen('connected-street', 'City Kit Roads · Connected streets',
+      'Follow the gravel loop into town. Both approaches widen into pavement. The zebra crossing sits just west of the four-way junction.',
+      6.5,
+      orthographic(7.1, [1.6, 8, 6], [0, 0, 0]),
+      orthographic(6.6, [0, 9, 0], [0, 0, 0]),
+      perspective(43, [-3.45, 0.53, 2.64], [-1.95, 0.01, 2.12]),
+      perspective(46, [-0.38, 0.39, 0.16], [1.36, 0.01, 0]),
+      perspective(52, [-5, 0.2, 0.52], [-4.62, 0.03, -1.47]));
+    street.getObjectByName('graphic-ground')!.position.y = meadowHeight;
+    add(street, connectedStreet({
+      straight: templates.get(cityRoads['single-road'])!,
+      bend: templates.get(cityRoads['road-bend'])!,
+      curve: templates.get(cityRoads['road-curve'])!,
+      tee: templates.get(streetAssets.tee)!,
+      crossroads: templates.get(streetAssets.crossroads)!,
+      crossing: templates.get(streetAssets.crossing)!,
+    }), 'ground');
+
+    for (const id of ['mountain-road', 'pass-furniture']) {
+      const furnished = id === 'pass-furniture';
+      const mountain = specimen(id, furnished ? 'City Kit Roads · Street furniture' : 'City Kit Roads · Mountain pass',
+        furnished ? 'Follow the chevrons around the cut. Curved lamps mark the climb and a low barrier follows the valley edge.' :
+        'Climb 8 m to the level bend. The inside drops to the valley floor. On the outside, exposed rock gives way to a retaining wall.',
+        7,
+        orthographic(5.8, [-7, 5, 7], [-0.38, 0.36, 0.38]),
+        orthographic(10, [-1.5, 10, 1.5], [-1.5, 0, 1.5]),
+        perspective(48, [-4.7, 0.21, -0.33], [-1, 0.61, -0.5]),
+        perspective(57, [-1.26, 0.69, -0.34], [0.38, 0.62, 0.36]),
+        perspective(49, [0.38, 0.71, 0.65], [0.46, 0.29, 3.36]),
+        perspective(57, [0.66, 0.69, 1.26], [-0.36, 0.62, -0.38]));
+      mountain.getObjectByName('graphic-ground')!.position.y = meadowHeight;
+      const pass = mountainRoad(templates.get(cityRoads['single-road'])!, templates.get(slopeAsset)!,
+        templates.get(cityRoads['road-curve'])!);
+      add(mountain, pass, 'ground');
+      pass.add(mountainBank(duskStyle.groundMaterial));
+      if (furnished) {
+        const { fixtures, rails } = passFurniture({
+          lamp: templates.get(furnitureAssets.lamp)!,
+          rail: templates.get(furnitureAssets.rail)!,
+          arc: templates.get(furnitureAssets.arc)!,
+          end: templates.get(furnitureAssets.end)!,
+        });
+        duskStyle.style(fixtures, 'prop');
+        // The narrow barrier shadow breaks into stripes at the bench's shadow resolution.
+        for (const rail of rails) rail.traverse(part => { part.castShadow = false; });
+        pass.add(fixtures, passSigns());
+      }
+      // Face both grades toward the low sun so the road stays in the same cel band.
+      pass.rotation.y = Math.PI / 2;
+      for (const { camera } of specimens[specimens.length - 1]!.views) {
+        camera.applyMatrix4(new THREE.Matrix4().makeRotationY(pass.rotation.y));
+      }
+    }
 
     const cluster = specimen('road-cluster', 'Road Corner + Intersection',
       'Follow the connected turn through the four-way intersection, checking joins and shadows across the curb and crosswalk.',

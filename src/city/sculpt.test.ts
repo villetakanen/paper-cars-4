@@ -76,6 +76,32 @@ describe('terrain sculpting', () => {
     },
   );
 
+  describe('around a hillside road cut', () => {
+    const bend = { ...at(0), pieceId: 'empty-road-corner-large', rotation: 0, elevation: 4 } as const;
+    const terrace = [-2, -1, 0, 1, 2];
+    const city = {
+      ...empty, blocks: [bend],
+      terrain: terrace.flatMap(z => terrace.map(x => tile(x, x === 1 && z === 0 ? 8 : 4, z))),
+    };
+
+    it.each([[-1, 0], [1, 2]])('rejects flattening the approach tile at (%i, %i)', (x, z) => {
+      const before = createHeightProfile(city);
+      expect(before.cutRoads.has(bend)).toBe(true);
+      const plan = planSculpt(city, { tool: 'flatten', cells: [at(x, z)], height: 0 });
+      const proposed = createHeightProfile({ ...city, terrain: plan.terrain });
+      expect(proposed.cutRoads.has(bend)).toBe(false);
+      expect(proposed.terrainOffset(0.75, 0.31)).toBeGreaterThan(before.terrainOffset(0.75, 0.31));
+      expect(plan.reason).toMatch(/hillside road cut/);
+    });
+
+    it.each([[-2, 0], [2, 2]])('allows flattening nearby terrain at (%i, %i)', (x, z) => {
+      const plan = planSculpt(city, { tool: 'flatten', cells: [at(x, z)], height: 0 });
+      expect(plan.reason).toBeUndefined();
+      expect(plan.terrain).toContainEqual(tile(x, 0, z));
+      expect(createHeightProfile({ ...city, terrain: plan.terrain }).cutRoads.has(bend)).toBe(true);
+    });
+  });
+
   it('refits starter bridge supports and preserves both deck contacts', () => {
     const cell = at(-10, -2);
     const plan = planSculpt(STARTER_CITY, { tool: 'flatten', cells: [cell], height: 0 });
@@ -90,7 +116,7 @@ describe('terrain sculpting', () => {
     expect(spansAfter.map(span => span.slab)).toEqual(spansBefore.map(span => span.slab));
     const findBases = (spans: typeof spansBefore) => spans.find(span => span.block.z === -1)!.pillars.map(pillar => pillar.minY);
     expect(Math.min(...findBases(spansBefore))).toBeCloseTo(3 * HEIGHT_STEP);
-    expect(Math.min(...findBases(spansAfter))).toBeCloseTo(2.33 * HEIGHT_STEP);
+    expect(Math.min(...findBases(spansAfter))).toBeCloseTo(2.21 * HEIGHT_STEP);
 
     for (const deck of [3 * HEIGHT_STEP, 7 * HEIGHT_STEP]) {
       expect(after.sampleGround(-9, 0, deck)).toEqual(before.sampleGround(-9, 0, deck));

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T16:31:18Z"
+  at: "2026-12-22T08:30:25Z"
 verified: []
 ---
 
@@ -43,7 +43,7 @@ pnpm exec playwright install chromium
    - Click **City Builder** to open the starter city for editing.
 4. Verify that **Paper Harbor Commons** opens race-ready in Builder.
    - Look for the raised north boulevard and the loop west of downtown. At `(-9, 0)` the north–south bridge crosses Market Street. Both lanes should be clear of supports.
-   - Check the **Start / Finish** gantry at `(-1, 3)`, checkpoints 1–4 at `(0, 1)`, `(3, -1)`, `(-1, -3)`, and `(-3, 1)` in order, and repair slots at `(2, 3)` and `(0, -1)`.
+   - Check the **Start / Finish** gantry at `(-1, 3)`, checkpoints 1–4 at `(0, 1)`, `(3, -1)`, `(-8, -3)`, and `(-10, 0)` in order, and repair slots at `(2, 3)` and `(0, -1)`.
    - Check DevTools → Application → Local Storage to confirm `localStorage` remains empty while simply inspecting the unmodified starter city.
 
 See [height in Builder and split-screen](docs/design-notes/terrain-at-racing-speed.md#height-in-paper-harbor-commons) for the crossing from above and from both roads.
@@ -72,13 +72,17 @@ Pre-alpha saves have no compatibility guarantee. The game opens compatible citie
 
 Choose **2 Player** from launch, or open a race-ready saved city in City Builder and choose **Race**. Player 1 uses **WASD**, and Player 2 uses the **arrow keys**. Clear the numbered checkpoints in order and return to **Start / Finish**. **Leave race** returns to where you started without changing saved data. Trying to race a draft shows why it is not ready instead of starting another city.
 
-To try the starter bridge, turn left at the first junction after the start.
-Pass checkpoint 1, then turn left onto Market Street. Continue west under
-the bridge at elevation step 3. Follow the road around the bend and up the hill to
-cross the same spot at elevation step 7. To drive the loop in reverse, turn north at
-the last downtown crossroads and take the first left. In split-screen,
-take opposite routes and meet at the crossing. Each car should stay on its
-own road without hitting the other.
+For a full starter lap, turn left at the first junction after the start.
+Pass checkpoint 1, turn right on Market Street and then left for checkpoint 2.
+Follow the high boulevard west through checkpoint 3 and turn left across the
+bridge. At the bottom of the descent, turn right and follow the sweeping bends
+past the cliff. Pass checkpoint 4 and drive under the bridge back toward town.
+Turn right at the first crossroads, then left onto the finish straight.
+
+For a shorter drive back from the bridge, turn left at the bottom of the
+descent and follow Orchard Road to the pits. This skips checkpoint 4.
+In split-screen, try meeting at the crossing on separate decks. The bridge
+at step 7 clears Market Street at step 3.
 
 ## Assets & Credits (CC0 Kenney Kits)
 
@@ -86,6 +90,7 @@ own road without hitting the other.
 
 | Kit | Version | Source | Local Assets & License | Role |
 | --- | --- | --- | --- | --- |
+| **City Kit Roads** | `2.0` | [Kenney](https://kenney.nl/assets/city-kit-roads), [archive and asset notes](src/lookdev/assets/README.md) | `public/assets/kenney/city-kit-roads/` | Starter streets, sweeping bends, junctions and pedestrian crossings |
 | **Road Block Kit** | `2.0` | [kenney.nl/assets/road-block-kit](https://kenney.nl/assets/road-block-kit), [Kenney’s OpenGameArt archive](https://opengameart.org/content/road-block-kit) | `public/assets/kenney/road-block-kit/` (`License.txt`, original `Textures/colormap.png`) | Road geometry, dirt roads, underpass, raised terrain, native trees and rocks |
 | **Nature Kit** | `2.1` | [kenney.nl/assets/nature-kit](https://kenney.nl/assets/nature-kit) | `public/assets/kenney/nature-kit/` (`License.txt`, 15 GLBs) | Autumn trees and boulder for placement, plus trees, bushes, boulder and logs for off-grid scene dressing |
 | **City Kit (Suburban)** | `2.0` | [kenney.nl/assets/city-kit-suburban](https://kenney.nl/assets/city-kit-suburban) | `public/assets/kenney/city-kit-suburban/` (`License.txt`, `Textures/colormap.png`, 4 GLBs) | Staged suburban props: two fences, a planter, and a sidewalk tree |

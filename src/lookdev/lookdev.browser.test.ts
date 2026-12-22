@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 
-const live = 'Live · 10 specimens · Draft preset';
+const live = 'Live · 15 specimens · Draft preset';
 let importShimId: string;
 
 beforeAll(async () => {
@@ -114,7 +114,46 @@ it('loads the dev page, paints each specimen on scroll and tunes a resettable dr
     await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
     const doc = iframe.contentDocument!;
     const canvases = [...doc.querySelectorAll<HTMLCanvasElement>('.tile-frame canvas')];
-    expect(canvases).toHaveLength(10);
+    expect(canvases).toHaveLength(15);
+    const single = doc.querySelector<HTMLCanvasElement>('#single-road canvas')!;
+    const roadCamera = doc.querySelector<HTMLSelectElement>('#single-road-camera')!;
+    single.scrollIntoView({ block: 'center' });
+    await expect.poll(() => sampleColors(single)).toBeGreaterThan(5);
+    const edges = doc.querySelector<HTMLSelectElement>('#road-edges')!;
+    const originalRoad = single.toDataURL();
+    for (const [value, name] of [['1', 'Overhead'], ['2', 'Curb height'], ['0', 'Three-quarter']] as const) {
+      const before = single.toDataURL();
+      setInput(roadCamera, value, 'change');
+      expect(single.getAttribute('aria-label')).toContain(`City Kit Roads · Straight, ${name}`);
+      await expect.poll(() => single.toDataURL() !== before).toBe(true);
+      if (name === 'Overhead') {
+        // Sample the raised pavement and a lane away from the centre stripe.
+        const stone = pixel(single, 1 / 6, 0.1);
+        const grass = pixel(single, 0.5, 0.1);
+        expect(grass.green).toBeGreaterThan(grass.blue);
+        expect(grass.green).toBeLessThan(stone.green - 50);
+        expect(pixel(single, 1 / 6, 0.9)).toEqual(stone);
+        expect(pixel(single, 0.5, 0.9)).toEqual(grass);
+        expect(pixel(single, 5 / 6, 0.1)).toEqual(stone);
+        expect(pixel(single, 5 / 6, 0.9)).toEqual(grass);
+        const asphalt = pixel(single, 0.5, 0.35);
+        expect(pixel(single, 1 / 6, 0.35)).toEqual(asphalt);
+        expect(pixel(single, 5 / 6, 0.35)).toEqual(asphalt);
+        // Allow a faint sunset tint while keeping stone below 10% HSV saturation.
+        // The original peach cast was 33% saturated.
+        const darkest = Math.min(stone.red, stone.green, stone.blue);
+        const brightest = Math.max(stone.red, stone.green, stone.blue);
+        expect(darkest).toBeGreaterThan(185);
+        expect(darkest).toBeGreaterThan(0.9 * brightest);
+        expect(asphalt.blue).toBeGreaterThan(asphalt.red + 8);
+      }
+    }
+    expect(single.toDataURL() === originalRoad).toBe(true);
+    setInput(edges, '2', 'change');
+    await expect.poll(() => single.toDataURL() !== originalRoad).toBe(true);
+    expect(single.getAttribute('aria-label')).toBe('City Kit Roads · Straight, Three-quarter, Pavement + grass');
+    setInput(edges, 'all', 'change');
+    await expect.poll(() => single.toDataURL() === originalRoad).toBe(true);
     for (const canvas of canvases) {
       canvas.scrollIntoView({ block: 'center' });
       await expect.poll(() => sampleColors(canvas), { timeout: 3_000 }).toBeGreaterThan(5);
@@ -177,6 +216,78 @@ it('loads the dev page, paints each specimen on scroll and tunes a resettable dr
     iframe.remove();
   }
 }, 35_000);
+
+it('keeps both Kenney turns continuous across the three edge treatments', async () => {
+  const iframe = openLookDev();
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    for (const [id, span] of [['road-bend', 1], ['road-curve', 2]] as const) {
+      const canvas = doc.querySelector<HTMLCanvasElement>(`#${id} canvas`)!;
+      canvas.scrollIntoView({ block: 'center' });
+      setInput(doc.querySelector<HTMLSelectElement>(`#${id}-camera`)!, '1', 'change');
+      // At the apex, inspect the middle of each pavement and the adjacent lane.
+      const sample = (pane: number, offset: number) => {
+        const radius = span - 0.5 + offset;
+        const delta = (radius * Math.SQRT1_2 - span / 2) / (1.12 * span);
+        return pixel(canvas, (pane + 0.5) / 3 + delta * canvas.height / canvas.width, 0.5 - delta);
+      };
+      await expect.poll(() => sample(0, 0.45).red).toBeGreaterThan(185);
+      for (const side of [-1, 1]) {
+        const stone = sample(0, side * 0.45);
+        const grass = sample(1, side * 0.45);
+        expect(stone.red).toBeGreaterThan(185);
+        expect(grass.green).toBeGreaterThan(grass.blue);
+        expect(sample(2, side * 0.45)).toEqual(side < 0 ? grass : stone);
+        for (const pane of [0, 1, 2]) {
+          const lane = sample(pane, side * 0.2);
+          expect(lane.blue).toBeGreaterThan(lane.red + 8);
+        }
+      }
+    }
+  } finally {
+    iframe.remove();
+  }
+}, 25_000);
+
+it('links the park loop to paved junctions and a marked crossing in the street study', async () => {
+  const iframe = openLookDev();
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    const canvas = doc.querySelector<HTMLCanvasElement>('#connected-street canvas')!;
+    const camera = doc.querySelector<HTMLSelectElement>('#connected-street-camera')!;
+    canvas.scrollIntoView({ block: 'center' });
+    await expect.poll(() => sampleColors(canvas)).toBeGreaterThan(5);
+    const overview = canvas.toDataURL();
+    setInput(camera, '1', 'change');
+    await expect.poll(() => canvas.toDataURL() !== overview).toBe(true);
+    // The overhead frame spans 6.6 tiles vertically, with the origin at its centre.
+    const at = (x: number, z: number) => pixel(canvas,
+      0.5 + x * canvas.height / (6.6 * canvas.width), 0.5 + z / 6.6);
+    for (const z of [-2, 2]) {
+      // Trace a lane from the grass loop across both junctions.
+      for (let x = -3.4; x < 3.5; x += 0.05) {
+        const lane = at(x, z + 0.15);
+        expect(lane.blue).toBeGreaterThan(lane.red);
+      }
+      const grass = at(-3, z + 0.45);
+      expect(grass.green).toBeGreaterThan(grass.blue);
+      const stone = at(0, z + 0.45);
+      expect(stone.red).toBeGreaterThan(185);
+      expect(at(-1.65, z + 0.45).red).toBeCloseTo(stone.red, -1);
+    }
+    expect(at(1, 0).red).toBeGreaterThan(at(1, 0.1).red + 15);
+    for (const value of ['2', '3', '4', '0']) {
+      const before = canvas.toDataURL();
+      setInput(camera, value, 'change');
+      await expect.poll(() => canvas.toDataURL() !== before).toBe(true);
+    }
+    expect(canvas.toDataURL() === overview).toBe(true);
+  } finally {
+    iframe.remove();
+  }
+}, 25_000);
 
 it('tunes slate shadows and the chase horizon while bypassing post-processing on software WebGL', async () => {
   const iframe = openLookDev('software');
@@ -370,3 +481,60 @@ it('shares the dev-docs tray and follows its links in both directions', async ()
     await session.send('Network.disable');
   }
 }, 30_000);
+
+it('keeps both mountain approaches connected to the bend across camera changes', async () => {
+  const iframe = openLookDev();
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    const canvas = doc.querySelector<HTMLCanvasElement>('#mountain-road canvas')!;
+    const camera = doc.querySelector<HTMLSelectElement>('#mountain-road-camera')!;
+    canvas.scrollIntoView({ block: 'center' });
+    await expect.poll(() => sampleColors(canvas)).toBeGreaterThan(5);
+    const valley = canvas.toDataURL();
+    for (const value of ['1', '2', '3', '4', '0']) {
+      const before = canvas.toDataURL();
+      setInput(camera, value, 'change');
+      await expect.poll(() => canvas.toDataURL() !== before).toBe(true);
+      if (value !== '1') continue;
+      // Overhead spans ten tiles. Follow one lane across all four seams.
+      const lane = (x: number, z: number) => pixel(canvas,
+        0.5 + (x + 1.5) * canvas.height / (10 * canvas.width), 0.5 + (z - 1.5) / 10);
+      for (let t = 0.95; t <= 5.3; t += 0.05) {
+        for (const color of [lane(-t, -0.35), lane(0.35, t)]) {
+          expect(color.blue).toBeGreaterThan(color.red);
+        }
+      }
+    }
+    expect(canvas.toDataURL() === valley).toBe(true);
+  } finally {
+    iframe.remove();
+  }
+}, 25_000);
+
+it('shows the yellow bend markers on the outer bank in both directions', async () => {
+  const iframe = openLookDev();
+  try {
+    await expect.poll(() => pageStatus(iframe)?.textContent, { timeout: 12_000 }).toBe(live);
+    const doc = iframe.contentDocument!;
+    const canvas = doc.querySelector<HTMLCanvasElement>('#pass-furniture canvas')!;
+    const camera = doc.querySelector<HTMLSelectElement>('#pass-furniture-camera')!;
+    canvas.scrollIntoView({ block: 'center' });
+    await expect.poll(() => sampleColors(canvas)).toBeGreaterThan(5);
+    for (const value of ['3', '5']) {
+      const before = canvas.toDataURL();
+      setInput(camera, value, 'change');
+      await expect.poll(() => canvas.toDataURL() !== before).toBe(true);
+      const width = Math.floor(canvas.width / 2);
+      const { data } = canvas.getContext('2d')!.getImageData(value === '3' ? 0 : width,
+        canvas.height * 0.4, width, canvas.height * 0.15);
+      let yellow = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i]! > 220 && data[i + 1]! > 145 && data[i + 2]! < 90) yellow++;
+      }
+      expect(yellow).toBeGreaterThan(20);
+    }
+  } finally {
+    iframe.remove();
+  }
+}, 25_000);

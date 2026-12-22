@@ -163,12 +163,15 @@ async function backToMenu(): Promise<void> {
 test('stacks exact 1 Player, 2 Player, and City Builder actions on a clean profile and starts starter racing and editing without saves', { timeout: 30_000 }, async () => {
   app = mountApp(root);
 
-  const entryButtons = [...root.querySelectorAll<HTMLButtonElement>('.entry-card__actions button')];
-  expect(entryButtons.map((btn) => btn.textContent)).toEqual([
-    '1 Player',
-    '2 Player',
-    'City Builder',
+  const entryButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-testid="entry-actions"] button')];
+  expect(entryButtons.map((btn) => btn.innerText.replace(/\s+/g, ' '))).toEqual([
+    '01 TIME TRIAL 1 Player',
+    '02 SPLIT-SCREEN 2 Player',
+    '03 CITY BUILDER',
   ]);
+  expect(entryButtons).toEqual(['1 Player', '2 Player', 'City Builder'].map((name) =>
+    page.getByRole('button', { name, exact: true }).element(),
+  ));
 
   const rects = entryButtons.map((btn) => btn.getBoundingClientRect());
   expect(rects[0]!.height).toBeGreaterThan(36);
@@ -179,7 +182,8 @@ test('stacks exact 1 Player, 2 Player, and City Builder actions on a clean profi
   expect(Math.abs(rects[0]!.width - rects[1]!.width)).toBeLessThan(1);
   expect(Math.abs(rects[1]!.width - rects[2]!.width)).toBeLessThan(1);
 
-  expectDarkTranslucentSurface(page.getByTestId('entry-card').element(), 'launch entry-card');
+  const passivePlate = getComputedStyle(entryButtons[0]!, '::before');
+  expect(parseCssRgba(passivePlate.backgroundColor)).toEqual({ r: 15, g: 19, b: 32, a: 0.68 });
 
   await menuButton('2 Player').click();
   await startFromGarage();

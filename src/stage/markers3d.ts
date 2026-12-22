@@ -172,7 +172,9 @@ function adaptiveRoadFrame(marker: PlacedRaceMarker, block: PlacedRoadBlock, cel
   // Prefer openings, then try local tangents. Curves and off-anchor cells may
   // follow a different axis from the nearest opening.
   const openings = getPlacedRoadOpenings(block).map(({ from, to }) => Math.atan2(from[1] - to[1], to[0] - from[0]));
-  const headings = [...openings, ...Array.from({ length: 12 }, (_, i) => baseYaw + i * Math.PI / 12)];
+  // The longest chord of a wide straight is diagonal. Its mouths define the lane axis.
+  const shape = getRoadBlockPiece(block.pieceId)?.roadShape;
+  const headings = shape === 'straight' || shape === 'pedestrian' ? openings : [...openings, ...Array.from({ length: 12 }, (_, i) => baseYaw + i * Math.PI / 12)];
   const reach = (dx: number, dz: number) => {
     for (let d = 0.01; d < 0.9; d += 0.01) if (!onRoad(offsetX + dx * d, offsetZ + dz * d)) return d;
     return 0.9;

@@ -181,6 +181,17 @@ describe('shared race marker geometry', () => {
     }
   }
 
+  it('keeps the start line perpendicular to the wide straight in both orientations', () => {
+    const [marker] = cases[0]!;
+    for (const rotation of [0, 90] as const) {
+      const entry = createRaceMarker3D(marker, { ...coord, pieceId: 'road-straight', rotation }, 1.5);
+      const size = bounds(entry.object.getObjectByName('start-finish-line')!).getSize(new THREE.Vector3());
+      expect(size.x).toBeCloseTo(rotation === 0 ? 0.112 : 0.455);
+      expect(size.z).toBeCloseTo(rotation === 0 ? 0.455 : 0.112);
+      disposeObject3DResources([entry.object]);
+    }
+  });
+
   it('turns the painted start line and gantry across the road, preserving cell and clearance', () => {
     const [marker] = cases[0]!;
     for (const rotation of [0, 90] as const) {

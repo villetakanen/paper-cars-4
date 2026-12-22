@@ -1,10 +1,11 @@
 import { type CardinalDirection, type GroundPoint, type GroundPolygon } from '../city/catalog.js';
+import { curveChevrons, curveLamps } from '../city/cityKitRoads.js';
 import { createBridgeSpans } from '../city/bridge.js';
 import {
-  getPlacedGroundPolygons, getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap,
+  getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap, includeGroundFootprints,
 } from '../city/footprints.js';
 import {
-  getGridBounds, getPlacedBlockConnections, gridCoordKey, sameGridCoord, type GridBounds, type GridCoord, type PlacedRoadBlock,
+  rotateLocalPointXZ, getGridBounds, getPlacedBlockConnections, gridCoordKey, sameGridCoord, type GridCoord, type PlacedRoadBlock,
 } from '../city/grid.js';
 import { HEIGHT_STEP, type HeightProfile } from '../city/profile.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
@@ -161,25 +162,6 @@ function spawnPoses(x: number, z: number, heading: number, choices: CarChoices):
   return [at(first, -lane), at(second, lane)];
 }
 
-function drivingBounds(blocks: readonly PlacedRoadBlock[], terrain: readonly GridCoord[]): GridBounds | null {
-  const anchors = getGridBounds([...blocks, ...terrain]);
-  if (!anchors) return null;
-  let { minX, maxX, minZ, maxZ } = anchors;
-  // Include the grid cells occupied past an anchor, but do not add a cell for
-  // exact boundary contact. The board remains a rectangle of whole cells.
-  for (const block of blocks) {
-    for (const polygon of getPlacedGroundPolygons(block)) {
-      for (const [x, z] of polygon) {
-        minX = Math.min(minX, Math.floor(x + 0.5 + EPSILON));
-        maxX = Math.max(maxX, Math.ceil(x - 0.5 - EPSILON));
-        minZ = Math.min(minZ, Math.floor(z + 0.5 + EPSILON));
-        maxZ = Math.max(maxZ, Math.ceil(z - 0.5 - EPSILON));
-      }
-    }
-  }
-  return { minX, maxX, minZ, maxZ, width: maxX - minX + 1, depth: maxZ - minZ + 1 };
-}
-
 /** Shared, renderer-free surface and contact query for marker placement, edits, and race launch. */
 export function createCourseGeometry(
   blocks: readonly PlacedRoadBlock[], cellSize: number, cityId: string,
@@ -189,7 +171,7 @@ export function createCourseGeometry(
     const surface = getPlacedRoadSurface(block);
     return surface ? [{ block, polygons: surface.polygons }] : [];
   });
-  const bounds = drivingBounds(blocks, terrain);
+  const bounds = includeGroundFootprints(getGridBounds([...blocks, ...terrain]), blocks);
   const spans = profile ? createBridgeSpans(blocks, cellSize, profile) : [];
   const bridges = new Set(spans.map(({ block }) => gridCoordKey(block)));
   const deckHeights = new Map<string, number>();
@@ -200,9 +182,35 @@ export function createCourseGeometry(
     if (first === undefined) deckHeights.set(key, elevation);
     else if (first !== elevation) bridges.add(key);
   }
+  // The inside rail follows the twelve GLB chords. Use the same oriented
+  // wall contacts as the rock face, plus the small footprints of the posts.
+  const walls = profile ? [...profile.cliffs, ...profile.cutWalls] : [];
+  const structures = spans.flatMap(({ slab, guardrails, pillars }) => [{ ...slab, deck: true }, ...guardrails, ...pillars]);
+  for (const block of profile?.cutRoads ?? []) {
+    if (block.pieceId !== 'road-curve') continue;
+    const y = (block.elevation ?? 0) * HEIGHT_STEP;
+    const world = (x: number, z: number) => {
+      const p = rotateLocalPointXZ({ x: x + 0.5, z: z + 0.5 }, block.rotation);
+      return [(p.x + block.x) * cellSize, (p.z + block.z) * cellSize] as const;
+    };
+    const rail = Array.from({ length: 13 }, (_, i) =>
+      world(-1 + 1.04 * Math.sin(i * Math.PI / 24), 1 - 1.04 * Math.cos(i * Math.PI / 24)));
+    for (let i = 1; i < rail.length; i++) {
+      const [x1, z1] = rail[i - 1]!;
+      const [x2, z2] = rail[i]!;
+      walls.push({ x1, z1, x2, z2, a1: y, a2: y, b1: y + 0.08, b2: y + 0.08,
+        cellX: block.x, cellZ: block.z, roadCut: true });
+    }
+    function post(x: number, z: number, half: number, height: number) {
+      const [cx, cz] = world(x, z);
+      structures.push({ minX: cx - half, maxX: cx + half, minZ: cz - half, maxZ: cz + half,
+        minY: y, maxY: y + height });
+    }
+    for (const [x, z] of curveLamps) post(x, z, 0.021, 0.55);
+    for (const { x, z } of curveChevrons) post(x, z, 0.0045, 0.16);
+  }
   const field = bounds && {
-    ...createCollisionField(blocks, bounds, cellSize, cityId, profile?.cliffs,
-      spans.flatMap(({ slab, guardrails, pillars }) => [{ ...slab, deck: true }, ...guardrails, ...pillars]),
+    ...createCollisionField(blocks, bounds, cellSize, cityId, walls, structures,
       profile?.sampleGround),
     levelRoadCovers({ minX, maxX, minZ, maxZ }: Footprint, y: number) {
       const levelFaces = road.flatMap(({ block, polygons }) =>

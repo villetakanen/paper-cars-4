@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T19:24:04Z"
+  at: "2026-12-22T07:41:06Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-21T19:24:04Z"
@@ -15,6 +15,8 @@ Grid-snapped placement lets players assemble miniature streets, neighborhoods, a
 
 Independent ground paint lets players change the verge and surrounding ground without rebuilding the street. Separate terrain and road heights let a bridge keep a level deck across a valley and let roads cross at different heights in the same cell.
 
+A large bend can carve a path through a hillside. Keeping the original landscape underneath lets players try different routes without having to sculpt the hill again.
+
 Sculpting lets players shape a plateau and grade one approach while preserving cliffs around the rest of the plateau.
 
 ## Blueprint
@@ -25,7 +27,7 @@ For edits involving only ordinary single-cell blocks, a valid placement targetin
 
 ### Constraints
 
-- One world unit represents 16 metres. An ordinary grid cell represents a 16 m × 16 m square, and the asphalt on an ordinary single-cell straight road is 8 m wide.
+- One world unit represents 16 metres. An ordinary grid cell measures 16 m × 16 m.
 - Existing city layouts (including the preloaded starter city and reloaded cities) remain editable on the grid.
 - [Mode 2 surface handling](../../mode-2/spec.md#driving-and-contact) derives drivable ground materials from the city layout, piece definitions, and placement transforms. A placed asphalt or dirt road supplies its road material over its transformed road surface. The five driving surfaces are road (asphalt), pavement, grass, sand, and dirt. Outside the road surface, the cell’s ground paint supplies grass or pavement. Raised scenery remains an obstacle.
 - Grid state and validation are headless and decoupled from Three.js rendering and browser UI.
@@ -42,7 +44,7 @@ Feature: Grid
 
   Scenario: Snap an ordinary single-cell road block to the grid
     Given a city grid is open for an ordinary single-cell edit
-    When an ordinary single-cell Road Block Kit piece is placed at a targeted cell
+    When an ordinary single-cell road piece is placed at a targeted cell
     Then the grid records the piece and its active rotation at that cell's integer coordinate
 
   Scenario: Replace an ordinary single-cell road with a building
@@ -98,6 +100,24 @@ Feature: Grid
     When the player erases it and places a straight road aligned with the slope
     Then the road follows the same uphill direction and meets the same elevations
 
+  Scenario Outline: Cut a level bend into a hillside
+    Given both ends of a <bend> meet level ground at the same height across their full width
+    And the ground under the curved road rises above that height and never falls below it
+    When the player places the corner
+    Then the road stays level between its ends
+    And the exposed hillside follows the curved road edge in Builder and racing
+    And a car can drive through the bend without hitting the former hillside across the road
+    And the road keeps its selected surface and the verge follows the ground paint
+    When the player erases the corner
+    Then the original hillside and its paint are visible again
+    When the player undoes the erase
+    Then the same corner and hillside cut return
+
+    Examples:
+      | bend                       |
+      | Large Sweeping Corner      |
+      | Large Open Sweeping Corner |
+
   Scenario Outline: Keep unsafe edits out of the saved city
     Given the player is editing terrain with hills and cliffs
     When the player attempts <edit>
@@ -105,10 +125,12 @@ Feature: Grid
     And the city, markers and edit history stay unchanged
 
     Examples:
-      | edit                                      |
-      | a building on a slope                     |
-      | a road turned across a one-step incline   |
-      | a direct road connection across a cliff   |
+      | edit                                          |
+      | a building on a slope                         |
+      | a road turned across a one-step incline       |
+      | a direct road connection across a cliff       |
+      | a hillside cut with ends at different heights |
+      | a hillside cut over a dip below road level    |
 
   Rule: Ground paint belongs to the terrain cell independently of placed pieces
 

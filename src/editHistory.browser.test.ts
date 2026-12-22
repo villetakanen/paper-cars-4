@@ -10,8 +10,8 @@ import {
   openCityLibrary,
   type GridCoord,
 } from './city/index.js';
-import { HEIGHT_STEP } from './city/profile.js';
-import { projectGridCellToViewport } from './stage/index.js';
+import { createHeightProfile, HEIGHT_STEP } from './city/profile.js';
+import { projectGridCellToViewport, projectWorldPointToViewport } from './stage/index.js';
 
 const button = (name: string) => page.getByRole('button', { name, exact: true });
 const canvas = () => page.getByTestId('city-stage-canvas');
@@ -149,6 +149,65 @@ describe('City Builder edit history', () => {
     await canvas().click({ position: position(exposedTile, HEIGHT_STEP) });
     await expect.element(status).toMatchTextContent(/Sculpted terrain.*Auto-saved/);
     expect(cornerSteps(exposedTile)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('cuts a large bend through a painted hill and restores the hill after erase', { timeout: 35_000 }, async () => {
+    const city = openCityLibrary(localStorage).create('cut-bend', 'Cut Bend');
+    const hill = { x: 1, z: 0 };
+    const anchor = { x: 0, z: 0 };
+    const saved = () => openCityLibrary(localStorage).get(city.id)!;
+
+    await enterBuilder();
+    await openCity(city.id, city.name);
+    await button('Flatten').click();
+    await page.getByTestId('flatten-height-picker').selectOptions('4');
+    await canvas().click({ position: position(hill) });
+    await expect.element(page.getByTestId('builder-status')).toMatchTextContent(/Sculpted terrain.*Auto-saved/);
+    await button('Paint Pavement').click();
+    await canvas().click({ position: position(hill, 4 * HEIGHT_STEP) });
+    await waitForBlocks(0);
+    const original = saved();
+    expect(original.terrain).toEqual([{
+      ...hill, paint: 'pavement',
+      corners: { northwest: 4, northeast: 4, southeast: 4, southwest: 4 },
+    }]);
+
+    await page.getByTestId('category-chip-road').click();
+    await page.getByRole('textbox', { name: 'Search palette' }).fill('large sweeping corner');
+    await button('Large Sweeping Corner').click();
+    await canvas().click({ position: position(anchor) });
+    await waitForBlocks(1);
+    const withBend = saved();
+    expect(withBend.blocks).toEqual([expect.objectContaining({
+      ...anchor, pieceId: 'pavement-road-corner-large', rotation: 0,
+    })]);
+    expect(withBend.blocks[0]!.elevation ?? 0).toBe(0);
+    expect(withBend.terrain).toEqual(original.terrain);
+    expect(createHeightProfile(withBend).cutWalls.length).toBeGreaterThan(0);
+
+    await button('Undo').click();
+    await waitForBlocks(0);
+    expect(saved()).toEqual(original);
+
+    await button('Redo').click();
+    await waitForBlocks(1);
+    expect(saved()).toEqual(withBend);
+
+    app?.dispose();
+    await enterBuilder();
+    await openCity(city.id, city.name);
+    await waitForBlocks(1);
+    expect(app?.getActiveCity()).toEqual(withBend);
+    await expectHistory({ undo: false, redo: false });
+
+    await page.getByTestId('erase-tool-button').click();
+    // Click through the excavated part, beyond the bend's anchor cell.
+    const cutRoad = projectWorldPointToViewport(app!.getStage()!.getSnapshot(), {
+      x: 0.85 * GRID_CELL_SIZE, y: 0, z: 0.45 * GRID_CELL_SIZE,
+    });
+    await canvas().click({ position: cutRoad });
+    await waitForBlocks(0);
+    expect(saved()).toEqual(original);
   });
 
   it('paints and erases intervening cells in one edit per primary drag', { timeout: 35_000 }, async () => {

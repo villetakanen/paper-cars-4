@@ -6,6 +6,8 @@ import {
   STARTER_CITY,
   canPlaceMarkerAt,
   createStarterCity,
+  eraseCityBlock,
+  placeCityBlock,
   getBlockAt,
   getBlockWorldTransform,
   getGridBounds,
@@ -231,11 +233,11 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
   it('builds a connected city with rotated streets, intersections, and city blocks', () => {
     const bounds = getGridBounds(STARTER_CITY.blocks);
     expect(bounds).toEqual({
-      minX: -12,
-      maxX: 3,
+      minX: -13,
+      maxX: 5,
       minZ: -3,
       maxZ: 5,
-      width: 16,
+      width: 19,
       depth: 9,
     });
     for (const [index, block] of STARTER_CITY.blocks.entries()) {
@@ -250,8 +252,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
 
     const usedPieces = new Set(STARTER_CITY.blocks.map((block) => block.pieceId));
     const showcase: RoadBlockPieceId[] = [
-      'dirt-path-corner-wide', 'dirt-path-straight', 'empty-road', 'grass-road-pedestrian',
-      'pavement-road-parking-smooth', 'pavement-road-parkings-smooth',
+      'road-straight', 'road-bend', 'road-curve', 'road-crossroad', 'road-intersection', 'road-crossing',
       'tree-pine', 'tree-oak-fall', 'rocks-grey', 'overhead-lights', 'grand-stand-covered',
       'barrier-red', 'barrier-white', 'pylon',
     ];
@@ -266,7 +267,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     const connectivity = validateRoadNetworkConnectivity(STARTER_CITY.blocks);
     expect(connectivity).toEqual({
       valid: true,
-      drivableCellCount: 65,
+      drivableCellCount: 66,
       componentCount: 1,
       disconnectedOpenings: [],
     });
@@ -281,12 +282,25 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     expect(independentCycles).toBeGreaterThanOrEqual(5);
   });
 
+  it('cuts the west ridge at the valley road height and restores it on erase', () => {
+    const bend = getBlockAt(STARTER_CITY.blocks, { x: -12, z: 1 })!;
+    const profile = createHeightProfile(STARTER_CITY);
+    expect(profile.cutRoads.has(bend)).toBe(true);
+    expect(profile.cutWalls.length).toBeGreaterThan(0);
+    const erased = eraseCityBlock(STARTER_CITY, bend)!;
+    const bare = createHeightProfile(erased);
+    const rebuilt = placeCityBlock(erased, bend.pieceId, bend, bend.rotation)!;
+    expect(createHeightProfile(rebuilt).cutWalls).toEqual(profile.cutWalls);
+    expect(bare.terrainOffset(-11.65, 0.35)).toBeGreaterThan(3 * HEIGHT_STEP);
+    expect(profile.sampleGround(-11.65, 0.35)).toEqual({ surface: 'road', y: 3 * HEIGHT_STEP });
+  });
+
   it('crosses two level streets at independent heights with matched road openings', () => {
     const crossing = STARTER_CITY.blocks.filter(({ x, z }) => x === -9 && z === 0)
       .sort((a, b) => (a.elevation ?? 0) - (b.elevation ?? 0));
     expect(crossing).toEqual([
-      { x: -9, z: 0, pieceId: 'pavement-road', elevation: 3, rotation: 90 },
-      { x: -9, z: 0, pieceId: 'pavement-road', elevation: 7, rotation: 0 },
+      { x: -9, z: 0, pieceId: 'road-straight', elevation: 3, rotation: 0 },
+      { x: -9, z: 0, pieceId: 'road-straight', elevation: 7, rotation: 90 },
     ]);
 
     const profile = createHeightProfile(STARTER_CITY);
@@ -301,8 +315,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     // Test both opening endpoints so every ramp and flat approach meets its neighbour flush.
     const roads = STARTER_CITY.blocks.filter(isDrivableBlock)
       .map((block) => ({ block, openings: getPlacedRoadOpenings(block) }));
-    for (const { block, openings } of roads.filter(({ block }) =>
-      block.x < -3 || (block.x === -3 && (block.z === -1 || block.z === 0)))) {
+    for (const { block, openings } of roads) {
       for (const opening of openings) {
         const joined = roads.filter((other) => other.block !== block && other.openings.some((mouth) =>
           mouth.direction === oppositeCardinalDirection(opening.direction) && sameOpeningSegment(opening, mouth)));
@@ -316,10 +329,15 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
 
   it('uses all four generated building styles and places ordered markers on distinct roads', () => {
     const buildings = STARTER_CITY.blocks.filter(({ pieceId }) => getRoadBlockPiece(pieceId)?.generatedBuildingStyle);
+    const profile = createHeightProfile(STARTER_CITY);
+    for (const building of buildings) {
+      const corners = Object.values(profile.terrainCorners(building.x, building.z));
+      expect.soft(Math.max(...corners) - Math.min(...corners), gridCoordKey(building)).toBeCloseTo(0);
+    }
     expect(new Set(buildings.map(({ pieceId }) => pieceId)).size).toBe(4);
     expect(STARTER_CITY.markers).toEqual({
       startFinish: { x: -1, z: 3 },
-      routeCheckpoints: [{ x: 0, z: 1 }, { x: 3, z: -1 }, { x: -1, z: -3 }, { x: -3, z: 1 }],
+      routeCheckpoints: [{ x: 0, z: 1 }, { x: 3, z: -1 }, { x: -8, z: -3 }, { x: -10, z: 0 }],
       repairSlots: [{ x: 2, z: 3 }, { x: 0, z: -1 }],
     });
 
@@ -393,9 +411,10 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       const course = prepareRaceCourse(STARTER_CITY);
       let state = createRaceState(course, cars);
       // Junction centres of the signed route; play P1's pedals and steering only.
-      const turns = [[0, 3], [0, 0], [3, 0], [3, -3], [-3, -3], [-3, 3], [-1, 3]] as const;
+      const turns = [[0, 3], [0, 0], [3, 0], [3, -3], [-9, -3], [-9, 5],
+        [-10.5, 5], [-11.56, 4.56], [-12, 3.5], [-12, 1.5], [-11.56, 0.44], [-10.5, 0], [-3, 0], [-3, 3], [-1, 3]] as const;
       let turn = 0;
-      for (let tick = 0; tick < 4800 && state.winner === null && state.finishSeconds === null; tick += 1) {
+      for (let tick = 0; tick < 12000 && state.winner === null && state.finishSeconds === null; tick += 1) {
         const car = state.cars[0];
         let [x, z] = turns[turn]!;
         if (turn < turns.length - 1 && Math.hypot(x - car.x, z - car.z) < 0.4) {
@@ -428,12 +447,17 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       const course = prepareRaceCourse(STARTER_CITY);
       let state = createRaceState(course, cars);
       const westLoop: Array<readonly [number, number, number?]> = [
-        [-3, 0], [-9, 0, 3], [-12, 0], [-12, 5], [-9, 5],
-        [-9, 0, 7], [-9, -3], [-4, -3], [-4, -1], [-3, -1], [-3, 0],
+        [-3, 0], [-9, 0, 3], [-10.5, 0], [-11.56, 0.44], [-12, 1.5],
+        [-12, 3.5], [-11.56, 4.56], [-10.5, 5], [-9, 5],
+        [-9, 0, 7], [-9, -3], [-3, -3], [-3, 0],
       ];
       // The loop starts and ends at the same east-side junction in either direction.
       if (direction === 'bridge first') westLoop.reverse();
-      const waypoints = [[0, 3], [0, 0], ...westLoop, [0, 0], [3, 0], [3, -3], [-3, -3], [-3, 3], [-1, 3]] as const;
+      const waypoints = [[0, 3], [0, 0], [3, 0], [3, -3], [-3, -3], [-3, 0], ...westLoop,
+        // The underpass-first lap still needs the valley gate after the summit.
+        ...(direction === 'underpass first' ? [[-9, 0, 3], [-10.5, 0], [-11.56, 0.44], [-12, 1.5],
+          [-12, 3.5], [-11.56, 4.56], [-10.5, 5], [-6, 5], [-6, 3]] as const : []),
+        [-3, 3], [-1, 3]] as const;
       state = stepRace(course, state, [], state.prestartRemainingSeconds);
 
       let waypoint = 0;

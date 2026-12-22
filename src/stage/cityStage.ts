@@ -1,3 +1,4 @@
+import { loadPiece } from './loadPiece.js';
 import './placement.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -33,7 +34,7 @@ import { metres } from '../city/scale.js';
 import { createBridgeStructure } from '../render/bridgeStructure.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
-import { getPlacedGroundPolygons, groundContainsPoint, isSingleCellFootprint } from '../city/footprints.js';
+import { getPlacedGroundPolygons, groundContainsPoint, includeGroundFootprints, isSingleCellFootprint } from '../city/footprints.js';
 import { getGroundBlockAt, planBlockPlacement, type BlockPlacementPlan } from '../city/grid.js';
 import {
   computeTabletopCameraFrame,
@@ -1159,13 +1160,14 @@ export function mountCityStage(
       };
     }
 
+    const sceneryBounds = includeGroundFootprints(framingBounds, activeCity.blocks);
     const nextScenerySignature = serializeAutumnBoundsSignature(
-      framingBounds,
+      sceneryBounds,
       activeCity.cellSize,
     ) + JSON.stringify(activeCity.terrain ?? []);
 
     if (foliageTemplates.size > 0 && nextScenerySignature !== currentFoliageSignature) {
-      const placements = planAutumnFoliagePlacements(framingBounds, activeCity.cellSize);
+      const placements = planAutumnFoliagePlacements(sceneryBounds, activeCity.cellSize);
       const count = populateAutumnFoliageGroup(foliageGroup, placements, foliageTemplates);
       for (const tree of foliageGroup.children) {
         tree.position.y += heightProfile.terrainOffset(tree.position.x, tree.position.z);
@@ -1275,7 +1277,7 @@ export function mountCityStage(
     const loadPromise = (async (): Promise<THREE.Object3D> => {
       let gltf;
       try {
-        gltf = await gltfLoader.loadAsync(resolvedModelUrl);
+        gltf = await loadPiece(gltfLoader, pieceId, resolvedModelUrl, assetBaseUrl);
       } catch (cause) {
         const detail = cause instanceof Error ? cause.message : String(cause);
         throw new Error(`Failed to load road block asset "${resolvedModelUrl}": ${detail}`);

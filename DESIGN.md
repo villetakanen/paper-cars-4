@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T06:43:46Z"
+  at: "2026-12-22T07:41:06Z"
 verified: []
 ---
 
@@ -91,6 +91,7 @@ All 3D views share one rendering pipeline ([`src/render/graphicStyle.ts`](src/re
   - [1980s car design notes](docs/design-notes/mode-2-car-design.md): ordinary cars doing extraordinary things. A weekend rally coupé, a family saloon and a practical off-roader share the believable proportions and simple, broad planes of the Toyota in Northern Dusk. Judge detail at street-level chase distance.
   - Three distinct rear and side silhouettes built from a few deliberate folds with sparing panel ink, distinct glazing, thin pillars and wheels tucked into cut arches, model-specific factory paints with subtle period stripes (reserve vermilion and cobalt for player UI), and distinct rear lamp shapes that read even without bloom — **no masking tape or hobby-craft clutter**.
 - **Roads, Props & Effects**:
+  - Use the [Kenney City Kit Roads 2.0 studies](src/lookdev/assets/README.md) as the visual reference for ordinary streets. On a 16 m tile, try 12.8 m of asphalt with 1.6 m on each side for pale pavement or a grass verge. Judge the proportions from chase height and above. Follow the centre line into the bend and check that the road looks equally wide across the join.
   - CC0 Kenney Road Block Kit (flat roads, curbs, terrain), Nature Kit autumn trees, Road Block Kit pines/rocks, and Racing Kit props (barriers, pylons, start-light gantry, covered grandstand) styled via `createGraphicStyle()`.
   - Upcoming polish: crisp graphic road markings (stop lines, lane arrows, curb polish) and cel-shaded anime puff-cloud drift smoke + dark tire marks.
 

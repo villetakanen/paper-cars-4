@@ -118,6 +118,13 @@ export function placeCityPiece(
   const piece = getRoadBlockPiece(block.pieceId);
   const x = block.x * cellSize;
   const z = block.z * cellSize;
+  if (block.pieceId === 'road-curve') {
+    const fixtures = object.getObjectByName('cut-furniture');
+    if (fixtures) {
+      fixtures.visible = profile.cutRoads.has(block);
+      fixtures.traverse(part => { part.raycast = () => {}; });
+    }
+  }
   const terrainGrade = getTerrainPieceGrade(block, cellSize, profile);
   // Terrain pieces report the seating height at the tile center. The shear accounts
   // for any model-origin offset from that center, including the gantry's.
@@ -190,7 +197,7 @@ export function prepareLoadedPieceModel(
   const preserveGroundColor = piece.id === 'terrain-grass' || piece.surface === 'dirt';
 
   model.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) {
+    if (!(child instanceof THREE.Mesh) || child.userData.roadFixture) {
       return;
     }
     meshCount += 1;

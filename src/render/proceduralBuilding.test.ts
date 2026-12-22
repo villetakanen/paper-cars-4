@@ -123,6 +123,34 @@ describe('shared procedural building visual', () => {
     expect(mapDisposed).toHaveBeenCalledTimes(1);
   });
 
+  it('continues a recessed corner shop around the street-facing side', () => {
+    const descriptor: BuildingDescriptor = {
+      ...generateBuildingDescriptor('visual-test', { x: 7, z: 2 }, 'building-corner-house'),
+      streetDetail: 'lit-storefront',
+    };
+    const { footprint: { maxX, minZ, maxZ }, wallHeight, storeys } = descriptor;
+    const floor = wallHeight / storeys;
+    const root = createProceduralBuilding(descriptor);
+    const sideRay = new THREE.Raycaster(
+      new THREE.Vector3(maxX + 1, floor * 0.38, (minZ + maxZ) / 2),
+      new THREE.Vector3(-1, 0, 0),
+    );
+    const glass = mesh(root, 'building-glass');
+    const glow = mesh(root, 'building-warm-light');
+    expect(sideRay.intersectObject(glass, false)[0]?.point.x).toBeCloseTo(maxX - 0.037);
+
+    const { minX } = descriptor.footprint;
+    const x = (minX + maxX) / 2 + (maxX - minX) * 0.28;
+    const frontRay = new THREE.Raycaster(new THREE.Vector3(x, floor * 0.38, minZ - 1), new THREE.Vector3(0, 0, 1));
+    expect(frontRay.intersectObject(glass, false)[0]?.point.z).toBeCloseTo(minZ + 0.037);
+    // The front remains reflective at eye level, with the light in its transom.
+    const firstGlow = () => frontRay.intersectObject(glow, false)[0]?.point.z ?? Infinity;
+    expect(firstGlow()).toBeGreaterThan(minZ + 0.037);
+    frontRay.ray.origin.y = floor * 0.615;
+    expect(firstGlow()).toBeCloseTo(minZ + 0.035);
+    disposeObject3DResources([root]);
+  });
+
   it('batches unstyled detail and creates reproducible but independently disposable resources', () => {
     const a = createProceduralBuilding(sample);
     const b = createProceduralBuilding(sample);

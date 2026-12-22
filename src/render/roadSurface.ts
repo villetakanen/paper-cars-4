@@ -19,7 +19,7 @@ export function extractRoadSurface(model: THREE.Object3D, piece: RoadBlockPieceD
   const ac = new THREE.Vector3();
   model.updateMatrixWorld(true);
   model.traverse((mesh) => {
-    if (!(mesh instanceof THREE.Mesh)) return;
+    if (!(mesh instanceof THREE.Mesh) || mesh.userData.roadFixture) return;
     const source: THREE.BufferGeometry = mesh.geometry;
     sourceGeometries.add(source);
     const target = new THREE.BufferGeometry();

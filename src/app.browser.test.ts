@@ -945,19 +945,18 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     app = mountApp(mountRoot);
     const stage = app.openCityBuilder();
     await stage.waitForReady();
-    await page.getByRole('button', { name: 'Straight Road', exact: true }).click();
+    await page.getByRole('button', { name: 'Wide Straight Road', exact: true }).click();
     const canvas = page.getByTestId('city-stage-canvas');
     const position = projectWorldPointToViewport(stage.getSnapshot(), { x: 3, z: -2, y: ROAD_SURFACE_Y + 0.1 });
-    await userEvent.keyboard('r');
     await canvas.hover({ position });
     await expect.element(page.getByTestId('stage-placement-pill')).toHaveTextContent('Align a straight road with the slope.');
     await canvas.click({ position });
     expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
-    await userEvent.keyboard('r');
+    await userEvent.keyboard('rrr');
     await canvas.click({ position });
     const saved = openCityLibrary(localStorage).get(STARTER_CITY.id)!;
     expect(saved.blocks).toContainEqual({
-      x: 3, z: -2, rotation: 180, pieceId: 'pavement-road', elevation: 0,
+      x: 3, z: -2, rotation: 270, pieceId: 'road-straight', elevation: 0,
       slope: { uphill: 'north', highElevation: 1 },
     });
     expect(saved.markers).toEqual(STARTER_CITY.markers);

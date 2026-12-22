@@ -1,7 +1,10 @@
-import { FLAT_ROADS } from './catalogRoadData.js';
+import { FLAT_ROADS as BLOCK_ROADS, type FlatRoadData } from './catalogRoadData.js';
+import { CITY_ROADS, CITY_ROADS_URL } from './cityKitRoads.js';
+
+const FLAT_ROADS = { ...BLOCK_ROADS, ...CITY_ROADS };
 
 /**
- * Placeable pieces from Kenney's CC0 Road Block (2.0), Nature (2.1), and Racing (2.0)
+ * Placeable pieces from Kenney's CC0 City Kit Roads (2.0), Road Block (2.0), Nature (2.1), and Racing (2.0)
  * kits, plus generated buildings. See public/assets/kenney for upstream licenses.
  * Native units at scale 1: +X east, +Y up, +Z south. A normal cell is 1 × 1.
  */
@@ -181,15 +184,16 @@ function freezePolygons(polygons: readonly GroundPolygon[]): readonly GroundPoly
 }
 
 function defineRoadKitRoad(id: DrivableRoadBlockPieceId): RoadBlockPieceDefinition {
-  const { bounds, geometry, ...metadata } = FLAT_ROADS[id];
+  const { bounds, geometry, ...metadata }: FlatRoadData & { roadShape: RoadShape } = FLAT_ROADS[id];
+  const base = Object.hasOwn(CITY_ROADS, id) ? CITY_ROADS_URL : ROAD_BLOCK_ASSET_BASE_URL;
   const { footprint, roadOpenings, roadSurface } = geometry;
   return Object.freeze({
     ...metadata,
     id,
     category: 'road',
     drivable: true,
-    modelUrl: `${ROAD_BLOCK_ASSET_BASE_URL}/${id}.glb`,
-    textureUrl: KENNEY_ROAD_BLOCK_KIT_PROVENANCE.sharedTextureUrl,
+    modelUrl: `${base}/${id}.glb`,
+    textureUrl: `${base}/Textures/colormap.png`,
     graphicRole: id === 'tunnel-open' ? 'structure' : 'ground',
     connections: Object.freeze(CARDINAL_DIRECTIONS.filter((direction) =>
       roadOpenings.some((opening) => opening.direction === direction),
@@ -202,7 +206,7 @@ function defineRoadKitRoad(id: DrivableRoadBlockPieceId): RoadBlockPieceDefiniti
       to: Object.freeze([...to] as const),
     }))),
     roadSurface: Object.freeze({ y: roadSurface.y, polygons: freezePolygons(roadSurface.polygons) }),
-    modelOffsetXZ: 'modelOffsetXZ' in metadata ? Object.freeze([...metadata.modelOffsetXZ] as const) : undefined,
+    modelOffsetXZ: metadata.modelOffsetXZ ? Object.freeze([...metadata.modelOffsetXZ] as const) : undefined,
   });
 }
 

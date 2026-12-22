@@ -713,6 +713,15 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           #endif
 
           #ifdef CALIBRATED_DUSK
+            // Balance the direct key on streets before mixing in shadow coverage.
+            // The kit shares one atlas across asphalt, white stone and grass.
+            if (uGradePavement > 0.5) {
+              float green = diffuseColor.g - max(diffuseColor.r, diffuseColor.b);
+              float street = 1.0 - smoothstep(0.0, 0.025, green);
+              float brightness = dot(sunColor, vec3(0.299, 0.587, 0.114));
+              vec3 skylight = brightness * vec3(0.95, 1.0, 1.06);
+              sunColor = mix(sunColor, skylight, 0.67 * street);
+            }
             // Deepen into twilight without pushing the blue channel into cornflower.
             vec3 duskShadowTint = mix(uShadowTint, uShadowTint * vec3(0.74, 0.76, 0.84), uSunsetBlend);
             vec3 deepShadow = duskShadowTint * mix(vec3(0.84), vec3(1.14), clamp(fill, 0.0, 1.0));
@@ -726,15 +735,14 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           mid *= coverage;
           lit *= coverage;
 
-          // Ground neutralizer: convert Kenney's warm tan concrete (linear r > g > b) into crisp pale
-          // architectural stone that stays clean stone even under warm golden sunlight, without touching green turf.
+          // Correct the original tan stone separately from the lighting. Neutral
+          // City Kit pavement and cool asphalt keep their source colours.
           vec3 baseRgb = diffuseColor.rgb;
           if (uGradePavement > 0.5) {
             float luma = dot(baseRgb, vec3(0.299, 0.587, 0.114));
             float isWarmTan = smoothstep(0.01, 0.06, baseRgb.r - baseRgb.g)
               * smoothstep(0.02, 0.10, baseRgb.g - baseRgb.b)
               * smoothstep(0.12, 0.35, luma);
-            // Slightly cool-biased stone base counteracts warm golden sunlight -> clean neutral pale stone!
             vec3 crispStone = vec3(luma * 0.88, luma * 0.96, luma * 1.18);
             baseRgb = mix(baseRgb, crispStone, isWarmTan * 0.95);
           }
@@ -1103,6 +1111,8 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
     style(root: THREE.Object3D, role: GraphicRole): void {
       root.traverse(object => {
         if (!(object instanceof THREE.Mesh) || styled.has(object)) return;
+        // Reflective sign faces keep their unlit yellow and ink even in a shaded cut.
+        if (object.userData.roadFixture && object.material instanceof THREE.MeshBasicMaterial) return;
         const source = Array.isArray(object.material) ? object.material : [object.material];
         if (!source.length || !source.every((mat): mat is SourceMaterial =>
           mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshLambertMaterial ||
@@ -1141,7 +1151,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
         const materials = source.map(material => celMaterial(material, resolveMaterialSurface(material, surface)));
         object.material = Array.isArray(object.material) ? materials : materials[0]!;
         object.receiveShadow = true;
-        object.castShadow = !print;
+        object.castShadow = !print && !object.userData.roadFixture;
         if (print) return;
 
         if (role !== 'ground' && !noHull && source.every(mat => !mat.transparent && !mat.alphaTest)) {

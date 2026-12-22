@@ -1,3 +1,4 @@
+import { mountainCameras } from './mountainRoad.js';
 import * as THREE from 'three';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
@@ -6,6 +7,7 @@ import {
   createPostProcessing, northernDuskPostProcessingPreset, type PostProcessingPreset,
 } from '../render/postProcessing.js';
 import bendReference from '../../docs/design-notes/references/rock-cut-cel-study.png?url';
+import { streetCameras } from './connectedStreet.js';
 import { bendCameraLabels, terrainBendId } from './terrainBend.js';
 import { buildSpecimens, type LookDevSpecimen, type LookDevView } from './specimens.js';
 
@@ -65,7 +67,8 @@ function wireCopy(button: HTMLButtonElement, source: HTMLTextAreaElement, status
 
 // Gate 0 approved disposition record; see assets/README.md for the vendored GLBs and license.
 const assetRoster = `APPROVED — Gate 0 asset disposition
-Kenney Road Block Kit (tiles 01–02, 04): APPROVED (ground role)
+Kenney City Kit Roads 2.0 (01A–01F) — under review
+Kenney Road Block Kit (tiles 02, 04): APPROVED (ground role)
 Foliage (06), Nature Kit autumn trees and boulder: APPROVED (trees foliage, boulder prop)
 Foliage (06), official Kenney Road Block Kit 2.0: APPROVED for evergreen contrast
   Broadleaf (tree.glb), pine (tree-pine.glb), gray rock cluster (rocks-grey.glb)
@@ -168,6 +171,7 @@ interface Tile {
   revision: number;
   ortho: Array<OrthoBounds | undefined>;
   cameraIndex?: number;
+  variantIndex?: number;
 }
 
 type OrthoBounds = Pick<THREE.OrthographicCamera, 'left' | 'right' | 'top' | 'bottom'>;
@@ -225,7 +229,8 @@ function createTile(specimen: LookDevSpecimen, index: number, signal: AbortSigna
   const heading = document.createElement('h3');
   const number = document.createElement('span');
   number.className = 'tile-number';
-  number.textContent = String(index + 1).padStart(2, '0');
+  // Keep the existing art references (in particular Tile 05) numbered as before.
+  number.textContent = ['01A', '01B', '01C', '01D', '01E', '01F'][index] ?? String(index - 4).padStart(2, '0');
   heading.append(number, specimen.title);
   const description = document.createElement('p');
   description.textContent = specimen.description;
@@ -236,17 +241,21 @@ function createTile(specimen: LookDevSpecimen, index: number, signal: AbortSigna
     ? { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom }
     : undefined);
   const tile: Tile = { specimen, frame, canvas, copy, revision: -1, ortho };
-  if (specimen.id === terrainBendId) {
+  const road = Boolean(specimen.variants);
+  const streetViews = specimen.id === 'connected-street' ? streetCameras : ['mountain-road', 'pass-furniture'].includes(specimen.id) ? mountainCameras : undefined;
+  if (streetViews || road || specimen.id === terrainBendId) {
+    const labels = streetViews ?? (road ? ['Three-quarter', 'Overhead', 'Curb height'] : bendCameraLabels);
     tile.cameraIndex = 0;
     const label = document.createElement('label');
-    label.className = 'bend-camera';
-    label.htmlFor = 'terrain-bend-camera';
+    label.htmlFor = `${specimen.id}-camera`;
     label.textContent = 'Camera';
     const select = document.createElement('select');
     select.id = label.htmlFor;
-    for (const [i, name] of bendCameraLabels.entries()) select.add(new Option(name, String(i)));
+    for (const [i, name] of labels.entries()) select.add(new Option(name, String(i)));
     function describeView() {
-      canvas.setAttribute('aria-label', `${specimen.title}, ${bendCameraLabels[tile.cameraIndex!]}`);
+      const edges = specimen.variants?.map(v => v.name);
+      const detail = edges && (tile.variantIndex === undefined ? edges.join(', ') : edges[tile.variantIndex]);
+      canvas.setAttribute('aria-label', [specimen.title, labels[tile.cameraIndex!], detail].filter(Boolean).join(', '));
     }
     describeView();
     select.addEventListener('change', () => {
@@ -255,6 +264,44 @@ function createTile(specimen: LookDevSpecimen, index: number, signal: AbortSigna
       describeView();
       refresh();
     }, { signal });
+    if (road || streetViews) {
+      article.id = specimen.id;
+      article.classList.add('road-study');
+      article.setAttribute('aria-label', specimen.title);
+      const controls = document.createElement('div');
+      controls.className = 'road-camera';
+      caption.prepend(controls);
+      if (streetViews) {
+        controls.append(label, select);
+        return tile;
+      }
+      const edges = document.createElement('select');
+      edges.setAttribute('aria-label', 'Road edges');
+      edges.id = specimen.id === 'single-road' ? 'road-edges' : `${specimen.id}-edges`;
+      edges.add(new Option('Compare all', 'all'));
+      const names = document.createElement('div');
+      names.className = 'road-labels';
+      for (const [i, variant] of specimen.variants!.entries()) {
+        edges.add(new Option(variant.name, String(i)));
+        const name = document.createElement('span');
+        name.textContent = variant.name;
+        names.append(name);
+      }
+      frame.after(names);
+      function showEdges() {
+        const compare = edges.value === 'all';
+        tile.variantIndex = compare ? undefined : Number(edges.value);
+        article.toggleAttribute('data-compare', compare);
+        names.hidden = !compare;
+        tile.revision = -1;
+        describeView();
+        refresh();
+      }
+      edges.addEventListener('change', showEdges, { signal });
+      showEdges();
+      controls.append(edges, label, select);
+      return tile;
+    }
     const comparison = document.createElement('div');
     comparison.className = 'bend-comparison';
     const live = document.createElement('figure');
@@ -312,7 +359,7 @@ function start() {
   const { signal } = lifecycle;
   const status = element('lookdev-status');
   const board = element('lookdev-tiles');
-  const liveStatus = 'Live · 10 specimens · Draft preset';
+  const liveStatus = 'Live · 15 specimens · Draft preset';
   // Keep the approved reference (Tile 05) and other specimens on their existing baseline.
   const referenceStyle = createGraphicStyle({ legacyLookDev: true });
   const duskStyle = createGraphicStyle();
@@ -403,14 +450,17 @@ function start() {
       const { specimens } = built;
       resourceRoots = built.resourceRoots;
       if (signal.aborted) return;
-      if (specimens.length !== 10 || specimens.some(specimen => !specimen.views.length)) {
-        throw new Error('Expected ten specimens with at least one view each');
+      if (specimens.length !== 15 || specimens.some(specimen => !specimen.views.length)) {
+        throw new Error('Expected fifteen specimens with at least one view each');
       }
       tiles = specimens.map((specimen, i) => createTile(specimen, i, signal, schedule));
       board.replaceChildren(...tiles.map(tile => tile.frame.closest('article')!));
+      if (['#single-road', '#road-bend', '#road-curve', '#connected-street', '#mountain-road', '#pass-furniture'].includes(location.hash)) {
+        document.getElementById(location.hash.slice(1))?.scrollIntoView();
+      }
       board.setAttribute('aria-busy', 'false');
       setBenchReady(true);
-      if (!contextLost) report('10 specimens loaded · Scroll to inspect the live previews');
+      if (!contextLost) report('15 specimens loaded · Scroll to inspect the live previews');
       for (const { frame: target } of tiles) {
         intersections.observe(target);
         sizes.observe(target);
@@ -477,13 +527,20 @@ function start() {
 
   function drawTile(gpu: THREE.WebGLRenderer, tile: Tile, width: number, height: number, dpr: number) {
     const { canvas, copy, specimen, ortho } = tile;
-    const views = tile.cameraIndex === undefined ? specimen.views : [specimen.views[tile.cameraIndex]!];
+    const variants = specimen.variants;
+    const views = tile.cameraIndex === undefined ? specimen.views
+      : Array<LookDevView>(tile.variantIndex === undefined ? variants?.length ?? 1 : 1)
+        .fill(specimen.views[tile.cameraIndex]!);
     const weights = viewWeights(views);
     const total = weights.reduce((sum, weight) => sum + weight, 0);
     let x = 0;
     let consumed = 0;
     gpu.shadowMap.needsUpdate = true;
     views.forEach(({ camera, atmosphere }, i) => {
+      if (variants) {
+        variants.forEach((root, index) => { root.visible = index === (tile.variantIndex ?? i); });
+        gpu.shadowMap.needsUpdate = true;
+      }
       consumed += weights[i]!;
       const end = Math.min(width - (weights.length - i - 1), Math.max(x + 1, Math.round(width * consumed / total)));
       const pane = end - x;

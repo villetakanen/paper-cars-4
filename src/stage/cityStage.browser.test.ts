@@ -27,6 +27,8 @@ import {
 import { GHOST_PREVIEW_OPACITY } from './pieceRendering.js';
 import type { CityStageBlockEdit } from './cityStage.js';
 import { createHeightProfile, HEIGHT_STEP } from '../city/profile.js';
+import { getPlacedRoadSurface, groundContainsPoint } from '../city/footprints.js';
+import { placeCityBlock } from '../city/markers.js';
 import { planSculpt } from '../city/sculpt.js';
 
 function observeStageScene(): () => THREE.Scene {
@@ -1199,6 +1201,28 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
       position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 2 }),
     });
     expect(targeted).toEqual([{ x: 0, z: 2 }]);
+  });
+
+  it('keeps decorative autumn trees off a sweeping corner beside a hill after deselecting', async () => {
+    const getScene = observeStageScene();
+    const hill = { x: 1, z: 0, corners: { northwest: 4, northeast: 4, southwest: 4, southeast: 4 } };
+    const city = { ...createEmptyCity(), terrain: [hill] };
+    const corner = { x: 0, z: 0, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+    stage = mountCityStage(hostEl, city);
+    await stage.waitForReady();
+    stage.setPlacementMode('piece');
+    const updated = placeCityBlock(city, corner.pieceId, corner, corner.rotation)!;
+    await stage.updateCity(updated);
+    stage.setPlacementMode(null);
+
+    expect(stage.getSnapshot().renderedBlockCount).toBe(1);
+    const trees = getScene().getObjectByName('autumn-foliage')!.children;
+    expect(trees.length).toBeGreaterThan(0);
+    const road = getPlacedRoadSurface(corner)!.polygons;
+    expect(trees.filter(({ position }) => groundContainsPoint(road, {
+      x: position.x / city.cellSize,
+      z: position.z / city.cellSize,
+    }))).toHaveLength(0);
   });
 
   it('renders visible off-grid autumn foliage without blocking road or marker picking and shares plinth-free cel-styled scenery with Mode 2', async () => {

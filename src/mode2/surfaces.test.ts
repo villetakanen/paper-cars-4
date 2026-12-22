@@ -45,7 +45,8 @@ test('the checkpoint 2 climb stays flush when crossing onto grass and back', () 
     const road = sampleGround(3, z);
     expect(road.surface).toBe('road');
     expect(road.y).toBeCloseTo((-1.5 - z) * HEIGHT_STEP);
-    for (const x of [2.62, 3.38]) {
+    for (const x of [2.61, 3.39]) expect(sampleGround(x, z)).toEqual(road);
+    for (const x of [2.59, 3.41]) {
       const shoulder = sampleGround(x, z);
       expect(shoulder.surface).toBe('grass');
       expect(shoulder.y).toBeCloseTo(road.y, 8);

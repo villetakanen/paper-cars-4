@@ -22,74 +22,69 @@ function block(
   return Object.freeze({ x, z, pieceId, rotation });
 }
 
-/**
- * The original streets surround the northwest park and the south pit straight.
- * A loop to the west crosses itself at separate road heights.
- *
- * Start / Finish faces east on the south straight. For an all-road lap, turn up Central
- * Avenue for CP1, then east on Market Street for CP2 on the northeast approach. Follow
- * the perimeter west for CP3, south for CP4, then east again for the finish.
- */
+// From the pit straight, cross Market Street and follow the upper boulevard
+// west to the bridge. The descent doubles back through the cut under the span.
+// The lower village also connects directly to the pits by the orchard road.
 const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
-  // Row z = -3: North Park Boulevard and its dirt bend
-  block(-3, -3, 'dirt-path-corner-wide'),
-  block(-2, -3, 'dirt-path-straight', 90),
-  block(-1, -3, 'grass-road', 90),
-  block(0, -3, 'grass-road-junction', 180),
-  block(1, -3, 'grass-road', 90),
-  block(2, -3, 'grass-road-pedestrian', 90),
-  block(3, -3, 'grass-road-corner', 90),
+  // Row z = -3: North Park Boulevard and its grass verges
+  block(-3, -3, 'road-intersection'),
+  block(-2, -3, 'road-straight'),
+  block(-1, -3, 'road-straight'),
+  block(0, -3, 'road-intersection'),
+  block(1, -3, 'road-straight'),
+  block(2, -3, 'road-crossing'),
+  block(3, -3, 'road-bend'),
 
   // Row z = -2: Leave both sides of Central Avenue free for the light gantry posts.
-  block(-3, -2, 'dirt-path-straight'),
-  block(0, -2, 'grass-road-transition'),
+  block(-3, -2, 'road-straight', 90),
+  block(0, -2, 'road-straight', 90),
   block(2, -2, 'tree-pine'),
-  block(3, -2, 'grass-road-transition'),
+  block(3, -2, 'road-straight', 90),
 
   // Row z = -1: Upper Midtown streets, pit bay, & corner building blocks
-  block(-3, -1, 'pavement-road-junction', 270),
+  block(-3, -1, 'road-straight', 90),
   block(-2, -1, 'tree-oak-fall'),
   block(-1, -1, 'building-corner-house', 180),
-  block(0, -1, 'pavement-road-parking-smooth'),
+  block(0, -1, 'road-straight', 90),
   block(1, -1, 'building-shopfront', 180),
   block(2, -1, 'rocks-grey', 90),
-  block(3, -1, 'pavement-road', 0),
+  block(3, -1, 'road-straight', 90),
 
   // Row z = 0: Market Street and the Central Avenue crossing
-  block(-3, 0, 'pavement-road-crossing'),
-  block(-2, 0, 'pavement-road', 90),
-  block(-1, 0, 'pavement-road-pedestrian', 90),
-  block(0, 0, 'pavement-road-crossing', 0),
-  block(1, 0, 'pavement-road', 90),
-  block(2, 0, 'empty-road'),
-  block(3, 0, 'pavement-road-junction', 270),
+  block(-3, 0, 'road-crossroad'),
+  block(-2, 0, 'road-straight'),
+  block(-1, 0, 'road-crossing'),
+  block(0, 0, 'road-crossroad'),
+  block(1, 0, 'road-straight'),
+  block(2, 0, 'road-straight'),
+  block(3, 0, 'road-intersection', 90),
 
   // Row z = +1: Lower Midtown avenues & urban building blocks
-  block(-3, 1, 'pavement-road', 0),
+  block(-3, 1, 'road-straight', 90),
   block(-2, 1, 'building-shopfront', 270),
   block(-1, 1, 'tree-fat-fall'),
-  block(0, 1, 'pavement-road', 0),
+  block(0, 1, 'road-straight', 90),
   block(1, 1, 'pylon'),
   block(2, 1, 'barrier-white', 90),
-  block(3, 1, 'pavement-road', 0),
+  block(3, 1, 'road-straight', 90),
 
   // Row z = +2: South straight spectator area and pit-side barriers
-  block(-3, 2, 'pavement-road', 0),
+  block(-3, 2, 'road-straight', 90),
   block(-2, 2, 'building-cottage', 270),
   block(-1, 2, 'building-rowhouse', 180),
-  block(0, 2, 'pavement-road', 0),
+  block(0, 2, 'road-straight', 90),
   block(1, 2, 'grand-stand-covered'),
   block(2, 2, 'barrier-red', 90),
-  block(3, 2, 'pavement-road', 0),
+  block(3, 2, 'road-straight', 90),
 
-  // Row z = +3: South Grand Straight, Crosswalk Start/Finish, & Double Pit Bay
-  block(-3, 3, 'pavement-road-corner', 270),
-  block(-2, 3, 'pavement-road', 90),
-  block(-1, 3, 'pavement-road-pedestrian', 90),
-  block(0, 3, 'pavement-road-junction', 0),
-  block(1, 3, 'pavement-road', 90),
-  block(2, 3, 'pavement-road-parkings-smooth', 90),
-  block(3, 3, 'pavement-road-corner', 180),
+  // Row z = +3: South Grand Straight, Start/Finish and repair slot
+  block(-3, 3, 'road-intersection', 180),
+  block(-2, 3, 'road-straight'),
+  block(-1, 3, 'road-straight'),
+  block(0, 3, 'road-intersection', 180),
+  block(1, 3, 'road-straight'),
+  block(2, 3, 'road-straight'),
+  block(3, 3, 'road-bend', 90),
 
   // The posts occupy ground alongside the road; the beam spans the clear lane.
   block(0, -2, 'overhead-lights'),
@@ -99,8 +94,8 @@ function westRoad(
   x: number,
   z: number,
   elevation: number,
-  rotation: BlockRotation = 0,
-  pieceId: RoadBlockPieceId = 'pavement-road',
+  rotation: BlockRotation = 90,
+  pieceId: RoadBlockPieceId = 'road-straight',
 ): PlacedRoadBlock {
   return Object.freeze({ x, z, pieceId, rotation, elevation });
 }
@@ -112,42 +107,83 @@ function westRamp(
   highElevation: number,
   uphill: CardinalDirection,
 ): PlacedRoadBlock {
-  const rotation = uphill === 'east' || uphill === 'west' ? 90 : 0;
+  const rotation = uphill === 'east' || uphill === 'west' ? 0 : 90;
   return Object.freeze({ ...westRoad(x, z, low, rotation), slope: Object.freeze({ highElevation, uphill }) });
 }
 
 const WEST_LOOP: readonly PlacedRoadBlock[] = Object.freeze([
   // Market Street continues west under the bridge and around the valley floor.
-  westRoad(-4, 0, 0, 90),
+  westRoad(-4, 0, 0, 0),
   westRamp(-5, 0, 0, 1, 'west'),
   westRamp(-6, 0, 1, 3, 'west'),
-  ...[-7, -8, -9, -10, -11].map((x) => westRoad(x, 0, 3, 90)),
-  westRoad(-12, 0, 3, 0, 'pavement-road-corner'),
-  ...[1, 2, 3, 4].map((z) => westRoad(-12, z, 3)),
-  westRoad(-12, 5, 3, 270, 'pavement-road-corner'),
-  westRoad(-11, 5, 3, 90),
-  westRoad(-10, 5, 3, 90),
-  westRoad(-9, 5, 3, 180, 'pavement-road-corner'),
+  ...[-7, -8, -9, -10].map((x) => westRoad(x, 0, 3, 0)),
+  // One level sweep links the underpass to the western straight.
+  westRoad(-12, 1, 3, 270, 'road-curve'),
+  ...[2, 3].map((z) => westRoad(-12, z, 3)),
+  westRoad(-11, 5, 3, 180, 'road-curve'),
+  westRoad(-10, 5, 3, 0),
+  westRoad(-9, 5, 3, 180, 'road-intersection'),
+
+  // Orchard Road descends to the west end of the start straight.
+  westRamp(-8, 5, 2, 3, 'west'),
+  westRamp(-7, 5, 0, 2, 'west'),
+  westRoad(-6, 5, 0, 90, 'road-bend'),
+  westRoad(-6, 4, 0),
+  westRoad(-6, 3, 0, 270, 'road-bend'),
+  westRoad(-5, 3, 0, 0, 'road-crossing'),
+  westRoad(-4, 3, 0, 0),
 
   // The upper leg climbs round the north end, spans the valley, then returns down.
-  westRoad(-4, -1, 0, 270, 'pavement-road-corner'),
-  westRamp(-4, -2, 0, 1, 'north'),
-  westRoad(-4, -3, 1, 90, 'pavement-road-corner'),
+  westRoad(-4, -3, 1, 0),
   westRamp(-5, -3, 1, 3, 'west'),
   westRamp(-6, -3, 3, 5, 'west'),
   westRamp(-7, -3, 5, 7, 'west'),
-  westRoad(-8, -3, 7, 90),
-  westRoad(-9, -3, 7, 0, 'pavement-road-corner'),
+  westRoad(-8, -3, 7, 0),
+  westRoad(-9, -3, 7, 270, 'road-bend'),
   ...[-2, -1, 0, 1, 2].map((z) => westRoad(-9, z, 7)),
   westRamp(-9, 3, 5, 7, 'north'),
   westRamp(-9, 4, 3, 5, 'north'),
 ]);
 
+// Frontages on the flat valley floor, with a wooded ridge above the rooftops.
 const WEST_SCENERY: readonly PlacedRoadBlock[] = Object.freeze([
-  block(-12, -2, 'tree-oak-fall'),
-  block(-11, 3, 'stone-large-a', 90),
-  block(-7, 3, 'tree-fat-fall'),
+  block(-4, -1, 'building-corner-house', 180),
+  block(-5, -1, 'tree-small-fall'),
+  block(-4, 1, 'building-rowhouse'),
+  block(-5, 1, 'tree-fat-fall'),
+  block(-4, 2, 'building-cottage', 180),
+  block(-5, 2, 'building-shopfront', 180),
+  block(-5, 4, 'building-corner-house'),
+  block(-4, 4, 'building-rowhouse'),
+  block(-3, 4, 'tree-detailed-fall'),
   block(-5, 5, 'tree-pine'),
+  block(-6, -1, 'tree-cone-fall'),
+  block(-7, -1, 'building-cottage', 180),
+  block(-8, -1, 'tree-pine'),
+  block(-7, 1, 'building-rowhouse'),
+  block(-8, 1, 'tree-small-fall'),
+  block(-7, 2, 'tree-oak-fall'),
+  block(-8, 3, 'tree-pine'),
+  block(-7, 4, 'tree-default-fall'),
+  block(-8, 4, 'tree-small-fall'),
+
+  // The cut has a high wooded lip and a low rocky inside bank.
+  block(-12, -2, 'tree-oak-fall'),
+  block(-13, -1, 'tree-pine'),
+  block(-13, 0, 'rocks-grey'),
+  block(-13, 1, 'tree-cone-fall'),
+  block(-13, 2, 'tree-pine'),
+  block(-11, 2, 'tree-small-fall'),
+  block(-11, 3, 'stone-large-a', 90),
+  block(-10, 3, 'tree-pine'),
+  block(-10, 4, 'tree-detailed-fall'),
+  block(-8, -2, 'tree-pine'),
+  block(-6, -2, 'tree-fat-fall'),
+  block(-5, -2, 'tree-pine'),
+  block(-2, -2, 'tree-default-fall'),
+  block(4, 2, 'tree-pine'),
+  block(5, 2, 'tree-detailed-fall'),
+  block(5, 3, 'rocks-grey'),
 ]);
 
 const STARTER_MARKERS: CityMarkers = Object.freeze({
@@ -155,8 +191,8 @@ const STARTER_MARKERS: CityMarkers = Object.freeze({
   routeCheckpoints: Object.freeze([
     Object.freeze({ x: 0, z: 1 }),
     Object.freeze({ x: 3, z: -1 }),
-    Object.freeze({ x: -1, z: -3 }),
-    Object.freeze({ x: -3, z: 1 }),
+    Object.freeze({ x: -8, z: -3 }),
+    Object.freeze({ x: -10, z: 0 }),
   ]),
   repairSlots: Object.freeze([
     Object.freeze({ x: 2, z: 3 }),
@@ -175,28 +211,43 @@ function terrainTile(x: number, z: number, north: number, south = north): Terrai
 // at the two span ends give each abutment its own edge above the valley floor.
 const valley = [1, 3, 3, 3, 3, 3, 3, 3, 1, 0, 0];
 const northApproach = [1, 3, 3, 5, 7, 7, 7, 5, 3, 1, 1];
-const abutment = [1, 3, 3, 3, 7, 7, 3, 2, 1, 0, 0];
-const southDescent = [1, 3, 3, 3, 5, 5, 3, 2, 1, 0, 0];
-const lowerReturn = [1, 3, 3, 3, 3, 3, 2, 1, 0, 0, 0];
+const abutment = [1, 3, 3, 3, 7, 7, 3, 3, 0, 0, 0];
+const orchard = [1, 3, 3, 3, 7, 7, 2, 0, 0, 0, 0];
+const southDescent = [1, 3, 3, 3, 5, 5, 2, 0, 0, 0, 0];
+const lowerReturn = [1, 3, 3, 3, 3, 3, 2, 0, 0, 0, 0];
 const westTerrainRows = [
   [[0, 1, 2, 3, 3, 3, 3, 3, 2, 1, 1], northApproach],
   [northApproach, northApproach],
   [northApproach, abutment],
   [valley, valley],
   [valley, valley],
-  [valley, valley],
-  [abutment, abutment],
-  [abutment, southDescent],
+  [valley, [1, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0]],
+  [abutment, orchard],
+  [orchard, southDescent],
   [southDescent, lowerReturn],
   [lowerReturn, lowerReturn],
   [lowerReturn, [0, 1, 2, 2, 2, 2, 1, 0, 0, 0, 0]],
 ] as const;
 
+// The high northwest shoulder crosses the arc, leaving both mouths at step 3.
+// Erasing the bend exposes the original slope.
+const WEST_RIDGE = [
+  terrainTile(-13, -2, 4, 8), terrainTile(-12, -2, 5, 9), terrainTile(-11, -2, 4, 7),
+  terrainTile(-13, -1, 8, 16), terrainTile(-12, -1, 9, 18), terrainTile(-11, -1, 7, 13),
+  terrainTile(-13, 0, 16, 15),
+  Object.freeze({ x: -12, z: 0, corners: Object.freeze({ northwest: 18, northeast: 13, southwest: 15, southeast: 3 }) }),
+  terrainTile(-13, 1, 15, 11), terrainTile(-13, 2, 11, 7), terrainTile(-13, 3, 7, 3),
+];
+
 const WEST_TERRAIN: readonly TerrainTile[] = westTerrainRows.flatMap(([north, south], row) =>
   Array.from({ length: 10 }, (_, column) => {
     const x = column - 13;
     const z = row - 4;
-    const road = WEST_LOOP.some((block) =>
+    const ridge = WEST_RIDGE.find(tile => tile.x === x && tile.z === z);
+    if (ridge) return ridge;
+    // Continue the pavement through both mouths of each multi-cell bend.
+    const approach = (x === -11 && z === 0) || (x === -12 && (z === 4 || z === 5));
+    const road = approach || WEST_LOOP.some((block) =>
       block.x === x && block.z === z && !(x === -9 && block.elevation === 7 && Math.abs(z) <= 1));
     return Object.freeze({
       x,
@@ -218,10 +269,14 @@ const STARTER_TERRAIN: readonly TerrainTile[] = Object.freeze([
     return [terrainTile(x, -4, 1), terrainTile(x, -3, 1), terrainTile(x, -2, 1, 0)];
   }).flat(),
   ...STARTER_BLOCKS
-    .filter(({ pieceId }) => pieceId.startsWith('pavement-road') || pieceId === 'empty-road')
+    .filter(({ pieceId, z }) => z >= -1 && pieceId.startsWith('road-'))
     .map(({ x, z }) => Object.freeze({ ...terrainTile(x, z, 0), paint: 'pavement' as const })),
   // The side of the terrace faces the perimeter road. The approach runs up from the south.
+  terrainTile(4, 1, 0, 4),
+  terrainTile(5, 1, 0, 4),
   terrainTile(4, 2, 4),
+  terrainTile(4, 3, 4, 2),
+  terrainTile(4, 4, 2, 0),
   terrainTile(5, 2, 4),
   terrainTile(5, 3, 4, 2),
   terrainTile(5, 4, 2, 0),

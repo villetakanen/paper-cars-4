@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { createHeightProfile, HEIGHT_STEP } from '../city/profile.js';
 import { STARTER_CITY } from '../city/starterCity.js';
 import { CAR_ARCHETYPES } from './cars.js';
-import { isCarPoseClear, resolveContacts, type CarBody, type CollisionField } from './collision.js';
+import { createCollisionField, isCarPoseClear, resolveContacts, type CarBody, type CollisionField } from './collision.js';
 
 const open: CollisionField = {
   board: { minX: -2, maxX: 2, minZ: -2, maxZ: 2 },
@@ -20,6 +20,49 @@ function body(overrides: Partial<CarBody>): CarBody {
 function unexpectedRetry(): CarBody {
   throw new Error('Expected the proposed heading to fit');
 }
+
+test('a hillside cut keeps the bend clear and stops grounded cars on both sides of the new wall', () => {
+  const block = { x: 0, z: 0, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const profile = createHeightProfile({
+    blocks: [block], cellSize: 1,
+    terrain: [{ x: 1, z: 0, corners: { northwest: 4, northeast: 4, southwest: 4, southeast: 4 } }],
+  });
+  const field = createCollisionField([block], { minX: -2, minZ: -2, maxX: 3, maxZ: 3, width: 6, depth: 6 }, 1,
+    'cut', [...profile.cliffs, ...profile.cutWalls], [], profile.sampleGround);
+  for (let i = 0; i <= 20; i += 1) {
+    const heading = i / 20 * Math.PI / 2;
+    const x = -0.5 + 1.5 * Math.sin(heading);
+    const z = 1.5 - 1.5 * Math.cos(heading);
+    expect(profile.sampleGround(x, z)).toEqual({ surface: 'road', y: 0 });
+    expect(isCarPoseClear(field, body({ x, z, y: 0, grounded: true, heading: heading - Math.PI / 2 }))).toBe(true);
+  }
+  const wall = profile.cutWalls.find(w => {
+    const x = (w.x1 + w.x2) / 2;
+    const z = (w.z1 + w.z2) / 2;
+    return x > 0.65 && x < 0.9 && z > 0.15 && z < 0.4;
+  })!;
+  expect(wall).toBeDefined();
+  const x = (wall.x1 + wall.x2) / 2;
+  const z = (wall.z1 + wall.z2) / 2;
+  const dx = wall.x2 - wall.x1;
+  const dz = wall.z2 - wall.z1;
+  const t = 0.02 / Math.hypot(dx, dz);
+  for (const side of [-1, 1]) {
+    const pose = body({
+      x: x - dz * t * side, z: z + dx * t * side,
+      y: side > 0 ? 0 : Math.max(wall.b1, wall.b2), grounded: true,
+    });
+    expect(isCarPoseClear(field, pose)).toBe(false);
+    const previous = { ...pose, x: x - dz * t * side * 8, z: z + dx * t * side * 8 };
+    const crossed = {
+      ...pose, x: x + dz * t * side * 2, z: z - dx * t * side * 2,
+      velocityX: dz * side, velocityZ: -dx * side,
+    };
+    expect(isCarPoseClear(field, previous)).toBe(true);
+    resolveContacts(field, [crossed], [previous], unexpectedRetry);
+    expect(((crossed.z - z) * dx - (crossed.x - x) * dz) * side).toBeGreaterThan(0);
+  }
+});
 
 test.each([
   { orientation: 'nose-first', heading: 0, z: length / 2 - 0.0075, turn: 1 },

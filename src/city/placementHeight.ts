@@ -1,5 +1,5 @@
 import type { CardinalDirection } from './catalog.js';
-import { copyBlockHeight, type BlockHeight } from './elevation.js';
+import { copyBlockHeight, isElevation, type BlockHeight } from './elevation.js';
 import { getPlacedGroundPolygons, groundPolygonsOverlap, isSingleCellFootprint } from './footprints.js';
 import {
   getPlacedBlockConnections, isDrivableBlock, oppositeCardinalDirection,
@@ -7,6 +7,7 @@ import {
 } from './grid.js';
 import type { CityDefinition } from './markers.js';
 import { createHeightProfile, HEIGHT_STEP, type HeightProfile } from './profile.js';
+import { roadCutMouthHeight, roadCutPolygons, supportsRoadCut } from './roadCut.js';
 
 type PlacementHeight = { height: BlockHeight; reason?: never } | { reason: string; height?: never };
 
@@ -16,6 +17,16 @@ export function resolvePlacementHeight(
 ): PlacementHeight {
   if (!city.terrain?.length) return { height: copyBlockHeight(candidate) };
   const profile = cachedProfile ?? createHeightProfile(city);
+  if (supportsRoadCut(candidate)) {
+    const height = roadCutMouthHeight(candidate, city.cellSize, profile.terrainTriangles);
+    const step = Math.round((height ?? NaN) / HEIGHT_STEP);
+    if (height === undefined || !isElevation(step) || Math.abs(height - step * HEIGHT_STEP) >= 1e-8) {
+      return { reason: 'Both ends of this corner need level ground at the same height.' };
+    }
+    if (roadCutPolygons(candidate, city.cellSize, profile.terrainTriangles, height)) {
+      return { height: step ? { elevation: step } : {} };
+    }
+  }
   const { x, z } = candidate;
   const { northwest: nw, northeast: ne, southwest: sw, southeast: se } = profile.terrainCorners(x, z);
   const low = Math.min(nw, ne, sw, se);

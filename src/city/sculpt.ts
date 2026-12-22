@@ -148,6 +148,10 @@ function safetyReason(
   changed: readonly GridCoord[], cliffs: readonly Cliff[],
 ): string | undefined {
   const { cellSize, blocks } = city;
+  for (const block of before.cutRoads) {
+    if (!after.cutRoads.has(block)) return 'This stroke would invalidate a hillside road cut.';
+  }
+
   const touched = blocks.filter((block) => {
     const footprint = getPlacedGroundPolygons(block);
     return changed.some(cell => cellOverlaps(footprint, cell));
