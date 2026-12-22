@@ -558,13 +558,14 @@ test('reopens the edited starter and autosaves a searched building at its chosen
   const visibleChoices = () => [...root.querySelectorAll('.road-piece-button__label')]
     .filter((label) => label.checkVisibility())
     .map((label) => label.textContent);
-  const styles = ['Corner Townhouse', 'Courtyard Cottage', 'Market Shopfront', 'Stone Rowhouse'];
+  const styles = ['Corner Market', 'Ferry Terminal', 'Fire Station', 'Hillside House', 'Northlight Works',
+    'Pine Court', 'Pumping Station', 'Ridge Motel', 'Roadside Workshop', 'Signal Box', 'Water Tower'];
   await buildings.click();
   expect(visibleChoices().sort()).toEqual(styles);
   const search = page.getByRole('textbox', { name: 'Search palette' });
-  await search.fill('SHOPfront');
-  expect(visibleChoices()).toEqual(['Market Shopfront']);
-  const shop = page.getByRole('button', { name: 'Market Shopfront', exact: true });
+  await search.fill('MaRkEt');
+  expect(visibleChoices()).toEqual(['Corner Market']);
+  const shop = page.getByRole('button', { name: 'Corner Market', exact: true });
   await shop.click();
   await page.getByTestId('rotate-piece-button').click();
   await expect.element(page.getByTestId('rotation-readout')).toHaveTextContent('90°');

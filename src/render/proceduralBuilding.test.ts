@@ -1,18 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { generateBuildingDescriptor, type BuildingDescriptor } from '../city/buildings.js';
+import { BUILDING_BLOCK_PIECES } from '../city/catalog.js';
+import { generateBuildingDescriptor } from '../city/buildings.js';
 import { disposeObject3DResources } from './dispose.js';
 import { createGraphicStyle } from './graphicStyle.js';
 import { createProceduralBuilding, styleProceduralBuilding } from './proceduralBuilding.js';
 
-const sample: BuildingDescriptor = {
-  ...generateBuildingDescriptor('visual-test', { x: 7, z: 2 }, 'building-rowhouse'),
-  footprint: { minX: -0.29, maxX: 0.35, minZ: -0.41, maxZ: 0.35 },
-  wallHeight: 0.72,
-  storeys: 2,
-  windowBays: 3,
-  streetDetail: 'awning',
-};
+const sample = generateBuildingDescriptor('visual-test', { x: 7, z: 2 }, 'building-rowhouse');
 
 function mesh(root: THREE.Group, name: string) {
   const child = root.getObjectByName(name);
@@ -21,24 +15,24 @@ function mesh(root: THREE.Group, name: string) {
 }
 
 describe('shared procedural building visual', () => {
-  it.each(['gable', 'hip', 'parapet'] as const)('builds a closed %s cap at the offset wall extents', form => {
-    const overhang = form === 'parapet' ? 0.02 : 0.058;
-    const height = form === 'parapet' ? 0.072 : 0.21;
-    const root = createProceduralBuilding({ ...sample, roof: { form, overhang, height } });
-    const walls = new THREE.Box3().setFromObject(mesh(root, 'building-walls'));
+  it.each(BUILDING_BLOCK_PIECES)('keeps $label grounded on its own offset lot with batched ink', piece => {
+    const descriptor = generateBuildingDescriptor('harbor', { x: -3, z: 1 }, piece.generatedBuildingStyle!);
+    const root = createProceduralBuilding(descriptor);
+    const walls = mesh(root, 'building-walls');
+    const baseVertices = walls.geometry.getAttribute('position');
+    const foundation = new THREE.Box3();
+    for (let i = 0; i < baseVertices.count; i++) {
+      if (baseVertices.getY(i) === 0) foundation.expandByPoint(new THREE.Vector3().fromBufferAttribute(baseVertices, i));
+    }
+    const { minX, maxX, minZ, maxZ } = descriptor.footprint;
+    expect(foundation.min.x).toBeCloseTo(minX);
+    expect(foundation.min.z).toBeCloseTo(minZ);
+    expect(foundation.max.x).toBeCloseTo(maxX);
+    expect(foundation.max.z).toBeCloseTo(maxZ);
+    expect(root.children.length).toBeLessThanOrEqual(5);
+    expect(new THREE.Box3().setFromObject(root).min.y).toBe(0);
     const roof = mesh(root, 'building-roof');
-    const cap = new THREE.Box3().setFromObject(roof);
-    expect(walls.min.y).toBe(0);
-    expect(walls.min.x).toBeCloseTo(sample.footprint.minX);
-    expect(walls.max.x).toBeCloseTo(sample.footprint.maxX);
-    expect(walls.min.z).toBeCloseTo(sample.footprint.minZ);
-    expect(walls.max.z).toBeCloseTo(sample.footprint.maxZ);
-    expect(cap.min.x).toBeCloseTo(walls.min.x - overhang);
-    expect(cap.max.x).toBeCloseTo(walls.max.x + overhang);
-    expect(cap.min.z).toBeCloseTo(walls.min.z - overhang);
-    expect(cap.max.z).toBeCloseTo(walls.max.z + overhang);
-    expect(cap.max.y).toBeCloseTo(sample.wallHeight + height);
-
+    expect(new THREE.Box3().setFromObject(roof).max.y).toBeGreaterThan(descriptor.wallHeight);
     // Weld the hard-normal splits by position. Every triangle edge in a closed
     // cap must have exactly one oppositely wound neighbour, including the ridge.
     const positions = roof.geometry.getAttribute('position');
@@ -61,7 +55,7 @@ describe('shared procedural building visual', () => {
 
     const style = createGraphicStyle();
     styleProceduralBuilding(root, style);
-    for (const structure of [mesh(root, 'building-walls'), roof]) {
+    for (const structure of [walls, roof]) {
       expect(structure.getObjectByName('graphic-hull')).toBeDefined();
       expect(structure.getObjectByName('graphic-creases')).toBeDefined();
     }
@@ -70,31 +64,27 @@ describe('shared procedural building visual', () => {
     style.dispose();
   });
 
-  it('cuts the entry and upper windows into the -Z wall rather than placing them on a solid facade', () => {
-    const root = createProceduralBuilding(sample);
-    const walls = mesh(root, 'building-walls');
-    const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, 0, 1));
-    const { minX, maxX, minZ } = sample.footprint;
-    const width = maxX - minX;
-    const cx = (minX + maxX) / 2;
-    const hit = (x: number, y: number) => {
-      ray.ray.origin.set(x, y, minZ - 1);
-      return ray.intersectObject(walls, false)[0]?.point.z;
-    };
-    const floor = sample.wallHeight / sample.storeys;
-    expect(hit(cx + width * 0.43, floor * 0.38)).toBeCloseTo(minZ);
-    expect(hit(cx + width * 0.28, floor * 0.38)).toBeCloseTo(minZ + 0.046);
-    expect(hit(cx, floor * 1.55)).toBeCloseTo(minZ + 0.023);
-    expect(hit(cx, floor * 1.88)).toBeCloseTo(minZ);
-    expect(mesh(root, 'building-warm-light').material.userData.celSurface).toBe('glow');
+  it('balances paint separately from pavement, glazing and illuminated transoms', () => {
+    const root = createProceduralBuilding(generateBuildingDescriptor('harbor', { x: 1, z: -1 }, 'building-shopfront'));
+    const style = createGraphicStyle();
+    for (const part of styleProceduralBuilding(root, style)) {
+      const shader = {
+        vertexShader: THREE.ShaderLib.lambert.vertexShader,
+        fragmentShader: THREE.ShaderLib.lambert.fragmentShader,
+        uniforms: {},
+      } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      (part.material as THREE.Material).onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      const painted = ['building-walls', 'building-roof', 'building-frames'].includes(part.name);
+      expect(shader.uniforms.uBalanceBuildingLight!.value).toBe(painted ? 1 : 0);
+      expect(shader.uniforms.uGradePavement!.value).toBe(0);
+    }
     disposeObject3DResources([root]);
+    style.dispose();
   });
 
-  it('bakes crevices and lifts accents by default, keeping the bake alive through cel styling', () => {
-    const descriptor = { ...sample, palette: { ...sample.palette, accent: 0xa34e50 } };
-    const root = createProceduralBuilding(descriptor);
-    const repeat = createProceduralBuilding(descriptor);
-    expect(mesh(root, 'building-accents').material.color.getHex()).toBe(0xce543e);
+  it('keeps the contact shading alive through cel styling', () => {
+    const root = createProceduralBuilding(sample);
+    const repeat = createProceduralBuilding(sample);
     const wall = mesh(root, 'building-walls');
     const map = wall.material.map as THREE.DataTexture;
     expect(map).toBeInstanceOf(THREE.DataTexture);
@@ -102,11 +92,7 @@ describe('shared procedural building visual', () => {
     const { data, width, height } = map.image;
     if (!data) throw new Error('Missing wall bake pixels');
     const albedo = (x: number, y: number) => Number(data[(y * width + x) * 4]);
-    const openWall = albedo(0, Math.floor(height / 2));
-    expect(openWall).toBe(255);
-    expect(albedo(0, 0)).toBeLessThan(openWall);         // Base
-    expect(albedo(0, height - 1)).toBeLessThan(openWall); // Eave
-    expect(albedo(3, height / 2)).toBeLessThan(openWall); // Recessed jamb
+    expect(albedo(0, 0)).toBeLessThan(albedo(0, height - 1));
     expect(wall.geometry.getAttribute('uv').count).toBe(wall.geometry.getAttribute('position').count);
     expect((mesh(repeat, 'building-walls').material.map as THREE.DataTexture).image.data).toEqual(data);
     expect(mesh(repeat, 'building-walls').material.map).not.toBe(map);
@@ -123,31 +109,22 @@ describe('shared procedural building visual', () => {
     expect(mapDisposed).toHaveBeenCalledTimes(1);
   });
 
-  it('continues a recessed corner shop around the street-facing side', () => {
-    const descriptor: BuildingDescriptor = {
-      ...generateBuildingDescriptor('visual-test', { x: 7, z: 2 }, 'building-corner-house'),
-      streetDetail: 'lit-storefront',
-    };
-    const { footprint: { maxX, minZ, maxZ }, wallHeight, storeys } = descriptor;
-    const floor = wallHeight / storeys;
+  it('wraps the market glazing around both side streets with lit transoms under the awning', () => {
+    const descriptor = generateBuildingDescriptor('visual-test', { x: 7, z: 2 }, 'building-shopfront');
+    const { minX, maxX, minZ, maxZ } = descriptor.footprint;
     const root = createProceduralBuilding(descriptor);
-    const sideRay = new THREE.Raycaster(
-      new THREE.Vector3(maxX + 1, floor * 0.38, (minZ + maxZ) / 2),
-      new THREE.Vector3(-1, 0, 0),
-    );
     const glass = mesh(root, 'building-glass');
     const glow = mesh(root, 'building-warm-light');
-    expect(sideRay.intersectObject(glass, false)[0]?.point.x).toBeCloseTo(maxX - 0.037);
-
-    const { minX } = descriptor.footprint;
-    const x = (minX + maxX) / 2 + (maxX - minX) * 0.28;
-    const frontRay = new THREE.Raycaster(new THREE.Vector3(x, floor * 0.38, minZ - 1), new THREE.Vector3(0, 0, 1));
-    expect(frontRay.intersectObject(glass, false)[0]?.point.z).toBeCloseTo(minZ + 0.037);
-    // The front remains reflective at eye level, with the light in its transom.
-    const firstGlow = () => frontRay.intersectObject(glow, false)[0]?.point.z ?? Infinity;
-    expect(firstGlow()).toBeGreaterThan(minZ + 0.037);
-    frontRay.ray.origin.y = floor * 0.615;
-    expect(firstGlow()).toBeCloseTo(minZ + 0.035);
+    for (const side of [-1, 1]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(side, .09, (minZ + maxZ) / 2 + .05), new THREE.Vector3(-side, 0, 0));
+      expect(ray.intersectObject(glass, false)[0]?.point.x).toBeCloseTo(side > 0 ? maxX + .007 : minX - .007);
+    }
+    const x = maxX - (.3 + ((maxX - minX) * 16 - .6) / descriptor.windowBays / 2) / 16;
+    const front = new THREE.Raycaster(new THREE.Vector3(x, .07, minZ - 1), new THREE.Vector3(0, 0, 1));
+    expect(front.intersectObject(glass, false)).not.toHaveLength(0);
+    expect(front.intersectObject(glow, false)).toHaveLength(0);
+    front.ray.origin.y = .14;
+    expect(front.intersectObject(glow, false)).not.toHaveLength(0);
     disposeObject3DResources([root]);
   });
 

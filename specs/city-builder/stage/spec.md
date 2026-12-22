@@ -1,19 +1,19 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T19:24:04Z"
+  at: "2026-12-22T09:33:49Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-21T19:24:04Z"
+    at: "2026-12-22T09:39:22Z"
 ---
 
 # Stage
 
 ## Context
 
-In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. Presenting the city in a **Northern Dusk × Shirow-Ghibli graphic cel** miniature scene — crisp pale stone pavements, luminous twilight shadows, directional cast shadows, smooth silhouette-outlined autumn foliage, and a sunset sky fading into deep emerald parkland without a kraft-board base — gives the miniature city a modern, cohesive arcade look, while keeping the stage strictly as a presentation and targeting surface prevents Three.js rendering and browser input from absorbing headless city state.
+In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
 
-The approved [Look-Dev Tile 05 façade and street canyon](../../../docs/design-notes/references/lookdev-05-street-canyon.png) anchors generated architecture so the city reads as well at chase distance as it does from above.
+Buildings help players recognise a street they built when they drive through it. A player can choose a building style repeatedly to fill a neighbourhood, then edit one lot without changing the appearance of its neighbours.
 
 Readable banks and cuts let players trace the grade from above and anticipate the bend from the car. The [terrain art direction](../../../DESIGN.md#terrain-at-racing-speed) guides their treatment.
 
@@ -23,8 +23,8 @@ Selective bloom gives dusk lights a soft halo while preserving the contrast of p
 
 The stage renders the current city layout from [Grid](../grid/spec.md) and marker locations from [Race markers](../race-markers/spec.md), and targets grid placement using the active selection from [Toolbar](../toolbar/spec.md).
 
-- The stage presents the city using the shared **Northern Dusk × Shirow-Ghibli graphic cel** pipeline (`createGraphicStyle`):
-  - Two-weight dark slate-indigo ink on 3D structures and props (outer silhouette hulls + crisp inner technical creases), with `0 px` outer hulls on flat ground/road tiles and smooth cel shading with silhouette-only outlines (`0` interior wireframe creases) on autumn foliage.
+- The stage presents the city using the shared cel rendering pipeline (`createGraphicStyle`):
+  - The renderer supports separate silhouette and interior line weights on structures and props, with `0 px` outer hulls on flat ground/road tiles and smooth cel shading with silhouette-only outlines (`0` interior wireframe creases) on autumn foliage.
   - Crisp pale architectural stone pavements (never brown/sepia) against deep slate asphalt and emerald parkland ground with a subtle warm dusk border fade and no kraft-board base.
   - Low-angle near-sunset directional sunlight casting anti-aliased cel shadows across streets, buildings, and foliage paired with twilight hemisphere fill and a sunset sky gradient.
 - Off-grid Kenney foliage is non-interactive scene dressing and does not alter grid state or placement targeting. Trees placed from the palette, by contrast, are editable catalog blocks.
@@ -32,7 +32,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 
 ### Post-processing
 
-- Selective bloom uses a luminance threshold. Emissive shop windows, gantry lights, headlights, crimson tail-light bars, and the sun disc cast soft halos when in view. Sunlit bone walls, pavements, and two-weight ink outlines retain crisp edges at every depth and contribute no bloom of their own.
+- Selective bloom uses a luminance threshold. Emissive shop windows, gantry lights, headlights, crimson tail-light bars, and the sun disc cast soft halos when in view. Sunlit walls, pavements, and two-weight ink outlines retain crisp edges at every depth and contribute no bloom of their own.
 - The shared atmospheric perspective model gradually lowers the contrast and saturation of distant scenery as it takes on the twilight palette. Distant ink becomes lighter and takes on the same atmospheric tint. The scene uses no optical blur at any depth.
 - Builder and [Mode 2](../../mode-2/spec.md) use the same locked Northern Dusk post-processing preset, with per-view atmospheric fade settings. [Look-Dev](../../../lookdev.html) uses that preset as its tuning baseline and keeps live specimen settings separate from the locked values.
 
@@ -49,8 +49,8 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 ### Constraints
 
 - Vendored CC0 Kenney asset kits (Road Block Kit plus Nature, city, and racing kits) retain each kit's `License.txt`, code provenance metadata (such as [src/city/catalog.ts](../../../src/city/catalog.ts)), and credit in [README.md](../../../README.md).
-- Placed vendored blocks render with the model defined by the grid catalog. Expanded flat roads and scenery use the shared `createGraphicStyle` pipeline in Builder and Mode 2, using the original Kenney sRGB colours as inputs. The approved pale-stone pavement grade is applied in the shared pipeline, not baked into the assets, and applies to pavement paint. Generated building blocks render using their [Grid](../grid/spec.md) placement and style.
-- All generated building meshes go through the shared `createGraphicStyle` cel/ink/shadow pipeline, using the structure outline weight with smooth-normal hulls and crisp architectural technical creases.
+- Placed vendored blocks render with the model defined by the grid catalog. Expanded flat roads and scenery use the shared `createGraphicStyle` pipeline in Builder and Mode 2, using the original Kenney sRGB colours as inputs. The approved pale-stone pavement grade is applied in the shared pipeline, not baked into the assets, and applies to pavement paint.
+- Builder and Mode 2 use the same [building generator](../../../src/city/buildings.ts) and shared rendering pipeline. City identity, cell and selected style determine the geometry and base materials. The [Grid](../grid/spec.md) placement supplies the orientation and ground footprint. Lighting and camera occlusion are specific to each view.
 
 ## Scenarios
 
@@ -125,13 +125,12 @@ Feature: Stage
     When the designer opens Builder and Mode 2 after changing the specimen settings
     Then each game view still draws with the locked preset and its own atmospheric fade settings
 
-  Scenario: Separate emissive bloom from pale stone in the Builder miniature view
-    Given a hardware-rendered Builder view shows a lit shop next to sunlit bone walls and pale pavement near the camera
-    And the city contains buildings at different scene depths
+  Scenario: Separate emissive bloom from sunlit surfaces in Builder
+    Given a hardware-rendered Builder view shows an emissive light beside a sunlit wall and pavement
+    And the city contains buildings at different distances
     When the stage draws the street
-    Then the shop windows cast a soft halo and walls, pavement, and ink edges remain crisp at every depth
-    And building colours lose saturation and ink lightens with distance as both fade gently through dusty mauve and smoky lavender in the middle distance toward rose grey in the far distance
-    And the far scenery reads cooler than the warm peach-apricot sky at the horizon
+    Then the light casts a halo while the wall and pavement do not
+    And distant buildings lose contrast and saturation while their edges stay in focus
     And nearby placement detail retains its colour and contrast
 
   Scenario: Draw the Builder view on software WebGL
@@ -299,42 +298,41 @@ Feature: Stage
     And rocks, barriers, and pylons use prop silhouettes while the start-light gantry and covered grandstand use structure silhouettes, all with smooth normals
     And the start-light gantry shows a subtle red glow
 
-  Scenario: Read generated architecture from the street and from above
-    Given a street made with the Kenney Road Block Kit is lined with varied generated buildings
-    When the player views the street from chase distance
-    Then the streetscape shows Tile 05's pale walls and framed windows with street-level details such as awnings or lit storefronts
-    And the architectural palette, including clear but restrained vermilion and verdigris accents and luminous dusk shadows, complements the Kenney road colours
-    And subtle darkening baked into vertical crevices, under eaves, and along wall bases grounds the buildings against the pavement
-    When the player inspects the same buildings from above in City Builder
-    Then the roof forms are distinguishable
-    And across the two views the buildings vary in footprint, storey count, roof form, window rhythm, and street detail rather than repeating one form
+  Scenario: Use a building style along a street
+    Given a street has several vacant level lots
+    When the player places the same building style along the street
+    Then the buildings share the selected style but vary in shape or base colour
+
+  Scenario: Keep a neighbouring building recognisable after an edit
+    Given two adjacent cells contain generated buildings
+    When the player replaces one of them with a different style
+    Then the other building retains its shape, base colours and orientation
 
   Scenario: See the layered sunset horizon
     Given the sunset horizon is in frame in City Builder, Time Trial, or either split-screen pane
     When the shared sky is drawn at dusk
     Then two or three layers of distant hill and pine-ridge silhouettes recede into the horizon mist beneath the sunset gradient
 
-  Scenario: Read the dusk shadow palette
-    Given a dusk scene with shadows on streets and buildings
-    When the shared cel pipeline draws that view
-    Then the shadows read as deep, slightly desaturated slate-indigo so sunlit ivory walls, vermilion accents, and warm glows stand out
+  Scenario: Cast shadows across a street
+    Given a building stands between the directional light and part of a street
+    When the stage renders the street
+    Then the building casts a shadow on the part of the street it shields from the light
 
   Scenario: Distinguish cel highlights from rim light
     Given a hero car or glossy surface is visible at an angle that catches both specular and rim light
     When the shared dusk cel pipeline draws that view
     Then crisp specular highlights on the surface remain distinct from the rim light along its silhouette
 
-  Scenario: Reproduce a placed building across views and reloads
-    Given a city contains a generated building of a selected style at a grid cell with a recorded rotation
-    When the same saved placement is viewed in City Builder before and after reopening, in Time Trial, and in each split-screen pane
-    Then the same city identity, cell, and placed style yield matching building geometry and base materials before view-specific lighting and occlusion effects
-    And the building uses its recorded orientation in each view
+  Scenario: Recognise a saved building in Builder and racing
+    Given the player has placed and rotated a generated building
+    When the player reopens the city and races it in Time Trial and split-screen
+    Then the building has the same shape, base colours and orientation in Builder and each race view
 
-  Scenario: Treat the building's render layers as one in a chase view
-    Given Mode 2 applies a building cutaway or fade for a chase view to a placed building, whether generated or vendored
-    When the shared graphic cel pipeline draws that view
-    Then the building's cel-shaded mesh, inverted-hull outline, and technical creases are cut away or faded together
-    And no ink layer remains visible on its own or at full strength against a faded mesh
+  Scenario: Keep the whole building together during a chase camera cutaway
+    Given a building obscures the followed car in a chase view
+    When the camera cuts away or fades the building
+    Then all visible parts of the building and their outlines are cut away or faded together
+    And no detached outline remains visible
 
   Scenario: Keep directional shadows crisp at chase height
     Given Mode 2 renders a street from its low chase camera

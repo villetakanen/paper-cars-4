@@ -235,10 +235,10 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     expect(bounds).toEqual({
       minX: -13,
       maxX: 5,
-      minZ: -3,
+      minZ: -4,
       maxZ: 5,
       width: 19,
-      depth: 9,
+      depth: 10,
     });
     for (const [index, block] of STARTER_CITY.blocks.entries()) {
       const { pieceId, x, z, rotation, elevation, slope } = block;
@@ -327,14 +327,14 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     }
   });
 
-  it('uses all four generated building styles and places ordered markers on distinct roads', () => {
+  it('uses all eleven generated building styles and places ordered markers on distinct roads', () => {
     const buildings = STARTER_CITY.blocks.filter(({ pieceId }) => getRoadBlockPiece(pieceId)?.generatedBuildingStyle);
     const profile = createHeightProfile(STARTER_CITY);
     for (const building of buildings) {
       const corners = Object.values(profile.terrainCorners(building.x, building.z));
       expect.soft(Math.max(...corners) - Math.min(...corners), gridCoordKey(building)).toBeCloseTo(0);
     }
-    expect(new Set(buildings.map(({ pieceId }) => pieceId)).size).toBe(4);
+    expect(new Set(buildings.map(({ pieceId }) => pieceId)).size).toBe(11);
     expect(STARTER_CITY.markers).toEqual({
       startFinish: { x: -1, z: 3 },
       routeCheckpoints: [{ x: 0, z: 1 }, { x: 3, z: -1 }, { x: -8, z: -3 }, { x: -10, z: 0 }],

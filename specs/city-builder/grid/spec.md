@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T07:41:06Z"
+  at: "2026-12-22T09:33:49Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-21T19:24:04Z"
+    at: "2026-12-22T09:39:22Z"
 ---
 
 # Grid
@@ -51,6 +51,13 @@ Feature: Grid
     Given an ordinary single-cell road occupies the target cell and the edit does not involve an expanded footprint
     When the player places a building at that cell with a 90° rotation
     Then the cell contains only the building at 90°
+
+  Scenario: Place buildings side by side
+    Given a generated building occupies a level cell
+    And the adjacent level cell is vacant
+    When the player places a rotated building in the adjacent cell
+    Then each building's ground footprint stays inside its own cell
+    And the two ground footprints do not overlap
 
   Scenario: Edit adjacent buildings independently
     Given generated buildings occupy adjacent cells A and B

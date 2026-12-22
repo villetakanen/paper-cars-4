@@ -77,7 +77,14 @@ export type BuildingBlockPieceId =
   | 'building-rowhouse'
   | 'building-shopfront'
   | 'building-cottage'
-  | 'building-corner-house';
+  | 'building-corner-house'
+  | 'building-workshop'
+  | 'building-pump'
+  | 'building-signal'
+  | 'building-works'
+  | 'building-terminal'
+  | 'building-water'
+  | 'building-fire';
 
 export type TerrainBlockPieceId =
   | 'terrain-grass'
@@ -300,10 +307,17 @@ function defineGateZeroScenery(
 export const ROAD_BLOCK_CATALOG: Readonly<Record<RoadBlockPieceId, RoadBlockPieceDefinition>> =
   Object.freeze({
     ...FLAT_ROAD_CATALOG,
-    'building-rowhouse': defineBuildingPiece('building-rowhouse', 'Stone Rowhouse'),
-    'building-shopfront': defineBuildingPiece('building-shopfront', 'Market Shopfront'),
-    'building-cottage': defineBuildingPiece('building-cottage', 'Courtyard Cottage'),
-    'building-corner-house': defineBuildingPiece('building-corner-house', 'Corner Townhouse'),
+    'building-rowhouse': defineBuildingPiece('building-rowhouse', 'Pine Court'),
+    'building-shopfront': defineBuildingPiece('building-shopfront', 'Corner Market'),
+    'building-cottage': defineBuildingPiece('building-cottage', 'Hillside House'),
+    'building-corner-house': defineBuildingPiece('building-corner-house', 'Ridge Motel'),
+    'building-workshop': defineBuildingPiece('building-workshop', 'Roadside Workshop'),
+    'building-pump': defineBuildingPiece('building-pump', 'Pumping Station'),
+    'building-signal': defineBuildingPiece('building-signal', 'Signal Box'),
+    'building-works': defineBuildingPiece('building-works', 'Northlight Works'),
+    'building-terminal': defineBuildingPiece('building-terminal', 'Ferry Terminal'),
+    'building-water': defineBuildingPiece('building-water', 'Water Tower'),
+    'building-fire': defineBuildingPiece('building-fire', 'Fire Station'),
     'terrain-grass': defineTerrainPiece('terrain-grass', 'Park Lawn Tile', 0.18333),
     'terrain-grass-block': defineTerrainPiece('terrain-grass-block', 'Raised Park Terrace Block', 0.55),
     'terrain-sand-block': defineTerrainPiece('terrain-sand-block', 'Miniature Urban Building Block', 0.55),

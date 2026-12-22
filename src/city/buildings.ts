@@ -1,4 +1,5 @@
 import type { BuildingBlockPieceId } from './catalog.js';
+import { worldUnits } from './scale.js';
 import type { GridCoord } from './grid.js';
 
 /** Cell-relative rectangle at ground level, local to the unrotated placement pivot. */
@@ -9,31 +10,14 @@ export interface BuildingFootprint {
   readonly maxZ: number;
 }
 
-export type BuildingRoofForm = 'gable' | 'hip' | 'parapet';
-export type BuildingStreetDetail = 'recessed-entry' | 'awning' | 'lit-storefront';
-
 export interface BuildingDescriptor {
   readonly style: BuildingBlockPieceId;
-  /** Use these exact wall extents, including the offset from the tile center. */
   readonly footprint: BuildingFootprint;
-  /** Base is Y=0; wallHeight excludes the roof. All lengths are fractions of cell size. */
   readonly wallHeight: number;
   readonly storeys: number;
-  readonly roof: {
-    readonly form: BuildingRoofForm;
-    readonly height: number;
-    readonly overhang: number;
-  };
-  /** Window bays and street-level details on the main façade, facing local -Z. */
+  readonly roof: { readonly height: number; readonly overhang: number };
   readonly windowBays: number;
-  readonly streetDetail: BuildingStreetDetail;
-  /** Packed 0xRRGGBB sRGB base colors; lighting and occlusion are view-specific. */
-  readonly palette: {
-    readonly walls: number;
-    readonly trim: number;
-    readonly accent: number;
-    readonly roof: number;
-  };
+  readonly palette: { readonly walls: number; readonly accent: number };
 }
 
 type Range = readonly [min: number, max: number];
@@ -41,38 +25,24 @@ interface StyleProfile {
   readonly width: Range;
   readonly depth: Range;
   readonly storeys: Range;
-  readonly windowBays: Range;
-  readonly roofs: readonly BuildingRoofForm[];
-  readonly details: readonly BuildingStreetDetail[];
+  readonly height: number; // metres per level, or overall height for a utility structure
+  readonly bays: Range;
 }
 
-const STYLES: Readonly<Record<BuildingBlockPieceId, StyleProfile>> = {
-  'building-rowhouse': {
-    width: [0.58, 0.69], depth: [0.69, 0.82], storeys: [2, 3], windowBays: [2, 3],
-    roofs: ['gable', 'parapet'], details: ['recessed-entry', 'awning'],
-  },
-  'building-shopfront': {
-    width: [0.71, 0.86], depth: [0.58, 0.72], storeys: [2, 3], windowBays: [3, 4],
-    roofs: ['parapet', 'hip'], details: ['awning', 'lit-storefront'],
-  },
-  'building-cottage': {
-    width: [0.42, 0.47], depth: [0.73, 0.83], storeys: [1, 2], windowBays: [2, 2],
-    roofs: ['gable', 'hip'], details: ['recessed-entry'],
-  },
-  'building-corner-house': {
-    width: [0.74, 0.88], depth: [0.64, 0.78], storeys: [3, 4], windowBays: [3, 5],
-    roofs: ['hip', 'parapet'], details: ['awning', 'lit-storefront'],
-  },
+// Keep the original four keys and their footprint ranges for saved lots.
+const STYLES: Record<BuildingBlockPieceId, StyleProfile> = {
+  'building-rowhouse': { width: [.58,.69], depth: [.69,.82], storeys: [3,4], height: 3.1, bays: [5,7] },
+  'building-shopfront': { width: [.71,.86], depth: [.58,.72], storeys: [2,3], height: 3.2, bays: [5,7] },
+  'building-cottage': { width: [.42,.47], depth: [.73,.83], storeys: [2,2], height: 3.1, bays: [3,5] },
+  'building-corner-house': { width: [.74,.88], depth: [.64,.78], storeys: [2,3], height: 3.25, bays: [3,4] },
+  'building-workshop': { width: [.87,.93], depth: [.48,.6], storeys: [1,1], height: 5.6, bays: [2,2] },
+  'building-pump': { width: [.77,.88], depth: [.48,.63], storeys: [1,1], height: 8.5, bays: [3,4] },
+  'building-signal': { width: [.26,.32], depth: [.31,.38], storeys: [1,1], height: 10.2, bays: [5,7] },
+  'building-works': { width: [.84,.92], depth: [.54,.72], storeys: [1,1], height: 7.5, bays: [3,3] },
+  'building-terminal': { width: [.85,.93], depth: [.51,.62], storeys: [1,1], height: 4.2, bays: [6,8] },
+  'building-water': { width: [.35,.4], depth: [.35,.4], storeys: [1,1], height: 12, bays: [1,1] },
+  'building-fire': { width: [.87,.93], depth: [.45,.6], storeys: [1,1], height: 12, bays: [3,3] },
 };
-
-const LEGACY_ACCENTS = [0xa34e50, 0x367373, 0x486573, 0x914f54] as const;
-const DUSK_ACCENTS = [0xce543e, 0x469889, 0x39877f, 0xbb5140] as const;
-
-/** Lift the existing deterministic accent choice without re-rolling the descriptor. */
-export function calibrateBuildingAccent(accent: number): number {
-  const slot = LEGACY_ACCENTS.findIndex(color => color === accent);
-  return DUSK_ACCENTS[slot] ?? accent;
-}
 
 function variationSource(key: string): () => number {
   // FNV-1a over UTF-16 code units, then an integer-only Mulberry32 stream.
@@ -97,35 +67,28 @@ export function generateBuildingDescriptor(
   const next = variationSource(JSON.stringify([cityId, x, z, style]));
   const span = ([min, max]: Range) => min + (max - min) * next();
   const integer = ([min, max]: Range) => min + Math.floor((max - min + 1) * next());
-  const pick = <T>(values: readonly T[]): T => values[Math.floor(values.length * next())]!;
   const profile = STYLES[style];
   const halfWidth = span(profile.width) / 2;
   const halfDepth = span(profile.depth) / 2;
   const centerX = span([-0.03, 0.03]);
   const centerZ = span([-0.03, 0.03]);
   const storeys = integer(profile.storeys);
-  const roofForm = pick(profile.roofs);
-
+  const warm = [0xce4930, 0xd65b38, 0xbf4030];
+  const cool = [0x468f83, 0x397d78, 0x559688];
+  const accents = ['building-rowhouse', 'building-cottage', 'building-works', 'building-signal'].includes(style)
+    ? cool : warm;
   return {
-    style,
+    style, storeys,
     footprint: {
       minX: centerX - halfWidth, maxX: centerX + halfWidth,
       minZ: centerZ - halfDepth, maxZ: centerZ + halfDepth,
     },
-    storeys,
-    wallHeight: storeys * span([0.31, 0.37]),
-    roof: {
-      form: roofForm,
-      height: roofForm === 'parapet' ? span([0.05, 0.09]) : span([0.15, 0.24]),
-      overhang: roofForm === 'parapet' ? span([0.01, 0.025]) : span([0.035, 0.075]),
-    },
-    windowBays: integer(profile.windowBays),
-    streetDetail: pick(profile.details),
+    wallHeight: worldUnits(storeys * profile.height),
+    roof: { height: worldUnits(.22), overhang: worldUnits(.24) },
+    windowBays: integer(profile.bays),
     palette: {
-      walls: pick([0xe9e5db, 0xdddfe2, 0xe9dfd6, 0xe0e5e0]),
-      trim: pick([0xf1ede4, 0xd4dce4, 0xf2e5d6]),
-      accent: pick(LEGACY_ACCENTS),
-      roof: pick([0x3f455c, 0x4a556a, 0x655660]),
+      walls: [0xfff0d5, 0xf3e7d4, 0xf2eee3][integer([0,2])]!,
+      accent: accents[integer([0,2])]!,
     },
   };
 }

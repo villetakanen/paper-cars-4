@@ -206,10 +206,10 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
     expect(computeWorkingGridBounds(STARTER_CITY.blocks, 1, STARTER_CITY.terrain)).toEqual({
       minX: -14,
       maxX: 6,
-      minZ: -5,
+      minZ: -6,
       maxZ: 7,
       width: 21,
-      depth: 13,
+      depth: 14,
     });
 
     // Far off-origin layouts stay compact (7x7 around the placed block) without stretching back to origin.

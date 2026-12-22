@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T07:41:06Z"
+  at: "2026-12-22T10:05:18Z"
 verified: []
 ---
 
@@ -19,7 +19,7 @@ Paper Cars 4 targets a cohesive **classic 80s/90s anime cel & industrial-craft**
 Three pillars anchor the look:
 
 1. **Northern Dusk Atmosphere** ([northern-dusk-mood.jpeg](docs/design-notes/references/northern-dusk-mood.jpeg)) — Low rose-gold sunset (`22°` sun elevation), layered misty distant hills, long crisp shadows cutting across cool asphalt, warm pools of light from headlights, crimson tail lights, streetlamps, and storefronts, plus energetic drift smoke.
-2. **Town Craft & Street Energy** ([shirow-ghibli-street.jpg](docs/design-notes/references/shirow-ghibli-street.jpg)) — Sunlit warm-ivory buildings with disciplined vermilion and verdigris accents, crisp architectural craft (overhanging pitched roofs, striped awnings, recessed doorways and framed windows, compact rooftop AC/vents, red/white racing curbs, truss start-light gantries), and fiery autumn foliage contrasting against deep evergreens.
+2. **Town Craft & Street Energy** ([shirow-ghibli-street.jpg](docs/design-notes/references/shirow-ghibli-street.jpg)) — Sunlit warm-ivory buildings with disciplined vermilion and verdigris accents, crisp architectural craft (projecting roof slabs, striped awnings, recessed doorways and framed windows, compact rooftop AC/vents, red/white racing curbs, truss start-light gantries), and fiery autumn foliage contrasting against deep evergreens.
 3. **Classic-Anime Cel Finish** — Restrained high-contrast colour blocking, razor-clean outer silhouettes paired with fine interior panel seams that explain structure without clutter, stepped cel lighting bands with grounded crevice contrast, selective emissive bloom, and crisp atmospheric perspective.
 
 ### Terrain at racing speed
@@ -86,7 +86,9 @@ All 3D views share one rendering pipeline ([`src/render/graphicStyle.ts`](src/re
 ## 4. Asset & Craft Guidelines
 
 - **Procedural Buildings** ([`src/render/proceduralBuilding.ts`](src/render/proceduralBuilding.ts), [`src/city/buildings.ts`](src/city/buildings.ts)):
-  - Single-piece overhanging gable/hip roofs or coped parapets, recessed doors and framed windows, striped café awnings, warm wall lanterns, punchy vermilion/verdigris accents, and *(planned)* selective fine creases, compact Shirow rooftop/wall craft (angled AC box, twin vent pipes, slim signboard/antenna), and warm sidewalk glow pools.
+  - Read the silhouette first. From Builder, distinguish the sawtooth workshop roofs, water tank, hose tower and apartment stair core. From the car, use continuous bands of glazing, deep canopy shadows, striped awnings and compact signs to identify a street.
+  - Leave most of each wall quiet. Concentrate mechanical detail where equipment connects to the building, such as a vent with a short duct, a bank of return pipes or a meter box with conduit. Use warm ivory for concrete, slate for recesses and small areas of oxide red or verdigris for orientation.
+  - In Paper Harbor Commons, the workshop and terminal frame the pit straight. The market awnings mark the central junction, the fire station sits above the climb and the signal box marks the valley crossing. Keep trees and open verges between these groups so a driver can pick out the next landmark.
 - **Cars** ([`src/mode2/carModel.ts`](src/mode2/carModel.ts), Seed 2 in [`docs/backlog.md`](docs/backlog.md)):
   - [1980s car design notes](docs/design-notes/mode-2-car-design.md): ordinary cars doing extraordinary things. A weekend rally coupé, a family saloon and a practical off-roader share the believable proportions and simple, broad planes of the Toyota in Northern Dusk. Judge detail at street-level chase distance.
   - Three distinct rear and side silhouettes built from a few deliberate folds with sparing panel ink, distinct glazing, thin pillars and wheels tucked into cut arches, model-specific factory paints with subtle period stripes (reserve vermilion and cobalt for player UI), and distinct rear lamp shapes that read even without bloom — **no masking tape or hobby-craft clutter**.

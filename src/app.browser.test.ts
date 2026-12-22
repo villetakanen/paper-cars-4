@@ -1137,7 +1137,7 @@ describe('City Builder clean-session browser flow & WebGL starter city stage', (
     await search.click();
     await userEvent.keyboard('corner');
     expect(visiblePaletteLabels()).toEqual(allLabels.filter((label) => /corner/i.test(label)));
-    expect(visiblePaletteLabels()).toContain('Corner Townhouse');
+    expect(visiblePaletteLabels()).toContain('Corner Market');
   });
 
   it('moves keyboard focus from palette search to the visible read-only stage when storage is unavailable', async () => {

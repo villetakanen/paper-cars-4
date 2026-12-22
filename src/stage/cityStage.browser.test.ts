@@ -60,6 +60,7 @@ function buildingAppearance(root: THREE.Object3D) {
     worldMatrix: mesh.matrixWorld.toArray(),
     positions: mesh.geometry.getAttribute('position').array,
     normals: mesh.geometry.getAttribute('normal').array,
+    vertexColors: mesh.geometry.getAttribute('color')?.array,
     indices: mesh.geometry.index?.array,
     color: mesh.material.color.getHex(),
     bake: mesh.material.map instanceof THREE.DataTexture ? mesh.material.map.image.data : null,

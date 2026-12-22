@@ -626,6 +626,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       shader.uniforms.uSkyZenith = zenith;
       shader.uniforms.uSurfaceFlags = surfaceFlags;
       shader.uniforms.uGradePavement = gradePavement;
+      shader.uniforms.uBalanceBuildingLight = { value: isStructure && source.userData.buildingPaint ? 1 : 0 };
       shader.uniforms.uHdrScene = hdrScene;
       if (surface === 'turf') shader.uniforms.uSunDir = sunDir;
       shader.uniforms.uCarFinish = { value: new THREE.Vector2(source.userData.carEnamel ? 1 : 0, source.userData.cabinGlass ? 1 : 0) };
@@ -662,6 +663,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           uniform vec3 uSkyZenith;
           uniform vec4 uSurfaceFlags;
           uniform float uGradePavement;
+          uniform float uBalanceBuildingLight;
           uniform vec2 uCarFinish; // enamel skylight, tinted cabin reflection
           uniform float uHdrScene;
           ${hdrLuminance}
@@ -713,9 +715,9 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           #endif
 
           #ifdef CALIBRATED_DUSK
-            // Balance the direct key on streets before mixing in shadow coverage.
-            // The kit shares one atlas across asphalt, white stone and grass.
-            if (uGradePavement > 0.5) {
+            // Balance sunlit streets and painted buildings before shadow coverage.
+            // Keep the tan-stone correction below exclusive to pavement.
+            if (uGradePavement > 0.5 || uBalanceBuildingLight > 0.5) {
               float green = diffuseColor.g - max(diffuseColor.r, diffuseColor.b);
               float street = 1.0 - smoothstep(0.0, 0.025, green);
               float brightness = dot(sunColor, vec3(0.299, 0.587, 0.114));

@@ -26,7 +26,16 @@ function block(
 // west to the bridge. The descent doubles back through the cut under the span.
 // The lower village also connects directly to the pits by the orchard road.
 const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
-  // Row z = -3: North Park Boulevard and its grass verges
+  // Civic ridge. Keep gaps in the skyline across the three uphill approaches.
+  block(-3, -4, 'tree-pine'),
+  block(-2, -4, 'building-cottage', 180),
+  block(-1, -4, 'tree-detailed-fall'),
+  block(0, -4, 'building-fire', 180),
+  block(1, -4, 'tree-oak-fall'),
+  block(2, -4, 'building-rowhouse', 180),
+  block(3, -4, 'tree-pine'),
+
+  // Row z = -3: North Park Boulevard
   block(-3, -3, 'road-intersection'),
   block(-2, -3, 'road-straight'),
   block(-1, -3, 'road-straight'),
@@ -44,10 +53,10 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
   // Row z = -1: Upper Midtown streets, pit bay, & corner building blocks
   block(-3, -1, 'road-straight', 90),
   block(-2, -1, 'tree-oak-fall'),
-  block(-1, -1, 'building-corner-house', 180),
+  block(-1, -1, 'building-rowhouse', 90),
   block(0, -1, 'road-straight', 90),
   block(1, -1, 'building-shopfront', 180),
-  block(2, -1, 'rocks-grey', 90),
+  block(2, -1, 'building-shopfront', 90),
   block(3, -1, 'road-straight', 90),
 
   // Row z = 0: Market Street and the Central Avenue crossing
@@ -61,7 +70,7 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
 
   // Row z = +1: Lower Midtown avenues & urban building blocks
   block(-3, 1, 'road-straight', 90),
-  block(-2, 1, 'building-shopfront', 270),
+  block(-2, 1, 'building-shopfront'),
   block(-1, 1, 'tree-fat-fall'),
   block(0, 1, 'road-straight', 90),
   block(1, 1, 'pylon'),
@@ -70,10 +79,10 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
 
   // Row z = +2: South straight spectator area and pit-side barriers
   block(-3, 2, 'road-straight', 90),
-  block(-2, 2, 'building-cottage', 270),
-  block(-1, 2, 'building-rowhouse', 180),
+  block(-2, 2, 'building-corner-house', 180),
+  block(-1, 2, 'grand-stand-covered'),
   block(0, 2, 'road-straight', 90),
-  block(1, 2, 'grand-stand-covered'),
+  block(1, 2, 'building-workshop', 180),
   block(2, 2, 'barrier-red', 90),
   block(3, 2, 'road-straight', 90),
 
@@ -85,6 +94,14 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
   block(1, 3, 'road-straight'),
   block(2, 3, 'road-straight'),
   block(3, 3, 'road-bend', 90),
+
+  // Opposite the grandstand, a low terminal keeps the pit straight open.
+  block(-2, 4, 'tree-pine'),
+  block(-1, 4, 'tree-oak-fall'),
+  block(0, 4, 'building-terminal'),
+  block(1, 4, 'tree-detailed-fall'),
+  block(2, 4, 'building-shopfront'),
+  block(3, 4, 'tree-pine'),
 
   // The posts occupy ground alongside the road; the beam spans the clear lane.
   block(0, -2, 'overhead-lights'),
@@ -147,9 +164,9 @@ const WEST_LOOP: readonly PlacedRoadBlock[] = Object.freeze([
 
 // Frontages on the flat valley floor, with a wooded ridge above the rooftops.
 const WEST_SCENERY: readonly PlacedRoadBlock[] = Object.freeze([
-  block(-4, -1, 'building-corner-house', 180),
+  block(-4, -1, 'building-works', 180),
   block(-5, -1, 'tree-small-fall'),
-  block(-4, 1, 'building-rowhouse'),
+  block(-4, 1, 'building-cottage'),
   block(-5, 1, 'tree-fat-fall'),
   block(-4, 2, 'building-cottage', 180),
   block(-5, 2, 'building-shopfront', 180),
@@ -158,9 +175,9 @@ const WEST_SCENERY: readonly PlacedRoadBlock[] = Object.freeze([
   block(-3, 4, 'tree-detailed-fall'),
   block(-5, 5, 'tree-pine'),
   block(-6, -1, 'tree-cone-fall'),
-  block(-7, -1, 'building-cottage', 180),
+  block(-7, -1, 'building-signal', 180),
   block(-8, -1, 'tree-pine'),
-  block(-7, 1, 'building-rowhouse'),
+  block(-7, 1, 'building-pump'),
   block(-8, 1, 'tree-small-fall'),
   block(-7, 2, 'tree-oak-fall'),
   block(-8, 3, 'tree-pine'),
@@ -181,7 +198,7 @@ const WEST_SCENERY: readonly PlacedRoadBlock[] = Object.freeze([
   block(-6, -2, 'tree-fat-fall'),
   block(-5, -2, 'tree-pine'),
   block(-2, -2, 'tree-default-fall'),
-  block(4, 2, 'tree-pine'),
+  block(4, 2, 'building-water', 270),
   block(5, 2, 'tree-detailed-fall'),
   block(5, 3, 'rocks-grey'),
 ]);
@@ -263,10 +280,14 @@ const WEST_TERRAIN: readonly TerrainTile[] = westTerrainRows.flatMap(([north, so
   }),
 );
 
-const STARTER_TERRAIN: readonly TerrainTile[] = Object.freeze([
+// Commercial forecourts meet the street. Leave the hillside houses in grass.
+const starterBlocks = Object.freeze([...STARTER_BLOCKS, ...WEST_LOOP, ...WEST_SCENERY]);
+const forecourts = starterBlocks.filter(({ pieceId }) =>
+  pieceId.startsWith('building-') && pieceId !== 'building-cottage' && pieceId !== 'building-water');
+const authoredTerrain: readonly TerrainTile[] = [
   ...Array.from({ length: 9 }, (_, index) => {
     const x = index - 3;
-    return [terrainTile(x, -4, 1), terrainTile(x, -3, 1), terrainTile(x, -2, 1, 0)];
+    return [terrainTile(x, -5, 0, 1), terrainTile(x, -4, 1), terrainTile(x, -3, 1), terrainTile(x, -2, 1, 0)];
   }).flat(),
   ...STARTER_BLOCKS
     .filter(({ pieceId, z }) => z >= -1 && pieceId.startsWith('road-'))
@@ -281,13 +302,20 @@ const STARTER_TERRAIN: readonly TerrainTile[] = Object.freeze([
   terrainTile(5, 3, 4, 2),
   terrainTile(5, 4, 2, 0),
   ...WEST_TERRAIN,
+];
+const STARTER_TERRAIN: readonly TerrainTile[] = Object.freeze([
+  ...authoredTerrain.filter(tile => !forecourts.some(lot => lot.x === tile.x && lot.z === tile.z)),
+  ...forecourts.map(({ x, z }) => Object.freeze({
+    ...(authoredTerrain.find(tile => tile.x === x && tile.z === z) ?? terrainTile(x, z, 0)),
+    paint: 'pavement' as const,
+  })),
 ]);
 
 export const STARTER_CITY: CityDefinition = Object.freeze({
   id: STARTER_CITY_ID,
   name: STARTER_CITY_NAME,
   cellSize: GRID_CELL_SIZE,
-  blocks: Object.freeze([...STARTER_BLOCKS, ...WEST_LOOP, ...WEST_SCENERY]),
+  blocks: starterBlocks,
   markers: STARTER_MARKERS,
   terrain: STARTER_TERRAIN,
 });

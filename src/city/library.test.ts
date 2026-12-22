@@ -307,6 +307,8 @@ describe('Headless editable grid & saved-city library', () => {
       'building-shopfront',
       'building-cottage',
       'building-corner-house',
+      'building-workshop', 'building-pump', 'building-signal', 'building-works',
+      'building-terminal', 'building-water', 'building-fire',
     ]);
     expect(new Set(SCENERY_BLOCK_PIECES.map((piece) => piece.id))).toEqual(new Set([
       'terrain-grass',
