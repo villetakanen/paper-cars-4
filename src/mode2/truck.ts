@@ -7,7 +7,7 @@ const up = v(0, 1, 0), down = v(0, -1, 0), front = v(0, 0, -1), rear = v(0, 0, 1
 const sides = [-1, 1];
 const axles = [-185, 156];
 const nose = -264, tail = 265, cowl = -144, cabEnd = 73;
-const radius = 49;
+const radius = 51;
 // Keep the tyre contact patch at zero. The lift moves the frame and its
 // hardpoints as a unit, without stretching the cab or changing tyre diameter.
 const lift = 10;
@@ -152,9 +152,11 @@ export function createTruck(color: number, width: number, length: number, height
         const t = (i-10)*arc/10;
         return p(z + span*Math.sin(t), 54 + rise*Math.cos(t), x);
       });
-      const base = arch(81, 75, 92), shoulder = arch(77, 72, 101);
-      const bevel = arch(73, 69, 107), lip = arch(63, 61, 109.5);
-      const inside = arch(62, 60, 104), tub = arch(62, 60, 56);
+      // Keep the shoulder tied into the doors, with a slim dark flare
+      // around a 116 cm opening and 17 cm above the tread at rest.
+      const base = arch(81, 75, 92), shoulder = arch(69, 65, 101);
+      const bevel = arch(66, 62, 107), lip = arch(59, 56, 109.5);
+      const inside = arch(58, 55, 104), tub = arch(58, 55, 56);
       const end = base[isFront ? 0 : 20]!;
       const zEnd = isFront ? nose : tail;
       body.face(paint, out, end, p(zEnd, 75), p(zEnd, 131), p(end.z, 131));
@@ -496,8 +498,9 @@ export function createTruck(color: number, width: number, length: number, height
       : v(0, Math.cos(t), Math.sin(t));
     const at = (depth: number, r: number, t: number) =>
       center.clone().addScaledVector(axis, (22-depth)*.87).addScaledVector(radial(t), r);
+    const carcass = radius - 2;
     const bands = [
-      [44, 0, black], [44, 39, rubber], [39, 47, rubber], [5, 47, rubber], [0, 39, rubber],
+      [44, 0, black], [44, carcass-8, rubber], [39, carcass, rubber], [5, carcass, rubber], [0, carcass-8, rubber],
       [0, 29, rubber], [1, 26, black], [.5, 20, alloy], [5, 18, steel], [8, 0, black],
     ] as const;
     const step = Math.PI / 12;
@@ -516,9 +519,9 @@ export function createTruck(color: number, width: number, length: number, height
         batch.face(rubber, radial(mid), lug(lo, start, radius), lug(hi, start, radius),
           lug(hi, end, radius), lug(lo, end, radius));
         for (const d of [lo, hi]) batch.face(rubber, axis.clone().multiplyScalar(d === lo ? 1 : -1),
-          lug(d, start, 45), lug(d, end, 45), lug(d, end, radius), lug(d, start, radius));
+          lug(d, start, carcass-2), lug(d, end, carcass-2), lug(d, end, radius), lug(d, start, radius));
         for (const t of [start, end]) batch.face(black, radial(t + (t === start ? -1 : 1)*Math.PI/2),
-          lug(lo, t, 45), lug(hi, t, 45), lug(hi, t, radius), lug(lo, t, radius));
+          lug(lo, t, carcass-2), lug(hi, t, carcass-2), lug(hi, t, radius), lug(lo, t, radius));
       }
       batch.face(trim, axis, at(0, 22, a-.045), at(0, 24, a-.045), at(0, 24, a+.045), at(0, 22, a+.045));
       if (i%3 === 0) batch.face(trim, axis, at(2, 5, a-.32), at(2, 5, a+.32), at(4, 19, a+.1), at(4, 19, a-.1));

@@ -102,7 +102,13 @@ describe('Mode 2 folded car models', () => {
       if (part instanceof THREE.Mesh && part.name !== 'tire') underbody.union(boundsOf(part));
     });
     expect(metres(underbody.min.y)).toBeCloseTo(.40, 5);
-    expect(metres(readProfile('truck').tireDiameter)).toBeCloseTo(.98, 5);
+    for (const tire of tiresOf(truck)) {
+      const bounds = boundsOf(tire);
+      expect(metres(bounds.max.y - bounds.min.y)).toBeCloseTo(1.02, 5);
+      const crown = bounds.getCenter(new THREE.Vector3()).setY(bounds.max.y);
+      const arch = new THREE.Raycaster(crown, new THREE.Vector3(0, 1, 0)).intersectObject(truck)[0]!;
+      expect(metres(arch.distance)).toBeCloseTo(.17, 5);
+    }
   });
 
   it.each(['family', 'jeep', 'rally'] as const)('makes %s from closed card shells with depth-tested ink creases', (id) => {
