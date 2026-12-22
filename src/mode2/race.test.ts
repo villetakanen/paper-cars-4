@@ -16,6 +16,7 @@ import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { createBridgeSpans } from '../city/bridge.js';
 import { HEIGHT_STEP } from '../city/profile.js';
 import { carCorners, isCarPoseClear, resolveContacts } from './collision.js';
+import { carVolume, vertices } from './contactGeometry.js';
 import { createCourseGeometry } from './courseGeometry.js';
 import {
   createRaceState, getRaceStartCue, MAX_FRAME_SECONDS, prepareRaceCourse, stepRace,
@@ -199,11 +200,11 @@ function atGo<T extends RaceState>(grid: T): T {
   return { ...grid, prestartRemainingSeconds: 0 };
 }
 
-test.each([0.3, CAR_ARCHETYPES.sports.topSpeed])(
-  'follows the starter ramp and crest in both directions near speed %f',
-  (speed) => {
+test.each((['sports', 'truck'] as const).flatMap(archetype =>
+  [0.3, CAR_ARCHETYPES[archetype].topSpeed].map(speed => [archetype, speed] as const),
+))('%s stays grounded on the starter ramp and crest in both directions at speed %f', (archetype, speed) => {
     const course = prepareRaceCourse(STARTER_CITY);
-    const grid = atGo(createRaceState(course, ['sports']));
+    const grid = atGo(createRaceState(course, [archetype]));
     for (const direction of [-1, 1]) {
       const z = direction === -1 ? -1.42 : -2.58;
       const heading = direction === -1 ? 0 : Math.PI;
@@ -225,25 +226,128 @@ test.each([0.3, CAR_ARCHETYPES.sports.topSpeed])(
   },
 );
 
-test.each([-1, 1])('blocks the starter cliff from side %i at top speed', (side) => {
+test.each(['sports', 'truck'] as const)('%s takes a traversable crest, scores on touchdown and regains grip', archetype => {
+  const elevation = 4;
+  const checkpoint = { x: 8, z: -1, elevation };
+  const tile = (z: number, elevation: number) => ({
+    x: 8, z, pieceId: 'road-straight', rotation: 90, elevation,
+  } as const);
+  const course = prepareRaceCourse({
+    ...city,
+    blocks: [
+      tile(1, 0), tile(2, 0), ...[-1, -2, -3, -4].map(z => tile(z, elevation)),
+    ],
+    terrain: [
+      { x: 8, z: 0, corners: { northwest: elevation, northeast: elevation, southwest: 0, southeast: 0 } },
+      ...[-1, -2, -3, -4].map(z => ({ x: 8, z, corners: {
+        northwest: elevation, northeast: elevation, southwest: elevation, southeast: elevation,
+      } })),
+    ],
+    markers: { startFinish: { x: 8, z: 1 }, routeCheckpoints: [checkpoint], repairSlots: [{ x: 8, z: 2 }] },
+  });
+  const grid = atGo(createRaceState(course, [archetype]));
+  const start = (speed: number, z: number): RaceState => ({ ...grid, cars: [{ ...grid.cars[0],
+    x: 8, z, heading: 0, ...course.sampleGround(8, z), speed, velocityZ: -speed,
+  }] });
+  let slow = start(0.35, -0.22);
+  for (let i = 0; i < 160 && slow.cars[0].checkpointsCleared === 0; i++) {
+    slow = run(course, slow, [slow.cars[0].speed < 0.35 ? forward : idle], 1);
+    expect(slow.cars[0].grounded).toBe(true);
+  }
+  expect(slow.cars[0].z).toBeLessThan(-0.5);
+  expect(slow.cars[0].checkpointsCleared).toBe(1);
+
+  // Cross far enough beyond the crest on the entry tick that the checkpoint is entered in flight.
+  let flight = start(CAR_ARCHETYPES[archetype].topSpeed, -0.496);
+  flight = run(course, flight, [forward], 1);
+  const takeoff = flight.cars[0];
+  expect(takeoff).toMatchObject({ grounded: false, checkpointsCleared: 0 });
+  expect(takeoff.vy).toBeGreaterThan(0);
+  expect(takeoff.z).toBeLessThan(-0.5);
+
+  const straight = run(course, flight, [forward], 6).cars[0];
+  flight = run(course, flight, [forwardRight], 6);
+  expect(flight.cars[0]).toMatchObject({ grounded: false, checkpointsCleared: 0,
+    heading: takeoff.heading, velocityX: takeoff.velocityX, velocityZ: takeoff.velocityZ,
+    x: straight.x, y: straight.y, z: straight.z, vy: straight.vy });
+  expect(flight.cars[0].steeringLevel).toBeGreaterThan(0);
+  expect(flight.cars[0].y).toBeGreaterThan(course.sampleGround(takeoff.x, flight.cars[0].z).y);
+
+  for (let i = 0; i < 80 && !flight.cars[0].grounded; i++) {
+    expect(flight.cars[0].checkpointsCleared).toBe(0);
+    flight = run(course, flight, [forward], 1);
+  }
+  const landed = flight.cars[0];
+  expect(landed).toMatchObject({ grounded: true, checkpointsCleared: 1, vy: 0, y: elevation * HEIGHT_STEP });
+  expect(landed.z).toBeGreaterThan(-1.5);
+  expect(landed.landingLoad).toBeGreaterThan(0);
+  const unloaded: RaceState = { ...flight, cars: [{ ...landed, landingLoad: 0 }] };
+  const turn = run(course, flight, [{ ...idle, right: true }], 1).cars[0];
+  const unladenTurn = run(course, unloaded, [{ ...idle, right: true }], 1).cars[0];
+  expect(turn.heading).toBeGreaterThan(landed.heading);
+  expect(turn.heading).toBeLessThan(unladenTurn.heading);
+  const recovered = run(course, flight, [forward], 60).cars[0];
+  expect(recovered).toMatchObject({ grounded: true, checkpointsCleared: 1, vy: 0 });
+  expect(recovered.z).toBeLessThan(landed.z - 1);
+  expect(recovered.landingLoad).toBeLessThan(landed.landingLoad * 0.16);
+});
+
+test('hits the starter cliff face from below without climbing it at top speed', () => {
   const course = prepareRaceCourse(STARTER_CITY);
   const grid = atGo(createRaceState(course, ['sports']));
   const speed = CAR_ARCHETYPES.sports.topSpeed;
-  const heading = -side * Math.PI / 2;
-  const x = 3.5 + side * 0.4;
+  const cliffX = 3.5;
+  const x = cliffX - 0.4;
   const z = 2;
-  const y = course.sampleGround(x, z).y;
-  let race: RaceState = { ...grid, cars: [{ ...grid.cars[0], x, z, y, heading,
-    velocityX: -side * speed, velocityZ: 0, speed }] };
+  const ground = course.sampleGround(x, z);
+  let race: RaceState = { ...grid, cars: [{ ...grid.cars[0], x, z, ...ground, heading: Math.PI / 2,
+    velocityX: speed, velocityZ: 0, speed }] };
   let impact = 0;
   for (let frame = 0; frame < 40; frame += 1) {
     race = stepRace(course, race, [forward], 1 / 120);
     const car = race.cars[0];
     impact = Math.max(impact, car.impact);
-    for (const [cornerX] of carCorners(car)) expect(side * (cornerX - 3.5)).toBeGreaterThanOrEqual(0);
-    expect(car.grounded).toBe(true);
+    for (const [cornerX] of carCorners(car)) expect(cornerX).toBeLessThanOrEqual(cliffX);
+    expect(car).toMatchObject({ grounded: true, y: ground.y, vy: 0 });
   }
   expect(impact).toBeGreaterThan(0.5);
+});
+
+test('drives off the upper starter cliff edge and falls onto the lower surface', () => {
+  const course = prepareRaceCourse(STARTER_CITY);
+  const grid = atGo(createRaceState(course, ['sports']));
+  const speed = CAR_ARCHETYPES.sports.topSpeed;
+  const cliffX = 3.5;
+  const x = cliffX + 0.4;
+  const z = 2;
+  const upper = course.sampleGround(x, z);
+  const lower = course.sampleGround(2.55, z); // Pavement in the lower runout.
+  expect(upper.y).toBeGreaterThan(lower.y);
+  let race: RaceState = { ...grid, cars: [{ ...grid.cars[0], x, z, ...upper, heading: -Math.PI / 2,
+    velocityX: -speed, velocityZ: 0, speed }] };
+  let lastAir: RaceCar | undefined;
+  for (let frame = 0; frame < 60; frame += 1) {
+    const previous = race.cars[0];
+    race = stepRace(course, race, [forward], 1 / 120);
+    const car = race.cars[0];
+    expect(car.impact).toBe(0);
+    if (car.grounded) {
+      if (lastAir) break;
+      expect(car.y).toBe(upper.y);
+    } else {
+      expect(car.x).toBeLessThan(cliffX);
+      expect(car.y).toBeGreaterThan(lower.y);
+      expect(car.y).toBeLessThan(previous.y);
+      expect(car.vy).toBeLessThan(previous.vy);
+      lastAir = car;
+    }
+  }
+  expect(lastAir?.y).toBeLessThan((upper.y + lower.y) / 2);
+  const landed = race.cars[0];
+  expect(landed).toMatchObject({ grounded: true, vy: 0, ...lower });
+  expect(course.sampleGround(landed.x, landed.z)).toEqual(lower);
+  expect(landed.landingLoad).toBeGreaterThan(0);
+  for (const [cornerX] of carCorners(landed)) expect(cornerX).toBeLessThan(cliffX);
 });
 
 const crossingCity: CityDefinition = {
@@ -388,6 +492,21 @@ test('spawns on a hillside at the local ramp height and follows it through GO', 
     expect(moved.z).toBeLessThan(first.z);
     expect(moved.y).toBeLessThan(first.y);
     expect(moved.y).toBeCloseTo((6 + 2 * (moved.z - coord.z)) * HEIGHT_STEP);
+
+    const bank = 0.1;
+    const bankedCourse: RaceCourse = { ...course, sampleGround(x, z, referenceY) {
+      const ground = course.sampleGround(x, z, referenceY === undefined ? undefined : referenceY - bank * x);
+      return { ...ground, y: ground.y + bank * x };
+    } };
+    const grid = createRaceState(bankedCourse, ['sports', 'truck']);
+    const staged = stepRace(bankedCourse, grid, [forward, forward], 1);
+    expect(staged.cars).toBe(grid.cars);
+    const pitch = -Math.atan(2 * HEIGHT_STEP / source.cellSize);
+    for (const car of grid.cars) {
+      expect(car.pitch).toBeCloseTo(pitch);
+      expect(car.roll).toBeCloseTo(Math.atan(bank));
+      expect(car).toMatchObject({ grounded: true, vy: 0, pitchRate: 0 });
+    }
   }
 });
 
@@ -807,7 +926,7 @@ test('the handling profiles differ in acceleration, speed and handbrake slip', (
     return [early.cars[0].speed, settled.cars[0].speed] as const;
   }
   const sports = speeds('sports');
-  expect(speeds('truck')).toEqual(sports);
+  expect(speeds('truck')[1]).toBeLessThan(sports[1]);
   const family = speeds('family');
   const rally = speeds('rally');
   expect(rally[0]).toBeGreaterThan(sports[0]);
@@ -828,7 +947,7 @@ test('the handling profiles differ in acceleration, speed and handbrake slip', (
     return { heading, slip: Math.abs(velocityX * Math.cos(heading) + velocityZ * Math.sin(heading)) };
   }
   const sportsDrift = corner('sports', true);
-  expect(corner('truck', true)).toEqual(sportsDrift);
+  expect(corner('truck', true).slip).toBeLessThan(sportsDrift.slip);
   const familyDrift = corner('family', true);
   const jeepDrift = corner('jeep', true);
   expect(sportsDrift.slip).toBeGreaterThan(familyDrift.slip);
@@ -892,7 +1011,6 @@ test('the handling profiles cross the same noticeable slip angle in order', () =
     throw new Error(`${id} did not reach noticeable slip`);
   }
   const sports = onsetTick('sports');
-  expect(onsetTick('truck')).toBe(sports);
   const family = onsetTick('family');
   const jeep = onsetTick('jeep');
   expect(sports).toBeLessThan(family);
@@ -1245,6 +1363,16 @@ test('glancing contact slides along a building and does not pin the car to its f
   expect(race.cars[0].x).toBeGreaterThan(8.6);
 });
 
+function expectHullInsideBoard(course: RaceCourse, car: RaceCar) {
+  const { minX, maxX, minZ, maxZ } = course.board;
+  for (const { x, z } of vertices(carVolume(car))) {
+    expect(x).toBeGreaterThanOrEqual(minX - 1e-8);
+    expect(x).toBeLessThanOrEqual(maxX + 1e-8);
+    expect(z).toBeGreaterThanOrEqual(minZ - 1e-8);
+    expect(z).toBeLessThanOrEqual(maxZ + 1e-8);
+  }
+}
+
 test('a fast direct board-edge impact rebounds lightly, stays contained, and can steer away', () => {
   const course = prepareRaceCourse(openCity);
   const start = atGo(createRaceState(course, ['sports']));
@@ -1254,13 +1382,16 @@ test('a fast direct board-edge impact rebounds lightly, stays contained, and can
   for (let i = 0; i < 80; i += 1) {
     race = stepRace(course, race, [forward], 1 / 120);
     const active = race.cars[0];
-    expect(active.z - extent(active, 'z')).toBeGreaterThanOrEqual(course.board.minZ - 1e-8);
+    expectHullInsideBoard(course, active);
     rebound = Math.max(rebound, active.velocityZ);
   }
   expect(rebound).toBeGreaterThan(0.35);
   expect(rebound).toBeLessThan(0.75);
-  const turning = run(course, race, [{ ...forward, right: true }], 260).cars[0];
-  expect(turning.z - extent(turning, 'z')).toBeGreaterThan(course.board.minZ + 0.25);
+  for (let i = 0; i < 260; i += 1) {
+    race = stepRace(course, race, [forwardRight], 1 / 120);
+    expectHullInsideBoard(course, race.cars[0]);
+  }
+  expect(Math.min(...vertices(carVolume(race.cars[0])).map(v => v.z))).toBeGreaterThan(course.board.minZ + 0.25);
 });
 
 test('two cars closing head-on collide without crossing each other even on a capped frame', () => {
@@ -1288,12 +1419,15 @@ test('a car pressed against the board by another car can drive away along the ed
     moving(start.cars[0], 8.7, edge - 0.6, Math.PI, 2.5),
     moving(start.cars[1], 8.7, edge - CAR_ARCHETYPES.family.width / 2, Math.PI / 2, 0),
   ] };
+  let shove = 0;
   for (let frame = 0; frame < 180; frame += 1) {
     race = stepRace(course, race, [forward, frame < 80 ? idle : forward], 1 / 120);
     const [a, b] = race.cars;
-    for (const car of [a, b!]) expect(car.z + extent(car, 'z')).toBeLessThanOrEqual(edge + 1e-8);
+    for (const car of [a, b!]) expectHullInsideBoard(course, car);
     expect(isCarPoseClear(course, a, b)).toBe(true);
+    if (frame < 80) shove = Math.max(shove, b!.impact);
   }
+  expect(shove).toBeGreaterThan(0);
   expect(race.cars[1]!.x).toBeGreaterThan(9.6);
 });
 

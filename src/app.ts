@@ -514,7 +514,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     newCityInputRowEl.append(newCityInputEl, createCityButtonEl);
     createCityFormEl.append(newCityLabelEl, newCityInputRowEl);
 
-    savedSheet.panel.append(savedCitiesListEl, createCityFormEl, sheetErrorEl, closeSheetButtonEl);
+    const sheetActions = document.createElement('div');
+    sheetActions.className = 'saved-city-sheet__actions';
+    const restoreStarter = makeButton('Restore starter city', 'city-builder-action-button');
+    const resetAll = makeButton('Reset all cities', 'saved-city-sheet__reset-all');
+    sheetActions.append(restoreStarter, resetAll, closeSheetButtonEl);
+    savedSheet.panel.append(savedCitiesListEl, createCityFormEl, sheetErrorEl, sheetActions);
 
     const raceCityButtonEl = makeButton('Race', 'city-create-button city-race-button');
     raceCityButtonEl.dataset.testid = 'race-city';
@@ -835,7 +840,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
         renderCitySheet([]);
         newCityInputEl.disabled = true;
-        createCityButtonEl.disabled = true;
+        createCityButtonEl.disabled = restoreStarter.disabled = resetAll.disabled = true;
         toolbarHandle?.setSelectedTool(null);
         toolbarHandle?.setDisabled(true);
         selectedTool = null;
@@ -860,7 +865,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       renderCitySheet(cities);
       newCityInputEl.disabled = false;
-      createCityButtonEl.disabled = false;
+      createCityButtonEl.disabled = restoreStarter.disabled = resetAll.disabled = false;
       syncStrokeControls();
       return true;
     }
@@ -1326,6 +1331,28 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       syncHeaderAndLibraryControls();
     });
     bindClick(closeSheetButtonEl, closeOverlay);
+    bindClick(restoreStarter, () => resetCities('starter'));
+    bindClick(resetAll, () => resetCities('all'));
+
+    function resetCities(scope: 'starter' | 'all'): void {
+      if (disposed || overlay !== savedSheet || !library || raceStarting) return;
+      const warning = scope === 'all'
+        ? 'Reset all cities? This permanently deletes every custom city and restores the original starter city. This cannot be undone.'
+        : 'Restore the starter city? Your edits to it will be permanently lost. Custom cities will be kept.';
+      if (!window.confirm(warning)) return;
+
+      let starter: CityDefinition;
+      try {
+        starter = library.resetToDefaults(scope);
+      } catch (cause) {
+        if (syncHeaderAndLibraryControls()) showAppError(`Could not reset cities: ${formatErrorMessage(cause)}`);
+        return;
+      }
+      clearHistory();
+      closeOverlay();
+      activateCity(starter, scope === 'all' ? 'All cities reset to defaults.' : 'Starter city restored.');
+    }
+
     bindClick(raceCityButtonEl, () => {
       if (disposed || raceStarting || overlay || strokeOpen || activeCity === null) return;
       clearAppError();

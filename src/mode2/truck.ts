@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Panels, stock } from './carPanels.js';
+import { Panels, stock, box, tube, surround, bucket, panel, join, type Profile } from './carPanels.js';
 
 // Pattern in centimetres, nose at -Z. The two sides share the same arch cuts.
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -14,69 +14,6 @@ const lift = 10;
 type Point = THREE.Vector3;
 type Quad = [Point, Point, Point, Point];
 type Stock = THREE.Material;
-
-function box(batch: Panels, mat: Stock, x: number, y: number, z: number, w: number, h: number, l: number) {
-  const corner = (i: number, j: number, k: number) => v(x + i * w / 2, y + j * h / 2, z + k * l / 2);
-  for (const s of sides) {
-    batch.face(mat, v(s, 0, 0), corner(s, -1, -1), corner(s, 1, -1), corner(s, 1, 1), corner(s, -1, 1));
-    batch.face(mat, v(0, s, 0), corner(-1, s, -1), corner(1, s, -1), corner(1, s, 1), corner(-1, s, 1));
-    batch.face(mat, v(0, 0, s), corner(-1, -1, s), corner(1, -1, s), corner(1, 1, s), corner(-1, 1, s));
-  }
-}
-
-function tube(batch: Panels, mat: Stock, a: Point, b: Point, r: number) {
-  const axis = b.clone().sub(a).normalize();
-  const u = axis.clone().cross(Math.abs(axis.y) > .9 ? rear : up).normalize();
-  const w = axis.clone().cross(u);
-  const at = (i: number) => u.clone().multiplyScalar(r * Math.cos(i * Math.PI / 4))
-    .addScaledVector(w, r * Math.sin(i * Math.PI / 4));
-  for (let i = 0; i < 8; i++) {
-    const p = at(i), q = at(i + 1);
-    batch.face(mat, p, a.clone().add(p), b.clone().add(p), b.clone().add(q), a.clone().add(q));
-  }
-}
-
-function surround(batch: Panels, mat: Stock, out: Point, outer: Quad, inner: Quad) {
-  for (let i = 0; i < 4; i++) {
-    const j = (i + 1) % 4;
-    batch.face(mat, out, outer[i]!, outer[j]!, inner[j]!, inner[i]!);
-  }
-}
-
-// Sections for a lamp bucket turned around the fore-aft axis. Use the
-// radial normal for the barrel and an axial one for the rim and reflector.
-function bucket(batch: Panels, x: number, y: number, z: number, radius: number,
-  bands: readonly [number, number, Stock][]) {
-  const pos = (r: number, d: number, a: number) =>
-    v(x + radius*r*Math.cos(a), y + radius*r*Math.sin(a), z + radius*d);
-  const step = Math.PI/10;
-  for (let j = 1; j < bands.length; j++) {
-    const [r, d] = bands[j-1]!, [nextR, nextD, mat] = bands[j]!;
-    for (let i = 0; i < 20; i++) {
-      const a = i*step, b = a+step;
-      const out = v((d-nextD)*Math.cos(a), (d-nextD)*Math.sin(a), nextR-r);
-      batch.face(mat, out, pos(r, d, a), pos(r, d, b), pos(nextR, nextD, b), pos(nextR, nextD, a));
-    }
-  }
-}
-
-// A side elevation may include concave returns and openings for the glass.
-type Profile = readonly (readonly [number, number])[];
-function panel(batch: Panels, mat: Stock, out: Point, at: (u: number, y: number) => Point,
-  outline: Profile, holes: Profile[] = []) {
-  const path = (points: Profile) => points.map(([u, y]) => new THREE.Vector2(u, y));
-  const vertices = [outline, ...holes].flatMap(loop => loop.map(([u, y]) => at(u, y)));
-  for (const tri of THREE.ShapeUtils.triangulateShape(path(outline), holes.map(path))) {
-    batch.face(mat, out, ...tri.map(i => vertices[i]!));
-  }
-}
-
-function join(batch: Panels, mat: Stock, out: Point, a: Point[], b: Point[], closed = false) {
-  for (let i = 0; i < a.length - (closed ? 0 : 1); i++) {
-    const j = (i+1) % a.length;
-    batch.face(mat, out, a[i]!, a[j]!, b[j]!, b[i]!);
-  }
-}
 
 export function createTruck(color: number, width: number, length: number, height: number) {
   const group = new THREE.Group();

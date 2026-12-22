@@ -50,6 +50,7 @@ import { createRaceResults } from './raceResults.js';
 import { createTilt } from './tilt.js';
 import { createLocalBest, formatRaceTime, type BestStorage } from './timeTrial.js';
 import { createTyreEffects } from './tyreEffects.js';
+import { createRaceAudio } from '../audio/raceAudio.js';
 import './mode2.css';
 
 export interface Mode2Options {
@@ -111,7 +112,9 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   );
   const leave = element('button', 'mode2__leave mode2__garage-plate', 'Leave race');
   leave.type = 'button';
-  header.append(title, leave);
+  // Music plays from the Garage on; engines join at the countdown.
+  const audio = createRaceAudio(options.storage);
+  header.append(title, audio.button, leave);
 
   const field = element('div', `mode2__field${solo ? ' mode2__field--solo' : ''}`);
   field.tabIndex = 0;
@@ -303,6 +306,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   function finishRace(seconds: number): void {
     view.dataset.mode2State = 'finished';
+    audio.stopEngines();
     releaseControls();
     field.tabIndex = -1;
     if (tuningPanel) tuningPanel.panel.hidden = true;
@@ -332,7 +336,9 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       const previousRace = race;
       const activeElapsed = elapsed - previousRace.prestartRemainingSeconds;
       const cameraElapsed = Math.min(activeElapsed, MAX_FRAME_SECONDS);
-      race = stepRace(course, previousRace, players.map(readInput), elapsed, tuningPanel?.tuning);
+      const inputs = players.map(readInput);
+      race = stepRace(course, previousRace, inputs, elapsed, tuningPanel?.tuning);
+      audio.updateEngines(race.cars, inputs.map((input) => input.accelerate), race.prestartRemainingSeconds > 0);
       if (tilt && previousRace.prestartRemainingSeconds > 0 && race.prestartRemainingSeconds === 0) {
         const gridCar = previousRace.cars[0];
         updateCarMotion(cars[0]!, gridCar, gridCar, 0);
@@ -377,6 +383,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   function releaseRendering(): void {
     cancelAnimationFrame(raf);
+    audio.stopEngines();
     resize.disconnect();
     tyreEffects?.dispose();
     tyreEffects = undefined;
@@ -411,6 +418,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     releaseRendering();
     releaseControls();
     clearInput();
+    audio.dispose();
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', clearInput);
@@ -433,7 +441,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     leave.classList.remove('mode2__garage-plate', 'mode2__results-action');
     leave.classList.add('mode2__race-leave', 'mode2__rally-plate');
     leave.textContent = 'Leave race';
-    field.append(leave);
+    field.append(audio.button, leave);
   }
 
   function beginCountdown(redrawGrid: boolean): void {
@@ -442,6 +450,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     message.hidden = true;
     for (const hud of huds) hud.reset(best?.seconds);
     if (redrawGrid) render();
+    audio.startEngines(players.map((player) => choices[player]!));
     updateCue();
     lastTime = performance.now();
     raf = requestAnimationFrame(tick);
@@ -557,7 +566,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     leave.classList.remove('mode2__results-action', 'mode2__rally-plate');
     leave.classList.add('mode2__garage-plate');
     leave.textContent = 'Leave race';
-    header.append(leave);
+    header.append(audio.button, leave);
     if (solo) garage.updateBest(bestText());
     // Reattach the same Garage (including caller-provided shell branding and selections).
     view.replaceChildren(header, garage.garage);

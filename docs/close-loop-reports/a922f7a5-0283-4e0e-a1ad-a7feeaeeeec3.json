@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "run_id": "a922f7a5-0283-4e0e-a1ad-a7feeaeeeec3",
+  "recorded_at": "2026-12-22T20:26:24.495024+00:00",
+  "loop": "Sports Car and Rally Raid Truck driving, suspension and flight",
+  "worked": [
+    "Independent probes found descent overlap, premature slide recovery and tyre clipping after a green full suite. Focused fixes and regressions brought the final suite to 685 passing tests.",
+    "Separate project workers completed the drivetrain, vertical dynamics and rendering after Assemble stopped."
+  ],
+  "issues": [
+    {
+      "area": "harness",
+      "observation": "Assemble reported runner failed at review after only part of its first build task.",
+      "effect": "I switched to project workers and coordinated integration separately.",
+      "interpretation": null
+    },
+    {
+      "area": "project",
+      "observation": "The sand performance comparison relied on a synthetic surface unavailable in the Builder.",
+      "effect": "We added a playable grass climb comparison; sand remains synthetic.",
+      "interpretation": null
+    },
+    {
+      "area": "context",
+      "observation": "Concurrent launch ramp work changed race integration while workers were active.",
+      "effect": "I had to recheck the integration boundary and preserve the ramp work when connecting suspension.",
+      "interpretation": null
+    }
+  ]
+}

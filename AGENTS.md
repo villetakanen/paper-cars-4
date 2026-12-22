@@ -14,7 +14,7 @@ vision.md: Long-term game direction, not current requirements.
 DESIGN.md: Living art direction, visual guardrails, and UI design-system guidance; not requirements.
 specs/:
   city-builder/: City authoring and saved cities; race-markers/ owns marker rules shared with racing.
-  mode-2/: Time Trial and split-screen driving, race progression, and race presentation.
+  mode-2/: Time Trial and split-screen driving, race progression, and race presentation; audio/ owns music and engine sound.
 docs/:
   backlog.md: All unscheduled work, as issue seeds and a wishlist; not requirements.
   plans/: One plan per committed iteration, named by version (0-4.md, 0-4-1.md); not requirements.
@@ -24,6 +24,7 @@ src/:
   app.ts: Launch menu and City Builder-to-race handoff.
   city/: Headless city data, placement and marker rules, starter layout, and saved-city library.
   stage/: Three.js City Builder viewport and placement targeting; also houses shared piece and marker rendering.
+  audio/: Procedural race soundtrack and engine sound; headless score and engine-tone models apart from Web Audio playback.
   mode2/: Race simulation and progression, separate from the race scene, camera, and browser UI.
   render/: Scenery, lighting, and Three.js resource cleanup shared by Builder and racing.
 ```

@@ -20,8 +20,8 @@ const briefs: Record<CarId, { status: string; intent: string }> = {
     intent: 'A discreet sports saloon in the spirit of the E30 325i and E28 M5. Alpina Blue or Green, with champagne-gold pinstripes, a deep chin spoiler and twenty-spoke alloys.',
   },
   rally: {
-    status: 'Raised rally coupé',
-    intent: 'A raised 1980s coupé on chunky tyres. Four auxiliary lamps, a rear wing and diagonal stripes pick out the rally car in either team colour.',
+    status: 'Group B hatchback',
+    intent: 'A privately built gravel car with the Delta S4’s vented rear quarters and the Integrale’s paired round headlights. Four low driving lamps and slotted ivory wheels finish the build.',
   },
   jeep: {
     status: 'Short-wheelbase 4×4',

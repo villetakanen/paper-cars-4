@@ -93,23 +93,34 @@ test.each(['grass', 'dirt', 'sand'] as const)('slip on %s raises tinted dust wit
 });
 
 test('airborne wheels emit no cues and reset clears pools, cooldowns and skid continuity', () => {
-  const { effects, puffs, skids } = setup('road');
-  const airborne = { ...initial, grounded: false, velocityX: 0.8 };
-  effects.step([initial], [airborne], 1 / 60, 1 / 60);
-  expect(puffs.count).toBe(0);
+  let groundSamples = 0;
+  const { effects, puffs, skids } = setup('road', () => 0, () => {
+    groundSamples++;
+    return { surface: 'road', y: 0.2 };
+  });
+  const sliding = { ...initial, velocityX: 0.8 };
+  effects.step([initial], [sliding], 1 / 60, 1 / 60);
+  expect(puffs.count).toBe(6);
+  const airborne = { ...sliding, x: 0.04, grounded: false };
+  groundSamples = 0;
+  effects.step([sliding], [airborne], 1 / 60, 1 / 60);
+  expect(groundSamples).toBe(0);
+  expect(puffs.count).toBe(6); // Existing puffs persist, but none are emitted in flight.
   expect(skids.count).toBe(0);
 
-  const landed = { ...airborne, grounded: true };
+  const landed = { ...airborne, x: 0.08, grounded: true };
   effects.step([airborne], [landed], 1 / 60, 1 / 60);
-  const next = { ...landed, x: 0.04 };
+  expect(puffs.count).toBe(12);
+  expect(skids.count).toBe(0); // No strip connects the takeoff and landing points.
+  const next = { ...landed, x: 0.12 };
   effects.step([landed], [next], 1 / 60, 1 / 60);
-  expect(puffs.count).toBe(6);
+  expect(puffs.count).toBe(12);
   expect(skids.count).toBe(2);
 
   effects.reset();
   expect(puffs.count).toBe(0);
   expect(skids.count).toBe(0);
-  effects.step([next], [{ ...next, x: 0.08 }], 1 / 60, 1 / 60);
+  effects.step([next], [{ ...next, x: 0.16 }], 1 / 60, 1 / 60);
   expect(puffs.count).toBe(6);
   expect(skids.count).toBe(0);
 });

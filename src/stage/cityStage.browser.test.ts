@@ -423,9 +423,11 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
     expect(targeted).toEqual([]);
 
-    // 3. DOM surface occlusion: a floating UI toolbar/button positioned over free cell (4, 0)
-    // must prevent Stage from treating clicks at those coordinates as grid placements.
-    const freeEastPt = projectGridCellToViewport(snapBefore, { x: 4, z: 0 });
+    // 3. DOM surface occlusion: a floating toolbar over a free perimeter cell
+    // must prevent Stage from treating clicks there as placements.
+    const freeEast = { x: 6, z: 2 };
+    const behindEast = { x: 6, z: 1 };
+    const freeEastPt = projectGridCellToViewport(snapBefore, freeEast);
     const canvasRect = stage.canvas.getBoundingClientRect();
     const floatingUi = document.createElement('button');
     floatingUi.type = 'button';
@@ -452,16 +454,15 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(targeted).toEqual([]);
     floatingUi.remove();
 
-    // Once unoccluded, clicking free perimeter cell (4, 0) targets { x: 4, z: 0 } cleanly.
     await canvasLocator.click({ position: freeEastPt });
-    expect(targeted).toEqual([{ x: 4, z: 0 }]);
+    expect(targeted).toEqual([freeEast]);
 
-    // Update starter city with a tall building block at (4, 0) and verify all 7 starter markers remain intact.
+    // Add a tall perimeter block and verify all starter markers remain intact.
     const extendedStarter: CityDefinition = {
       ...starter,
       blocks: [
         ...starter.blocks,
-        { x: 4, z: 0, pieceId: 'terrain-sand-block', rotation: 0 },
+        { ...freeEast, pieceId: 'terrain-sand-block', rotation: 0 },
       ],
     };
     await stage.updateCity(extendedStarter);
@@ -471,25 +472,18 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(snapAfterExtend.renderedMarkerCount).toBe(7);
     expect(page.getByTestId('stage-marker').elements()).toHaveLength(7);
 
-    // 4. 3D mesh surface occlusion:
-    // Cell (4, 0) now holds a tall 0.55-unit building block, and cell (4, -1) directly north of it is FREE.
-    // A ray aimed at ground point (4, 0, -0.78) (inside free cell (4, -1)) passes through the upper roof
-    // of the building at (4, 0) (at z = -0.5, ray height ~0.38 < 0.55), so 3D occlusion must block it!
+    // 4. The near ground behind the block is occluded, but the center of that free tile is visible.
     const occludedBehindBuildingPt = projectWorldPointToViewport(snapAfterExtend, {
-      x: 4,
+      ...behindEast,
       y: 0,
-      z: -0.78,
+      z: behindEast.z + 0.22,
     });
     await canvasLocator.click({ position: occludedBehindBuildingPt });
-    expect(targeted).toEqual([{ x: 4, z: 0 }]);
+    expect(targeted).toEqual([freeEast]);
 
-    // Clicking the visible center of free cell (4, -1) clears the roof (height ~0.68 > 0.55) and succeeds!
-    const visibleNorthCenterPt = projectGridCellToViewport(snapAfterExtend, { x: 4, z: -1 });
+    const visibleNorthCenterPt = projectGridCellToViewport(snapAfterExtend, behindEast);
     await canvasLocator.click({ position: visibleNorthCenterPt });
-    expect(targeted).toEqual([
-      { x: 4, z: 0 },
-      { x: 4, z: -1 },
-    ]);
+    expect(targeted).toEqual([freeEast, behindEast]);
   });
 
   it('keeps strictly monotonic updateCity revisions when an intermediate update fails so an older slow load never prematurely applies a newer uncached city', async () => {

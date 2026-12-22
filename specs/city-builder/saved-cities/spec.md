@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-22T11:01:54Z"
+  by: openai-codex/gpt-6.3-astra
+  at: "2026-12-22T19:17:44Z"
 verified: []
 ---
 
@@ -42,6 +42,21 @@ Feature: Saved cities
     Given the saved-city sheet is open
     When the player creates a city with a name
     Then a distinct empty city with that name is saved and opened for editing without altering existing cities
+
+  Scenario Outline: Restore defaults from the saved-city sheet
+    Given the starter has saved edits and a custom city is open in Builder
+    When the player chooses "<action>" in Saved cities
+    Then a confirmation explains which edits and cities will be lost
+    When the player cancels
+    Then the open city and all saves remain unchanged
+    When the player repeats the action and confirms
+    Then the original race-ready starter city opens in Builder
+    And after reloading the starter is still restored and custom cities are <result>
+
+    Examples:
+      | action               | result         |
+      | Restore starter city | unchanged      |
+      | Reset all cities     | deleted        |
 
   Scenario: Preloaded starter city is immediately race-ready on first launch
     Given the game is launched for the first time with no prior local save data

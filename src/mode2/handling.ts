@@ -25,12 +25,31 @@ export interface RaceTuning {
   surfaces: Record<Surface, SurfaceTuning>;
 }
 
-const sportsTuning = { coast: 1.65, braking: 7.6, liftRotation: 0.34, slideOnset: 0.12, recovery: 0.2 };
+export interface GroundDrivetrain {
+  /** Fraction of drive torque sent to the rear axle. The front gets the balance. */
+  readonly rearBias: number;
+  readonly staticRearLoad: number;
+  readonly loadTransfer: number;
+  readonly powerOversteer: number;
+  /** Peak rear-drive yaw rate (rad/s) while balancing an established slide. */
+  readonly powerslideYaw?: number;
+  /** Multiplier on the filtered rolling resistance from the surface. */
+  readonly rollingResistance: number;
+  /** Reference upshift points, expressed as fractions of the asphalt speed cap. */
+  readonly shiftPoints: readonly [number, number, number, number, number];
+}
+
+export const GROUND_DRIVETRAINS: Partial<Record<CarId, GroundDrivetrain>> = {
+  sports: { rearBias: 1, staticRearLoad: 0.48, loadTransfer: 0.16, powerOversteer: 0.22, rollingResistance: 1,
+    shiftPoints: [0.26, 0.43, 0.60, 0.76, 0.90] },
+  truck: { rearBias: 0.65, staticRearLoad: 0.52, loadTransfer: 0.11, powerOversteer: 0.07, powerslideYaw: 2.85, rollingResistance: 0.60,
+    shiftPoints: [0.23, 0.39, 0.56, 0.73, 0.88] },
+};
 
 export const DEFAULT_TUNING: RaceTuning = {
   cars: {
-    sports: { ...sportsTuning },
-    truck: { ...sportsTuning },
+    sports: { coast: 1.65, braking: 7.6, liftRotation: 0.34, slideOnset: 0.12, recovery: 0.2 },
+    truck: { coast: 1.35, braking: 8.6, liftRotation: 0.27, slideOnset: 0.16, recovery: 0.095 },
     family: { coast: 1.8, braking: 7.0, liftRotation: 0.28, slideOnset: 0.19, recovery: 0.12 },
     jeep: { coast: 1.9, braking: 6.5, liftRotation: 0.24, slideOnset: 0.25, recovery: 0.075 },
     rally: { coast: 1.85, braking: 6.75, liftRotation: 0.26, slideOnset: 0.22, recovery: 0.095 },

@@ -1,6 +1,6 @@
 import { worldUnits } from '../city/scale.js';
 
-export const CAR_IDS = ['sports', 'truck', 'family', 'jeep', 'rally'] as const;
+export const CAR_IDS = ['sports', 'truck', 'rally', 'family', 'jeep'] as const;
 export type CarId = typeof CAR_IDS[number];
 export const DEFAULT_CAR = 'sports' satisfies CarId;
 
@@ -13,29 +13,37 @@ interface CarArchetype {
   readonly height: number;
   readonly topSpeed: number;
   readonly acceleration: number;
+  /** Nominal yaw rate; geared profiles derive it from their lock and wheelbase. */
   readonly steering: number;
   readonly grip: number;
   /** Lateral damping at sustained full cornering load, without the handbrake. */
   readonly corneringGrip: number;
   readonly driftGrip: number;
   readonly mass: number;
+  /** Physical axle spacing in world units, when modelled by the drivetrain. */
+  readonly wheelbase?: number;
 }
 
-const sportsHandling = {
-  topSpeed: 2.85, acceleration: 3.25, steering: 2.65,
-  grip: 7, corneringGrip: 4.7, driftGrip: 1.6, mass: 0.8,
-};
+const SPORTS_WHEELBASE = worldUnits(2.40);
+const TRUCK_WHEELBASE = worldUnits(3.41);
+
+// Arcade bicycle model at the reference turn speed: yaw is proportional to tan(lock)/wheelbase.
+function steeringRate(lock: number, wheelbase: number): number {
+  return lock * SPORTS_WHEELBASE / wheelbase;
+}
 
 export const CAR_ARCHETYPES: Readonly<Record<CarId, CarArchetype>> = {
   sports: {
-    name: 'Sports Car', description: 'Fast and agile, with loose drifts.',
-    width: worldUnits(1.625), length: worldUnits(4.20), height: worldUnits(1.335),
-    ...sportsHandling,
+    name: 'Sports Car', description: 'Light, quick on asphalt, and prone to sliding under power. Rear-wheel drive.',
+    width: worldUnits(1.625), length: worldUnits(4.20), height: worldUnits(1.335), wheelbase: SPORTS_WHEELBASE,
+    topSpeed: 2.85, acceleration: 3.25, steering: steeringRate(2.65, SPORTS_WHEELBASE),
+    grip: 7, corneringGrip: 4.7, driftGrip: 1.6, mass: 0.8,
   },
   truck: {
-    name: 'Truck', description: 'Off-road pickup with Sports Car handling.',
-    width: worldUnits(2.19), length: worldUnits(5.59), height: worldUnits(2.32),
-    ...sportsHandling,
+    name: 'Truck', description: 'Heavy rally-raid truck with rear-biased 4×4 traction for loose climbs and controlled slides.',
+    width: worldUnits(2.19), length: worldUnits(5.59), height: worldUnits(2.32), wheelbase: TRUCK_WHEELBASE,
+    topSpeed: 2.46, acceleration: 3.05, steering: steeringRate(3.05, TRUCK_WHEELBASE),
+    grip: 9, corneringGrip: 5.4, driftGrip: 2.4, mass: 1.76,
   },
   family: {
     name: 'Family Car', description: 'Balanced speed and predictable grip.',

@@ -32,9 +32,9 @@ terrain sculpting and elevated roads. Future work can build
 on that foundation using the [kit inventory](design-notes/road-block-kit-inventory.md)
 and the Mode 2, grid, stage, toolbar and race marker specs.
 
-- Add road and dirt bumps, a purpose-built launch ramp and intentional gaps.
-  Distinguish launch edges from broken joins. Let cars leave crests under
-  gravity, fall off unrailed bridges and land on the surface they reach.
+- Build on [launch ramps](../specs/mode-2/jumps/spec.md) with road and dirt
+  bumps and other intentional gaps. Let cars fall off unrailed bridges and
+  land on the surface they reach.
 - Let jumps clear low obstacles while buildings still block cars. Penalize
   hard or crooked landings briefly. Check marker progress during flight.
   Keep surface paths and normals usable for future loops.
@@ -98,7 +98,7 @@ Racing:
 
 - Loops. The kit has none, and inverted driving needs a surface-following
   model beyond jump physics.
-- Sound.
+- Sound effects beyond engines: tyres, impacts, countdown and finish cues.
 - Laps.
 - 80s digital-dash speed and drift-slip telemetry bar (pairs with 0.4.1 handling and countdown/results screens).
 - Full paper crumpling on impact.

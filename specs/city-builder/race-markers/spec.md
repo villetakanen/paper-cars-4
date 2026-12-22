@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-22T11:01:54Z"
+  by: openai-codex/gpt-6.2-sol
+  at: "2026-12-22T19:58:00Z"
 verified: []
 ---
 
@@ -25,7 +25,7 @@ Three marker types can be placed at [Grid](../grid/spec.md) locations:
 | Route checkpoint | Pass-through point cleared in order during Mode 2 racing; racers may take any route between points |
 | Repair slot | Designated pit spot for the planned [damage and repair loop](../../../vision.md#paper-car-mechanics); visual only in current [Mode 2 racing](../../mode-2/spec.md) |
 
-- To be race-ready, a city requires a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot. Every marker in the snapshot must be on a road deck eligible for its type.
+- To be race-ready, a city requires a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot. Every marker in the snapshot must be on a road deck eligible for its type. [Launch ramps](../../mode-2/jumps/spec.md) are not marker decks.
 - Route checkpoints are numbered in placement order. Each new checkpoint is appended to the sequence and gets the next number; existing checkpoints keep their order and numbers. There is no standalone route checkpoint removal or reordering tool. When a road edit clears a checkpoint, the remaining checkpoints keep their relative order and are renumbered consecutively for Mode 2 racing.
 - A city has at most one Start / Finish checkpoint. Placing a new Start / Finish checkpoint on an eligible, unmarked deck in a cell replaces the existing Start / Finish checkpoint.
 - A [marker coordinate](../../../src/city/markers.ts) consists of the integer [Grid](../grid/spec.md) cell it occupies and, when specified, the road's elevation step. On a ramp, the step identifies the low endpoint while the road profile gives the local surface height. The marker cell can differ from the road piece's anchor.

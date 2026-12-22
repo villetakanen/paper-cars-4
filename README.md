@@ -95,6 +95,7 @@ at step 7 clears Market Street at step 3.
 | **Nature Kit** | `2.1` | [kenney.nl/assets/nature-kit](https://kenney.nl/assets/nature-kit) | `public/assets/kenney/nature-kit/` (`License.txt`, 15 GLBs) | Autumn trees and boulder for placement, plus trees, bushes, boulder and logs for off-grid scene dressing |
 | **City Kit (Suburban)** | `2.0` | [kenney.nl/assets/city-kit-suburban](https://kenney.nl/assets/city-kit-suburban) | `public/assets/kenney/city-kit-suburban/` (`License.txt`, `Textures/colormap.png`, 4 GLBs) | Staged suburban props: two fences, a planter, and a sidewalk tree |
 | **Racing Kit** | `2.0` | [kenney.nl/assets/racing-kit](https://kenney.nl/assets/racing-kit) | `public/assets/kenney/racing-kit/` (`License.txt`, 10 GLBs) | Barriers, pylon, start-light gantry and covered grandstand for placement; other trackside props and reference race cars |
+| **Toy Car Kit** | `1.2` | [Kenney](https://kenney.nl/assets/toy-car-kit) | `public/assets/kenney/toy-car-kit/` (`License.txt`, `Textures/colormap.png`, 1 GLB) | Road Wide launch ramp, with its root transform scaled and seated to fit the grid |
 
 The `*-road-roundabout-assembled.glb` files are unmodified upstream references, not placeable catalog entries: their native plan dimensions are 3 × 3, with opposite 0.50-wide openings on planes ±1.50 from the model origin.
 

@@ -1,15 +1,118 @@
 import { HEIGHT_STEP } from '../city/profile.js';
 import * as THREE from 'three';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import type { CityDefinition } from '../city/index.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createCarContactShadow, createGraphicStyle } from '../render/graphicStyle.js';
 import { createFollowCameraState, getRaceCameraPose, stepFollowCamera } from './camera.js';
 import { createCarGrounding } from './carGrounding.js';
 import { createCarModel } from './carModel.js';
+import { getCarRig } from './carRig.js';
 import { CAR_ARCHETYPES } from './cars.js';
+import { mountMode2 } from './mountMode2.js';
 import { createRaceState, prepareRaceCourse } from './race.js';
 import { drawWithRaceBuildingCutaways, loadRaceBlocks, populateRaceScenery } from './scene.js';
+
+const straight = (uphill: boolean): CityDefinition => ({
+  id: 'tyre-contact', name: 'Tyre contact', cellSize: 1,
+  blocks: Array.from({ length: 10 }, (_, i) => {
+    const z = i - 8;
+    return { x: 0, z, pieceId: 'road-straight', rotation: 90,
+      elevation: uphill && z < 0 ? 4 : 0,
+      ...(uphill && z === 0 ? { slope: { highElevation: 4, uphill: 'north' } } : {}) };
+  }),
+  markers: { startFinish: { x: 0, z: 0 }, routeCheckpoints: [{ x: 0, z: -7 }], repairSlots: [{ x: 0, z: 1 }] },
+});
+
+// Inspect every tyre's closest vertex to the rendered asphalt plane, not its hub.
+function tyreClearances(model: THREE.Group, roadY: (z: number) => number) {
+  const point = new THREE.Vector3();
+  return getCarRig(model)!.wheels.map(({ tire }) => {
+    tire.updateWorldMatrix(true, false);
+    const vertices = tire.geometry.getAttribute('position');
+    let clearance = Infinity;
+    for (let i = 0; i < vertices.count; i++) {
+      point.fromBufferAttribute(vertices, i).applyMatrix4(tire.matrixWorld);
+      clearance = Math.min(clearance, point.y - roadY(point.z));
+    }
+    return clearance;
+  });
+}
+
+test('stages the Sports Car and Truck with every tyre on an uphill start', { timeout: 20_000 }, async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const race = mountMode2(root, straight(true), { mode: 'split-screen', onLeave: () => {} });
+  const samples = new Map<string, { clearances: number[]; pitch: number }>();
+  const errors = vi.spyOn(console, 'error');
+  const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene) => {
+    if (!renderer.domElement.matches('.mode2__canvas') || race.getRaceState().prestartRemainingSeconds <= 0) return;
+    for (const id of ['sports', 'truck']) {
+      const model = scene.getObjectByName(`paper-car-${id}`) as THREE.Group | undefined;
+      if (model) samples.set(id, { clearances: tyreClearances(model, z => 4 * HEIGHT_STEP * (0.5 - z)), pitch: model.rotation.x });
+    }
+  });
+  try {
+    await page.getByRole('radiogroup', { name: 'Player 2' }).getByRole('radio', { name: 'Truck', exact: true }).click();
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    expect(await race.ready).toBe(true);
+    expect(race.getRaceState().cars).toMatchObject([
+      { archetype: 'sports', grounded: true, speed: 0 }, { archetype: 'truck', grounded: true, speed: 0 },
+    ]);
+    expect(samples.size).toBe(2);
+    for (const { clearances, pitch } of samples.values()) {
+      expect(pitch).toBeGreaterThan(0.20);
+      expect(Math.min(...clearances)).toBeGreaterThan(-0.00005);
+      expect(Math.max(...clearances)).toBeLessThan(0.0008);
+    }
+    expect(errors).not.toHaveBeenCalled();
+  } finally {
+    draw.mockRestore();
+    errors.mockRestore();
+    race.dispose();
+    root.remove();
+  }
+});
+
+test('hard braking pitches the Sports Car without burying its tyres in level asphalt', { timeout: 20_000 }, async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const race = mountMode2(root, straight(false), { mode: 'time-trial', onLeave: () => {} });
+  let worstClearance = Infinity;
+  let largestGap = -Infinity;
+  let brakePitch = 0;
+  let braking = false;
+  const errors = vi.spyOn(console, 'error');
+  const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene) => {
+    if (!renderer.domElement.matches('.mode2__canvas') || !braking) return;
+    const car = race.getRaceState().cars[0];
+    const model = scene.getObjectByName('paper-car-sports') as THREE.Group | undefined;
+    if (!model || !car.grounded || car.pitch > -0.10) return;
+    const clearances = tyreClearances(model, () => 0);
+    worstClearance = Math.min(worstClearance, ...clearances);
+    largestGap = Math.max(largestGap, ...clearances);
+    brakePitch = Math.min(brakePitch, model.rotation.x);
+  });
+  try {
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    expect(await race.ready).toBe(true);
+    await userEvent.keyboard('[KeyW>]');
+    await expect.poll(() => race.getRaceState().cars[0].speed, { timeout: 9_000 }).toBeGreaterThan(1.7);
+    braking = true;
+    await userEvent.keyboard('[/KeyW][KeyS>]');
+    await expect.poll(() => brakePitch, { timeout: 4_000 }).toBeLessThan(-0.05);
+    expect(worstClearance).toBeGreaterThan(-0.00005);
+    expect(largestGap).toBeLessThan(0.0008);
+    expect(errors).not.toHaveBeenCalled();
+  } finally {
+    await userEvent.keyboard('[/KeyW][/KeyS]');
+    draw.mockRestore();
+    errors.mockRestore();
+    race.dispose();
+    root.remove();
+  }
+});
 
 test('refreshes the one street shadow map with each pane’s own visible casters', () => {
   const renderer = new THREE.WebGLRenderer();
@@ -50,6 +153,45 @@ test('refreshes the one street shadow map with each pane’s own visible casters
     expect(draw(128, -3)).toEqual(['building', 'car']);
     expect(draw(0, 3)).toEqual(['car']);
     expect(sun.shadow.map).toBe(map);
+  } finally {
+    disposeObject3DResources([scene]);
+    style.dispose();
+    renderer.dispose();
+  }
+});
+
+test('an airborne Truck still casts a street shadow without a contact blob', () => {
+  const renderer = new THREE.WebGLRenderer();
+  const style = createGraphicStyle();
+  const scene = new THREE.Scene();
+  const model = createCarModel(0xcf4f42, 'truck');
+  const contact = createCarContactShadow();
+  const street = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2));
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 30);
+  try {
+    renderer.setSize(128, 128);
+    style.configureRenderer(renderer);
+    style.setupScene(scene, 4);
+    scene.add(street, model, contact);
+    style.style(street, 'structure');
+    style.style(model, 'hero');
+    style.fitStreetShadows(scene, [new THREE.Box3(new THREE.Vector3(-2, 0, -2), new THREE.Vector3(2, 1, 2))]);
+    const ground = createCarGrounding(model, contact, () => 0);
+    const flight = { archetype: 'truck' as const, x: 0, z: 0, y: 0.25, heading: 0,
+      pitch: 0.14, roll: 0, compression: 0, grounded: false };
+    camera.position.set(0.7, 0.6, 0.8);
+    camera.lookAt(0, 0.16, 0);
+    let truckShadowDraws = 0;
+    model.getObjectByName('tire')!.onBeforeShadow = () => { truckShadowDraws++; };
+    ground(flight);
+    renderer.render(scene, camera);
+    expect(contact.visible).toBe(false);
+    expect(truckShadowDraws).toBeGreaterThan(0);
+
+    ground({ ...flight, y: 0, pitch: 0, compression: 0.007, grounded: true });
+    renderer.render(scene, camera);
+    expect(contact.visible).toBe(true);
+    expect(contact.position.y).toBeCloseTo(0.002, 8);
   } finally {
     disposeObject3DResources([scene]);
     style.dispose();

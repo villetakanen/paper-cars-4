@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it, vi } from 'vitest';
 import { BLOCK_ROTATIONS, DRIVABLE_ROAD_BLOCK_PIECES, ROAD_SURFACE_Y, type PlacedRaceMarker } from '../city/index.js';
 import { getPlacedRoadSurface } from '../city/footprints.js';
-import { HEIGHT_STEP } from '../city/profile.js';
+import { HEIGHT_STEP, roadHeightOffset } from '../city/profile.js';
 import { worldUnits } from '../city/scale.js';
 import { createCourseGeometry, supportsEveryStart } from '../mode2/courseGeometry.js';
 import { getPiecePlacementTransform, getPieceSeatedTopY } from './pieceRendering.js';
@@ -194,6 +194,30 @@ describe('shared race marker geometry', () => {
       disposeObject3DResources([road]);
     }
   }
+
+  it('matches the launch ramp support to the visible asphalt in all rotations', { tags: ['geometry'] }, async () => {
+    const piece = DRIVABLE_ROAD_BLOCK_PIECES.find(({ id }) => id === 'road-launch-ramp')!;
+    const road = await loadRoadGeometry(piece.modelUrl);
+    const down = new THREE.Vector3(0, -1, 0);
+    try {
+      for (const rotation of BLOCK_ROTATIONS) {
+        const block = { ...coord, pieceId: piece.id, rotation };
+        const { position, yawRadians, scale } = getPiecePlacementTransform(piece.id, block, rotation);
+        road.position.set(position.x, position.y, position.z);
+        road.rotation.y = yawRadians;
+        road.scale.setScalar(scale);
+        road.updateMatrixWorld(true);
+        for (const a of [-0.4, 0, 0.6, 1.15, 1.45]) {
+          const x = coord.x - Math.sin(Math.PI * rotation / 180) * a;
+          const z = coord.z + Math.cos(Math.PI * rotation / 180) * a;
+          const ray = new THREE.Raycaster(new THREE.Vector3(x, 2, z), down);
+          expect(ray.intersectObject(road, true)[0]?.point.y).toBeCloseTo(roadHeightOffset(block, 1, x, z), 3);
+        }
+      }
+    } finally {
+      disposeObject3DResources([road]);
+    }
+  });
 
   it('keeps the start line perpendicular to the wide straight in both orientations', () => {
     const [marker] = cases[0]!;

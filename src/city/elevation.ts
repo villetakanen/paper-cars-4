@@ -1,5 +1,7 @@
 import { CARDINAL_DIRECTIONS, type CardinalDirection } from './catalog.js';
 import { worldUnits } from './scale.js';
+import { LAUNCH_RAMP_ID, launchRampLocal, launchRampRise } from './launchRamp.js';
+import type { PlacedRoadBlock } from './grid.js';
 
 export const HEIGHT_STEP = worldUnits(1.5);
 export const ROAD_CLEARANCE_STEPS = 4;
@@ -43,9 +45,14 @@ export function sameBlockHeight(a: BlockHeight, b: BlockHeight): boolean {
 }
 
 export function roadHeightOffset(
-  block: BlockHeight & { readonly x: number; readonly z: number }, cellSize: number, x: number, z: number,
+  block: BlockHeight & Pick<PlacedRoadBlock, 'x' | 'z'> & Partial<Pick<PlacedRoadBlock, 'pieceId' | 'rotation'>>,
+  cellSize: number, x: number, z: number,
 ): number {
   const low = block.elevation ?? 0;
+  if (block.pieceId === LAUNCH_RAMP_ID && block.rotation !== undefined) {
+    const { along } = launchRampLocal({ ...block, rotation: block.rotation }, cellSize, x, z);
+    return low * HEIGHT_STEP + launchRampRise(along, cellSize);
+  }
   if (!block.slope) return low * HEIGHT_STEP;
   const dx = x / cellSize - block.x;
   const dz = z / cellSize - block.z;

@@ -20,8 +20,8 @@ export const CAR_PAINTS: Readonly<Record<CarId, readonly [CarPaint, CarPaint]>> 
     { name: 'Alpina Green', color: 0x14604b },
   ],
   rally: [
-    { name: 'Red and white', color: 0xe84535 },
-    { name: 'Blue and white', color: 0x3067da },
+    { name: 'Royal blue', color: 0x163eb1 },
+    { name: 'Mustard yellow', color: 0xf3b223 },
   ],
   jeep: [
     { name: 'Olive green', color: 0x75804b },

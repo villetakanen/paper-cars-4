@@ -46,8 +46,12 @@ function quadratic(a: number, control: number, b: number, t: number): number {
   return (1 - t) ** 2 * a + 2 * t * (1 - t) * control + t ** 2 * b;
 }
 
+type Support = { surface: 'grass' | 'pavement' | 'road' | 'dirt'; y: number };
+
 export interface HeightProfile {
-  sampleGround(x: number, z: number, referenceY?: number): { surface: 'grass' | 'pavement' | 'road' | 'dirt'; y: number };
+  sampleGround(x: number, z: number, referenceY?: number): Support;
+  /** Highest support crossed by a descending car, without snapping up to decks overhead. */
+  sampleLanding(x: number, z: number, previousY: number, nextY: number): Support | undefined;
   /** Driving height above the original flat reference plane. */
   offset(x: number, z: number, referenceY?: number): number;
   terrainOffset(x: number, z: number): number;
@@ -402,12 +406,14 @@ export function createHeightProfile({
       }
     }
   }
+  function groundAt(x: number, z: number, key: string): Support {
+    return paved.has(key) ? { surface: 'pavement', y: terrainOffset(x, z) + PAVEMENT_HEIGHT }
+      : { surface: 'grass', y: (lawns.get(key) ?? terrainOffset)(x, z) };
+  }
+  const roadSurface = (block: PlacedRoadBlock) => getRoadBlockPiece(block.pieceId)?.surface === 'dirt' ? 'dirt' : 'road';
   const sampleGround: HeightProfile['sampleGround'] = (x, z, referenceY) => {
     const grid = { x: x / cellSize, z: z / cellSize };
     const key = gridCoordKey({ x: Math.floor(grid.x + 0.5), z: Math.floor(grid.z + 0.5) });
-    const ground = () => paved.has(key)
-      ? { surface: 'pavement' as const, y: terrainOffset(x, z) + PAVEMENT_HEIGHT }
-      : { surface: 'grass' as const, y: (lawns.get(key) ?? terrainOffset)(x, z) };
     let deck: PlacedRoadBlock | undefined;
     let suspended = false;
     let y = Number.NEGATIVE_INFINITY;
@@ -425,14 +431,29 @@ export function createHeightProfile({
       }
     }
     if (suspended && referenceY !== undefined) {
-      const below = ground();
+      const below = groundAt(x, z, key);
       if (y - below.y > PAVEMENT_HEIGHT && Math.abs(below.y - referenceY) < distance) return below;
     }
-    if (deck) return { surface: getRoadBlockPiece(deck.pieceId)?.surface === 'dirt' ? 'dirt' : 'road', y };
-    return ground();
+    if (deck) return { surface: roadSurface(deck), y };
+    return groundAt(x, z, key);
+  };
+  const sampleLanding: HeightProfile['sampleLanding'] = (x, z, previousY, nextY) => {
+    const grid = { x: x / cellSize, z: z / cellSize };
+    const key = gridCoordKey({ x: Math.floor(grid.x + 0.5), z: Math.floor(grid.z + 0.5) });
+    const terrain = groundAt(x, z, key);
+    let landing = nextY <= terrain.y ? terrain : undefined;
+    for (const { block, polygons } of roads.get(key) ?? []) {
+      if (!groundContainsPoint(polygons, grid)) continue;
+      const y = roadHeightOffset(block, cellSize, x, z);
+      if (nextY <= y && y <= previousY + HEIGHT_EPSILON && (!landing || y >= landing.y)) {
+        landing = { surface: roadSurface(block), y };
+      }
+    }
+    return landing;
   };
   return {
     sampleGround,
+    sampleLanding,
     offset: (x, z, referenceY) => sampleGround(x, z, referenceY).y,
     ...terrainSurface,
     terrainCells: [...cells.values()].filter((cell) => resolved.has(gridCoordKey(cell))),

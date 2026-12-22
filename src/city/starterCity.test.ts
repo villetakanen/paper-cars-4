@@ -75,6 +75,7 @@ interface GlbJsonChunk {
     mesh?: number;
     children?: readonly number[];
     translation?: readonly [number, number, number];
+    scale?: readonly [number, number, number];
   }>;
   scenes?: ReadonlyArray<{
     nodes?: readonly number[];
@@ -126,6 +127,7 @@ function extractMeshVertices(
   glb: { json: GlbJsonChunk; bin: DataView },
   meshIndex: number,
   translation: readonly [number, number, number],
+  scale: readonly [number, number, number],
   out: Array<[number, number, number]>,
 ): void {
   const mesh = glb.json.meshes?.[meshIndex];
@@ -150,9 +152,9 @@ function extractMeshVertices(
     for (let i = 0; i < accessor.count; i += 1) {
       const offset = baseOffset + i * stride;
       out.push([
-        glb.bin.getFloat32(offset, true) + translation[0],
-        glb.bin.getFloat32(offset + 4, true) + translation[1],
-        glb.bin.getFloat32(offset + 8, true) + translation[2],
+        glb.bin.getFloat32(offset, true) * scale[0] + translation[0],
+        glb.bin.getFloat32(offset + 4, true) * scale[1] + translation[1],
+        glb.bin.getFloat32(offset + 8, true) * scale[2] + translation[2],
       ]);
     }
   }
@@ -166,32 +168,31 @@ function extractGlbVertices(glb: { json: GlbJsonChunk; bin: DataView }): Array<[
     const visitNode = (
       nodeIndex: number,
       parentTranslation: readonly [number, number, number],
+      parentScale: readonly [number, number, number],
     ): void => {
       const node = nodes[nodeIndex];
       if (!node) {
         return;
       }
       const localT = node.translation ?? [0, 0, 0];
-      const worldT: readonly [number, number, number] = [
-        parentTranslation[0] + localT[0],
-        parentTranslation[1] + localT[1],
-        parentTranslation[2] + localT[2],
-      ];
+      const localScale = node.scale ?? [1, 1, 1];
+      const worldT = [0, 1, 2].map(axis => parentTranslation[axis]! + localT[axis]! * parentScale[axis]!) as [number, number, number];
+      const worldScale = [0, 1, 2].map(axis => localScale[axis]! * parentScale[axis]!) as [number, number, number];
       if (node.mesh !== undefined) {
-        extractMeshVertices(glb, node.mesh, worldT, vertices);
+        extractMeshVertices(glb, node.mesh, worldT, worldScale, vertices);
       }
       for (const childIndex of node.children ?? []) {
-        visitNode(childIndex, worldT);
+        visitNode(childIndex, worldT, worldScale);
       }
     };
     for (const rootIndex of rootNodes) {
-      visitNode(rootIndex, [0, 0, 0]);
+      visitNode(rootIndex, [0, 0, 0], [1, 1, 1]);
     }
     return vertices;
   }
 
   for (let meshIndex = 0; meshIndex < (glb.json.meshes?.length ?? 0); meshIndex += 1) {
-    extractMeshVertices(glb, meshIndex, [0, 0, 0], vertices);
+    extractMeshVertices(glb, meshIndex, [0, 0, 0], [1, 1, 1], vertices);
   }
   return vertices;
 }
@@ -267,7 +268,7 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     const connectivity = validateRoadNetworkConnectivity(STARTER_CITY.blocks);
     expect(connectivity).toEqual({
       valid: true,
-      drivableCellCount: 66,
+      drivableCellCount: 68,
       componentCount: 1,
       disconnectedOpenings: [],
     });
@@ -280,6 +281,24 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     const undirectedEdges = directedEdges / 2;
     const independentCycles = undirectedEdges - connectivity.drivableCellCount + 1;
     expect(independentCycles).toBeGreaterThanOrEqual(5);
+  });
+
+  it('jumps east from Market Street onto the paved runout without advancing the route', () => {
+    const course = prepareRaceCourse(STARTER_CITY);
+    const grid = createRaceState(course, ['sports']);
+    let state: typeof grid = { ...grid, prestartRemainingSeconds: 0,
+      cars: [{ ...grid.cars[0], x: 0, z: 0, heading: Math.PI / 2 }] };
+    const throttle = { accelerate: true, brake: false, left: false, right: false };
+    let sawFlightOverGap = false;
+    for (let tick = 0; tick < 600; tick++) {
+      state = stepRace(course, state, [throttle], 1 / 120);
+      const car = state.cars[0];
+      if (!car.grounded && car.x > 6.5 && car.x < 7.5) sawFlightOverGap = true;
+      if (sawFlightOverGap && car.grounded) break;
+    }
+    expect(sawFlightOverGap).toBe(true);
+    expect(state.cars[0]).toMatchObject({ grounded: true, surface: 'pavement', checkpointsCleared: 0 });
+    expect(state.cars[0].x).toBeGreaterThan(7.5);
   });
 
   it('cuts the west ridge at the valley road height and restores it on erase', () => {
@@ -652,8 +671,8 @@ describe('Starter city asset alignment', () => {
       expect(maxX).toBeCloseTo(piece.bounds.max[0], 3);
       expect(maxY).toBeCloseTo(piece.bounds.max[1], 3);
       expect(maxZ).toBeCloseTo(piece.bounds.max[2], 3);
-      // Applying groundOffsetY seats every catalog model's base flush on Y = 0.
-      expect(minY + (piece.groundOffsetY ?? 0)).toBeCloseTo(0, 3);
+      // The launch ramp seats its entry asphalt flush, burying its lower shell.
+      if (piece.roadShape !== 'jump') expect(minY + (piece.groundOffsetY ?? 0)).toBeCloseTo(0, 3);
     }
 
     // Confirm that both ends of each declared road mouth exist on the seated GLB,

@@ -113,11 +113,18 @@ ${shader.fragmentShader}`
     for (const [player, tyres] of emitters.entries()) {
       const car = cars[player]!;
       const last = previous[player]!;
-      for (const tyre of tyres) tyre.untilPuff = Math.max(0, tyre.untilPuff - elapsed);
-      if (simulatedElapsed <= 0 || car === last) continue;
+      for (const tyre of tyres) {
+        if (!car.grounded || !last.grounded) {
+          tyre.previousSkid = undefined;
+          tyre.untilPuff = 0;
+        } else {
+          tyre.untilPuff = Math.max(0, tyre.untilPuff - elapsed);
+        }
+      }
+      if (!car.grounded || simulatedElapsed <= 0 || car === last) continue;
       const sin = Math.sin(car.heading);
       const cos = Math.cos(car.heading);
-      const headingDelta = car.heading - last.heading;
+      const headingDelta = last.grounded ? car.heading - last.heading : 0;
       const yawRate = Math.atan2(Math.sin(headingDelta), Math.cos(headingDelta)) / simulatedElapsed;
       const sideSpeed = car.velocityX * cos + car.velocityZ * sin;
       for (const tyre of tyres) {
@@ -128,7 +135,7 @@ ${shader.fragmentShader}`
         const { surface, y } = sampleGround(worldX, worldZ, car.y);
         const loose = surface === 'grass' || surface === 'sand' || surface === 'dirt';
         const point = { x: worldX, y: y + 0.002, z: worldZ };
-        const sliding = car.grounded && Math.hypot(car.velocityX, car.velocityZ) > 0.38 &&
+        const sliding = Math.hypot(car.velocityX, car.velocityZ) > 0.38 &&
           slip > (loose ? 0.13 : 0.21);
         if (!sliding) {
           tyre.previousSkid = undefined;

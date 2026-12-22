@@ -1,5 +1,5 @@
 import { generateBuildingDescriptor } from '../city/buildings.js';
-import { isBridgePrism, type BridgePrism, type BridgeVolume } from '../city/bridge.js';
+import { isBridgePrism, type BridgeVolume } from '../city/bridge.js';
 import { getRoadBlockPiece, type GroundPoint, type RoadBlockPieceDefinition } from '../city/catalog.js';
 import { getPlacedGroundPolygons } from '../city/footprints.js';
 import {
@@ -9,7 +9,13 @@ import {
   type GridBounds,
   type PlacedRoadBlock,
 } from '../city/grid.js';
+import { HEIGHT_STEP, PAVEMENT_HEIGHT } from '../city/profile.js';
 import { CAR_ARCHETYPES, type CarId } from './cars.js';
+import {
+  add, carVolume, CONTACT_EPSILON as EPSILON, contactPoint, cross, dot, orientedBody, polygonShape,
+  scale, separatingContact, sub, vec, vertices, X as WORLD_X, Y, Z as WORLD_Z, type Contact as SpatialContact,
+  type OrientedBody, type Vec,
+} from './contactGeometry.js';
 import type { SampleGround } from './surfaces.js';
 
 export interface Footprint {
@@ -24,6 +30,7 @@ type BridgeStructure = BridgeVolume & { readonly deck?: boolean };
 export interface CollisionField {
   readonly board: Footprint;
   readonly obstacles: ReadonlyMap<string, Footprint>;
+  readonly obstacleHeights?: ReadonlyMap<string, { readonly minY: number; readonly maxY: number }>;
   readonly cliffs?: readonly CliffWall[];
   readonly bridgeStructures?: readonly BridgeStructure[];
   readonly collisionGround?: SampleGround;
@@ -45,6 +52,8 @@ export interface CarPose {
   readonly heading: number;
   readonly y?: number;
   readonly grounded?: boolean;
+  readonly pitch?: number;
+  readonly roll?: number;
 }
 
 export interface CarBody extends CarPose {
@@ -55,6 +64,15 @@ export interface CarBody extends CarPose {
   velocityZ: number;
   angularVelocity: number;
   impact: number;
+  y?: number;
+  vy?: number;
+  pitch?: number;
+  roll?: number;
+  pitchRate?: number;
+  rollRate?: number;
+  tumbleSeconds?: number;
+  /** Accepted vertical projection/velocity, ahead of the normal suspension commit. */
+  verticalContact?: { y: number; vy: number; pitch: number; roll: number };
 }
 
 interface Axis { readonly x: number; readonly z: number }
@@ -70,16 +88,22 @@ interface Contact {
   readonly normal: Axis;
   readonly depth: number;
   readonly other?: Box;
+  readonly spatial?: SpatialContact;
+  readonly volume?: OrientedBody;
+  readonly otherVolume?: OrientedBody;
+  readonly pose?: BodySample;
+  readonly otherPose?: BodySample;
 }
 
 interface Impact {
   readonly speedChange: number;
   readonly spin: number;
+  readonly pitch?: number;
+  readonly roll?: number;
 }
 
 const X: Axis = { x: 1, z: 0 };
 const Z: Axis = { x: 0, z: 1 };
-const EPSILON = 1e-10;
 const SKIN = 1e-8;
 const GENTLE_CONTACT_SPEED = 0.18;
 const MAX_IMPACT_SPIN = 4;
@@ -121,14 +145,27 @@ export function createCollisionField(
   edges: readonly CliffEdge[] = [], bridgeStructures: readonly BridgeStructure[] = [], collisionGround?: SampleGround,
 ): CollisionField {
   const obstacles = new Map<string, Footprint>();
+  const obstacleHeights = new Map<string, { minY: number; maxY: number }>();
   for (const block of blocks) {
     const piece = getRoadBlockPiece(block.pieceId);
     // Placement footprints of flat roads and lawn are not solid. Underpasses stay passable.
     if (!piece || piece.drivable || piece.graphicRole === 'ground') continue;
     const key = gridCoordKey(block);
+    const { position, scale: modelScale } = getBlockWorldTransform(block, cellSize);
+    const sampled = collisionGround?.(position.x, position.z, 0);
+    const seat = block.elevation === undefined
+      ? (sampled?.y ?? 0) - (sampled?.surface === 'pavement' ? PAVEMENT_HEIGHT : 0)
+      : block.elevation * HEIGHT_STEP;
+    const offsetY = (piece.groundOffsetY ?? 0) * modelScale;
+    const style = piece.generatedBuildingStyle;
+    const heights = style
+      ? { minY: seat, maxY: seat + generateBuildingDescriptor(cityId, block, style).wallHeight }
+      : { minY: seat + piece.bounds.min[1] * modelScale + offsetY,
+        maxY: seat + piece.bounds.max[1] * modelScale + offsetY };
     if (piece.id === 'overhead-lights') {
       // Each catalog ground polygon is one rectangular post, not the span under the beam.
       getPlacedGroundPolygons(block).forEach((post, index) => {
+        obstacleHeights.set(`${key}:post-${index}`, heights);
         obstacles.set(`${key}:post-${index}`, {
           minX: Math.min(...post.map(([x]) => x)) * cellSize,
           maxX: Math.max(...post.map(([x]) => x)) * cellSize,
@@ -138,13 +175,26 @@ export function createCollisionField(
       });
     } else {
       obstacles.set(key, placedFootprint(block, piece, cellSize, cityId));
+      obstacleHeights.set(key, heights);
     }
   }
-  const cliffs = edges.map((edge) => ({
+  const cliffs = edges.flatMap(splitCliff).map((edge) => ({
     minX: Math.min(edge.x1, edge.x2), maxX: Math.max(edge.x1, edge.x2),
     minZ: Math.min(edge.z1, edge.z2), maxZ: Math.max(edge.z1, edge.z2), edge,
   }));
-  return { board: boardFootprint(bounds, cellSize), obstacles, cliffs, bridgeStructures, collisionGround };
+  return { board: boardFootprint(bounds, cellSize), obstacles, obstacleHeights, cliffs, bridgeStructures, collisionGround };
+}
+
+function splitCliff(edge: CliffEdge): readonly CliffEdge[] {
+  const { a1, a2, b1, b2 } = edge;
+  if (a1 === undefined || a2 === undefined || b1 === undefined || b2 === undefined) return [edge];
+  const first = a1 - b1, last = a2 - b2;
+  if (first * last >= 0) return [edge];
+  const t = first / (first - last);
+  const x = edge.x1 + (edge.x2 - edge.x1) * t, z = edge.z1 + (edge.z2 - edge.z1) * t;
+  const y = a1 + (a2 - a1) * t;
+  // The face tapers to zero where the two sides exchange which is higher.
+  return [{ ...edge, x2: x, z2: z, a2: y, b2: y }, { ...edge, x1: x, z1: z, a1: y, b1: y }];
 }
 
 function carBox(car: CarPose): Box {
@@ -192,29 +242,24 @@ function boxContact(a: Box, b: Box): Contact | undefined {
   return result;
 }
 
-function prismContact(box: Box, prism: BridgePrism): Contact | undefined {
-  const { footprint } = prism;
-  const axes = footprint.map(([x, z], i) => {
-    const [ex, ez] = footprint[(i + 1) % footprint.length]!;
-    const length = Math.hypot(ex - x, ez - z);
-    return { x: (z - ez) / length, z: (ex - x) / length };
-  });
-  let contact: Contact | undefined;
-  for (const axis of [...axes, box.across, box.along]) {
-    const span = footprint.map(([x, z]) => (x - box.x) * axis.x + (z - box.z) * axis.z);
-    const radius = radiusOn(box, axis);
-    const forward = Math.max(...span) + radius;
-    const backward = radius - Math.min(...span);
-    const depth = Math.min(forward, backward);
-    if (depth <= EPSILON) return undefined;
-    if (!contact || depth < contact.depth - EPSILON) {
-      contact = { depth, normal: forward < backward ? axis : { x: -axis.x, z: -axis.z } };
-    }
-  }
-  return contact;
-}
-
 export function carCorners(pose: CarPose): readonly GroundPoint[] {
+  if (pose.pitch || pose.roll) {
+    const points = vertices(carVolume(pose)).map(({ x, z }): GroundPoint => [x, z])
+      .sort(([ax, az], [bx, bz]) => ax - bx || az - bz);
+    function halfHull(points: GroundPoint[]) {
+      const half: GroundPoint[] = [];
+      for (const point of points) {
+        while (half.length >= 2) {
+          const [ax, az] = half[half.length - 2]!, [bx, bz] = half[half.length - 1]!;
+          if ((bx - ax) * (point[1] - az) - (bz - az) * (point[0] - ax) > EPSILON) break;
+          half.pop();
+        }
+        half.push(point);
+      }
+      return half.slice(0, -1);
+    }
+    return [...halfHull(points), ...halfHull(points.reverse())];
+  }
   const { x, z, across, along, halfWidth, halfLength } = carBox(pose);
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([side, end]) => [
     x + side! * across.x * halfWidth + end! * along.x * halfLength,
@@ -247,9 +292,37 @@ function pairHeight(field: CollisionField, car: CarPose, x: number, z: number): 
   return onSlab ? y : localY;
 }
 
-function pairContact(field: CollisionField, a: CarPose, b: CarPose): Contact | undefined {
-  const boxA = carBox(a);
-  const boxB = carBox(b);
+type BodySample = Pick<CarPose, 'y' | 'grounded' | 'pitch' | 'roll'> & { readonly vy?: number };
+type SampleBodyHeight<T extends CarPose> = (player: 0 | 1, car: T) => BodySample;
+
+function sampledPose<T extends CarPose>(car: T, sample?: BodySample): T & BodySample {
+  const vertical = (car as CarPose & Pick<CarBody, 'verticalContact'>).verticalContact;
+  return sample || vertical ? { ...car, ...sample, ...(vertical && { ...vertical, grounded: false }) } : car;
+}
+
+function spatialContact(hit: SpatialContact, volume: OrientedBody, pose: BodySample,
+  otherVolume?: OrientedBody, otherPose?: BodySample): Contact {
+  return { ...hit, spatial: hit, volume, pose, otherVolume, otherPose };
+}
+
+function pairContact<T extends CarPose>(field: CollisionField, a: T, b: T,
+  sampleHeight?: SampleBodyHeight<T>): Contact | undefined {
+  const oriented = a.pitch !== undefined || a.roll !== undefined || b.pitch !== undefined || b.roll !== undefined;
+  if (oriented) {
+    // Cheap bound before invoking the vertical predictor, including sideways reach during a roll.
+    const reach = (car: CarPose) => {
+      const { width, height, length } = CAR_ARCHETYPES[car.archetype];
+      return Math.hypot(width / 2, height, length / 2);
+    };
+    if (Math.hypot(a.x - b.x, a.z - b.z) >= reach(a) + reach(b)) return undefined;
+    const poseA = sampledPose(a, sampleHeight?.(0, a));
+    const poseB = sampledPose(b, sampleHeight?.(1, b));
+    const volumeA = carVolume(poseA, poseA.y ?? contactHeight(field, poseA));
+    const volumeB = carVolume(poseB, poseB.y ?? contactHeight(field, poseB));
+    const hit = separatingContact(volumeA, volumeB, followsGround(poseA) && followsGround(poseB));
+    return hit && spatialContact(hit, volumeA, poseA, volumeB, poseB);
+  }
+  const boxA = carBox(a), boxB = carBox(b);
   const contact = boxContact(boxA, boxB);
   if (!contact) return undefined;
   // The cars' bases follow their respective decks under the shared contact face.
@@ -260,7 +333,10 @@ function pairContact(field: CollisionField, a: CarPose, b: CarPose): Contact | u
   const offset = contactOffset(boxA, boxB, tangent);
   const x = boxA.x - normal.x * face + tangent.x * offset;
   const z = boxA.z - normal.z * face + tangent.z * offset;
-  const difference = pairHeight(field, a, x, z) - pairHeight(field, b, x, z);
+  // Only sample vertical motion for candidates whose footprints actually overlap.
+  const poseA = sampledPose(a, sampleHeight?.(0, a));
+  const poseB = sampledPose(b, sampleHeight?.(1, b));
+  const difference = pairHeight(field, poseA, x, z) - pairHeight(field, poseB, x, z);
   return difference < CAR_ARCHETYPES[b.archetype].height
     && difference > -CAR_ARCHETYPES[a.archetype].height ? contact : undefined;
 }
@@ -280,88 +356,141 @@ function roadContinuesAcrossCliff(field: CollisionField, car: CarPose, wall: Cli
     && Math.abs(before.y - after.y) < d * 10 && Math.min(before.y, after.y) >= wallTop - d * 10;
 }
 
-function* staticContacts(field: CollisionField, car: CarPose, previous?: CarPose): Generator<Contact> {
-  let box = carBox(car);
-  const rx = radiusOn(box, X);
-  const rz = radiusOn(box, Z);
-  const { minX, maxX, minZ, maxZ } = field.board;
-  if (box.x - rx < minX - EPSILON) yield { normal: X, depth: minX - (box.x - rx) };
-  if (box.x + rx > maxX + EPSILON) yield { normal: { x: -1, z: 0 }, depth: box.x + rx - maxX };
-  if (box.z - rz < minZ - EPSILON) yield { normal: Z, depth: minZ - (box.z - rz) };
-  if (box.z + rz > maxZ + EPSILON) yield { normal: { x: 0, z: -1 }, depth: box.z + rz - maxZ };
+function boundsVolume({ minX, maxX, minZ, maxZ }: Footprint, minY: number, maxY: number): OrientedBody {
+  return orientedBody(vec((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2),
+    [(maxX - minX) / 2, (maxY - minY) / 2, (maxZ - minZ) / 2]);
+}
 
-  for (const footprint of field.obstacles.values()) {
-    // Projection of an earlier contact may have moved the car into another footprint.
-    if (box.x !== car.x || box.z !== car.z) box = { ...box, x: car.x, z: car.z };
-    if (box.x + rx <= footprint.minX || box.x - rx >= footprint.maxX
-      || box.z + rz <= footprint.minZ || box.z - rz >= footprint.maxZ) continue;
-    const contact = boxContact(box, staticBox(footprint));
-    if (contact) yield contact;
+const bridgeSolids = new WeakMap<BridgeVolume, ReturnType<typeof polygonShape>>();
+function bridgeSolid(bridge: BridgeVolume) {
+  const cached = bridgeSolids.get(bridge);
+  if (cached) return cached;
+  const solid = isBridgePrism(bridge)
+    ? polygonShape(bridge.footprint.map(([x, z]) => vec(x, bridge.base(x, z), z)), bridge.depth)
+    : boundsVolume(bridge, bridge.minY, bridge.maxY);
+  bridgeSolids.set(bridge, solid);
+  return solid;
+}
+
+function* staticContacts(field: CollisionField, car: CarPose, previous?: CarPose, sample?: BodySample): Generator<Contact> {
+  function current() {
+    const pose = sampledPose(car, sample);
+    const body = carVolume(pose, pose.y ?? contactHeight(field, pose));
+    const [left, right] = body.span(WORLD_X), [near, far] = body.span(WORLD_Z);
+    const overlaps = (area: Footprint) => right > area.minX && left < area.maxX && far > area.minZ && near < area.maxZ;
+    return { pose, body, overlaps };
+  }
+  let { pose, body, overlaps } = current();
+  function refresh() { ({ pose, body, overlaps } = current()); }
+  const { minX, maxX, minZ, maxZ } = field.board;
+  for (const [normal, edge] of [[WORLD_X, minX], [scale(WORLD_X, -1), -maxX],
+    [WORLD_Z, minZ], [scale(WORLD_Z, -1), -maxZ]] as const) {
+    const depth = edge - body.span(normal)[0];
+    if (depth > EPSILON) {
+      yield spatialContact({ depth, normal, point: contactPoint(body, normal) }, body, pose);
+      refresh();
+    }
+  }
+
+  for (const [key, footprint] of field.obstacles) {
+    if (!overlaps(footprint)) continue;
+    const heights = field.obstacleHeights?.get(key);
+    const [low, high] = body.span(Y);
+    const obstacle = boundsVolume(footprint, heights?.minY ?? low - 1, heights?.maxY ?? high + 1);
+    const hit = separatingContact(body, obstacle, followsGround(pose));
+    if (hit) {
+      yield spatialContact(hit, body, pose);
+      refresh();
+    }
   }
 
   for (const bridge of field.bridgeStructures ?? []) {
-    // Keep the approach height during projection so a contact cannot knock
-    // the car down to the road below the rail it just struck.
-    if (box.x !== car.x || box.z !== car.z) box = { ...box, x: car.x, z: car.z };
-    if (box.x + rx <= bridge.minX || box.x - rx >= bridge.maxX
-      || box.z + rz <= bridge.minZ || box.z - rz >= bridge.maxZ) continue;
-    const y = car.y ?? contactHeight(field, car);
-    const height = CAR_ARCHETYPES[car.archetype].height;
-    if (y + height <= bridge.minY + EPSILON || y >= bridge.maxY - EPSILON) continue;
+    if (!overlaps(bridge)) continue;
+    const [low, high] = body.span(Y);
+    if (high <= bridge.minY + EPSILON || low >= bridge.maxY - EPSILON) continue;
     const shaped = isBridgePrism(bridge);
-    if (bridge.deck && field.collisionGround && (!shaped || followsGround(car))) {
-      // The leading end may reach the slab before the car's centre leaves
-      // a rising approach. Check the local deck height at the overlapping end.
-      const reachX = Math.min(bridge.maxX - 1e-6, Math.max(bridge.minX + 1e-6, car.x));
-      const reachZ = Math.min(bridge.maxZ - 1e-6, Math.max(bridge.minZ + 1e-6, car.z));
-      const deck = field.collisionGround(reachX, reachZ, y);
-      const top = shaped ? bridge.base(reachX, reachZ) + bridge.depth : bridge.maxY;
-      if ((!shaped || deck.surface === 'road' || deck.surface === 'dirt') && Math.abs(deck.y - top) < EPSILON) continue;
+    if (bridge.deck && field.collisionGround && pose.grounded !== false && (previous ?? car).grounded !== false) {
+      // Wheel support owns the slab's top on the entered deck, not its underside.
+      // Match the connected approach at the overlapping end despite per-tick pitch/load lag.
+      const x = Math.min(bridge.maxX - 1e-6, Math.max(bridge.minX + 1e-6, car.x));
+      const z = Math.min(bridge.maxZ - 1e-6, Math.max(bridge.minZ + 1e-6, car.z));
+      const deck = field.collisionGround(x, z, pose.y);
+      const top = shaped ? bridge.base(x, z) + bridge.depth : bridge.maxY;
+      if (Math.abs(deck.y - top) <= EPSILON && (pose.y ?? deck.y) >= top - PAVEMENT_HEIGHT - 0.015) continue;
     }
-    if (shaped) {
-      const base = bridge.base(previous?.x ?? car.x, previous?.z ?? car.z);
-      if (y + height <= base + EPSILON || y >= base + bridge.depth - EPSILON) continue;
-      const contact = prismContact(box, bridge);
-      if (contact) yield contact;
-      continue;
-    }
-    const contact = boxContact(box, staticBox(bridge));
-    if (contact) yield contact;
-  }
-
-  for (const edge of field.cliffs ?? []) {
-    if (box.x !== car.x || box.z !== car.z) box = { ...box, x: car.x, z: car.z };
-    if (Math.max(box.x, previous?.x ?? box.x) + rx < edge.minX
-      || Math.min(box.x, previous?.x ?? box.x) - rx > edge.maxX
-      || Math.max(box.z, previous?.z ?? box.z) + rz < edge.minZ
-      || Math.min(box.z, previous?.z ?? box.z) - rz > edge.maxZ) continue;
-    const wall = cliffBox(edge);
-    // A cliff is a two-sided, zero-thickness wall. A competing contact can
-    // displace the centre beyond it. In that case recover to the approach side.
-    const cut = edge.edge?.roadCut;
-    const across = cut ? wall.across : edge.minX === edge.maxX ? X : Z;
-    const along = cut ? wall.along : across === X ? Z : X;
-    if (cut && car.grounded === false && car.y !== undefined
-      && car.y >= Math.max(edge.edge?.b1 ?? 0, edge.edge?.b2 ?? 0) - EPSILON) continue;
-    if (!cut && roadContinuesAcrossCliff(field, car, edge, across)) continue;
-    if (previous) {
-      const before = (previous.x - wall.x) * across.x + (previous.z - wall.z) * across.z;
-      const after = (box.x - wall.x) * across.x + (box.z - wall.z) * across.z;
-      if (before * after < 0) {
-        const t = before / (before - after);
-        const x = previous.x + (box.x - previous.x) * t;
-        const z = previous.z + (box.z - previous.z) * t;
-        const span = (x - wall.x) * along.x + (z - wall.z) * along.z;
-        if (Math.abs(span) <= radiusOn(wall, along)) {
-          const sign = Math.sign(before);
-          yield { normal: { x: across.x * sign, z: across.z * sign },
-            depth: radiusOn(box, across) + Math.abs(after), other: wall };
+    const solid = bridgeSolid(bridge);
+    const hit = separatingContact(body, solid, followsGround(previous ?? pose));
+    if (hit) {
+      let resolved = hit;
+      if (bridge.deck && previous && !followsGround(previous)) {
+        const before = carVolume(previous);
+        // Force a crossing from below back below, even near the edge where SAT's
+        // shortest translation might point sideways or through the slab's top.
+        const up = solid.normals.find(n => Math.abs(n.y) > EPSILON) ?? Y;
+        const normal = up.y > 0 ? up : scale(up, -1);
+        const [bottom] = solid.span(normal);
+        if (before.span(normal)[1] <= bottom + EPSILON) {
+          resolved = { normal: scale(normal, -1), depth: body.span(normal)[1] - bottom,
+            point: contactPoint(body, scale(normal, -1), solid) };
+        } else if (followsGround(pose) && before.span(normal)[0] >= solid.span(normal)[1] - EPSILON) {
+          // A downward wheels-first landing on the top belongs to suspension.
           continue;
         }
       }
+      yield spatialContact(resolved, body, pose);
+      refresh();
     }
-    const contact = boxContact(box, wall);
-    if (contact) yield contact;
+  }
+
+  for (const wall of field.cliffs ?? []) {
+    if (!overlaps(wall) && (!previous || Math.max(car.x, previous.x) < wall.minX
+      || Math.min(car.x, previous.x) > wall.maxX || Math.max(car.z, previous.z) < wall.minZ
+      || Math.min(car.z, previous.z) > wall.maxZ)) continue;
+    const edge = wall.edge;
+    if (!edge || edge.a1 === undefined || edge.a2 === undefined || edge.b1 === undefined || edge.b2 === undefined) {
+      const contact = boxContact(carBox(car), cliffBox(wall));
+      if (contact) { yield contact; refresh(); }
+      continue;
+    }
+    const dx = edge.x2 - edge.x1, dz = edge.z2 - edge.z1;
+    const length = Math.hypot(dx, dz);
+    if (length <= EPSILON) continue;
+    const across = vec(-dz / length, 0, dx / length);
+    const start = vec(edge.x1, 0, edge.z1);
+    const plane = dot(start, across);
+    const approach = previous ?? car;
+    const originBefore = vec(approach.x, 0, approach.z);
+    const before = dot(originBefore, across) - plane;
+    const after = dot(vec(car.x, 0, car.z), across) - plane;
+    const crossed = before * after < 0;
+    if (!crossed && !overlaps(wall)) continue;
+    if (!edge.roadCut && roadContinuesAcrossCliff(field, car, wall, dx === 0 ? X : Z)) continue;
+    const aIsPositive = edge.roadCut || dx === 0;
+    const fromA = (before > 0) === aIsPositive;
+    const t = Math.max(0, Math.min(1, ((car.x - edge.x1) * dx + (car.z - edge.z1) * dz) / length ** 2));
+    const ay = edge.a1 + t * (edge.a2 - edge.a1), by = edge.b1 + t * (edge.b2 - edge.b1);
+    const lip = Math.max(ay, by);
+    // Leaving an unguarded high side is loss of support, not a head-on impact
+    // with the exposed face below the wheels. Airborne/overturned bodies still hit it.
+    if (followsGround(approach) && (approach.y ?? contactHeight(field, approach)) >= lip - PAVEMENT_HEIGHT
+      && (fromA ? ay >= by : by >= ay)) continue;
+    const solid = polygonShape([
+      vec(edge.x1, Math.min(edge.a1, edge.b1), edge.z1), vec(edge.x2, Math.min(edge.a2, edge.b2), edge.z2),
+      vec(edge.x2, Math.max(edge.a2, edge.b2), edge.z2), vec(edge.x1, Math.max(edge.a1, edge.b1), edge.z1),
+    ]);
+    // If projection or motion carried the centre past the zero-thickness face,
+    // test at the crossing before putting it back on the approach side.
+    const fraction = crossed ? before / (before - after) : 1;
+    const check = crossed ? carVolume({ ...pose, x: approach.x + (pose.x - approach.x) * fraction,
+      z: approach.z + (pose.z - approach.z) * fraction },
+    (approach.y ?? pose.y ?? 0) + ((pose.y ?? 0) - (approach.y ?? pose.y ?? 0)) * fraction) : body;
+    if (!separatingContact(check, solid)) continue;
+    const normal = scale(across, before === 0 ? (after < 0 ? -1 : 1) : Math.sign(before));
+    const depth = dot(start, normal) - body.span(normal)[0];
+    if (depth > EPSILON) {
+      yield spatialContact({ depth, normal, point: contactPoint(body, normal, solid) }, body, pose);
+      refresh();
+    }
   }
 }
 
@@ -383,7 +512,76 @@ function contactOffset(car: Box, other: Box | undefined, tangent: Axis): number 
   return (Math.max(-extent, offset - otherExtent) + Math.min(extent, offset + otherExtent)) / 2;
 }
 
-function resolveStatic(car: CarBody, { normal, depth, other }: Contact): Impact | undefined {
+function poseVelocity(car: CarBody, pose?: BodySample): Vec {
+  return vec(car.velocityX, car.verticalContact?.vy ?? pose?.vy ?? car.vy ?? 0, car.velocityZ);
+}
+
+function velocityAtPoint(car: CarBody, body: OrientedBody, point: Vec, pose?: BodySample): Vec {
+  const linear = poseVelocity(car, pose);
+  if (car.tumbleSeconds === undefined) return linear;
+  const across = vec(Math.cos(car.heading), 0, Math.sin(car.heading));
+  const spin = add(scale(Y, -car.angularVelocity),
+    add(scale(across, car.pitchRate ?? 0), scale(body.axes[2], car.rollRate ?? 0)));
+  return add(linear, cross(spin, sub(point, body.center)));
+}
+
+function projectBody(car: CarBody, normal: Vec, distance: number, pose?: BodySample) {
+  car.x += normal.x * distance;
+  car.z += normal.z * distance;
+  if (Math.abs(normal.y * distance) > EPSILON) {
+    const y = car.verticalContact?.y ?? pose?.y ?? car.y ?? 0;
+    car.verticalContact = { y: y + normal.y * distance, vy: poseVelocity(car, pose).y,
+      pitch: pose?.pitch ?? car.pitch ?? 0, roll: pose?.roll ?? car.roll ?? 0 };
+    car.y = car.verticalContact.y;
+    car.vy = car.verticalContact.vy;
+  }
+}
+
+function applyVelocity(car: CarBody, delta: Vec) {
+  car.velocityX += delta.x;
+  car.velocityZ += delta.z;
+  if (car.verticalContact) {
+    car.verticalContact = { ...car.verticalContact, vy: car.verticalContact.vy + delta.y };
+    car.vy = car.verticalContact.vy;
+  }
+}
+
+function angularImpact(body: OrientedBody, car: CarPose, point: Vec, delta: Vec): Pick<Impact, 'pitch' | 'roll' | 'spin'> {
+  const moment = cross(sub(point, body.center), delta);
+  const { width, length, height } = CAR_ARCHETYPES[car.archetype];
+  const across = vec(Math.cos(car.heading), 0, Math.sin(car.heading));
+  // Inertia per unit mass for a box. Roll is about the pitched longitudinal axis.
+  return { pitch: dot(moment, across) * 12 / (length ** 2 + height ** 2),
+    roll: dot(moment, body.axes[2]) * 12 / (width ** 2 + height ** 2),
+    spin: -moment.y * 6 / (width ** 2 + length ** 2) };
+}
+
+function resolveSpatialStatic(car: CarBody, hit: SpatialContact, body: OrientedBody, pose?: BodySample): Impact | undefined {
+  projectBody(car, hit.normal, hit.depth + SKIN, pose);
+  const velocity = velocityAtPoint(car, body, hit.point, pose);
+  const closingSpeed = -dot(velocity, hit.normal);
+  if (closingSpeed <= 0) return undefined;
+  const rebound = restitution(closingSpeed);
+  const speedChange = closingSpeed * (1 + rebound);
+  const normalDelta = scale(hit.normal, speedChange);
+  const tangent = add(velocity, scale(hit.normal, closingSpeed));
+  const incidence = closingSpeed / Math.hypot(velocity.x, velocity.y, velocity.z);
+  // Only horizontal drag here; gravity and vertical restitution handle the rest.
+  const scrub = rebound > 0 ? scale(vec(tangent.x, 0, tangent.z), -0.06 * incidence) : vec(0, 0, 0);
+  applyVelocity(car, add(normalDelta, scrub));
+  if (!rebound) return undefined;
+  const angular = angularImpact(body, car, hit.point, normalDelta);
+  const square = Math.abs(hit.normal.y) < EPSILON ? Math.max(0, (incidence - 0.8) / 0.2) : 0;
+  const across = vec(Math.cos(car.heading), 0, Math.sin(car.heading));
+  const slide = dot(velocity, vec(-hit.normal.z, 0, hit.normal.x));
+  // Retain the arcade nose deflection on a centred, square hit.
+  const direction = Math.abs(angular.spin) > EPSILON ? Math.sign(angular.spin)
+    : Math.abs(slide) > EPSILON ? -Math.sign(slide) : dot(across, hit.normal) < -EPSILON ? -1 : 1;
+  return { ...angular, speedChange, spin: angular.spin + direction * square * 0.85 * speedChange };
+}
+
+function resolveStatic(car: CarBody, { normal, depth, other, spatial, volume, pose }: Contact): Impact | undefined {
+  if (spatial && volume) return resolveSpatialStatic(car, spatial, volume, pose);
   car.x += normal.x * (depth + SKIN);
   car.z += normal.z * (depth + SKIN);
   const closingSpeed = -(car.velocityX * normal.x + car.velocityZ * normal.z);
@@ -410,11 +608,41 @@ function resolveStatic(car: CarBody, { normal, depth, other }: Contact): Impact 
   return { speedChange, spin: speedChange * (-offset + direction * square * 0.85) };
 }
 
-function resolvePair(a: CarBody, b: CarBody, { normal, depth }: Contact): readonly [Impact, Impact] | undefined {
+function resolvePair(a: CarBody, b: CarBody, contact: Contact): readonly [Impact, Impact] | undefined {
+  const { normal, depth, spatial, volume, otherVolume, pose, otherPose } = contact;
   const invA = 1 / CAR_ARCHETYPES[a.archetype].mass;
   const invB = 1 / CAR_ARCHETYPES[b.archetype].mass;
   const weight = invA / (invA + invB);
   const correction = depth + SKIN;
+  if (spatial && volume && otherVolume) {
+    const n = spatial.normal;
+    const reverse = scale(n, -1);
+    // Supported cars do not get pushed down through their supporting surface.
+    // In a vertical stack the free car takes that portion of the projection.
+    const movementA = n.y < -EPSILON && pose?.grounded ? 0
+      : n.y > EPSILON && otherPose?.grounded ? 1 : weight;
+    projectBody(a, n, correction * movementA, pose);
+    projectBody(b, reverse, correction * (1 - movementA), otherPose);
+    const pointB = contactPoint(otherVolume, reverse, volume);
+    const closing = -dot(sub(velocityAtPoint(a, volume, spatial.point, pose),
+      velocityAtPoint(b, otherVolume, pointB, otherPose)), n);
+    if (closing <= 0) return undefined;
+    const rebound = restitution(closing);
+    const changeA = closing * (1 + rebound) * movementA;
+    const changeB = closing * (1 + rebound) * (1 - movementA);
+    const deltaA = scale(n, changeA), deltaB = scale(reverse, changeB);
+    applyVelocity(a, deltaA);
+    applyVelocity(b, deltaB);
+    if (!rebound) return undefined;
+    // A downward blow may be supported by the ground without moving the
+    // lower chassis down, but the contact still transfers load and torque.
+    const loadA = movementA ? changeA : changeB * invA / invB;
+    const loadB = movementA < 1 ? changeB : changeA * invB / invA;
+    return [
+      { ...angularImpact(volume, a, spatial.point, scale(n, loadA)), speedChange: loadA },
+      { ...angularImpact(otherVolume, b, pointB, scale(reverse, loadB)), speedChange: loadB },
+    ];
+  }
   a.x += normal.x * correction * weight;
   a.z += normal.z * correction * weight;
   b.x -= normal.x * correction * (1 - weight);
@@ -442,8 +670,13 @@ function resolvePair(a: CarBody, b: CarBody, { normal, depth }: Contact): readon
 
 type Bodies = readonly [CarBody, CarBody?];
 const BODY_INDICES = [0, 1] as const;
+const recoveryChecks = new WeakMap<CarBody, (pose: CarPose) => boolean>();
 
-function solve(field: CollisionField, cars: Bodies, previous: Bodies) {
+export function clearsRecoveryPose(field: CollisionField, car: CarBody, pose: CarPose): boolean {
+  return recoveryChecks.get(car)?.(pose) ?? isCarPoseClear(field, pose);
+}
+
+function solve(field: CollisionField, cars: Bodies, previous: Bodies, sampleHeight?: SampleBodyHeight<CarBody>) {
   const [a, b] = cars;
   const impacts: [Impact?, Impact?] = [];
   function record(player: 0 | 1, impact: Impact | undefined) {
@@ -451,19 +684,21 @@ function solve(field: CollisionField, cars: Bodies, previous: Bodies) {
   }
   // Check the proposed poses too: static projection could move the bodies apart before
   // the first pair resolution, but those proposals aren't safe to roll back independently.
-  let pairTouched = Boolean(b && pairContact(field, a, b));
+  let pairTouched = Boolean(b && pairContact(field, a, b, sampleHeight));
   let contacted = false;
   for (let iteration = 0; iteration < 24; iteration += 1) {
     contacted = false;
     for (const player of BODY_INDICES) {
       const car = cars[player];
       if (!car) continue;
-      for (const contact of staticContacts(field, car, previous[player])) {
+      const old = previous[player];
+      const sample = sampleHeight?.(player, car);
+      for (const contact of staticContacts(field, car, old, sample)) {
         record(player, resolveStatic(car, contact));
         contacted = true;
       }
     }
-    const pair = b && pairContact(field, a, b);
+    const pair = b && pairContact(field, a, b, sampleHeight);
     if (b && pair) {
       const impact = resolvePair(a, b, pair);
       record(0, impact?.[0]);
@@ -480,14 +715,19 @@ function solve(field: CollisionField, cars: Bodies, previous: Bodies) {
     const impact = impacts[player];
     if (!car || !impact) continue;
     car.impact = Math.max(car.impact, Math.min(1, impact.speedChange / FULL_IMPACT_SPEED_CHANGE));
-    car.angularVelocity = Math.max(-MAX_IMPACT_SPIN, Math.min(MAX_IMPACT_SPIN, car.angularVelocity + impact.spin));
+    if (Math.abs(impact.spin) > EPSILON) {
+      car.angularVelocity = Math.max(-MAX_IMPACT_SPIN, Math.min(MAX_IMPACT_SPIN, car.angularVelocity + impact.spin));
+    }
+    const limit = (rate: number) => Math.max(-18, Math.min(18, rate));
+    if (impact.pitch) car.pitchRate = limit((car.pitchRate ?? 0) + impact.pitch);
+    if (impact.roll) car.rollRate = limit((car.rollRate ?? 0) + impact.roll);
   }
   if (!contacted) return undefined;
   const blocked = [
-    !staticContacts(field, a, previous[0]).next().done,
-    Boolean(b && !staticContacts(field, b, previous[1]).next().done),
+    !staticContacts(field, a, previous[0], sampleHeight?.(0, a)).next().done,
+    Boolean(b && !staticContacts(field, b, previous[1], sampleHeight?.(1, b)).next().done),
   ] as const;
-  if (blocked.some(Boolean) || (b && pairContact(field, a, b))) return { blocked, pairTouched };
+  if (blocked.some(Boolean) || (b && pairContact(field, a, b, sampleHeight))) return { blocked, pairTouched };
   return undefined;
 }
 
@@ -495,6 +735,18 @@ function solve(field: CollisionField, cars: Bodies, previous: Bodies) {
 function clearsParkedCar(field: CollisionField, from: CarBody, to: CarBody, parked: CarBody): boolean {
   const start = carBox(from);
   const fixed = carBox(parked);
+  if (from.pitch || from.roll || to.pitch || to.roll || parked.pitch || parked.roll) {
+    const a = carVolume(from), b = carVolume(to), fixedBody = carVolume(parked);
+    const turn = Math.abs(to.heading - from.heading) + Math.abs((to.pitch ?? 0) - (from.pitch ?? 0))
+      + Math.abs((to.roll ?? 0) - (from.roll ?? 0));
+    const padding = Math.hypot(a.half[0], a.half[1] * 2, a.half[2]) * turn;
+    return [...a.axes, ...fixedBody.axes, WORLD_X, Y, WORLD_Z].some(axis => {
+      if (Math.abs(axis.y) > EPSILON && field.collisionGround
+        && (!keepsBodyHeight(field, from, to, start) || !keepsBodyHeight(field, parked, parked, fixed))) return false;
+      const [aMin, aMax] = a.span(axis), [bMin, bMax] = b.span(axis), [fMin, fMax] = fixedBody.span(axis);
+      return Math.min(aMin, bMin) - padding >= fMax - EPSILON || Math.max(aMax, bMax) + padding <= fMin + EPSILON;
+    });
+  }
   const parkedY = parked.y ?? 0;
   const fromHeight = (from.y ?? 0) - parkedY;
   const toHeight = (to.y ?? 0) - parkedY;
@@ -525,13 +777,23 @@ function keepsBodyHeight(field: CollisionField, from: CarPose, to: CarPose, box:
   }, from.y);
 }
 
-/** Solve competing static and two-car contacts before committing the new poses. */
+/** Solve competing contacts. False means even at the restored poses the pair must keep its previous vertical state. */
 export function resolveContacts(
   field: CollisionField, cars: Bodies, previous: Bodies, driveWithoutTurn: (player: 0 | 1) => CarBody,
-): void {
+  sampleHeight?: SampleBodyHeight<CarBody>,
+): boolean {
+  for (const player of BODY_INDICES) {
+    const car = cars[player];
+    const opponent = player === 0 ? 1 : 0;
+    if (car) recoveryChecks.set(car, pose => {
+      const other = cars[opponent];
+      const recovered = other?.grounded && previous[opponent]?.tumbleSeconds !== undefined && other.tumbleSeconds === undefined;
+      return isCarPoseClear(field, pose, other && sampledPose(other, recovered ? undefined : sampleHeight?.(opponent, other)));
+    });
+  }
   const proposed = cars.map((car) => car && { ...car });
-  const initialFailure = solve(field, cars, previous);
-  if (!initialFailure) return;
+  const initialFailure = solve(field, cars, previous, sampleHeight);
+  if (!initialFailure) return true;
   let failure = initialFailure;
   let pairTouched = initialFailure.pairTouched;
 
@@ -545,10 +807,17 @@ export function resolveContacts(
   if (retry.some(Boolean)) {
     for (const player of BODY_INDICES) {
       const car = cars[player];
-      if (car) Object.assign(car, retry[player] ? driveWithoutTurn(player) : proposed[player]);
+      if (car) {
+        delete car.verticalContact;
+        delete car.rollRate;
+        delete car.pitchRate;
+        delete car.y;
+        delete car.vy;
+        Object.assign(car, retry[player] ? driveWithoutTurn(player) : proposed[player]);
+      }
     }
-    const retryFailure = solve(field, cars, previous);
-    if (!retryFailure) return;
+    const retryFailure = solve(field, cars, previous, sampleHeight);
+    if (!retryFailure) return true;
     failure = retryFailure;
     pairTouched ||= retryFailure.pairTouched;
   }
@@ -563,11 +832,30 @@ export function resolveContacts(
     const to = cars[clear];
     if (parked && from && to && clearsParkedCar(field, from, to, parked)) keep = clear;
   }
-  for (const player of BODY_INDICES) {
-    if (player === keep) continue;
+  function restorePose(player: 0 | 1) {
     const car = cars[player];
     const old = previous[player];
     // Keep the constrained velocities and impact so the cars can slide or steer out next tick.
-    if (car && old) Object.assign(car, { x: old.x, z: old.z, heading: old.heading });
+    if (car && old) {
+      delete car.verticalContact;
+      Object.assign(car, { x: old.x, z: old.z, heading: old.heading, y: old.y, vy: old.vy,
+        pitch: old.pitch, roll: old.roll });
+      if (old.tumbleSeconds !== undefined) car.verticalContact = {
+        y: old.y ?? 0, vy: car.vy ?? 0, pitch: old.pitch ?? 0, roll: old.roll ?? 0,
+      };
+    }
   }
+  for (const player of BODY_INDICES) {
+    if (player !== keep) restorePose(player);
+  }
+  const [a, b] = cars;
+  if (!sampleHeight) return true;
+  const stillBlocked = () => BODY_INDICES.some(player => {
+    const car = cars[player];
+    return car && !staticContacts(field, car, previous[player], sampleHeight(player, car)).next().done;
+  }) || (b && pairContact(field, a, b, sampleHeight));
+  if (!stillBlocked()) return true;
+  if (keep === undefined) return false;
+  restorePose(keep);
+  return !stillBlocked();
 }

@@ -72,6 +72,7 @@ export interface CityLibrary {
   list(): readonly CityDefinition[];
   get(id: string): CityDefinition | undefined;
   create(id: string, name: string): CityDefinition;
+  resetToDefaults(scope: 'starter' | 'all'): CityDefinition;
   /** Commit a changed layout and return the saved snapshots surrounding the edit. */
   applyEdit(id: string, action: CityEditAction): CityEdit | undefined;
   /** Restore a snapshot in place if its expected current save still matches. */
@@ -490,6 +491,16 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
 
   return {
     applyEdit,
+
+    resetToDefaults(scope) {
+      const cities = readLatestCities();
+      const starter = createStarterCity();
+      const index = cities.findIndex((city) => city.id === STARTER_CITY_ID);
+      if (index < 0) cities.unshift(starter);
+      else cities[index] = starter;
+      persist(scope === 'all' ? [starter] : cities);
+      return starter;
+    },
 
     restoreLayout(expected, target) {
       return editCity(expected.id, (city) => {

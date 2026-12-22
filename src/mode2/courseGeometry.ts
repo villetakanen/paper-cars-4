@@ -1,5 +1,6 @@
 import { type CardinalDirection, type GroundPoint, type GroundPolygon } from '../city/catalog.js';
 import { curveChevrons, curveLamps } from '../city/cityKitRoads.js';
+import { LAUNCH_RAMP_ID } from '../city/launchRamp.js';
 import { createBridgeSpans } from '../city/bridge.js';
 import {
   getPlacedRoadOpenings, getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap,
@@ -168,6 +169,8 @@ function spawnPoses(x: number, z: number, heading: number, choices: CarChoices,
 
 function roadSurfaces(blocks: readonly PlacedRoadBlock[]): CellRoad[] {
   return blocks.flatMap((block) => {
+    // Launch decks serve the jump, not starts, checkpoint paint or pit furniture.
+    if (block.pieceId === LAUNCH_RAMP_ID) return [];
     const surface = getPlacedRoadSurface(block);
     return surface ? [{ block, polygons: surface.polygons }] : [];
   });

@@ -282,7 +282,8 @@ export function sharesPlacementLayer(a: PlacedRoadBlock, b: PlacedRoadBlock): bo
 }
 
 export function blockOverlapReason(a: PlacedRoadBlock, b: PlacedRoadBlock): string | undefined {
-  if (sharesPlacementLayer(a, b)) {
+  if (sharesPlacementLayer(a, b) || getRoadBlockPiece(a.pieceId)?.roadShape === 'jump'
+    || getRoadBlockPiece(b.pieceId)?.roadShape === 'jump') {
     return groundPolygonsOverlap(getPlacedGroundPolygons(a), getPlacedGroundPolygons(b))
       ? 'This piece overlaps an occupied space.' : undefined;
   }

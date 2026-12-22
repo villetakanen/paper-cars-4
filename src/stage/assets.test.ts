@@ -205,10 +205,10 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
     // Include the terrain around the west loop when exposing the editable margin.
     expect(computeWorkingGridBounds(STARTER_CITY.blocks, 1, STARTER_CITY.terrain)).toEqual({
       minX: -14,
-      maxX: 6,
+      maxX: 11,
       minZ: -6,
       maxZ: 7,
-      width: 21,
+      width: 26,
       depth: 14,
     });
 

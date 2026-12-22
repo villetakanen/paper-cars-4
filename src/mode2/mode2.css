@@ -692,6 +692,56 @@
 }
 .mode2__race-leave:focus-visible { outline-color: var(--hud-target); }
 
+.mode2__sound {
+  appearance: none;
+  position: relative;
+  isolation: isolate;
+  min-block-size: 36px;
+  padding: 5px 12px;
+  border: 0;
+  background: none;
+  color: var(--rally-bone);
+  font: 700 .75rem var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mode2__sound::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--hud-scrim, var(--rally-ink));
+  transform: skewX(var(--rally-lean));
+  pointer-events: none;
+}
+.mode2__sound[data-muted='true'] { color: color-mix(in srgb, var(--rally-bone) 68%, transparent); }
+.mode2__sound:hover { color: var(--rally-ink); }
+.mode2__sound:hover::before { background: var(--rally-bone); }
+.mode2__sound:focus-visible {
+  outline: 2px solid var(--hud-target, var(--rally-bone));
+  outline-offset: 2px;
+}
+.mode2[data-mode2-state='garage'] .mode2__sound { min-block-size: 44px; }
+.mode2__field .mode2__sound {
+  position: absolute;
+  inset-inline-end: var(--hud-inset);
+  inset-block-end: calc(var(--hud-inset) + 44px);
+}
+.mode2__field:has(.mode2__mobile) .mode2__sound {
+  inset-inline: calc(50% + 68px) auto;
+  inset-block-end: var(--mobile-bottom);
+  min-block-size: 44px;
+}
+@media (max-width: 500px) {
+  .mode2__field:has(.mode2__mobile) .mode2__sound {
+    inset-block-end: calc(var(--mobile-bottom) + var(--mobile-button-height) + var(--mobile-gap));
+  }
+}
+@media (forced-colors: active) {
+  .mode2__sound::before { background: Canvas; }
+  .mode2__sound:focus-visible { outline-color: Highlight; }
+}
+
 .mode2__sr-only {
   position: absolute;
   inline-size: 1px;

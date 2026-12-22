@@ -440,7 +440,7 @@ describe('Headless editable grid & saved-city library', () => {
       rotation: 0,
     });
 
-    session2.placeRoadBlock(STARTER_CITY_ID, 'pavement-road', { x: 4, z: 0 });
+    session2.placeRoadBlock(STARTER_CITY_ID, 'pavement-road', { x: 4, z: -1 });
     const starterEdited = session2.placeRoadBlock(STARTER_CITY_ID, 'grass-road-corner', {
       x: 4,
       z: -3,
@@ -451,9 +451,9 @@ describe('Headless editable grid & saved-city library', () => {
     expect(starterEdited.name).toBe(STARTER_CITY_NAME);
     expect(starterEdited.blocks).toHaveLength(STARTER_CITY.blocks.length + 2);
     expect(starterEdited.blocks.slice(0, STARTER_CITY.blocks.length)).toEqual(STARTER_CITY.blocks);
-    expect(getBlockAt(starterEdited.blocks, { x: 4, z: 0 })).toEqual({
+    expect(getBlockAt(starterEdited.blocks, { x: 4, z: -1 })).toEqual({
       x: 4,
-      z: 0,
+      z: -1,
       pieceId: 'pavement-road',
       rotation: 0,
     });
@@ -879,7 +879,7 @@ describe('Headless editable grid & saved-city library', () => {
     ]);
 
     expect(() =>
-      library.placeRoadBlock(STARTER_CITY_ID, 'pavement-road', { x: 4, z: 0 }),
+      library.placeRoadBlock(STARTER_CITY_ID, 'pavement-road', { x: 4, z: -1 }),
     ).toThrow('QuotaExceededError: storage full');
     expect(library.get(STARTER_CITY_ID)).toEqual(STARTER_CITY);
 
@@ -925,7 +925,7 @@ describe('Headless editable grid & saved-city library', () => {
     // Tab B creates City B, places blocks in City B, and extends Starter City without wiping City A.
     tabB.create('city-b', 'Summit Pass');
     tabB.placeRoadBlock('city-b', 'grass-road', { x: 2, z: -1 });
-    tabB.placeRoadBlock(STARTER_CITY_ID, 'pavement-road-pedestrian', { x: 4, z: 0 });
+    tabB.placeRoadBlock(STARTER_CITY_ID, 'pavement-road-pedestrian', { x: 4, z: -1 });
 
     expect(tabA.list().map((city) => city.id)).toEqual([
       STARTER_CITY_ID,

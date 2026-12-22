@@ -117,6 +117,38 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     });
   };
 
+  it('restores the starter without deleting custom cities unless Reset all cities is confirmed', async () => {
+    seedCompatibleLibrary();
+    const current = remountFreshApp();
+    current.openCityBuilder();
+    await waitForStageIdle(current, 1);
+    await createSavedCity('Harbor');
+    await waitForStageIdle(current, 0);
+    const custom = current.getActiveCity();
+    const confirm = vi.spyOn(window, 'confirm');
+    for (const action of ['Restore starter city', 'Reset all cities']) {
+      await openSheet();
+      const before = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
+      confirm.mockReturnValueOnce(false);
+      await button(action).click();
+      expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(before);
+      expect(current.getActiveCity()).toEqual(custom);
+
+      confirm.mockReturnValueOnce(true);
+      await button(action).click();
+      await waitForStageIdle(current, STARTER_CITY.blocks.length);
+      expect(current.getActiveCity()).toEqual(STARTER_CITY);
+      const cities = openCityLibrary(localStorage).list();
+      if (action === 'Restore starter city') {
+        expect(cities).toEqual([STARTER_CITY, custom]);
+        await selectSavedCity('Harbor');
+        await waitForStageIdle(current, 0);
+      } else {
+        expect(cities).toEqual([STARTER_CITY]);
+      }
+    }
+  });
+
   it('keeps the active and saved layouts in sync when a browser storage write fails and is retried', async () => {
     const { starter, raw } = seedCompatibleLibrary();
     const currentApp = remountFreshApp();

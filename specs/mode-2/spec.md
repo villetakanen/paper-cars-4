@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T14:35:35Z"
+  at: "2026-12-22T20:45:39Z"
 verified: []
 ---
 
@@ -12,6 +12,8 @@ verified: []
 [City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open. The [shared shell rule](../city-builder/spec.md#scenarios) in City Builder defines the visual style for both the launch menu and car selection.
 
 Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Grip differences make shortcuts a handling choice, and surface and impact cues help players read changes in the car’s motion. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
+
+The Sports Car and Truck reward different routes. The light Sports Car has the pace on asphalt but asks for care with the throttle in corners. The heavy endurance rally-raid Truck trades asphalt speed for traction on loose climbs and composure over rough ground, in sustained slides, and on landing.
 
 A low chase view brings drivers closer to the street. Following forward travel rather than locking to the car’s nose lets drivers read the street ahead and see the body rotate in a slide. Dense corners can hide the car or the next target, so the view keeps the car readable while giving each player enough direction to find their own way through the city.
 
@@ -26,20 +28,21 @@ On phones and tablets, tilt steering lets the player steer while keeping their t
 ### Race modes and car choice
 
 - **Time Trial** is a solo race in a single full-screen viewport. **Split-screen** is a shared-keyboard race: two players drive simultaneously in separate views of the same city. [City Builder and the launch menu](../city-builder/spec.md) select which city's snapshot to supply.
-- Both modes use the same [car roster and display order](../../src/mode2/cars.ts). Different models can share a handling profile.
+- Both modes use the same [car roster and display order](../../src/mode2/cars.ts).
+
+The Sports Car and Truck are described in the driving scenarios below. The other handling profiles are:
 
 | Handling profile | Driving characteristics |
 | --- | --- |
-| Sports Car | Highest top speed, agile and drifty, with a light feel |
 | Family Car | Balanced speed, acceleration, and grip, with predictable handling |
 | Jeep | Sturdy, heavier feel, higher grip and slightly lower top speed than the Family Car, with stronger control through tight corners |
 | Rally Car | Quickest acceleration, top speed between the Sports Car and Family Car, and cornering grip between the Family Car and Jeep |
 
-The Rally Car is an angular 1980s rally coupé with a raised body, large tyres, four auxiliary lamps, a rear wing and diagonal red-and-white panels (blue-and-white for Player 2). The extra ground clearance is visual and does not change obstacle rules.
+The Rally Car is a privately built 1980s Group B-style hatchback with box flares, ivory wheels, four auxiliary lamps and a roof wing. Its solid paint is royal blue for solo and Player 1, mustard yellow for Player 2. The extra ground clearance is visual and does not change obstacle rules.
 
 Each archetype is visually distinct; see the [Mode 2 car design notes](../../docs/design-notes/mode-2-car-design.md) for art direction. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
 
-All cars use body proportions based on period cars at the [city grid scale](../city-builder/grid/spec.md#constraints). Each archetype's [body dimensions](../../src/mode2/cars.ts) set the size of its race model and contact bounds, with width and length defining its footprint and height used for vertical clearance.
+All cars use body proportions based on period cars at the [city grid scale](../city-builder/grid/spec.md#constraints). Each archetype's [body dimensions](../../src/mode2/cars.ts) set the size of its race model and three-dimensional contact volume.
 
 ### Driving and contact
 
@@ -50,21 +53,21 @@ Keyboard controls apply in split-screen and when Keyboard is selected in Time Tr
 | Player 1 (including Time Trial) | WASD | Left Shift or Space |
 | Player 2 | Arrow keys | Right Shift or Enter |
 
-In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away most readily, followed by the Family Car, Rally Car and Jeep. The handbrake reduces lateral grip while cornering. Handling profiles differ in handbrake drift response, grip, speed and rear-grip release and recovery under matched cornering inputs.
+In both race modes, grounded lateral grip eases away progressively under sustained hard cornering at speed. Countersteering can reduce slip more than holding the turn. Under matched fast cornering without the handbrake, the Sports Car breaks away first among the four compared profiles, followed by the Family Car, Rally Car and Jeep. The handbrake reduces lateral grip while cornering. Handling profiles differ in handbrake drift response, grip, speed and rear-grip release and recovery under matched cornering inputs.
 
-Before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
+During grounded driving, before contact resolution, the car’s total planar speed, including sideways motion, cannot exceed its archetype’s top speed. A separate reverse-drive limit applies to the longitudinal component.
 
-Each car starts with centred steering. On each active driving tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held full-strength input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. A brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
+Each car starts with centred steering. On each active driving tick, its steering level eases toward its own left or right input, or back to centre when that input is released. A held full-strength input builds to full lock; a reversal moves through neutral before building lock in the opposite direction. Steering level is separate from the car body's heading: centring the steering does not restore an earlier heading. On the ground, a brief tap from centre produces less heading change during the tap than applying full lock immediately under the same conditions.
 
-At settled full lock, the steering-induced heading change per tick is smaller at high forward speed than at mid forward speed for the same car under otherwise matching conditions. The same steering direction turns the body in the opposite direction when reversing. Steering alone does not pivot a stationary car, but the car can turn as it pulls away.
+During grounded driving at settled full lock, the steering-induced heading change per tick is smaller at high forward speed than at mid forward speed for the same car under otherwise matching conditions. The same steering direction turns the body in the opposite direction when reversing. Steering alone does not pivot a stationary car, but the car can turn as it pulls away.
 
 Each car advances its steering exactly once per active fixed simulation tick. A same-tick collision retry may reject the proposed heading change, but does not advance steering again, undo that tick's steering advance, or treat a held input as released. With the same starting race state and inputs on the same ticks, car poses match at equal tick counts regardless of how frames group those ticks.
 
 Steering input does not directly change longitudinal drag or follow-camera settings.
 
-At speed, lifting off the accelerator without braking helps the car rotate into a corner while carrying momentum, compared with holding the accelerator through the same turn. From the same forward-driving state, with no contact and all other inputs equal, braking slows the car faster than coasting. With neutral input, the car settles without reversing. Holding the brake brings the car through zero speed into reverse without a second press.
+On the ground at speed, lifting off the accelerator without braking helps the car rotate into a corner while carrying momentum, compared with holding the accelerator through the same turn. From the same grounded forward-driving state, with no impacts and all other inputs equal, braking slows the car faster than coasting. With neutral input, the car settles without reversing. Holding the brake brings the car through zero speed into reverse without a second press.
 
-Each car uses an oriented box or a set of circles that moves with its heading and matches its body's width and length. The car body collides with the rotated footprints of placed buildings and raised scenery obstacles (including raised scenery blocks and placed autumn trees), the outer edges of the city grid's bounding rectangle, and the other car in split-screen when their bodies meet at overlapping heights. Space outside an obstacle's footprint is not blocked by that obstacle. The body stays inside the board without an overhang allowance; the decorative tabletop does not set the driving boundary. Glancing contact lets the car slide along the surface with modest speed loss. A square hit takes away substantial speed, turns the car, and causes a light rebound. Contact keeps car bodies from clipping into obstacles, through the board edge, or into each other. Off-centre impacts can turn a car, and off-centre car-to-car impacts can transfer both linear motion and spin between bodies.
+[Vehicle physics](vehicle-physics/spec.md) governs wheel support, takeoff, three-dimensional contact, landing, and rollover recovery in both race modes. Placed buildings and raised scenery obstacles (including raised scenery blocks and placed autumn trees) occupy volumes defined by their rotated footprints and vertical extent; they do not block clear space outside those volumes.
 
 The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the placeable Racing Kit start-light gantry; it is separate from the non-colliding [Start / Finish marker](../city-builder/race-markers/spec.md).
 
@@ -94,17 +97,19 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 - The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, terrain corners and paint, placed pieces with coordinates, rotations and road heights, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
 - The receiver uses the existing [grid and marker prerequisites](../city-builder/race-markers/spec.md), without adding a connectivity requirement. An unready snapshot does not start a race.
 - Driving, countdown, race timing, and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
-- Headless car state records vertical position (`y`), vertical velocity (`vy`), and whether the car is grounded or airborne. Flat courses keep each car grounded at the supporting surface with zero vertical velocity, including through drift and impact. Vertical state is race-local. The simulation tests explicit marker entry against the selected deck's road surface within the marked cell.
+- Race progression reads the accepted simulated pose and contact state. The simulation tests explicit marker entry against the selected deck's road surface within the marked cell.
 - The live `?tune` panel is available only in the development race. It adjusts handling and surface parameters without changing saved cities or shipped defaults.
 - Each split-screen pane processes and composites its own camera view within its viewport and scissor bounds. Bloom and atmospheric perspective use that pane's scene data and do not bleed across the divider or change the following pane's viewport or scissor.
 - `/chrome.html` is a standalone dev-docs entry registered in [Vite's multi-page build](../../vite.config.ts). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
+
+See [Launch ramps](jumps/spec.md) for the authored jump piece and [Vehicle physics](vehicle-physics/spec.md#scenarios) for loss of wheel support at ramps, bumps, and unguarded edges. The marked-deck rule below governs progress regardless of how the car took off.
 
 ## Scenarios
 
 ```gherkin
 Feature: Mode 2 racing
 
-  Scenario Outline: Drive over the elevated starter in either direction
+  Scenario Outline: Drive over the smooth north boulevard approaches in either direction
     Given the player is in <mode> on the starter course
     When they climb, crest and descend the north boulevard approaches at low and maximum speed
     Then the car stays grounded and its pitch follows the slope without a jump at the crest
@@ -117,11 +122,10 @@ Feature: Mode 2 racing
       | Time Trial   |
       | split-screen |
 
-  Scenario: A cliff stops a grounded car
-    Given terrain drops four or more steps at a cliff
-    When a car approaches the face from below or the edge from above
-    Then contact keeps the car on its own side without climbing the wall or falling
-    And neighbouring grassy hills remain traversable with off-road grip
+  Scenario: Drive the grassy hills beside a cliff
+    Given an unguarded terrain cliff beside traversable grassy hills
+    When a player takes a clear route across the hills without driving over the edge or into the cliff face
+    Then the hills remain traversable with off-road grip
 
   Scenario: Replay a flat course after driving in the hills
     Given a player has left a race on the elevated starter
@@ -306,7 +310,7 @@ Feature: Mode 2 racing
     Then the hit changes the cars' travel and imparts rotation to the struck car without interpenetration
 
   Scenario: Make contact with the other car in split-screen
-    Given both cars are approaching the same gap from opposite directions
+    Given both cars are approaching the same gap from opposite directions on the same level
     When their bodies meet
     Then they collide instead of driving through one another
 
@@ -326,7 +330,7 @@ Feature: Mode 2 racing
     Given a race-ready city has an asphalt road with adjoining <paint> ground paint
     When a car drives from the road onto the painted terrain and back again
     Then the tyres, tyre effects, and shadows follow the visible road and painted terrain
-    And contact and grip use the material and height of the surface beneath the car
+    And wheel support and grip follow the local height and material where the tyres make contact
     And the car remains grounded while crossing the boundary in either direction
 
     Examples:
@@ -350,8 +354,8 @@ Feature: Mode 2 racing
 
   Scenario: Race on a saved flat course
     Given an existing race-ready saved flat city is supplied unchanged
-    When a car starts, drives, slides, and makes contact on that course
-    Then the car remains grounded with zero vertical velocity
+    When a car starts, drives, slides, and either glances off a wall or rebounds lightly from a square hit on level ground
+    Then the car remains grounded with zero vertical velocity through those manoeuvres
     And progress still follows the saved checkpoint order and Start / Finish cell
     And the race runs without migrating or changing the saved city
 
@@ -623,8 +627,8 @@ Feature: Mode 2 racing
     Then its road wheels do not roll
     When that car's steering builds toward lock, returns to centre, or crosses centre
     Then its front wheels visibly follow that car's existing steering when the wheels are in view, even at a standstill
-    And the road wheels stay grounded and clear of the body on level ground through steering lock
-    And the wheel animation does not change driving response or collisions
+    And with the car supported on level ground, the road wheels stay grounded and clear of the body through steering lock
+    And the visual wheel animation does not change driving response or collisions
 
     Examples:
       | view                      |
@@ -655,7 +659,7 @@ Feature: Mode 2 racing
     When the same car hits a wall hard and the other car is clear of contact
     Then its rig shows a brief impact squash and its chase view kicks
     And the other player's chase view gets no impact kick
-    And the presentation leaves contact footprints and race progression unchanged
+    And the visual squash and camera kick do not change the simulated contact volume or race progression
 
   Scenario: Tune and export live development settings
     Given a race is opened in development with `?tune`
@@ -664,11 +668,85 @@ Feature: Mode 2 racing
     When the developer clicks export once
     Then the panel copies the active tuning values as JSON to the clipboard
 
+  Rule: The Sports Car and Truck reward different driving on asphalt and rough ground
+
+    These handling rules apply in Time Trial and split-screen. Tuning figures for
+    shift speeds, torque split, suspension travel and pitch response are illustrative,
+    not requirements.
+
+    Scenario: Carry speed and steer on the throttle in the Sports Car
+      Given the lightweight, short-wheelbase Sports Car (01) is on clear, level asphalt
+      When the player accelerates along a straight long enough to reach top speed
+      Then it reaches a higher top speed than any other car can reach on that surface
+      When the player feeds in power while cornering near the limit without the handbrake
+      Then the rear-wheel drive can break rear grip and rotate the car into a slide under throttle
+      And the car responds quickly to steering corrections
+
+    Scenario: Use the Truck's traction instead of asphalt top speed
+      Given the very heavy, long-wheelbase endurance rally-raid Truck (02) and the Sports Car run the same clear sections separately
+      When each car accelerates from rest on loose sand and drives a rough, traversable climb
+      Then the Truck launches strongly with permanent four-wheel drive biased toward the rear
+      And the Truck sustains pull uphill and covers the loose sand and rough climb faster than the Sports Car
+      When each car reaches top speed on level asphalt
+      Then the Truck's top speed is lower than the Sports Car's
+
+    Scenario: Hold a Truck powerslide and drive out of it
+      Given the Truck is entering a broad bend with room to slide
+      When the player holds power and countersteers through a sustained slide
+      Then the Truck holds a controllable slip angle rather than continuing to rotate into a spin
+      When the player unwinds the steering toward the exit under power
+      Then the Truck regains traction and pulls away without needing to lift off
+
+    Scenario: Shift automatically and feel the change in pull and engine braking
+      Given the player drives the Sports Car or Truck along a clear straight
+      When they accelerate through the forward speed range and lift off at different speeds
+      Then the car selects among six forward gears without a shift input
+      And both driven pull and lift-off engine braking vary with speed and selected gear
+      When the player applies the brake from forward speed
+      Then the car slows faster than it would on lift-off alone
+      And the Truck sheds speed promptly and predictably despite its mass
+
+    Scenario: Read available traction in the chassis and wheels
+      Given the player drives the Sports Car or Truck over level ground and uneven but traversable grades
+      When the player accelerates, brakes or corners
+      Then the body visibly pitches and rolls with weight transfer
+      And the wheels visibly compress or extend relative to the body as local support changes
+      And grade and tyre contact affect how much drive, braking and cornering grip the car can put to the ground
+      When the Truck crosses a succession of rough bumps
+      Then its long-travel suspension moves freely early in its stroke and resists more as it compresses
+      And it damps the resulting bounce rather than continuing to oscillate
+
+    Scenario: Let the Truck's mass dominate car-to-car contact
+      Given the Truck and a lighter car approach each other head-on at the same speed on level ground in split-screen
+      When their bodies meet squarely
+      Then the Truck's velocity changes less than the lighter car's
+      And neither car passes through the other or takes damage
+
+  Rule: The Sports Car and Truck differ in pitch trim and landing response
+
+    Scenario: Apply the same gravity to both cars in flight
+      Given the Sports Car and Truck take off with matching vertical motion in separate runs
+      When they fly clear of contact
+      Then gravity changes their vertical velocity at the same rate regardless of mass
+
+    Scenario: Trim pitch in flight without steering in the air
+      Given matching airborne runs in the Sports Car or Truck are clear of contact
+      When the player compares neutral pedals with gas alone or brake alone
+      Then gas nudges the nose up and brake nudges it down relative to neutral
+      And both pitch effects are weaker on the Truck than on the Sports Car
+      When the player steers while still airborne
+      Then steering does not turn the car or redirect its flight
+
+    Scenario: Compare suspension response on landing
+      Given the Truck and Sports Car approach the same landing slope in separate jumps at comparable speeds
+      When both land at comparable angles to the slope and their directions of travel
+      Then the Truck absorbs more of the impact in its suspension and returns to controlled driving sooner
+
   Rule: A bridge crossing provides two independent driving routes
 
     Scenario: Drive an authored ascent, bridge and descent
-      Given a race-ready Builder city has an elevated bridge with connected straight ramps at both ends
-      When a player drives across the bridge from either direction
+      Given a race-ready Builder city has an elevated bridge with smooth, connected straight ramps at both ends
+      When a player drives across the bridge from either direction along the clear lane
       Then the car stays grounded from the approach through both ramps and the level span
       And contact follows the road grade while supports and edge protection leave the connected exits open
 
@@ -697,17 +775,18 @@ Feature: Mode 2 racing
         | upper deck |
 
     Scenario: Pass directly above another player without contact
-      Given the players in split-screen approach the crossing on different decks
+      Given the players in split-screen approach the crossing on different decks with vertical clearance between the whole cars
       When their car bodies overlap in plan at the crossing
       Then neither car collides with the other and each continues on its own deck
       And any camera or visibility adjustment for one pane leaves the other pane's presentation unchanged
 
     Scenario Outline: Stay on the entered deck through contact and recovery
       Given the car is driving on the <deck> at a bridge crossing
-      When its body hits <obstacle> and contact is resolved, including any automatic recovery
-      Then the obstacle blocks passage only where physically present
-      And the car remains on the deck it entered
-      And it can continue along the clear lane and through a connected exit
+      When its body hits <obstacle> and contact is resolved
+      Then the collision does not snap the car to the other deck
+      And it keeps driving on the entered deck if it remains supported there
+      And if that impact triggers automatic recovery at the crossing, it resumes on the entered deck
+      And from that deck it can continue through a connected exit
 
       Examples:
         | deck        | obstacle                               |
@@ -742,7 +821,15 @@ Feature: Mode 2 racing
     a recorded step, entry occurs when the car's centre enters the cell at the eligible
     deck's level. Each racer advances on entry at their next required checkpoint.
     After the last checkpoint, re-entry at Start / Finish completes the run.
+    Neither flight without touchdown nor automatic recovery itself counts as entry.
     The first racer to finish in split-screen wins.
+
+    Scenario: Land inside the next checkpoint after entering its cell in flight
+      Given a car approaches its next checkpoint airborne
+      When its centre crosses into the checkpoint cell in flight
+      Then the checkpoint remains pending even if the car passes through the marked height
+      When it touches down inside the eligible checkpoint area on the correct deck
+      Then the checkpoint clears once without requiring the car to leave and re-enter
 
     Scenario Outline: Stage the cars at the local height of the marked road
       Given a race-ready city has Start / Finish on <road>

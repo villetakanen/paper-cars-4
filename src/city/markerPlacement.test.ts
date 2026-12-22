@@ -49,7 +49,7 @@ test('moves the start, adds a pit, and autosaves without touching streets, route
   writer.placeMarker(starter.id, 'repair-slot', pit);
 
   const saved = payload;
-  expect(writer.placeMarker(starter.id, 'repair-slot', { x: 4, z: 0 })).toBeUndefined();
+  expect(writer.placeMarker(starter.id, 'repair-slot', { x: 4, z: -1 })).toBeUndefined();
   expect(writer.placeMarker(starter.id, 'repair-slot', { x: -2, z: -2 })).toBeUndefined();
   expect(payload).toBe(saved);
 

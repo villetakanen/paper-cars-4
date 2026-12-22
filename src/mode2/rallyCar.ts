@@ -1,255 +1,272 @@
 import * as THREE from 'three';
+import { Panels, stock, box, tube, surround, bucket, panel, type Profile } from './carPanels.js';
 
-type Station = readonly [z: number, width: number, deck: number];
-type CabinEnd = readonly [baseZ: number, roofZ: number];
+// Centimetres, nose towards -Z. A compact three-door with box flares over
+// separate wheel tubs. The two axles are 2.34 m apart.
+const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const up = v(0, 1, 0), front = v(0, 0, -1), rear = v(0, 0, 1);
+const sides = [-1, 1], axles = [-117, 117], radius = 33.5;
+const nose = -185, cowl = -67, tail = 185;
+const deck = (z: number) => 87 + Math.min(z - cowl, 0) * 10 / (cowl - nose);
+type Quad = [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 
-interface PaperPattern {
-  // Z and widths are fractions of the pattern's half-extents; heights use pattern units.
-  readonly hull: readonly [Station, Station, Station, Station];
-  readonly sill: number;
-  readonly cabin: {
-    readonly front: CabinEnd;
-    readonly rear: CabinEnd;
-    readonly roofY: number;
-    readonly baseWidth: number;
-    readonly roofWidth: number;
-  };
-  readonly axles: readonly [number, number];
-  readonly tire: readonly [radius: number, thickness: number];
-}
-
-const PATTERN: PaperPattern = {
-  hull: [[-1, 0.88, 0.076], [-0.56, 0.95, 0.086], [0.79, 0.95, 0.086], [1, 0.89, 0.079]],
-  sill: 0.035,
-  cabin: { front: [-0.48, -0.15], rear: [0.78, 0.36], roofY: 0.137, baseWidth: 0.79, roofWidth: 0.65 },
-  axles: [-0.61, 0.60], tire: [0.038, 0.031],
-};
-
-const PATTERN_WIDTH = 0.195, PATTERN_LENGTH = 0.29, TIRE_CONTACT_Y = -0.001;
-const SCOOP_HEIGHT = 0.007, SCOOP_OFFSET = 0.003;
-
-type Quad = readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
-const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-
-// A panel is a portion of the same plane, not a second, nearly coplanar shell.
-function insetQuad([a, b, c, d]: Quad, u0: number, v0: number, u1: number, v1: number): Quad {
-  const at = (u: number, v: number) => a.clone().lerp(b, u).lerp(d.clone().lerp(c, u), v);
-  return [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
-}
-
-/** Indexed card panels, with contiguous ranges per material to limit draw calls. */
-class PaperMesh {
-  private readonly vertices = new Map<THREE.Vector3, number>();
-  private readonly faces = new Map<THREE.Material, number[]>();
-
-  face(material: THREE.Material, ...corners: THREE.Vector3[]): void {
-    const indices = corners.map((corner) => {
-      const existing = this.vertices.get(corner);
-      if (existing !== undefined) return existing;
-      const index = this.vertices.size;
-      this.vertices.set(corner, index);
-      return index;
-    });
-    const triangles = this.faces.get(material) ?? [];
-    for (let i = 1; i < indices.length - 1; i++) triangles.push(indices[0]!, indices[i]!, indices[i + 1]!);
-    this.faces.set(material, triangles);
-  }
-
-  mesh(name: string): THREE.Mesh {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(
-      [...this.vertices.keys()].flatMap(({ x, y, z }) => [x, y, z]), 3,
-    ));
-    const index: number[] = [];
-    const materials = [...this.faces.keys()];
-    for (const [materialIndex, triangles] of [...this.faces.values()].entries()) {
-      geometry.addGroup(index.length, triangles.length, materialIndex);
-      index.push(...triangles);
-    }
-    geometry.setIndex(index);
-    geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, materials);
-    mesh.name = name;
-    return mesh;
-  }
-}
-
-export function createRallyCar(color: number, width: number, length: number, height: number): THREE.Group {
-  const { hull, sill, cabin, axles, tire: [radius, thickness] } = PATTERN;
-  const halfWidth = PATTERN_WIDTH / 2;
-  const halfLength = PATTERN_LENGTH / 2;
-  const scale = point(width / PATTERN_WIDTH,
-    height / (cabin.roofY + SCOOP_OFFSET + SCOOP_HEIGHT / 2 - TIRE_CONTACT_Y), length / PATTERN_LENGTH);
+export function createRallyCar(color: number, width: number, length: number, height: number) {
   const car = new THREE.Group();
   car.name = 'paper-car-rally';
-  const tint = new THREE.Color(color);
-  const paper = (base: THREE.ColorRepresentation, offset = 1) => new THREE.MeshStandardMaterial({
-    color: base, roughness: 0.89, metalness: 0, flatShading: true,
-    // Leave room for the ink strokes (positive) or print on card (negative).
-    polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset,
-  });
-  const body = paper(tint);
-  const shoulder = paper(0xfff9ec);
-  const rocker = paper(tint.clone().lerp(new THREE.Color(0x482e30), 0.38));
-  const glazing = paper(0x405e6e);
-  const ink = new THREE.LineBasicMaterial({ color: 0x29202b });
-
-  const addOutlined = (panels: PaperMesh, name: string) => {
-    const mesh = panels.mesh(name);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 23), ink);
-    edges.name = 'ink-creases';
-    mesh.add(edges);
+  const scale = v(width / 170, height / 145, length / 390);
+  const paint = stock('player paint', color);
+  paint.userData.carEnamel = true;
+  const glass = stock('smoked glazing', 0x233d61);
+  glass.userData.cabinGlass = true;
+  glass.transparent = true;
+  glass.opacity = .76;
+  glass.depthWrite = false;
+  const black = stock('seals and recesses', 0x101320);
+  const trim = stock('graphite trim', 0x303443);
+  const rubber = stock('gravel tyre', 0x20212c);
+  const metal = stock('brushed aluminium', 0xa2a8b5);
+  const ivory = stock('ivory enamel', 0xf6ebd0);
+  const red = stock('crimson lens', 0xde1120, 'glow');
+  const amber = stock('amber lens', 0xff8c17);
+  const clear = stock('prismatic glass', 0xd7d8d6);
+  const beam = stock('headlamp filament', 0xffecc4, 'glow');
+  const blade = stock('hatch louvres', 0x191c29);
+  const body = new Panels(), cab = new Panels(), windows = new Panels();
+  const trimParts = new Panels(), wing = new Panels();
+  function add(batch: Panels, name: string, ink = false) {
+    const mesh = batch.mesh(name, scale);
+    if (!ink) mesh.userData.noHull = mesh.userData.noCreases = true;
     car.add(mesh);
-  };
+  }
 
-  const chassis = new PaperMesh();
-  const sections = hull.map(([z, span, deck]) => {
-    const x = span * halfWidth;
-    const at = z * halfLength;
-    return [point(-0.84 * x, deck, at), point(0.84 * x, deck, at),
-      point(x, deck - 0.008, at), point(0.93 * x, sill + 0.007, at),
-      point(0.73 * x, sill, at), point(-0.73 * x, sill, at),
-      point(-0.93 * x, sill + 0.007, at), point(-x, deck - 0.008, at)];
-  });
-  const folds = [body, shoulder, body, rocker, rocker, rocker, body, shoulder];
-  for (let s = 1; s < sections.length; s++) {
-    const front = sections[s - 1]!;
-    const rear = sections[s]!;
-    for (let i = 0; i < front.length; i++) {
-      const next = (i + 1) % front.length;
-      chassis.face(folds[i]!, front[i]!, rear[i]!, rear[next]!, front[next]!);
+  // The bonnet and the rear clamshell share a narrow rolled shoulder.
+  box(body, black, 0, 50, 0, 103, 48, 368);
+  box(body, black, 0, 81, 57, 143, 3, 244);
+  for (const s of sides) {
+    const out = v(s, 0, 0);
+    const skin = (z: number, y: number) => v(s * 77, y, z);
+    const edge = (z: number) => v(s * 71, deck(z), z);
+    const belt = (z: number) => skin(z, deck(z) - 3);
+    for (const [a, b] of [[nose, cowl], [cowl, tail]] as const) {
+      body.face(paint, out, belt(a), belt(b), edge(b), edge(a));
     }
-  }
-  chassis.face(body, ...sections[0]!);
-  chassis.face(body, ...[...sections[3]!].reverse());
-  addOutlined(chassis, 'folded-chassis');
-
-  const baseY = hull[1][2] - 0.004;
-  const cabinSection = ([baseZ, roofZ]: CabinEnd) => {
-    const low = halfWidth * cabin.baseWidth;
-    const high = halfWidth * cabin.roofWidth;
-    return [point(-low, baseY, baseZ * halfLength), point(low, baseY, baseZ * halfLength),
-      point(-high, cabin.roofY, roofZ * halfLength), point(high, cabin.roofY, roofZ * halfLength)] as const;
-  };
-  const [bFL, bFR, tFL, tFR] = cabinSection(cabin.front);
-  const [bRL, bRR, tRL, tRR] = cabinSection(cabin.rear);
-  const roof: Quad = [tFL, tRL, tRR, tFR];
-  const rear: Quad = [tRL, bRL, bRR, tRR];
-  const upper = new PaperMesh();
-  upper.face(shoulder, ...roof);
-  upper.face(rocker, bFL, bFR, bRR, bRL);
-  const windowFrame = (panel: Quad, split: boolean) => {
-    const [a, b, c, d] = panel;
-    const [e, f, g, h] = insetQuad(panel, 0.09, 0.12, 0.91, 0.81);
-    upper.face(body, b, c, g, f);
-    upper.face(body, d, a, e, h);
-    if (split) {
-      const e1 = e.clone().lerp(f, 0.47);
-      const e2 = e.clone().lerp(f, 0.54);
-      const h1 = h.clone().lerp(g, 0.47);
-      const h2 = h.clone().lerp(g, 0.54);
-      upper.face(body, a, b, f, e2, e1, e);
-      upper.face(body, c, d, h, h1, h2, g);
-      upper.face(glazing, e, e1, h1, h);
-      upper.face(body, e1, e2, h2, h1);
-      upper.face(glazing, e2, f, g, h2);
-    } else {
-      upper.face(body, a, b, f, e);
-      upper.face(body, c, d, h, g);
-      upper.face(glazing, e, f, g, h);
-    }
-  };
-  windowFrame([bFL, tFL, tFR, bFR], false);
-  windowFrame([tFR, tRR, bRR, bFR], true);
-  windowFrame(rear, false);
-  windowFrame([tRL, tFL, bFL, bRL], true);
-  addOutlined(upper, 'folded-cabin');
-
-  const print = new PaperMesh();
-  const white = paper(0xfff9ec, -2);
-  const black = paper(0x211e2a, -2);
-  // Cut diagonal door panels directly on the flat sides between the two axles.
-  for (const [top, bottom] of [[2, 3], [7, 6]] as const) {
-    const side: Quad = [sections[1]![top]!, sections[2]![top]!, sections[2]![bottom]!, sections[1]![bottom]!];
-    const [a, b] = insetQuad(side, 0.05, 0, 0.55, 1);
-    const [, , c, d] = insetQuad(side, 0.16, 0, 0.66, 1);
-    print.face(white, ...(top === 2 ? [a, b, c, d] : [d, c, b, a]));
-  }
-  const hood: Quad = [sections[0]![0]!, sections[1]![0]!, sections[1]![1]!, sections[0]![1]!];
-  print.face(white, ...insetQuad(hood, 0, 0.16, 1, 0.84));
-  const box = (name: string, material: THREE.Material, x: number, y: number, z: number,
-    w: number, h: number, depth: number) => {
-    const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), material);
-    part.name = name;
-    part.position.set(x, y, z);
-    car.add(part);
-  };
-  box('wing', shoulder, 0, 0.105, halfLength - 0.013, 0.171, 0.007, 0.025);
-  box('tail-panel', black, 0, 0.066, halfLength - 0.002, 0.070, 0.021, 0.004);
-  box('bumper', shoulder, 0, 0.048, halfLength - 0.006, 0.167, 0.011, 0.012);
-  box('roof-scoop', shoulder, 0, cabin.roofY + SCOOP_OFFSET, 0, 0.039, SCOOP_HEIGHT, 0.026);
-  const light = (color: number, offset = 1) => {
-    const material = paper(color, offset);
-    material.userData.celSurface = 'glow';
-    material.emissive.set(color).multiplyScalar(0.45);
-    return material;
-  };
-  const lens = light(0xffedb5);
-  for (const sign of [-1, 1]) {
-    box('wing-support', body, sign * 0.065, 0.091, halfLength - 0.013, 0.009, 0.024, 0.020);
-    box('mudflap', rocker, sign * 0.079, 0.025, axles[1] * halfLength + radius * scale.y / scale.z + 0.003,
-      thickness, 0.036, 0.004);
-    for (const offset of [0.014, 0.042]) {
-      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.017, 12), [black, lens, black]);
-      lamp.name = 'rally-lamp';
-      lamp.geometry.rotateX(-Math.PI / 2);
-      lamp.position.set(sign * offset, 0.087, -halfLength + 0.020);
-      car.add(lamp);
-    }
-  }
-  for (const [index, lampColor] of [[0, 0xffefc9], [3, 0xa22534]] as const) {
-    const [z, span, deck] = hull[index];
-    const lamp = light(lampColor, -2);
-    for (const side of [-1, 1]) {
-      const left = (side * 0.59 - 0.18) * span * halfWidth;
-      const right = (side * 0.59 + 0.18) * span * halfWidth;
-      const at = z * halfLength;
-      const corners = [point(left, deck - 0.004, at), point(right, deck - 0.004, at),
-        point(right, deck - 0.018, at),
-        point(left, deck - 0.018, at)];
-      print.face(lamp, ...(z < 0 ? corners : corners.reverse()));
-    }
-  }
-  car.add(print.mesh('rally-livery-and-lamps'));
-
-  for (const part of car.children) {
-    part.traverse(object => {
-      if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
-        object.geometry.scale(scale.x, scale.y, scale.z);
-      }
-    });
-    part.position.multiply(scale);
-    part.position.y -= TIRE_CONTACT_Y * scale.y;
-  }
-
-  // Use one radial scale so the tires stay round as the car's proportions change.
-  const wheelRadius = radius * scale.y;
-  const rubber = new THREE.CylinderGeometry(wheelRadius, wheelRadius, thickness * scale.x, 8);
-  rubber.rotateZ(Math.PI / 2);
-  const tireMaterial = paper(0x2a2530);
-  const hubRadius = wheelRadius * 0.65;
-  const hub = new THREE.CylinderGeometry(hubRadius, hubRadius, 0.003 * scale.x, 8);
-  hub.rotateZ(Math.PI / 2);
-  for (const side of [-1, 1]) {
+    body.face(paint, up, edge(nose), edge(cowl), v(0, 87, cowl), v(0, 77, nose));
+    // Cut openings into the side skin, then fold out a squared shoulder
+    // and return the round lip all the way to the black inner tub.
+    const rearQuarter = 67;
+    body.face(paint, out, skin(cowl, 26), skin(rearQuarter, 26), belt(rearQuarter), belt(cowl));
+    body.face(black, v(0, -1, 0), skin(-79, 26), skin(79, 26), v(s*51, 26, 79), v(s*51, 26, -79));
     for (const axle of axles) {
-      const wheel = new THREE.Mesh(rubber, tireMaterial);
-      wheel.name = 'tire';
-      wheel.position.set(side * (halfWidth - thickness / 2 - 0.001) * scale.x, wheelRadius, axle * halfLength * scale.z);
-      const hubcap = new THREE.Mesh(hub, shoulder);
-      hubcap.position.x = side * (thickness / 2 - 0.0005) * scale.x;
-      wheel.add(hubcap);
-      car.add(wheel);
+      const start = axle < 0 ? nose : rearQuarter, end = axle < 0 ? cowl : tail;
+      const flank: [number, number][] = [[start, deck(start)-3], [start, 26]];
+      const shoulder: Profile = [[-49, 26], [-49, 47], [-47, 64], [-43, 72], [-34, 75],
+        [0, 75], [34, 75], [43, 72], [47, 64], [49, 47], [49, 26]];
+      const opening: Profile = [[-38, 26], [-37.5, 41], [-33, 53], [-24, 64], [-13, 70],
+        [0, 72], [13, 70], [24, 64], [33, 53], [37.5, 41], [38, 26]];
+      const outer = shoulder.map(([dz, y]) => {
+        flank.push([axle + dz, y]);
+        return skin(axle + dz, y);
+      });
+      const lip = opening.map(([dz, y]) => v(s * 85, y, axle + dz));
+      flank.push([end, 26], [end, deck(end)-3]);
+      panel(body, paint, out, skin, flank);
+      // Parallel edges keep each pressing planar above the round wheel cut.
+      const ridge = shoulder.map(([dz, y]) => v(s * 85, y === 26 ? y : 60 + (y-60)*.88, axle + dz*.88));
+      const tub = lip.map(p => p.clone().setX(s * 51));
+      for (let i = 1; i < lip.length; i++) {
+        const a = i - 1;
+        body.face(paint, out, outer[a]!, outer[i]!, ridge[i]!, ridge[a]!);
+        body.face(paint, out, ridge[a]!, ridge[i]!, lip[i]!, lip[a]!);
+        const inward = v(0, radius, axle).sub(lip[i]!);
+        body.face(black, inward, lip[a]!, lip[i]!, tub[i]!, tub[a]!);
+      }
+      const flap = (x: number, y: number) => v(s * x, y, axle + 39 + (26 - y) * .19);
+      for (const face of [front, rear]) {
+        trimParts.face(trim, face, flap(56, 35), flap(84, 35), flap(85, 6), flap(58, 6));
+      }
     }
+    box(trimParts, trim, s * 71, 24, 0, 15, 7, 146);
+    box(trimParts, black, s * 77.5, 46, 0, 1.6, 3, 138);
+    for (const z of [-65, 38]) box(trimParts, black, s * 77.1, 55, z, .45, 58, .68);
+    box(trimParts, black, s * 77.7, 76, 29, 1.8, 3.4, 12);
+    box(trimParts, trim, s * 78.6, 76.6, 29, .45, 1, 10);
+    box(trimParts, black, s * 77.2, 65, -175, .8, 4.5, 9);
+    box(trimParts, amber, s * 77.8, 65, -175, .8, 3.1, 7.6);
+
+    const bonnet = (x: number, z: number) => v(s * x, deck(z) + .32, z);
+    for (const z of [-143, -137, -131, -77]) {
+      const inner = z === -77 ? 3 : 29;
+      trimParts.face(black, up, bonnet(inner, z), bonnet(53, z), bonnet(53, z+3), bonnet(inner, z+3));
+      trimParts.face(trim, up, bonnet(inner, z+3), bonnet(53, z+3), bonnet(53, z+2).add(up), bonnet(inner, z+2).add(up));
+    }
+
+    // One long door, a separate quarter light and a deeply slatted inlet.
+    const side = (z: number, y: number, offset = 0) => v(s * (71 - (y - 87) * .2 + offset), y, z);
+    const frame: Profile = [[cowl, 87], [-15, 137], [103, 137], [tail, 87]];
+    const door: Profile = [[-59, 89], [-14, 134], [42, 134], [37, 89]];
+    const quarter: Profile = [[43, 89], [48, 134], [94, 134], [87, 89]];
+    const vent: Profile = [[87, 89], [94, 134], [99, 134], [125, 108], [123, 89]];
+    panel(cab, paint, out, side, frame, [door, [...quarter.slice(0, 3), ...vent.slice(2)]]);
+    for (const path of [door, quarter]) {
+      const rim = path.map(([z, y]) => side(z, y)) as Quad;
+      const centre = rim.reduce((a, b) => a.add(b), v(0, 0, 0)).multiplyScalar(.25);
+      const seal = rim.map(p => p.clone().lerp(centre, .085)) as Quad;
+      const pane = seal.map(p => p.clone().addScaledVector(out, -.8)) as Quad;
+      surround(cab, black, out, rim, seal);
+      surround(cab, trim, out, seal, pane);
+      windows.face(glass, out, ...pane);
+    }
+    panel(cab, black, out, side, vent);
+    for (let y = 93; y <= 128; y += 5) {
+      const a = 90 + (y - 90) * .155, b = Math.min(121, 229 - y);
+      trimParts.face(trim, out, side(a, y, 1.2), side(b, y, 1.2), side(b, y+2, .3), side(a, y+2, .3));
+    }
+    tube(trimParts, trim, side(-52, 90), v(s * 78, 96, -50), 2);
+    box(trimParts, black, s * 78, 98, -50, 14, 9, 6);
+    box(trimParts, metal, s * 78, 98, -46.8, 11.6, 6.8, .45);
+    // Seats and the diagonal visible through the hatch.
+    box(trimParts, trim, s * 32, 94, 19, 37, 31, 10);
+    box(trimParts, black, s * 32, 114, 20, 23, 14, 8);
+    tube(trimParts, trim, v(s * 55, 85, 49), v(s * 52, 129, 55), 2);
+    tube(trimParts, trim, v(s * 52, 129, 55), v(s * 56, 85, 146), 2);
+  }
+  tube(trimParts, metal, v(-52, 129, 55), v(54, 84, 104), 2.2);
+  box(trimParts, black, 0, 85, -49, 127, 10, 23);
+  cab.face(paint, up, v(-61, 137, -15), v(61, 137, -15), v(61, 137, 103), v(-61, 137, 103));
+  for (const end of sides) {
+    const isFront = end < 0, out = isFront ? front : rear;
+    const screen = (x: number, t: number, offset = 0) =>
+      v(x * (71 - t * 10), 87 + t * 50, (isFront ? cowl + 52*t : tail - 82*t) + end * offset);
+    const rect = (w: number, low: number, high: number): Quad =>
+      [screen(-w, low), screen(w, low), screen(w, high), screen(-w, high)];
+    const gasket = rect(isFront ? .945 : .88, .04, .95);
+    const pane = rect(isFront ? .91 : .84, .075, .915);
+    surround(cab, paint, out, rect(1, 0, 1), gasket);
+    surround(cab, black, out, gasket, pane);
+    windows.face(glass, out, ...pane);
+    if (!isFront) {
+      for (const t of [.09, .16, .23, .30, .37]) {
+        trimParts.face(blade, up, screen(-.84, t, 4), screen(.84, t, 4), screen(.84, t+.035, .4), screen(-.84, t+.035, .4));
+        trimParts.face(black, rear, screen(-.84, t, 4), screen(.84, t, 4), screen(.84, t, .2), screen(-.84, t, .2));
+      }
+    }
+  }
+  // A shallow foil sits clear of the hatch, carried on two end plates.
+  box(wing, paint, 0, 141, 107, 130, 3, 16);
+  box(wing, black, 0, 139.5, 107, 130, 1, 16);
+  for (const s of sides) {
+    box(wing, trim, s * 60, 137, 103, 3, 9, 8);
+    box(wing, trim, s * 65, 140, 107, 2, 10, 19);
+  }
+  tube(trimParts, black, v(0, 137, 29), v(0, 144, 36), .45);
+
+  // Wrap the valances around the corners. The upper and lower folds run
+  // through the chamfer so the bumper still reads in the side elevation.
+  function bumper(end: number, levels: readonly [number, number, THREE.Material][]) {
+    const row = (y: number, reach: number) => [
+      v(-79, y, end * 163), v(-79, y, end * (reach - 6)), v(-73, y, end * reach),
+      v(73, y, end * reach), v(79, y, end * (reach - 6)), v(79, y, end * 163),
+    ];
+    let prev = row(levels[0]![0], levels[0]![1]);
+    for (const [y, z, mat] of levels.slice(1)) {
+      const next = row(y, z);
+      for (let i = 0; i < 5; i++) {
+        const outward = v(Math.sign(i - 2), 0, end);
+        body.face(mat, outward, prev[i]!, prev[i+1]!, next[i+1]!, next[i]!);
+      }
+      prev = next;
+    }
+  }
+  bumper(-1, [[26, 190, black], [29, 190, trim], [44, 190, black], [46, 192, trim],
+    [52, 192, paint], [54, 185, paint]]);
+  bumper(1, [[26, 190, black], [33, 191, black], [37, 195, trim], [51, 195, trim],
+    [53, 193, paint], [55, 185, paint]]);
+  body.face(paint, front, v(-77, 26, nose), v(77, 26, nose), v(77, 74, nose), v(-77, 74, nose));
+  body.face(paint, front, v(-77, 74, nose), v(77, 74, nose), v(71, 77, nose), v(-71, 77, nose));
+  body.face(paint, rear, v(-77, 26, tail), v(77, 26, tail), v(77, 84, tail), v(-77, 84, tail));
+  body.face(paint, rear, v(-77, 84, tail), v(77, 84, tail), v(71, 87, tail), v(-71, 87, tail));
+
+  // Paired fixed optics in a single dark mask. The lower driving lamps
+  // stand proud of the air dam on their own crossbar.
+  box(trimParts, black, 0, 64, -185.7, 152, 20.8, 2.4);
+  box(trimParts, trim, 0, 36, -190, 96, 3, 3);
+  function lamp(x: number, y: number, z: number, r: number) {
+    bucket(trimParts, x, y, z, r, [
+      [1, .6, black], [1, -.28, trim], [.89, -.38, black], [.81, -.38, metal],
+      [.76, -.28, trim], [.61, -.34, clear], [.27, -.39, ivory], [0, -.40, clear],
+    ]);
+    const glint = (dx: number, dy: number) => v(x+r*dx, y+r*dy, z-.41*r);
+    trimParts.face(beam, front, glint(-.57, .15), glint(-.33, .45), glint(.39, .45), glint(.12, .15));
+    trimParts.face(metal, front, glint(-.51, -.18), glint(.54, -.18), glint(.38, -.41), glint(-.32, -.41));
+  }
+  for (const s of sides) {
+    const grille = (x: number, y: number) => v(s * x, y, -187.8);
+    surround(trimParts, ivory, front,
+      [grille(0, 55), grille(32, 55), grille(35, 73), grille(0, 73)],
+      [grille(1, 56.6), grille(30.5, 56.6), grille(33, 71.4), grille(1, 71.4)]);
+    for (const y of [59, 62, 65, 68]) box(trimParts, blade, s * 16, y, -187.2, 28, .5, .45);
+    for (const x of [45, 65]) lamp(s * x, 64, -187, 9.2);
+    // The lens highlight is the foremost point of the 3.90 m envelope.
+    for (const x of [12, 35]) lamp(s * x, 36, -195 + .41 * 8.6, 8.6);
+    box(trimParts, black, s * 65, 49, -192.2, 15, 6, 1);
+    box(trimParts, amber, s * 65, 49, -193, 13, 4.8, 1);
+
+    // Recessed red cells, amber wraparound, clear reversing prism.
+    box(trimParts, black, s * 54, 67, 186, 46, 23, 3);
+    box(trimParts, amber, s * 71, 67, 188, 9, 20, 1.8);
+    box(trimParts, black, s * 77.2, 67, 181, 1, 22.8, 10);
+    box(trimParts, amber, s * 77.8, 67, 182, .6, 19.8, 8);
+    for (const x of [41, 57.5]) {
+      box(trimParts, red, s * x, 70.5, 188, 15.2, 12.6, 2);
+      box(trimParts, x === 41 ? clear : red, s * x, 60, 188, 15.2, 5.7, 2);
+    }
+  }
+  box(trimParts, black, 0, 67, 185.6, 64, 23, 2);
+  box(trimParts, trim, 0, 67, 186.9, 45, 16, 1.3);
+  box(trimParts, ivory, 0, 67, 187.8, 42, 13.5, 1);
+  for (const s of sides) box(trimParts, black, 18*s, 71, 188.5, 1.3, 1.3, .5);
+  tube(trimParts, metal, v(-42, 24, 158), v(-42, 24, 194), 5.2);
+  bucket(trimParts, -42, 24, 194, 5.2, [[0, 0, black], [.83, 0, black], [1, 0, metal]]);
+  const tow = stock('red towing eye', 0xe43421);
+  const loop = (a: number) => v(44 + 5*Math.cos(a), 25 + 5*Math.sin(a), 189);
+  for (let i = 0; i < 12; i++) tube(trimParts, tow, loop(i*Math.PI/6), loop((i+1)*Math.PI/6), 1.3);
+  box(trimParts, trim, 44, 31, 187, 4, 6, 6);
+
+  add(body, 'folded-chassis', true);
+  add(cab, 'folded-cabin', true);
+  add(windows, 'rally-glazing');
+  add(trimParts, 'rally-hardware');
+  add(wing, 'wing', true);
+
+  // The wheel is a single spinning mesh including the tyre, slotted disc
+  // and recessed five-stud hub. Use the same radial scale in both axes.
+  for (const s of sides) for (const axle of axles) {
+    const wheel = new Panels();
+    const out = v(s, 0, 0);
+    const point = (x: number, r: number, a: number) =>
+      v(s*x, radius + r*Math.cos(a), axle + r*Math.sin(a)*scale.y/scale.z);
+    const ring: [number, number, THREE.Material][] = [
+      [58, 0, black], [58, 30, rubber], [61, radius, rubber], [80, radius, rubber],
+      [83, 30, rubber], [83, 23, rubber], [83.3, 22, ivory], [82.6, 21, metal],
+      [82, 20, ivory], [81.6, 15, black], [82, 14, ivory], [82, 6, ivory],
+      [81.6, 5, metal], [82, 3, ivory], [82, 0, black],
+    ];
+    for (let i = 0; i < 32; i++) {
+      const a = i*Math.PI/16, b = (i+1)*Math.PI/16;
+      for (let j = 1; j < ring.length; j++) {
+        const [x0, r0] = ring[j-1]!, [x1, r1, mat] = ring[j]!;
+        const normal = v(s*(r0-r1), (x1-x0)*Math.cos(a), (x1-x0)*Math.sin(a));
+        wheel.face(mat, normal, point(x0, r0, a), point(x0, r0, b), point(x1, r1, b), point(x1, r1, a));
+      }
+      wheel.face(ivory, out, point(82.2, 14.8, a), point(82.2, 14.8, a+.06),
+        point(82.2, 20.2, a+.06), point(82.2, 20.2, a));
+    }
+    for (let i = 0; i < 5; i++) {
+      const stud = point(82.4, 8.4, i*2*Math.PI/5);
+      const bolt = (a: number) => stud.clone().add(v(0, 1.5*Math.cos(a), 1.5*Math.sin(a)));
+      for (let j = 0; j < 6; j++) wheel.face(black, out, stud, bolt(j*Math.PI/3), bolt((j+1)*Math.PI/3));
+    }
+    add(wheel, 'tire');
   }
   return car;
 }

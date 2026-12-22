@@ -40,7 +40,7 @@ const ROAD_SHAPES = [
   ['crossing', 'Crossings'], ['pedestrian', 'Pedestrian crossings'], ['parking', 'Parking'],
   ['narrow', 'Narrow roads'], ['transition', 'Transitions'], ['end', 'Ends'],
   ['open', 'Open edges'], ['roundabout', 'Roundabouts'], ['underpass', 'Underpass'],
-  ['dirt', 'Dirt roads'], ['other', 'Other roads'],
+  ['jump', 'Jumps'], ['dirt', 'Dirt roads'], ['other', 'Other roads'],
 ] as const;
 type RoadShape = (typeof ROAD_SHAPES)[number][0];
 

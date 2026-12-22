@@ -1,4 +1,5 @@
 import { MathUtils, type Group } from 'three';
+import { hasSimulatedSuspension } from './carGrounding.js';
 import { getCarRig } from './carRig.js';
 import type { RaceCar } from './race.js';
 
@@ -17,17 +18,21 @@ export function updateCarMotion(model: Group, previous: RaceCar, next: RaceCar, 
     wheel.spin.rotation.x -= distance / wheel.radius;
     if (wheel.steering) wheel.steering.rotation.y = steering;
   }
+  if (!next.grounded || hasSimulatedSuspension(next.archetype)) {
+    // Never layer leftover grounded tilt onto the simulated flight or tumble pose.
+    rig.pitch.rotation.x = rig.roll.rotation.z = 0;
+  } else if (elapsedSeconds > 0) {
+    const accelerationX = (next.velocityX - previous.velocityX) / elapsedSeconds;
+    const accelerationZ = (next.velocityZ - previous.velocityZ) / elapsedSeconds;
+    const longitudinalLoad = accelerationX * Math.sin(heading) - accelerationZ * Math.cos(heading);
+    const lateralLoad = accelerationX * Math.cos(heading) + accelerationZ * Math.sin(heading);
+    const alpha = 1 - Math.exp(-18 * elapsedSeconds);
+    rig.pitch.rotation.x = MathUtils.lerp(rig.pitch.rotation.x,
+      MathUtils.clamp(longitudinalLoad * 0.024, -0.10, 0.10), alpha);
+    rig.roll.rotation.z = MathUtils.lerp(rig.roll.rotation.z,
+      MathUtils.clamp(lateralLoad * 0.031, -0.15, 0.15), alpha);
+  }
   if (elapsedSeconds <= 0) return;
-  const accelerationX = (next.velocityX - previous.velocityX) / elapsedSeconds;
-  const accelerationZ = (next.velocityZ - previous.velocityZ) / elapsedSeconds;
-  const longitudinalLoad = accelerationX * Math.sin(heading) - accelerationZ * Math.cos(heading);
-  const lateralLoad = accelerationX * Math.cos(heading) + accelerationZ * Math.sin(heading);
-  const alpha = 1 - Math.exp(-18 * elapsedSeconds);
-  const grounded = Number(next.grounded);
-  rig.pitch.rotation.x = MathUtils.lerp(rig.pitch.rotation.x,
-    grounded * MathUtils.clamp(longitudinalLoad * 0.024, -0.10, 0.10), alpha);
-  rig.roll.rotation.z = MathUtils.lerp(rig.roll.rotation.z,
-    grounded * MathUtils.clamp(lateralLoad * 0.031, -0.15, 0.15), alpha);
   const squash = next.impact ** 2;
   rig.roll.scale.set(1 + 0.045 * squash, 1 - 0.18 * squash, 1 - 0.04 * squash);
 }

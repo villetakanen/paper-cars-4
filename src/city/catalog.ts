@@ -1,5 +1,6 @@
 import { FLAT_ROADS as BLOCK_ROADS, type FlatRoadData } from './catalogRoadData.js';
 import { CITY_ROADS, CITY_ROADS_URL } from './cityKitRoads.js';
+import { LAUNCH_RAMP_END, LAUNCH_RAMP_ENTRY, LAUNCH_RAMP_HALF_WIDTH, LAUNCH_RAMP_ID, LAUNCH_RAMP_LIP } from './launchRamp.js';
 
 const FLAT_ROADS = { ...BLOCK_ROADS, ...CITY_ROADS };
 
@@ -57,8 +58,9 @@ export const ROAD_BLOCK_CATEGORIES: readonly RoadBlockCategory[] = Object.freeze
   'scenery',
 ]);
 
-export type DrivableRoadBlockPieceId = keyof typeof FLAT_ROADS;
-export type RoadShape = (typeof FLAT_ROADS)[DrivableRoadBlockPieceId]['roadShape'];
+type FlatRoadPieceId = keyof typeof FLAT_ROADS;
+export type DrivableRoadBlockPieceId = FlatRoadPieceId | typeof LAUNCH_RAMP_ID;
+export type RoadShape = (typeof FLAT_ROADS)[FlatRoadPieceId]['roadShape'] | 'jump';
 export type RoadVerge = 'pavement' | 'grass' | 'none';
 export type RoadSurface = 'asphalt' | 'dirt';
 export type PieceGraphicRole = 'ground' | 'foliage' | 'prop' | 'structure';
@@ -190,7 +192,7 @@ function freezePolygons(polygons: readonly GroundPolygon[]): readonly GroundPoly
   ));
 }
 
-function defineRoadKitRoad(id: DrivableRoadBlockPieceId): RoadBlockPieceDefinition {
+function defineRoadKitRoad(id: FlatRoadPieceId): RoadBlockPieceDefinition {
   const { bounds, geometry, ...metadata }: FlatRoadData & { roadShape: RoadShape } = FLAT_ROADS[id];
   const base = Object.hasOwn(CITY_ROADS, id) ? CITY_ROADS_URL : ROAD_BLOCK_ASSET_BASE_URL;
   const { footprint, roadOpenings, roadSurface } = geometry;
@@ -232,7 +234,7 @@ function defineTerrainPiece(id: TerrainBlockPieceId, label: string, maxY: number
 }
 
 const FLAT_ROAD_CATALOG = Object.fromEntries(
-  (Object.keys(FLAT_ROADS) as DrivableRoadBlockPieceId[]).map((id) => [id, defineRoadKitRoad(id)]),
+  (Object.keys(FLAT_ROADS) as FlatRoadPieceId[]).map((id) => [id, defineRoadKitRoad(id)]),
 ) as Record<DrivableRoadBlockPieceId, RoadBlockPieceDefinition>;
 
 function defineBuildingPiece(
@@ -307,6 +309,26 @@ function defineGateZeroScenery(
 export const ROAD_BLOCK_CATALOG: Readonly<Record<RoadBlockPieceId, RoadBlockPieceDefinition>> =
   Object.freeze({
     ...FLAT_ROAD_CATALOG,
+    [LAUNCH_RAMP_ID]: Object.freeze<RoadBlockPieceDefinition>({
+      id: LAUNCH_RAMP_ID, label: 'Launch Ramp', category: 'road', drivable: true,
+      roadShape: 'jump', surface: 'asphalt', verge: 'none', graphicRole: 'ground',
+      modelUrl: '/assets/kenney/toy-car-kit/track-road-wide-straight-hill-beginning.glb',
+      textureUrl: '/assets/kenney/toy-car-kit/Textures/colormap.png',
+      bounds: freezeBounds([-0.500045, -0.05, -0.1], [0.5, 0.556066, 2.070711]),
+      modelOffsetXZ: Object.freeze([0, LAUNCH_RAMP_ENTRY] as const),
+      connections: Object.freeze(['north'] as const),
+      footprint: freezePolygons([[[-0.5, LAUNCH_RAMP_ENTRY], [0.5, LAUNCH_RAMP_ENTRY],
+        [0.5, LAUNCH_RAMP_END], [-0.5, LAUNCH_RAMP_END]]]),
+      roadOpenings: Object.freeze([Object.freeze<RoadOpening>({
+        direction: 'north',
+        from: [-LAUNCH_RAMP_HALF_WIDTH, LAUNCH_RAMP_ENTRY],
+        to: [LAUNCH_RAMP_HALF_WIDTH, LAUNCH_RAMP_ENTRY],
+      })]),
+      roadSurface: Object.freeze({ y: ROAD_SURFACE_Y, polygons: freezePolygons([[
+        [-LAUNCH_RAMP_HALF_WIDTH, LAUNCH_RAMP_ENTRY], [LAUNCH_RAMP_HALF_WIDTH, LAUNCH_RAMP_ENTRY],
+        [LAUNCH_RAMP_HALF_WIDTH, LAUNCH_RAMP_LIP], [-LAUNCH_RAMP_HALF_WIDTH, LAUNCH_RAMP_LIP],
+      ]]) }),
+    }),
     'building-rowhouse': defineBuildingPiece('building-rowhouse', 'Pine Court'),
     'building-shopfront': defineBuildingPiece('building-shopfront', 'Corner Market'),
     'building-cottage': defineBuildingPiece('building-cottage', 'Hillside House'),

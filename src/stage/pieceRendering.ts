@@ -129,7 +129,8 @@ export function placeCityPiece(
   // Terrain pieces report the seating height at the tile center. The shear accounts
   // for any model-origin offset from that center, including the gantry's.
   const height = terrainGrade ? terrainGrade.offset(x, z) : piece?.drivable
-    ? roadHeightOffset(block, cellSize, position.x, position.z)
+    ? piece.roadShape === 'jump' ? (block.elevation ?? 0) * HEIGHT_STEP
+      : roadHeightOffset(block, cellSize, position.x, position.z)
     : block.elevation === undefined ? profile.terrainOffset(x, z) : block.elevation * HEIGHT_STEP;
   const transform = { position: { ...position, y: position.y + height }, yawRadians, scale };
   object.position.set(transform.position.x, transform.position.y, transform.position.z);

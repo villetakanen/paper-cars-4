@@ -122,6 +122,9 @@ function resolveExplicitHeight(
   if (!isValidBlockHeight(height, drivable)) return { reason: 'Choose road heights from step 0 through step 20.' };
   const road = { ...candidate, elevation: height.elevation, slope: height.slope };
   if (!drivable) return { reason: 'Use automatic ground placement for this piece.' };
+  if (getRoadBlockPiece(road.pieceId)?.roadShape === 'jump' && (road.elevation ?? 0) !== 0) {
+    return { reason: 'Place the launch ramp at ground step 0.' };
+  }
   if (road.slope) {
     const directions = getPlacedBlockConnections(road);
     if (getRoadBlockPiece(road.pieceId)?.roadShape !== 'straight'
@@ -158,8 +161,8 @@ export function resolvePlacementHeight(
   city: CityDefinition, candidate: PlacedRoadBlock, cachedProfile?: HeightProfile,
   explicitHeight?: BlockHeight, replace?: PlacedRoadBlock | null,
 ): PlacementHeight {
-  if (explicitHeight !== undefined) {
-    return resolveExplicitHeight(city, candidate, explicitHeight, cachedProfile ?? createHeightProfile(city), replace);
+  if (explicitHeight !== undefined || getRoadBlockPiece(candidate.pieceId)?.roadShape === 'jump') {
+    return resolveExplicitHeight(city, candidate, explicitHeight ?? candidate, cachedProfile ?? createHeightProfile(city), replace);
   }
   const placement = city.terrain?.length
     ? resolveTerrainHeight(city, candidate, cachedProfile ?? createHeightProfile(city))

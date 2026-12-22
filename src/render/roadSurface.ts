@@ -6,6 +6,8 @@ import type { RoadBlockPieceDefinition } from '../city/index.js';
  * to terrain paint, so leave both the old verge and the tile foundation behind.
  */
 export function extractRoadSurface(model: THREE.Object3D, piece: RoadBlockPieceDefinition): void {
+  // The launch ramp is a self-contained curved surface with integral kerbs.
+  if (piece.roadShape === 'jump') return;
   const sourceHeight = piece.id === 'terrain-grass' ? piece.bounds.max[1] : piece.roadSurface?.y;
   if (sourceHeight === undefined) return;
   const underpass = piece.roadShape === 'underpass';

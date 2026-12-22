@@ -686,6 +686,16 @@ body {
   margin-block: 12px;
 }
 
+.saved-city-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.saved-city-sheet__actions > :last-child {
+  margin-inline-start: auto;
+}
+
 .saved-city-sheet .city-builder-alert {
   margin-block: 8px;
 }
@@ -704,6 +714,10 @@ body {
 
 :is(.saved-city-sheet, .race-mode-chooser) button:where(:not(.entry-card__button)):hover:not(:disabled) {
   background: var(--ui-control-bg-hover);
+}
+
+.saved-city-sheet button.saved-city-sheet__reset-all {
+  color: #ffb5ab;
 }
 
 .saved-city-sheet :is(button:has(.saved-city-sheet__preview), .saved-city-sheet__item) {

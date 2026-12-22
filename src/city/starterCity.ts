@@ -66,7 +66,10 @@ const STARTER_BLOCKS: readonly PlacedRoadBlock[] = Object.freeze([
   block(0, 0, 'road-crossroad'),
   block(1, 0, 'road-straight'),
   block(2, 0, 'road-straight'),
-  block(3, 0, 'road-intersection', 90),
+  block(3, 0, 'road-crossroad'),
+  // Optional eastbound stunt run, separate from the checkpoint route.
+  block(4, 0, 'road-straight'),
+  block(5, 0, 'road-launch-ramp', 270),
 
   // Row z = +1: Lower Midtown avenues & urban building blocks
   block(-3, 1, 'road-straight', 90),
@@ -292,6 +295,8 @@ const authoredTerrain: readonly TerrainTile[] = [
   ...STARTER_BLOCKS
     .filter(({ pieceId, z }) => z >= -1 && pieceId.startsWith('road-'))
     .map(({ x, z }) => Object.freeze({ ...terrainTile(x, z, 0), paint: 'pavement' as const })),
+  // One unpaved tile beyond the launch lip, then a flat paved landing and runout.
+  ...[8, 9, 10].map(x => Object.freeze({ ...terrainTile(x, 0, 0), paint: 'pavement' as const })),
   // The side of the terrace faces the perimeter road. The approach runs up from the south.
   terrainTile(4, 1, 0, 4),
   terrainTile(5, 1, 0, 4),

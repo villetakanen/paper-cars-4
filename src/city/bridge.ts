@@ -193,6 +193,8 @@ export function createBridgeSpans(
   });
   return roads.flatMap(road => {
     const { block, polygons, openings } = road;
+    // The launch piece has its own open-edged mesh, not a suspended street with railings.
+    if (getRoadBlockPiece(block.pieceId)?.roadShape === 'jump') return [];
     if (block.slope || getRoadBlockPiece(block.pieceId)?.roadShape !== 'straight') {
       return isSuspendedRoad(block, cellSize, profile) ? [createShapedSpan(road, roads, cellSize, profile)] : [];
     }

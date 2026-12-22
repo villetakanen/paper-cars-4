@@ -91,7 +91,56 @@ const hdrLuminance = /* glsl */`
 
 type SourceMaterial = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
 type HullRole = Exclude<GraphicRole, 'ground'>;
-type CelSurface = 'hero' | 'structure' | 'prop' | 'foliage' | 'glass' | 'glow' | 'ground' | 'single-wound-ground' | 'turf';
+type CelSurface = GraphicRole | 'glass' | 'glow' | 'car-glow' | 'single-wound-ground' | 'turf';
+
+// Keep the shadow side of a moving car readable against the road. World-space
+// reflections follow the horizon, while the key light follows the scene sun.
+const carShading = /* glsl */`
+  vec3 shadeCar(vec3 base, vec3 normal, vec3 lightDir, vec3 viewDir, vec3 lightBand, float coverage) {
+    vec3 worldNormal = normalize(vCelWorldNormal);
+    vec3 ray = normalize(vCelWorldPos - cameraPosition);
+    float reflectedY = reflect(ray, worldNormal).y;
+    float facing = clamp(-dot(ray, worldNormal), 0.0, 1.0);
+    if (uCarFinish.y > 0.5) {
+      // Narrow horizon stripe between the dark road and smoked sky.
+      vec3 glass = mix(vec3(0.006, 0.011, 0.026), vec3(0.033, 0.081, 0.171),
+                       smoothstep(-0.04, 0.01, reflectedY));
+      glass = mix(glass, vec3(0.012, 0.029, 0.08), smoothstep(0.16, 0.18, reflectedY));
+      return glass + vec3(0.10, 0.15, 0.23) * pow(1.0 - facing, 3.0);
+    }
+
+    // Signed incidence keeps the folds along the shaded flank distinct.
+    float incidence = dot(normal, lightDir);
+    float key = incidence + 0.42 * worldNormal.y;
+    float mid = smoothstep(0.08, 0.14, key) * coverage;
+    float sun = smoothstep(0.54, 0.59, key) * coverage;
+    float upper = max(worldNormal.y, 0.0);
+    float sky = smoothstep(0.01, 0.09, reflectedY);
+    vec3 bounce = mix(vec3(0.295, 0.36, 0.484), vec3(0.51, 0.605, 0.765), 0.75 * upper + 0.25 * sky);
+    vec3 band = mix(bounce, vec3(0.62, 0.648, 0.737), mid);
+    band = mix(band, vec3(0.98, 0.89, 0.825), sun);
+    float luma = dot(base, vec3(0.30, 0.59, 0.11));
+    float dark = 1.0 - smoothstep(0.05, 0.20, luma);
+    float direct = smoothstep(0.30, 0.72, incidence) * coverage;
+    vec3 diffuse = mix(base * band * (1.0 - 0.24 * dark), base * lightBand, 0.58 * direct * (1.0 - dark));
+
+    vec3 skyBlue = vec3(0.56, 0.737, 1.0);
+    float grazing = (1.0 - smoothstep(0.06, 0.32, facing)) * (uRimStrength / ${defaultGraphicPreset.rimStrength});
+    if (uCarFinish.x < 0.5) {
+      // Keep rubber matte and leave the deepest grille and wheel recesses dark.
+      float sheen = 0.006 + 0.021 * upper + 0.011 * sky + 0.013 * grazing;
+      return diffuse + skyBlue * sheen * smoothstep(0.004, 0.018, luma);
+    }
+
+    float horizon = sky - smoothstep(0.11, 0.14, reflectedY);
+    float enamel = 0.033 + 0.035 * sky + 0.15 * grazing + 0.045 * horizon;
+    float shoulder = smoothstep(0.26, 0.33, upper) * (1.0 - smoothstep(0.75, 0.85, upper));
+    float glint = smoothstep(0.96, 0.975, dot(normal, normalize(lightDir + viewDir)));
+    return diffuse + skyBlue * enamel * (1.0 - 0.8 * direct)
+      + vec3(0.13, 0.11, 0.08) * shoulder * mid
+      + vec3(0.11, 0.095, 0.075) * glint * sun * (uSpecStrength / ${defaultGraphicPreset.specStrength});
+  }
+`;
 
 /** Road Block GLBs export the outward triangle first, then its coplanar reverse.
  * Restore one winding only for a fully paired, single-material surface. Leave
@@ -278,12 +327,13 @@ function buildCreases(source: THREE.BufferGeometry, ground: boolean): THREE.Buff
 
 function resolveMaterialSurface(material: SourceMaterial, fallback: CelSurface): CelSurface {
   const tagged = material.userData?.celSurface;
-  if (tagged === 'glass' || tagged === 'glow') return tagged;
+  if (tagged === 'glass') return tagged;
+  if (tagged === 'glow') return fallback === 'hero' ? 'car-glow' : 'glow';
   // Auto-detect stock paper car glazing (0x405e6e) and rear lamps (0xa22534) / headlamps (0xffefc9).
   if (fallback === 'hero' && !material.map) {
     const hex = material.color.getHex();
     if (hex === 0x405e6e) return 'glass';
-    if (hex === 0xffefc9 || hex === 0xa22534) return 'glow';
+    if (hex === 0xffefc9 || hex === 0xa22534) return 'car-glow';
   }
   return fallback;
 }
@@ -463,6 +513,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
     foliage: new WeakMap(),
     glass: new WeakMap(),
     glow: new WeakMap(),
+    'car-glow': new WeakMap(),
     ground: new WeakMap(),
     'single-wound-ground': new WeakMap(),
     turf: new WeakMap(),
@@ -575,7 +626,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
     const isHero = surface === 'hero';
     const isStructure = surface === 'structure';
     const isGlass = surface === 'glass';
-    const isGlow = surface === 'glow';
+    const isGlow = surface === 'glow' || surface === 'car-glow';
 
     const material = own(new THREE.MeshLambertMaterial({
       name: source.name,
@@ -668,6 +719,8 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           uniform float uHdrScene;
           ${hdrLuminance}
           ${calibratedDusk ? '#define CALIBRATED_DUSK' : ''}
+          ${calibratedDusk && isHero ? '#define CAR_BODY\n' + carShading : ''}
+          ${calibratedDusk && surface === 'car-glow' ? '#define CAR_LAMP' : ''}
           ${surface === 'turf' ? '#define TURF' : ''}
           #ifdef TURF
             uniform vec3 uSunDir;
@@ -778,11 +831,29 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           vec3 viewDir = normalize(vViewPosition);
           vec3 outgoingLight;
 
+          // Painted panels pick up cool skylight; keep directional warmth on the rim.
+          if (uCarFinish.x > 0.0) {
+            float value = dot(lightBand, vec3(0.299, 0.587, 0.114));
+            vec3 skyFill = value * vec3(0.94, 1.0, 1.14);
+            lightBand = mix(lightBand, skyFill, 0.76 * mid);
+          }
+
+          #ifdef CAR_BODY
+          outgoingLight = shadeCar(baseRgb, normal, lightDir, viewDir, lightBand,
+                                   mix(shadowMask, rawShadow, uStreetShadowCoverage));
+          #else
           if (uSurfaceFlags.z > 1.5) {
             // Warm cozy anime emissive glow intensifies naturally as dusk deepens.
             float duskBoost = mix(1.02, 1.38, uSunsetBlend);
             float glowBoost = mix(1.12, 1.36, clamp(1.0 - lit * 0.5, 0.0, 1.0)) * duskBoost;
             outgoingLight = baseRgb * glowBoost + vec3(0.08, 0.05, 0.02) * uSunsetBlend;
+            #ifdef CAR_LAMP
+              // Preserve red lens colour instead of clipping it to warm white.
+              if (baseRgb.r > 0.4 && baseRgb.g < 0.10) {
+                outgoingLight = vec3(0.68, 0.005, 0.014) * (0.82 + 0.18 * mid)
+                  + vec3(0.31, 0.041, 0.016) * smoothstep(0.7, 0.95, baseRgb.r);
+              }
+            #endif
           } else if (uSurfaceFlags.z > 0.5) {
             // Sleek deep teal-cobalt Ghibli glass (zero clipart // lines): crisp sky-to-sunset reflection.
             float skyT = clamp(vCelWorldNormal.y * 0.52 + 0.44 + fract(vCelWorldPos.y * 0.7) * 0.10, 0.0, 1.0);
@@ -800,12 +871,6 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
               outgoingLight += mix(uSkyHorizon, vec3(1.0, 0.96, 0.88), 0.5) * smoothstep(0.62, 0.78, fresnel) * 0.28;
             #endif
           } else {
-            // Painted panels pick up cool skylight; keep directional warmth on the rim.
-            if (uCarFinish.x > 0.0) {
-              float value = dot(lightBand, vec3(0.299, 0.587, 0.114));
-              vec3 skyFill = value * vec3(0.94, 1.0, 1.14);
-              lightBand = mix(lightBand, skyFill, 0.76 * mid);
-            }
             outgoingLight = baseRgb * lightBand;
             if (uCarFinish.y > 0.0) {
               float grazing = 1.0 - clamp(dot(normal, viewDir), 0.0, 1.0);
@@ -854,6 +919,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
               outgoingLight += rimCol * rimStep * rimAmt;
             }
           }
+          #endif
 
           if (uHdrScene > 0.5) {
             if (uSurfaceFlags.z > 1.5 && opacity >= 1.0) {
