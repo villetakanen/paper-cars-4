@@ -57,26 +57,38 @@ function expectPaintOnSurface(mark: THREE.Object3D, road: THREE.Object3D, surfac
   const ray = new THREE.Raycaster();
   const down = new THREE.Vector3(0, -1, 0);
   const sample = new THREE.Vector3();
+  const hits: THREE.Intersection[] = [];
   mark.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
     const verts = child.geometry.getAttribute('position');
     const index = child.geometry.getIndex();
-    const vertex = (i: number) => new THREE.Vector3().fromBufferAttribute(verts, index?.getX(i) ?? i);
+    // Adjacent triangles can share vertex indices, but each centroid is a separate probe.
+    const visited = new Uint8Array(verts.count);
+    const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+    const centroid = new THREE.Vector3();
+    const probe = (point: THREE.Vector3) => {
+      sample.copy(point).applyMatrix4(child.matrixWorld);
+      const y = sample.y;
+      // Probe just above the paint so covered asphalt isn't mistaken for roof.
+      ray.set(sample.setY(y + 0.001), down);
+      hits.length = 0;
+      const height = ray.intersectObject(road, true, hits)[0]?.point.y;
+      const lift = y - (height ?? NaN);
+      if (height !== undefined && Math.abs(height - surface) < 0.0005 && lift > 0.001 && lift < 0.007) return;
+      throw new Error(
+        `${mark.name} over ${road.name} at ${sample.toArray()} hit height ${height} (expected ${surface} ± 0.0005) ` +
+        `with paint lift ${lift} (expected between 0.001 and 0.007)`,
+      );
+    };
     for (let i = 0; i < (index?.count ?? verts.count); i += 3) {
-      const a = vertex(i);
-      const b = vertex(i + 1);
-      const c = vertex(i + 2);
-      for (const point of [a, b, c, a.clone().add(b).add(c).divideScalar(3)]) {
-        sample.copy(point).applyMatrix4(child.matrixWorld);
-        const y = sample.y;
-        // Probe just above the paint so covered asphalt isn't mistaken for roof.
-        ray.set(sample.setY(y + 0.001), down);
-        const hit = ray.intersectObject(road, true)[0];
-        const location = `${mark.name} over ${road.name} at ${sample.toArray()}`;
-        expect(hit?.point.y, location).toBeCloseTo(surface, 3);
-        expect(y - hit!.point.y, location).toBeGreaterThan(0.001);
-        expect(y - hit!.point.y, location).toBeLessThan(0.007);
+      for (const [corner, point] of corners.entries()) {
+        const vertex = index?.getX(i + corner) ?? i + corner;
+        point.fromBufferAttribute(verts, vertex);
+        if (visited[vertex]) continue;
+        visited[vertex] = 1;
+        probe(point);
       }
+      probe(centroid.copy(corners[0]).add(corners[1]).add(corners[2]).divideScalar(3));
     }
   });
 }

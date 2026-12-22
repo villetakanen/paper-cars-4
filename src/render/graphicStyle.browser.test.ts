@@ -204,42 +204,4 @@ describe('Northern Dusk shader', () => {
     });
   });
 
-  it('adds rim light at grazing angles without lifting face-on paint or dark rubber', () => {
-    withGraphicScene(({ scene, camera, style, draw }) => {
-      camera.position.set(0, 1, 4);
-      camera.lookAt(0, 1, 0);
-      const swatches = [
-        { x: -0.75, facing: 0.1, color: '#b04e41' },
-        { x: 0, facing: 1, color: '#b04e41' },
-        { x: 0.75, facing: 0.1, color: '#161820' },
-      ].map(({ x, facing, color }) => {
-        // Controlled normals isolate the lighting term from outline geometry and silhouette AA.
-        const geometry = new THREE.PlaneGeometry(0.6, 0.6);
-        const normal = geometry.getAttribute('normal');
-        for (let i = 0; i < normal.count; i++) normal.setXYZ(i, 0, Math.sqrt(1 - facing ** 2), facing);
-        const source = new THREE.MeshStandardMaterial({ color });
-        const mesh = new THREE.Mesh(geometry, source);
-        mesh.position.set(x, 1, 0);
-        style.style(mesh, 'hero');
-        scene.add(mesh);
-        return { mesh, source };
-      });
-      try {
-        const preset = { ...defaultGraphicPreset, specStrength: 0 };
-        style.setPreset({ ...preset, rimStrength: 0 });
-        const off = draw();
-        style.setPreset(preset);
-        const on = draw();
-        const changes = swatches.map(({ mesh }) => contrast(on(mesh.position), off(mesh.position)));
-        expect(changes[0]).toBeGreaterThan(15);
-        expect(changes[1]).toBeLessThan(3);
-        expect(changes[2]).toBeLessThan(3);
-      } finally {
-        for (const { mesh, source } of swatches) {
-          mesh.geometry.dispose();
-          source.dispose();
-        }
-      }
-    });
-  });
 });

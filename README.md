@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T08:30:25Z"
+  at: "2026-12-22T12:07:48Z"
 verified: []
 ---
 
@@ -55,7 +55,7 @@ See [height in Builder and split-screen](docs/design-notes/terrain-at-racing-spe
 3. Create a second city (for example `Parkway Sprint`) and place a different road arrangement.
 4. Use **Saved cities** to switch between `Harbor Loop`, `Parkway Sprint`, and **Paper Harbor Commons**:
    - Confirm each city opens its own independent street layout.
-   - Select a road piece on **Paper Harbor Commons** and place a road block on an open perimeter cell (for example `(0, 4)`), confirming the block count updates in place without creating a duplicate saved-city option and all starter markers (`S/F`, checkpoints `1`–`4`, and both `+ PIT` bays) remain intact.
+   - Select a road piece on **Paper Harbor Commons** and place a road block on an open perimeter cell, confirming the block count updates in place without creating a duplicate saved-city option and all starter markers (`S/F`, checkpoints `1`–`4`, and both `+ PIT` bays) remain intact.
 5. In **Autumn Scenery & Terrain**, select **Paint Pavement** and drag over several cells, including one with a road. Confirm pavement appears around the road. Undo and redo the stroke, then erase the road and confirm the pavement remains. Use **Paint Grass** to restore grass.
 6. Reload the browser tab, click **City Builder**, and switch through **Saved cities** to confirm the layouts and ground paint persisted under `paper-cars-4.saved-cities`.
 
@@ -100,23 +100,24 @@ The `*-road-roundabout-assembled.glb` files are unmodified upstream references, 
 
 ## Verification & Build Commands
 
-Start with `pnpm check`. Choose additional checks by what could break, not
-by how many agents review the change. See [AGENTS.md](AGENTS.md#verification)
+Use `pnpm test` while editing and `pnpm check` at handoff. Run focused browser
+cases for affected journeys and add smoke tests at integration. See [AGENTS.md](AGENTS.md#verification)
 for handoff and release requirements.
 
 | Command | Scope |
 | --- | --- |
 | `pnpm check` | Typecheck, then `pnpm test:fast`. |
-| `pnpm test:fast` | Headless tests except the exhaustive catalog tail. Includes a tunnel, junction and multi-cell curve in all rotations. |
+| `pnpm test` or `pnpm test:fast` | Headless tests except the exhaustive catalog tail. Includes a tunnel, junction and multi-cell curve in all rotations. |
 | `pnpm test:geometry` | Complete road × marker matrix, including the fast sample. |
 | `pnpm test:headless` | All Node tests, including the matrix. |
 | `pnpm test:browser src/raceEntry.browser.test.ts -t 'held Enter'` | Example focused Chromium regression. Omit the name to run the file; omit both filters for all browser tests. |
-| `pnpm test:smoke` | Real Chromium: solo launch and return, Builder gantry autosave and erase, split-screen drive and finish. |
-| `pnpm test:full` or `pnpm test` | All headless and browser tests, verbose or standard output respectively. |
+| `pnpm test:smoke` | Chromium checks Builder click targeting and marker preservation, solo launch and return, and split-screen driving through the finish. |
+| `pnpm test:full` | All headless and browser tests for iteration closure, release or an explicit full run. |
 | `pnpm build` | Typecheck and production bundle. Inspect with `pnpm preview`. |
 
 Aim for <3 s fast tests, <20 s ordinary focused verification and <60 s
-integration smoke. These are wall-time targets, not test timeouts. Measure
+integration smoke. Keep the entire unfiltered `pnpm test:full` run under two
+minutes of wall time, including startup. Measure
 before adding expensive work. Keep WebGL serial; don't run competing browser
 suites. Generated attachments under `.vitest/` are local, not visual baselines.
 

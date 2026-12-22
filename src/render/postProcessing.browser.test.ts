@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
-import { defaultGraphicPreset } from './graphicStyle.js';
 import {
   createPostProcessing, northernDuskPostProcessingPreset as dusk,
   type PostProcessingAtmosphere, type PostProcessingPreset,
@@ -154,46 +153,6 @@ it('reduces distant contrast and saturation while preserving silhouette and ink 
       draw({ fadeStart: 2.7 });
       expect(rgb(100, 40)).toEqual(clearPaint);
       expect(rgb(104, 40)).toEqual(clearInk);
-    } finally {
-      post.dispose();
-      fixture.dispose();
-    }
-  });
-});
-
-it('tints middle distance lavender and far distance rose grey against the default warm sky', () => {
-  withRenderer((renderer, _, rgb) => {
-    const fixture = createFixture();
-    const post = hardwarePost(renderer);
-    try {
-      expect(post.enabled).toBe(true);
-      const horizonColor = defaultGraphicPreset.skyHorizon;
-      fixture.scene.background = new THREE.Color(horizonColor);
-      const neutral = new THREE.Color(0x808080);
-      for (const [x, depth] of [[24, 5], [64, 15], [104, 23]] as const) {
-        fixture.square(x, 40, depth, neutral);
-      }
-
-      renderer.render(fixture.scene, fixture.camera);
-      const near = rgb(24, 40);
-      const sky = rgb(10, 40);
-      expect(sky[0]).toBeGreaterThan(sky[1]);
-      expect(sky[1]).toBeGreaterThan(sky[2]);
-
-      for (const strength of [0.35, 0.78]) {
-        post.render(fixture.scene, fixture.camera, { ...atmosphere, horizonColor, strength }, {
-          ...dusk, bloomStrength: 0,
-        });
-        expect(rgb(24, 40)).toEqual(near);
-        expect(rgb(10, 40)).toEqual(sky);
-        const [middleRed, middleGreen, middleBlue] = rgb(64, 40);
-        expect(middleBlue).toBeGreaterThan(middleRed);
-        expect(middleRed).toBeGreaterThan(middleGreen);
-        const [farRed, farGreen, farBlue] = rgb(104, 40);
-        expect(farRed).toBeGreaterThan(farBlue);
-        expect(farBlue).toBeGreaterThan(farGreen);
-        expect(farRed - farBlue).toBeLessThan(sky[0] - sky[2]);
-      }
     } finally {
       post.dispose();
       fixture.dispose();

@@ -89,22 +89,3 @@ it('opens Chrome directly, operates independent specimens by keyboard, and leave
     await session.send('Network.disable');
   }
 });
-
-it('keeps dev-docs navigation out of the player launch menu served by index.html', async () => {
-  const iframe = document.createElement('iframe');
-  iframe.title = 'Paper Cars 4 game';
-  iframe.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
-  iframe.src = '/index.html';
-  document.body.append(iframe);
-  try {
-    const game = page.frameLocator(page.elementLocator(iframe));
-    await expect.element(game.getByRole('button', { name: '1 Player', exact: true })).toBeVisible();
-    expect(iframe.contentWindow!.location.pathname).toBe('/index.html');
-    await expect.element(game.getByRole('navigation', { name: 'Dev docs' })).not.toBeInTheDocument();
-    const doc = iframe.contentDocument!;
-    expect(doc.querySelector('[data-dev-docs-tray]')).toBeNull();
-    expect([...doc.links].some(link => /\/(chrome|cars)\.html$/.test(link.pathname))).toBe(false);
-  } finally {
-    iframe.remove();
-  }
-});

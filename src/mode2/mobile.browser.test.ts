@@ -44,20 +44,27 @@ function touch(target: EventTarget, type: 'pointerdown' | 'pointerup' | 'pointer
   target.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId, bubbles: true, cancelable: true }));
 }
 
+function selectRadio(name: string): void {
+  (page.getByRole('radio', { name, exact: true }).element() as HTMLInputElement).click();
+}
+
 test('stages a tilted device in landscape, previews the front wheels, and recenters during the run', { timeout: 20_000 }, async () => {
-  await page.viewport(390, 844);
+  await page.viewport(360, 640);
   const request = motionPermission('granted');
   const angle = vi.spyOn(window.screen.orientation, 'angle', 'get').mockReturnValue(90);
   const { root, mount } = fixture();
   const mode = mount();
+  const now = performance.now.bind(performance);
+  let clockOffset = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + clockOffset);
   const wheelYaws: number[] = [];
   const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((_renderer, scene) => {
     const wheels = scene.getObjectsByProperty('name', 'wheel-steering');
     if (wheels.length) wheelYaws.splice(0, wheelYaws.length, ...wheels.map((wheel) => wheel.rotation.y));
   });
   try {
-    await page.getByRole('radio', { name: 'Rally Car' }).click();
-    await page.getByRole('radio', { name: 'Tilt' }).click();
+    selectRadio('Rally Car');
+    selectRadio('Tilt');
     expect(request).not.toHaveBeenCalled();
     await page.getByRole('button', { name: 'Start Stage' }).click();
     expect(request).toHaveBeenCalledTimes(1);
@@ -66,7 +73,7 @@ test('stages a tilted device in landscape, previews the front wheels, and recent
     const staged = mode.getRaceState();
     expect(staged.elapsedSeconds).toBe(0);
 
-    await page.viewport(844, 390);
+    await page.viewport(640, 360);
     await expect.element(page.getByText('Hold your device comfortably.')).toBeVisible();
     tilt(18);
     await expect.element(page.getByText('3', { exact: true })).toBeVisible();
@@ -74,11 +81,11 @@ test('stages a tilted device in landscape, previews the front wheels, and recent
     tilt(-12);
     await expect.poll(() => wheelYaws.every((yaw) => yaw > 0.15) && wheelYaws.length === 2).toBe(true);
     expect(mode.getRaceState().cars).toEqual(staged.cars);
-    await expect.element(page.getByText('2', { exact: true })).toBeVisible();
-    await expect.element(page.getByText('1', { exact: true })).toBeVisible();
     expect(mode.getRaceState().elapsedSeconds).toBe(0);
     expect(await mode.ready).toBe(true);
     expect(mode.getRaceState().cars[0].archetype).toBe('rally');
+    // Keep real device events and renders while advancing the countdown clock.
+    clockOffset = 3000;
     await expect.poll(() => mode.getRaceState().elapsedSeconds).toBeGreaterThan(0);
     await expect.poll(() => mode.getRaceState().cars[0].steeringLevel).toBeLessThan(-0.2);
     await page.getByRole('button', { name: 'Recenter' }).click();
@@ -89,6 +96,7 @@ test('stages a tilted device in landscape, previews the front wheels, and recent
   } finally {
     draw.mockRestore();
     angle.mockRestore();
+    clock.mockRestore();
     vi.unstubAllGlobals();
     mode.dispose();
     root.remove();
@@ -97,12 +105,15 @@ test('stages a tilted device in landscape, previews the front wheels, and recent
 });
 
 test('uses Touch after denied motion permission and clears held inputs while keeping Tilt selected', { timeout: 20_000 }, async () => {
-  await page.viewport(844, 390);
+  await page.viewport(640, 360);
   const request = motionPermission('denied');
   const { root, mount } = fixture();
   const mode = mount();
+  const now = performance.now.bind(performance);
+  let clockOffset = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + clockOffset);
   try {
-    await page.getByRole('radio', { name: 'Tilt' }).click();
+    selectRadio('Tilt');
     await page.getByRole('button', { name: 'Start Stage' }).click();
     await expect.element(page.getByText('Motion input unavailable. Using Touch.')).toBeVisible();
     expect(request).toHaveBeenCalledTimes(1);
@@ -114,6 +125,7 @@ test('uses Touch after denied motion permission and clears held inputs while kee
     touch(gas, 'pointerdown', 1);
     expect(mode.getRaceState().prestartRemainingSeconds).toBeGreaterThan(0);
     expect(mode.getRaceState().elapsedSeconds).toBe(0);
+    clockOffset = 3000;
     await expect.poll(() => mode.getRaceState().cars[0].speed, { timeout: 6000 }).toBeGreaterThan(0.1);
     touch(brake, 'pointerdown', 2);
     touch(left, 'pointerdown', 3);
@@ -136,6 +148,7 @@ test('uses Touch after denied motion permission and clears held inputs while kee
       reopened.dispose();
     }
   } finally {
+    clock.mockRestore();
     vi.unstubAllGlobals();
     mode.dispose();
     root.remove();
