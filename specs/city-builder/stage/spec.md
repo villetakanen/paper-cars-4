@@ -1,15 +1,17 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T11:01:54Z"
-verified: []
+  at: "2026-12-23T06:21:22Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-23T07:15:50Z" # Navigation link and shared projection only
 ---
 
 # Stage
 
 ## Context
 
-In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
+In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. [Pan, zoom and rotate](pan-and-zoom/spec.md) covers mouse, keyboard and touch navigation. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
 
 Buildings help players recognise a street they built when they drive through it. A player can choose a building style repeatedly to fill a neighbourhood, then edit one lot without changing the appearance of its neighbours.
 
@@ -36,6 +38,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 
 ### Architecture
 
+- Rendering, placement targeting, placement previews and marker labels use the same camera projection.
 - The stage does not own city layout, marker, or persistence state; it reads from and targets the headless domain models. For placements and replacements involving expanded footprints, the valid preview and the commit use the same [Grid](../grid/spec.md)-validated position and orientation. The marker tool targets the marked cell and road deck and uses [Race markers](../race-markers/spec.md) eligibility, independently of the block edit target.
 - Stage previews and submits start-light gantry placements that straddle a road as add-only edits, never as replacements.
 - The stage and [Mode 2 racing](../../mode-2/spec.md) share their renderer configuration (`NoToneMapping`, `SRGBColorSpace`, `PCFShadowMap`) and cel/ink/shadow/sky pipeline. [Look-Dev](../../../lookdev.html) uses the shared dusk pipeline as a tuning reference and can override specimen settings.

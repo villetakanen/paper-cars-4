@@ -35,6 +35,31 @@ export interface TabletopSafeArea {
   readonly bottom: number;
 }
 
+export function tabletopViewInsets(height: number, safeArea?: TabletopSafeArea) {
+  const top = Math.min(Math.max(0, safeArea?.top ?? 0), height - 1);
+  const bottom = Math.min(Math.max(0, safeArea?.bottom ?? 0), height - top - 1);
+  return { top, bottom, viewOffsetY: (bottom - top) / 2 };
+}
+
+export function applyTabletopCameraFrame(
+  camera: THREE.PerspectiveCamera,
+  frame: TabletopCameraFrame,
+  viewport: StageProjectionContext['viewport'],
+): void {
+  camera.fov = frame.fovDegrees;
+  camera.aspect = frame.aspect;
+  camera.near = frame.near;
+  camera.far = frame.far;
+  camera.position.set(frame.position.x, frame.position.y, frame.position.z);
+  camera.lookAt(frame.target.x, frame.target.y, frame.target.z);
+  if (frame.viewOffsetY !== 0) {
+    camera.setViewOffset(viewport.width, viewport.height, 0, frame.viewOffsetY, viewport.width, viewport.height);
+  } else {
+    camera.clearViewOffset();
+  }
+  camera.updateMatrixWorld(true);
+}
+
 export interface TabletopPlinthBounds {
   readonly centerX: number;
   readonly centerZ: number;
@@ -180,23 +205,16 @@ export function projectWorldPointToViewport(
     context.cameraPosition.z - context.cameraTarget.z,
   );
 
-  const camera = new THREE.PerspectiveCamera(
-    TABLETOP_CAMERA_FOV_DEGREES,
-    safeWidth / safeHeight,
-    TABLETOP_CAMERA_NEAR,
-    Math.max(100, distance * 4),
-  );
-  camera.position.set(
-    context.cameraPosition.x,
-    context.cameraPosition.y,
-    context.cameraPosition.z,
-  );
-  camera.lookAt(context.cameraTarget.x, context.cameraTarget.y, context.cameraTarget.z);
-  if (context.viewOffsetY) {
-    camera.setViewOffset(safeWidth, safeHeight, 0, context.viewOffsetY, safeWidth, safeHeight);
-  }
-  camera.updateProjectionMatrix();
-  camera.updateMatrixWorld(true);
+  const camera = new THREE.PerspectiveCamera();
+  applyTabletopCameraFrame(camera, {
+    fovDegrees: TABLETOP_CAMERA_FOV_DEGREES,
+    aspect: safeWidth / safeHeight,
+    near: TABLETOP_CAMERA_NEAR,
+    far: Math.max(100, distance * 4),
+    position: context.cameraPosition,
+    target: context.cameraTarget,
+    viewOffsetY: context.viewOffsetY ?? 0,
+  }, { width: safeWidth, height: safeHeight });
 
   const projected = new THREE.Vector3(worldPoint.x, worldPoint.y, worldPoint.z).project(camera);
   const x = Number(((projected.x * 0.5 + 0.5) * safeWidth).toFixed(2));
@@ -299,10 +317,8 @@ export function computeTabletopCameraFrame(
   const safeWidth = Math.max(1, viewportWidth);
   const safeHeight = Math.max(1, viewportHeight);
   const aspect = safeWidth / safeHeight;
-  const top = Math.min(Math.max(0, safeArea?.top ?? 0), safeHeight - 1);
-  const bottom = Math.min(Math.max(0, safeArea?.bottom ?? 0), safeHeight - top - 1);
+  const { top, bottom, viewOffsetY } = tabletopViewInsets(safeHeight, safeArea);
   const visibleHeight = safeHeight - top - bottom;
-  const viewOffsetY = (bottom - top) / 2;
 
   const effectiveBounds = bounds ?? DEFAULT_GRID_BOUNDS;
   const plinth = getTabletopPlinthBounds(effectiveBounds, cellSize);

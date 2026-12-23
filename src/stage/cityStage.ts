@@ -40,12 +40,16 @@ import { extractRoadSurface } from '../render/roadSurface.js';
 import { getPlacedGroundPolygons, groundContainsPoint, includeGroundFootprints, isSingleCellFootprint } from '../city/footprints.js';
 import { getGroundBlockAt, planBlockPlacement, rotateCardinalDirection, type BlockPlacementPlan } from '../city/grid.js';
 import {
+  applyTabletopCameraFrame,
   computeTabletopCameraFrame,
   computeWorkingGridBounds,
   resolveAssetUrl,
   snapWorldPointToGridCell,
+  tabletopViewInsets,
   type TabletopSafeArea,
 } from './assets.js';
+import { bindNavigationInput } from './navigationInput.js';
+import { distanceToFrameTarget, navigateTabletopCamera } from './tabletopNavigation.js';
 import {
   PERIMETER_AUTUMN_TREE_IDS,
   createKenneyEdgeMaterial,
@@ -1002,6 +1006,7 @@ export function mountCityStage(
     viewportHeight,
     safeArea,
   );
+  let navigationFitDistance: number | null = null;
 
   const camera = new THREE.PerspectiveCamera(
     currentFrame.fovDegrees,
@@ -1084,7 +1089,7 @@ export function mountCityStage(
   }
 
   function applyCameraAndProjection(measured = measureViewport(), preserveSculptFrame = false): void {
-    const keepFrame = preserveSculptFrame && sculptGroundFits(measured);
+    const keepFrame = navigationFitDistance !== null || (preserveSculptFrame && sculptGroundFits(measured));
     viewportWidth = measured.width;
     viewportHeight = measured.height;
     safeArea = measured.safeArea;
@@ -1100,24 +1105,15 @@ export function mountCityStage(
         viewportHeight,
         safeArea,
       );
+    } else if (navigationFitDistance !== null && !stroke) {
+      currentFrame = {
+        ...currentFrame,
+        aspect: viewportWidth / viewportHeight,
+        viewOffsetY: tabletopViewInsets(viewportHeight, safeArea).viewOffsetY,
+      };
     }
 
-    camera.fov = currentFrame.fovDegrees;
-    camera.aspect = currentFrame.aspect;
-    camera.near = currentFrame.near;
-    camera.far = currentFrame.far;
-    camera.position.set(
-      currentFrame.position.x,
-      currentFrame.position.y,
-      currentFrame.position.z,
-    );
-    camera.lookAt(currentFrame.target.x, currentFrame.target.y, currentFrame.target.z);
-    if (currentFrame.viewOffsetY !== 0) {
-      camera.setViewOffset(viewportWidth, viewportHeight, 0, currentFrame.viewOffsetY, viewportWidth, viewportHeight);
-    } else {
-      camera.clearViewOffset();
-    }
-    camera.updateMatrixWorld(true);
+    applyTabletopCameraFrame(camera, currentFrame, { width: viewportWidth, height: viewportHeight });
 
     if (!stroke && !keepFrame && (placementMode === 'sculpt' || preserveSculptFrame || selectedRoadStep() !== null)) {
       // The standard tabletop fit covers the working board and ordinary pieces.
@@ -1172,6 +1168,7 @@ export function mountCityStage(
       badge.element.style.top = `${badge.screenY}px`;
       badge.element.dataset.screenX = String(badge.screenX);
       badge.element.dataset.screenY = String(badge.screenY);
+      badge.element.hidden = Math.abs(projectVec.z) > 1;
     }
   }
 
@@ -1242,10 +1239,6 @@ export function mountCityStage(
         },
       })),
     };
-  }
-
-  function distanceToFrameTarget({ position, target }: ReturnType<typeof computeTabletopCameraFrame>): number {
-    return Math.hypot(position.x - target.x, position.y - target.y, position.z - target.z);
   }
 
   function syncTabletopAndLighting(): void {
@@ -1675,6 +1668,7 @@ export function mountCityStage(
   function applyCanonicalCity(nextCity: CityDefinition, revision: number): void {
     clearSculptPreview();
     clearRoadDeckFade();
+    if (nextCity.id !== activeCity.id || nextCity.cellSize !== activeCity.cellSize) navigationFitDistance = null;
     activeCity = nextCity;
     heightProfile = createHeightProfile(activeCity);
     pavedCells = indexPaving(activeCity);
@@ -1751,7 +1745,7 @@ export function mountCityStage(
       ? target.copy(hit.point) : plane;
   }
 
-  function readPointerSurfaces(purpose: 'erase' | 'replace' | 'blocks-only') {
+  function readPointerSurfaces(purpose: 'erase' | 'replace' | 'blocks-only', highestRoadStep: number | null = null) {
     const includeMarkerStructures = purpose !== 'blocks-only';
     const ground = intersectTerrain(planeHitVec);
     const planeDistance = ground ? raycaster.ray.origin.distanceTo(ground) : Infinity;
@@ -1763,6 +1757,9 @@ export function mountCityStage(
       if (hit.distance > planeDistance + 1e-4) break;
       const owner = extractBlockSurfaceOwner(hit.object);
       if (!owner) continue;
+      if (highestRoadStep !== null && isDrivableBlock(owner.block) && (owner.block.elevation ?? 0) > highestRoadStep) {
+        continue;
+      }
       // Replacement through the beam targets the street it spans.
       if (purpose === 'replace' && owner.block.pieceId === 'overhead-lights') {
         const road = getGroundBlockAt(activeCity.blocks, toGridPoint(hit.point));
@@ -2363,6 +2360,62 @@ export function mountCityStage(
     if (target) options.onEraseCell?.({ x: target.x, z: target.z }, target);
   };
 
+  const stopNavigation = builder ? bindNavigationInput(canvas, {
+    enabled: () => {
+      if (disposed || state !== 'ready' || canvas.closest('[inert], [hidden]')) return false;
+      if (!stroke) return !isBusy();
+      // A second finger can interrupt a stroke even while its last edit is loading.
+      // Once interrupted, its discarded points cannot be resolved against the new view.
+      return stroke.touch && (stroke.collecting || (!stroke.pending.length && !stroke.submitSculpt));
+    },
+    interrupt: () => {
+      if (disposed) return;
+      pointerDownClientPos = null;
+      rightPointerDownClientPos = null;
+      clickMoved = true;
+      hoverPointer = null;
+      if (stroke?.collecting) {
+        navigationFitDistance ??= distanceToFrameTarget(currentFrame);
+        interruptStroke();
+      }
+      clearHoverState(true);
+    },
+    navigate: ({ from, to, dx, dy, zoom, rotation }) => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const viewport = { width: viewportWidth, height: viewportHeight };
+      const centre = { x: viewport.width / 2, y: viewport.height / 2 - currentFrame.viewOffsetY };
+      const toViewport = (point: PointerPosition | null) => point ? {
+        x: (point.x - rect.left) * viewport.width / rect.width,
+        y: (point.y - rect.top) * viewport.height / rect.height,
+      } : centre;
+      const start = toViewport(from);
+      const end = toViewport(to);
+      setPointerRay(rect.left + start.x * rect.width / viewport.width,
+        rect.top + start.y * rect.height / viewport.height, rect);
+      const { ground, surface } = readPointerSurfaces('blocks-only', selectedRoadStep());
+      const anchor = surface?.point ?? ground;
+      if (!anchor) return;
+
+      const fitDistance = navigationFitDistance ?? distanceToFrameTarget(currentFrame);
+      const next = navigateTabletopCamera(currentFrame, viewport, anchor, {
+        from: start,
+        to: { x: end.x + dx * viewport.width / rect.width, y: end.y + dy * viewport.height / rect.height },
+        zoom,
+        rotation,
+      }, {
+        bounds: getWorkingBounds(),
+        cellSize: activeCity.cellSize,
+        maxDistance: 2.5 * fitDistance,
+      });
+      if (next === currentFrame) return;
+      navigationFitDistance = fitDistance;
+      currentFrame = next;
+      applyCameraAndProjection();
+      renderFrame();
+    },
+  }) : undefined;
+
   window.addEventListener('pointerdown', onAdditionalTouch, true);
   window.addEventListener('keydown', onSculptEscape, true);
   canvas.addEventListener('pointerdown', onCanvasPointerDown);
@@ -2797,6 +2850,7 @@ export function mountCityStage(
       return;
     }
     disposed = true;
+    stopNavigation?.();
     if (strokeFrame !== null) cancelAnimationFrame(strokeFrame);
     closeStroke();
 

@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "run_id": "78b11ec6-7876-4dca-9feb-dc50245f12be",
+  "recorded_at": "2026-12-23T08:04:24Z",
+  "loop": "City Builder pan, zoom and rotation across mouse, keyboard and touch",
+  "worked": [
+    "Narrowing the child Blueprint to shared navigation and input isolation made the Stage projection constraint explicit.",
+    "Chromium gestures covered switching input methods, targeting after camera movement and interrupting paint. A production preview allowed a stable replay at two viewport sizes."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I initially specified camera calculations and implementation details in the child Blueprint.",
+      "effect": "The user needed several exchanges to clarify the relevant architecture and constraints.",
+      "interpretation": "I think I treated plausible implementation choices as requirements too early."
+    },
+    {
+      "area": "project",
+      "observation": "The shared checkout changed during verification. The game returned to the menu during a dev-server replay and some intermediate checks failed outside navigation.",
+      "effect": "I repeated the playtest on a production preview and reran the checks, which passed later.",
+      "interpretation": "A live reload likely interrupted the replay. I did not isolate the cause of each transient test failure."
+    },
+    {
+      "area": "harness",
+      "observation": "The sandbox denied the Chromium launch and the Vitest listener.",
+      "effect": "Browser checks required execution outside the sandbox.",
+      "interpretation": null
+    }
+  ]
+}
