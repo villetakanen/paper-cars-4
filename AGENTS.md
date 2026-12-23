@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T19:04:26Z"
+  at: "2026-12-23T20:44:38Z"
 verified: []
 ---
 
@@ -102,8 +102,12 @@ player value.
 - Docs/planning only: check changed text and links; no game run.
 - During edits use `pnpm test` for fast headless feedback. Run `pnpm check`
   at handoff for typechecking and the same tests.
-- For UI, input, rendering or race changes, playtest the changed journey and
-  run focused Chromium cases with `pnpm test:browser <file> -t '<name>'`.
+- During pre-alpha, playtest only when explicitly requested, to investigate
+  a specific player-facing risk or to answer a question about visuals or feel.
+  For visual checks, use representative in-game viewpoints. When comparing
+  a study with the game, match the lighting where it affects the comparison.
+- For UI, input, rendering or race changes, run focused Chromium cases with
+  `pnpm test:browser <file> -t '<name>'`.
   Exercise autosave, multiple cities, undo and developer tools when the change
   could affect them. Add `pnpm test:geometry` for road assets, catalog,
   placement or marker geometry and `pnpm build` for bundle or asset changes.
@@ -144,40 +148,22 @@ See [verification commands and budgets](README.md#verification--build-commands).
   in both or neither.
 - Use OKF v0.3 `generated` and `verified` frontmatter on maintained Markdown,
   with `verified: []` until a human reviews the text.
+  Each spec has at most one entry in `verified`. A new human verification
+  replaces the previous entry. Keep verification history in Git.
 
 ## Codex Project Workers
 
-In Codex, work directly by default. When explicitly requested, first mate
-coordinates native specialists from `.codex/agents/` as needed. Do not use
-preset workflows, `fab-run` or Pi dispatch in Codex. The factory, Pi worker
-and blueprint instructions below apply only to Pi.
+Work directly by default. In first-mate mode, coordinate native Codex
+specialists from `.codex/agents/` as needed. Do not use `fab-run`, preset
+workflows or Pi dispatch in Codex.
 
-- Use `scout` for reconnaissance, `architect` for proposed designs and plans,
-  and `spec-writer` and `spec-reviewer` for living specs.
+- Use `scout` for reconnaissance and `architect` for proposed designs and plans.
+- Use `spec-writer` and `spec-reviewer` for delegated living spec work.
 - Use `developer` for implementation, `ux-design-neon` for interface design
   and copy, and `reviewer` for independent code review.
 
-Workers do not delegate. All spec and approval gates still apply. The human
-makes the final acceptance decision.
-
-## Factory
-
-First mates and agents seeking subagents: prefer [Assemble](factory.yaml)
-for delegated builds. Use a Pi project worker for a single specialist task.
-Delegation alone does not authorize a factory run. Propose Assemble first
-unless the user explicitly requests factory execution. All approval and
-spec checks above still apply before dispatch.
-
-From the checkout root, `fab-run plan` previews the workflow. Only when
-requested, use `fab-run run --task "<task>" --scope "<path>"` with the
-narrowest checkout-relative scope. This starts the root native OFS workflow
-in `factory.yaml`.
-
-Assemble plans and implements subtasks sequentially, reviews each, then
-checks integration and critiques the result against the original request.
-Findings return to implementation (three build visits total). Factory
-workers must never dispatch recursively, commit, push, deploy or approve.
-Final acceptance belongs to the human.
+Workers do not delegate. Human verification and product decisions remain
+with the human. Spec work alone never authorizes implementation.
 
 ## Pi Project Workers
 
