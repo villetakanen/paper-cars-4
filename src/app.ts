@@ -50,7 +50,7 @@ import {
 } from './stage/index.js';
 import type { CityStageBlockEdit } from './stage/cityStage.js';
 import { createShellThumbnailRenderer, mountStarterBackdrop } from './stage/shellPreviews.js';
-import { PAINT_TOOL_LABELS, type ToolId } from './toolbar/registry.js';
+import { getRoadTool, PAINT_TOOL_LABELS, type RoadTool, type ToolId } from './toolbar/registry.js';
 import { createToolbar, type ToolbarHandle } from './toolbar/toolbar.js';
 
 export type AppView = 'entry' | 'city-builder' | 'race';
@@ -87,9 +87,12 @@ const TOOLBAR_PLACEMENT_TOOLS = {
   dirt: 'dirt',
   sand: 'sand',
   grass: 'grass',
+  'empty-road': 'empty-road',
+  'empty-road-corner': 'empty-road-corner',
+  'empty-road-corner-large': 'empty-road-corner-large',
 } as const satisfies Record<ToolId, PlacementTool>;
 
-function toolLabel(tool: PlacementTool): string {
+function paletteToolLabel(tool: PlacementTool): string {
   if (isEraseTool(tool)) {
     return 'Erase';
   }
@@ -317,11 +320,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   }
 
   let selectedTool: PlacementTool | null = null;
+  let selectedRoadTool: RoadTool | undefined;
   let selectedRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
   let sculptHeight = 0;
   let roadStep: number | null = null;
   let roadRise = 0;
   let uphillBendExit = 0;
+
+  function toolLabel(tool: PlacementTool): string {
+    return selectedRoadTool?.id === tool ? selectedRoadTool.label : paletteToolLabel(tool);
+  }
 
   function syncStageTool(handle: CityStageHandle | null = stageHandle): void {
     if (!handle) return;
@@ -339,9 +347,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         handle.setSculptTool(tool, sculptHeight);
         mode = 'sculpt';
       } else if (isEraseTool(tool)) mode = 'erase';
+      else if (selectedRoadTool) mode = 'roads';
       else mode = piece ? 'piece' : 'marker';
     }
     handle.setPlacementMode(mode);
+    handle.setSelectionModel(mode === 'roads' && selectedRoadTool?.id === 'empty-road-corner-large' ? '2×2' : 'single-cell');
     const definition = piece ? getRoadBlockPiece(piece) : undefined;
     const canGrade = definition?.roadShape === 'straight' || isLargeBend(definition);
     handle.setRoadHeight(roadStep, canGrade ? roadRise : 0, uphillBendExit);
@@ -813,13 +823,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
       if (selectedTool !== null) {
         if (isEraseTool(selectedTool)) {
-          return 'Erase tool active · Click or drag over placed blocks to remove and auto-save (or right-click anytime).';
+          return 'Erase tool active · Click or tap twice to erase a block and auto-save. You can also right-click.';
         }
         if (isMarkerTool(selectedTool)) {
           return `Selected ${toolLabel(selectedTool)} · Click an unmarked road tile to place and auto-save.`;
         }
         if (isPaintTool(selectedTool)) {
-          return `Selected ${toolLabel(selectedTool)} · Click or drag over the ground to paint and auto-save.`;
+          return `Selected ${toolLabel(selectedTool)} · Click to paint and auto-save. On touch, tap to preview and tap again to paint.`;
         }
         if (isSculptTool(selectedTool)) {
           if (isTileElevationTool(selectedTool)) {
@@ -833,7 +843,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           return `${toolLabel(selectedTool)} · Click or drag over terrain to move it one step.`;
         }
         const action = selectedTool === 'overhead-lights' ? 'place' : 'place or replace';
-        return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click or drag to ${action} and auto-save. Press R to rotate.`;
+        return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click or tap twice to ${action} and auto-save. Press R to rotate.`;
       }
       return `Inspecting "${cityName}" · Select an editing tool (right-click any block to erase).`;
     }
@@ -906,7 +916,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       syncStageTool();
       if (selectedTool !== null && isPieceTool(selectedTool)) {
         setStatus(
-          `Rotated ${toolLabel(selectedTool)} to ${selectedRotation}° · Click or drag to ${selectedTool === 'overhead-lights' ? 'place' : 'place or replace'}.`,
+          `Rotated ${toolLabel(selectedTool)} to ${selectedRotation}° · Click or tap twice to ${selectedTool === 'overhead-lights' ? 'place' : 'place or replace'}.`,
         );
       } else {
         setStatus(`Placement rotation set to ${selectedRotation}°.`);
@@ -915,7 +925,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     function syncToolSelection(tool: PlacementTool | null, stripTool: ToolId | null = null): void {
       selectedTool = tool;
-      toolbarHandle?.setSelectedTool(tool);
+      selectedRoadTool = getRoadTool(stripTool);
+      toolbarHandle?.setSelectedTool(tool, selectedRoadTool !== undefined);
       toolStrip?.setActiveTool(stripTool);
     }
 
@@ -1141,12 +1152,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         action = { kind: 'marker', type: tool, coord };
         target = 'an unmarked road tile at the selected height';
       } else {
-        if (edit?.kind !== 'place' || edit.plan.candidate.pieceId !== tool) return;
-        const { candidate, target: replacement } = edit.plan;
-        action = { kind: 'place', pieceId: tool, coord: candidate, rotation: candidate.rotation,
-          replace: replacement ?? null,
-          ...(roadStep !== null && getRoadBlockPiece(tool)?.drivable ? { height: candidate } : {}),
-        };
+        if (edit?.kind !== 'place') return;
+        if (selectedRoadTool) {
+          action = { kind: 'place-plan', plan: edit.plan, expected: activeCity };
+        } else {
+          const { candidate, target: replacement } = edit.plan;
+          if (candidate.pieceId !== tool) return;
+          action = { kind: 'place', pieceId: tool, coord: candidate, rotation: candidate.rotation,
+            replace: replacement ?? null,
+            ...(roadStep !== null && getRoadBlockPiece(tool)?.drivable ? { height: candidate } : {}),
+          };
+        }
         target = 'a grid cell';
       }
       saveStageEdit(action, {
@@ -1236,6 +1252,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       let mountedHandle: CityStageHandle | null = null;
       const stageOptions: MountCityStageOptions = {
+        // Include the feedback bar that the pointer crosses on its way to the controls.
+        toolControls: workbenchEl,
+        onSelectionChange: options.onSelectionChange,
+        onSelectionConfirm: options.onSelectionConfirm,
         eraseEnabled: false,
         assetBaseUrl: options.assetBaseUrl,
         preserveDrawingBuffer: options.preserveDrawingBuffer,
@@ -1520,7 +1540,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (selectedTool !== null) {
         if (isPaintTool(selectedTool) || isSculptTool(selectedTool)) pieceNote = `Selected ${toolLabel(selectedTool)}.`;
         else if (isPieceTool(selectedTool)) {
-          pieceNote = `Click or drag to place ${toolLabel(selectedTool)} (${selectedRotation}°).`;
+          pieceNote = `Click or tap twice to place ${toolLabel(selectedTool)} (${selectedRotation}°).`;
         }
       }
       activateCity(createdCity, `Created and opened "${createdCity.name}" · ${pieceNote}`, {
@@ -1805,6 +1825,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     stageRecovering = false;
     stageUpdateFailed = false;
     selectedTool = null;
+    selectedRoadTool = undefined;
     selectedRotation = DEFAULT_BLOCK_ROTATION;
     roadStep = null;
     roadRise = 0;

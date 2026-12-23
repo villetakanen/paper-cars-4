@@ -1,10 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-22T21:28:40Z"
+  by: openai-codex/gpt-6.3-astra
+  at: "2026-12-23T15:44:24Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-22T21:31:57Z"
+    at: "2026-12-23T20:44:38Z"
 ---
 
 # Toolbar
@@ -23,7 +23,9 @@ A single vertical strip on the left keeps editing tools within reach while leavi
 
 ### Registration
 
-`src/toolbar/registry.ts` exports an ordered list of categories using the types in `src/toolbar/types.ts`. Each category has a unique ID, a label and a non-empty ordered list of tools. Each tool has a globally unique ID, a label and an icon. The first tool supplies the initial icon for its category.
+The [toolbar registry](../../../src/toolbar/registry.ts) determines display order. Render categories from top to bottom in registry order and tools within each group in their category’s list order.
+
+The registry uses the types in `src/toolbar/types.ts`. Each category has a unique ID, a label and a non-empty ordered list of tools. Each tool has a globally unique ID, a label and an icon. The first tool supplies the initial icon for its category.
 
 Register a tool by adding its definition to the category's list. Register a category by adding an entry to the registry. The component builds the strip and groups from those entries without branching on specific tool IDs.
 

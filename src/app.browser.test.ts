@@ -568,7 +568,7 @@ describe('City Builder browser integration', () => {
     expect(readCity(otherCity.id)).toEqual(savedOther);
   });
 
-  it('remembers terrain paint and auto-saves and undoes a Grass edit', async () => {
+  it('remembers terrain paint, confirms on a second tap and undoes each saved edit separately', async () => {
     await page.viewport(1024, 600);
     const coord = { x: 1, z: 0 };
     const corners = { northwest: 1, northeast: 0, southeast: 0, southwest: 1 };
@@ -618,10 +618,22 @@ describe('City Builder browser integration', () => {
     await expect.element(trigger('Sand')).toHaveAttribute('aria-pressed', 'true');
     expect(savedCity().terrain).toEqual(city.terrain);
 
-    const clickTile = () => page.getByTestId('city-stage-canvas').click({
-      position: projectGridCellToViewport(stage.getSnapshot(), coord, GRID_CELL_SIZE, HEIGHT_STEP / 2),
-    });
-    await clickTile();
+    const point = () => projectGridCellToViewport(stage.getSnapshot(), coord, GRID_CELL_SIZE, HEIGHT_STEP / 2);
+    const tapTile = () => {
+      const rect = stage.canvas.getBoundingClientRect();
+      const { x, y } = point();
+      for (const type of ['pointerdown', 'pointerup']) {
+        stage.canvas.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, pointerType: 'touch', pointerId: 2, isPrimary: true,
+          clientX: rect.left + x, clientY: rect.top + y, buttons: type === 'pointerdown' ? 1 : 0,
+        }));
+      }
+    };
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    tapTile();
+    expect(savedCity()).toEqual(city);
+    await expect.element(undo).toBeDisabled();
+    tapTile();
     const painted = savedCity();
     expect(painted.terrain).toEqual([{ ...coord, corners, paint: 'sand' }]);
     expect(painted.blocks).toEqual(city.blocks);
@@ -629,9 +641,184 @@ describe('City Builder browser integration', () => {
 
     await trigger('Sand').click();
     await choice('Grass').click();
-    await clickTile();
+    await page.getByTestId('city-stage-canvas').click({ position: point() });
     expect(savedCity().terrain).toEqual([{ ...coord, corners, paint: 'grass' }]);
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await undo.click();
     expect(savedCity()).toEqual(painted);
+    await undo.click();
+    expect(savedCity()).toEqual(city);
+    await expect.element(undo).toBeDisabled();
+  });
+
+  it('previews both Roads tool ends and saves them as one undoable edit', { timeout: 10_000 }, async () => {
+    await page.viewport(1024, 600);
+    const origin = { x: 0, z: 0 };
+    const adjacent = { x: 1, z: 0 };
+    const corners = { northwest: 0, northeast: 0, southeast: 0, southwest: 0 };
+    const city: CityDefinition = {
+      ...smallCity(),
+      id: STARTER_CITY_ID,
+      blocks: [],
+      terrain: [{ ...origin, corners, paint: 'dirt' }, { ...adjacent, corners, paint: 'sand' }],
+    };
+    const otherCity = { ...smallCity(), id: 'other-city', name: 'Other City' };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [city, otherCity],
+    }));
+    const savedCities = (): CityDefinition[] =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities;
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const straight = strip.getByRole('button', { name: 'Straight', exact: true }).first();
+    const flyout = strip.getByRole('group', { name: 'Roads' });
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pointer = (coord: typeof origin) => ({
+      position: projectGridCellToViewport(stage.getSnapshot(), coord),
+    });
+
+    await straight.click();
+    await expect.element(straight).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(straight).toHaveAttribute('aria-expanded', 'false');
+    await straight.click();
+    await expect.element(flyout).toBeVisible();
+    const choices = [...flyout.element().querySelectorAll('button')];
+    expect(choices.map((choice) => choice.textContent)).toEqual([
+      'Straight', 'Corner', 'Large Sweeping Corner',
+    ]);
+    expect(new Set(choices.map((choice) => choice.querySelector('path')?.getAttribute('d'))).size).toBe(3);
+    await page.viewport(375, 420);
+    const flyoutRect = flyout.element().getBoundingClientRect();
+    const trayRect = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+    expect(flyoutRect.bottom).toBeLessThan(trayRect.top);
+    expect(flyoutRect.right).toBeLessThan(window.innerWidth);
+    await page.viewport(1024, 600);
+
+    await flyout.getByRole('button', { name: 'Corner', exact: true }).click();
+    const corner = strip.getByRole('button', { name: 'Corner', exact: true }).first();
+    await expect.element(corner).toHaveAttribute('aria-pressed', 'true');
+    await strip.getByRole('button', { name: 'Pavement', exact: true }).click();
+    await corner.click();
+    await expect.element(corner).toHaveAttribute('aria-expanded', 'false');
+    await corner.click();
+    await flyout.getByRole('button', { name: 'Straight', exact: true }).click();
+
+    await canvas.hover(pointer(origin));
+    await expect.poll(() => stage.element.dataset.previewGhostPiece, { timeout: 4000 }).toBe('empty-road');
+    await canvas.click(pointer(origin));
+    await stage.waitForReady();
+    const [started, untouched] = savedCities();
+    expect(started!.blocks).toEqual([{ ...origin, pieceId: 'empty-road', rotation: 0 }]);
+    expect(started!.terrain).toEqual(city.terrain);
+
+    const westEnd = { ...origin, pieceId: 'empty-road-end', rotation: 180 };
+    const eastEnd = { ...adjacent, pieceId: 'empty-road-end', rotation: 0 };
+    await canvas.hover(pointer(adjacent));
+    const preview = () => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]');
+    await expect.poll(preview, { timeout: 4000 }).toEqual([eastEnd, westEnd]);
+    await straight.hover();
+    await expect.poll(() => stage.element.dataset.previewGhostVisible).toBe('false');
+    expect(savedCities()[0]).toEqual(started);
+    await canvas.hover(pointer(adjacent));
+    await expect.poll(preview).toEqual([eastEnd, westEnd]);
+    await canvas.click(pointer(adjacent));
+    await stage.waitForReady();
+    const [connected] = savedCities();
+    expect(connected!.blocks).toEqual([westEnd, eastEnd]);
+    expect(connected!.terrain).toEqual(city.terrain);
+    expect(connected!.markers).toEqual(city.markers);
+    expect(savedCities()[1]).toEqual(untouched);
+
+    await button('Undo').click();
+    expect(savedCities()[0]).toEqual(started);
+    await button('Redo').click();
+    expect(savedCities()[0]).toEqual(connected);
+    app.dispose();
+    app = mountApp(mountRoot);
+    await app.openCityBuilder().waitForReady();
+    expect(app.getActiveCity()).toEqual(connected);
+  });
+
+  it('keeps the selected cell while raising a Straight above an existing street', async () => {
+    await page.viewport(1024, 600);
+    const origin = { x: 0, z: 0 };
+    const city: CityDefinition = {
+      ...smallCity(), id: STARTER_CITY_ID,
+      blocks: [{ ...origin, pieceId: 'empty-road', rotation: 0 }],
+    };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION, cities: [city],
+    }));
+    const savedCity = (): CityDefinition =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0];
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+    const canvas = page.getByTestId('city-stage-canvas');
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    await strip.getByRole('button', { name: 'Straight', exact: true }).click();
+    await userEvent.keyboard('r');
+    await canvas.hover({ position: projectGridCellToViewport(stage.getSnapshot(), origin) });
+    const preview = () => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]');
+    const ground = { ...origin, pieceId: 'empty-road', rotation: 90 };
+    await expect.poll(preview).toEqual([ground]);
+
+    const deck = { ...ground, elevation: 4 };
+    await page.getByRole('button', { name: 'Raise road height by 4 steps' }).click();
+    await expect.poll(preview).toEqual([deck]);
+    expect(savedCity().blocks).toEqual(city.blocks);
+    await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), origin, GRID_CELL_SIZE, 4 * HEIGHT_STEP) });
+    expect(savedCity().blocks).toEqual([...city.blocks, deck]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(savedCity().blocks).toEqual(city.blocks);
+  });
+
+  it('previews a crossing when a rotated Roads tool straight completes its fourth arm', { timeout: 10_000 }, async () => {
+    await page.viewport(1024, 600);
+    const origin = { x: 0, z: 0 };
+    const north = { x: 0, z: -1 };
+    const city: CityDefinition = {
+      ...smallCity(),
+      id: STARTER_CITY_ID,
+      blocks: [
+        { ...origin, pieceId: 'empty-road-junction', rotation: 270 },
+        { x: -1, z: 0, pieceId: 'empty-road-end', rotation: 180 },
+        { x: 1, z: 0, pieceId: 'empty-road-end', rotation: 0 },
+        { x: 0, z: 1, pieceId: 'empty-road-end', rotation: 90 },
+      ],
+    };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION, cities: [city],
+    }));
+    const savedCity = (): CityDefinition =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0];
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+    const straight = page.getByRole('toolbar', { name: 'Builder tool strip' })
+      .getByRole('button', { name: 'Straight', exact: true });
+    const canvas = page.getByTestId('city-stage-canvas');
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    const end = { ...north, pieceId: 'empty-road-end', rotation: 270 };
+    const crossing = { ...origin, pieceId: 'empty-road-crossing', rotation: 270 };
+
+    await straight.click();
+    await userEvent.keyboard('r');
+    const northPointer = {
+      position: projectGridCellToViewport(stage.getSnapshot(), north),
+    };
+    await canvas.hover(northPointer);
+    await expect.poll(() => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]'), { timeout: 4000 })
+      .toEqual([end, crossing]);
+    expect(savedCity().blocks).toEqual(city.blocks);
+    await expect.element(undo).toBeDisabled();
+    await canvas.click(northPointer);
+    expect(savedCity().blocks).toEqual([crossing, ...city.blocks.slice(1), end]);
+    await undo.click();
+    expect(savedCity().blocks).toEqual(city.blocks);
+    await expect.element(undo).toBeDisabled();
   });
 });

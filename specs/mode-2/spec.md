@@ -5,8 +5,6 @@ generated:
 verified:
   - by: human:ville-takanen
     at: "2026-12-23T08:30:56Z" # World surface identification at tyre contacts only
-  - by: human:ville-takanen
-    at: "2026-12-23T07:17:26Z" # Driving surfaces and collision footprint clarification only
 ---
 
 # Mode 2 racing

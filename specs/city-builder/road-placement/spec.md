@@ -1,25 +1,39 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-23T07:15:06Z"
+  by: openai-codex/gpt-6.3-astra
+  at: "2026-12-23T15:52:19Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-23T07:17:26Z"
+    at: "2026-12-23T20:44:38Z"
 ---
 
 # Road placement
 
 ## Context
 
-Players build a route one piece at a time. Matching openings form a continuous road. Separate decks let a second route cross above the first.
+Players choose where a street runs. Road placement adapts the pieces that meet it so players can extend a dead end or branch off a street without rebuilding it. The target distinguishes replacement from branching. Placing a straight across a street replaces the targeted section. Stopping one tile short and pointing into the street lets the neighbouring section become a junction.
 
-[City builder](../spec.md) · [Grid](../grid/spec.md) · [Elevation](../elevation/spec.md)
+Matching openings form a continuous road. Separate decks let a second route cross above the first.
+
+[City builder](../spec.md) · [Grid](../grid/spec.md) · [Elevation](../elevation/spec.md) · [Roads toolbar group](../road-tool/spec.md)
 
 ## Blueprint
 
-The [catalog](../../../src/city/catalog.ts) supplies road geometry and openings. Rotate the road surface, footprint and openings together. A level deck records one height. A graded two-exit road records both endpoint heights and identifies the higher exit.
+Road placement runs in the headless city model without DOM or Three.js dependencies. Planning leaves the city unchanged.
 
-Measure clearance across the entire overlap of two decks. Four notches separate the road surfaces by 6 m. A 1.2 m slab leaves 4.8 m of clear height below it.
+| Placement | Data |
+| --- | --- |
+| Input | Current city, road shape, rotation, target cell and height choice (follow terrain or use an explicit deck) |
+| Success | One proposed edit containing the placed road and all changes to neighbouring pieces. Preview and commit use this same edit. |
+| Failure | A reason for rejection and no partial edit |
+
+Validate the resulting layout as a whole, including changes to neighbours.
+
+| Check | Constraint |
+| --- | --- |
+| [Catalogue geometry](../../../src/city/catalog.ts) | Rotate the road surface, footprint and openings together. |
+| Deck profile | A level deck stores one height. A graded two-exit road stores both endpoint heights and identifies the higher exit. |
+| Clearance | Check the entire overlap of two decks. Four notches separate the surfaces by 6 m, leaving 4.8 m below a 1.2 m slab. |
 
 ## Scenarios
 
@@ -159,4 +173,89 @@ Feature: Road placement
         | upper | result                                                 |
         | 7     | fails with a clearance explanation for the second road |
         | 8     | keeps both roads                                       |
+
+  Rule: The chosen shape replaces the targeted road on its deck. Only neighbouring tiles can become junctions.
+
+    Scenario: Replace a section of a street
+      Given a level east–west street with empty ground to the north and south
+      When the player places a north–south Straight on the middle tile of the street
+      Then that tile contains a north–south straight with no east or west opening
+
+    Scenario: Build a junction from the adjacent tile
+      Given a level east–west street with empty ground to the north and south
+      When the player places a north–south Straight just south of its middle tile
+      Then the middle tile becomes a T-junction with a new arm to the south
+      And the new tile is a road end opening north
+      When the player places a north–south Straight just north of the junction
+      Then the junction becomes a four-way crossing
+      And the new tile is a road end opening south
+
+  Rule: A straight with exactly one connection becomes a regular road end where one fits
+
+    This applies to the straight being placed and to existing straights joined
+    by the new shape. The end occupies the same tile and opens toward
+    the connection.
+
+    Scenario: Start a street
+      Given empty level ground
+      When the player places an east–west Straight
+      Then both openings remain available and only one tile is occupied
+
+    Scenario: Add the second tile
+      Given a single east–west straight on empty level ground
+      When the player places a second east–west straight in line beside it
+      Then the street occupies exactly two tiles with road ends facing each other
+      And one undo restores the original straight and the empty tile
+
+    Scenario: Extend the two-tile street
+      Given two road ends facing each other on level ground
+      When the player extends the street in line by one tile
+      Then the middle tile becomes a straight
+      And the two outer tiles are road ends facing inward
+
+    Scenario: Fill the gap between two streets
+      Given two level streets in line with one empty tile between them
+      And the closed tips of their road ends face the gap
+      When the player fills the gap with a Straight along the same line
+      Then both ends reopen and all three tiles form a continuous straight
+
+    Scenario: Finish beside a curve
+      Given a level street with one empty tile before the closed side of a curve
+      When the player extends the street straight into that tile
+      Then the new tile is a road end connected back to the street
+      And the curve stays unchanged
+
+    Scenario: Keep a ramp where a road end cannot fit
+      Given a hillside where an uphill straight fits but a level road end would not
+      When the player extends a street one tile uphill into empty ground
+      Then the new tile remains a graded straight with its uphill opening free
+
+  Rule: Each exit can join a neighbouring road without changing the course of a curve
+
+    A matching opening connects directly. Where the terrain and deck allow,
+    an approach from the side adds an arm to a neighbouring straight or fills
+    the missing arm of a T-junction. This applies at both exits of the placed shape.
+
+    Scenario: Start with a bend
+      Given empty level ground
+      When the player places a Corner
+      Then the bend keeps both openings and occupies only its own tile
+
+    Scenario: Join a single straight with a corner
+      Given an isolated straight on level ground
+      When the player connects a Corner to one opening of the straight
+      Then the straight becomes a road end opening toward the corner
+      And the corner keeps its bend and its free exit
+
+    Scenario: Connect both exits of a sweeping corner
+      Given a level gap between the side of a straight street and the open end of a curve
+      When the player fits a Large Sweeping Corner across the gap
+      Then the straight street gains a T-junction at the first exit
+      And the second exit joins the existing curve without reshaping it
+
+    Scenario: Face the closed side of a curve
+      Given a curve on otherwise empty level ground
+      When the player places a Corner with one exit facing the closed side of that curve
+      Then both curves keep their shape and orientation
+      And no extra road tiles appear
 ```

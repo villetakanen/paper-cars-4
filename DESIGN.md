@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T10:05:18Z"
+  at: "2026-12-23T10:41:51Z"
 verified: []
 ---
 
@@ -160,6 +160,8 @@ Replacing legacy Tailwind blue (`#3b82f6`) and emerald (`#10b981`) with tokens d
 ---
 
 ## 6. Look-Dev-First Visual Iteration Workflow
+
+Before starting visual work, name the primary visual target and what each supporting reference contributes. For example, the [Sports Car brief](docs/design-notes/mode-2-car-design.md) anchors proportions in the AE86 side photo, uses illustrations to simplify the forms and takes its lighting from Northern Dusk.
 
 1. **Prototype on dev specimen pages first.**
    - **3D rendering, shaders, lighting, sky & post-processing**: prototype on [`lookdev.html`](lookdev.html) with live sliders and reference captures before touching production scenes.

@@ -1,10 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-23T06:18:14Z"
+  by: openai-codex/gpt-6.3-astra
+  at: "2026-12-23T16:56:36Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-23T07:15:50Z"
+    at: "2026-12-23T20:44:38Z"
 ---
 
 # Pan, zoom and rotate
@@ -117,12 +117,6 @@ Feature: Pan, zoom and rotate
       Then the pending edit is cancelled
       And lifting one finger and moving or lifting the other makes no edit
       And a fresh single-finger gesture can use the selected tool again
-
-    Scenario: Switch from painting to navigation
-      Given a one-finger paint stroke has already changed two cells
-      When the player puts a second finger on the Stage and pans across more cells
-      Then painting stops when the second finger lands
-      And the pan paints no further cells
 
     Scenario: Turn the view with a piece selected
       Given the player has selected a bend connecting north and east

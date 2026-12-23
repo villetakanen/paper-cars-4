@@ -1,4 +1,4 @@
-import { getRoadBlockPiece, type CardinalDirection, type GroundPolygon } from './catalog.js';
+import { getRoadBlockPiece, type CardinalDirection, type GroundPolygon, type RoadOpening } from './catalog.js';
 import {
   copyBlockHeight, isElevation, isValidBlockHeight, ROAD_CLEARANCE_STEPS, roadHeightOffset, type BlockHeight,
 } from './elevation.js';
@@ -83,11 +83,10 @@ function placementTarget(
   return owner && sameGridCoord(owner, road) && isSingleCellFootprint(owner) ? owner : undefined;
 }
 
-function roadOpeningConflict(
+export function roadOpeningConflict(
   road: PlacedRoadBlock, blocks: CityDefinition['blocks'], target: PlacedRoadBlock | undefined,
-  requireAlignedWidths: boolean,
+  requireAlignedWidths: boolean, openings: readonly RoadOpening[] = getPlacedRoadOpenings(road),
 ): string | undefined {
-  const openings = getPlacedRoadOpenings(road);
   if (!openings.length) return undefined;
   const neighbors = blocks.flatMap(block => {
     if (block === target || (!requireAlignedWidths && !road.slope && !block.slope
@@ -113,6 +112,21 @@ function roadOpeningConflict(
       }
     }
     if (requireAlignedWidths && levelNeighbor && !alignedNeighbor) return reason;
+  }
+  return undefined;
+}
+
+export function roadTerrainConflict(
+  road: PlacedRoadBlock, cellSize: number, profile: HeightProfile,
+): string | undefined {
+  const cut = supportsRoadCut(road) && roadCutMouthsMatch(road, cellSize, profile.terrainTriangles)
+    && roadCutFootprint(road, cellSize, profile.terrainTriangles);
+  if (cut && cut.higher && !cut.lower) return undefined;
+  if (cliffBlocksOpening(road, cellSize, profile.cliffs)) {
+    return 'Roads cannot join across a cliff that reaches their opening.';
+  }
+  if (terrainAboveBlock(road, getPlacedRoadSurface(road)?.polygons ?? [], cellSize, profile)) {
+    return 'Terrain would bury the road at this height.';
   }
   return undefined;
 }
@@ -147,16 +161,8 @@ function resolveExplicitHeight(
     const reason = blockOverlapReason(road, block);
     if (reason) return { reason };
   }
-  const cut = supportsRoadCut(road) && roadCutMouthsMatch(road, city.cellSize, profile.terrainTriangles)
-    && roadCutFootprint(road, city.cellSize, profile.terrainTriangles);
-  const hasCut = cut && cut.higher && !cut.lower;
-  if (!hasCut && cliffBlocksOpening(road, city.cellSize, profile.cliffs)) {
-    return { reason: 'Roads cannot join across a cliff that reaches their opening.' };
-  }
-  if (!hasCut && terrainAboveBlock(road, getPlacedRoadSurface(road)?.polygons ?? [], city.cellSize, profile)) {
-    return { reason: 'Terrain would bury the road at this height.' };
-  }
-  const reason = roadOpeningConflict(road, rest, undefined, true);
+  const reason = roadTerrainConflict(road, city.cellSize, profile)
+    ?? roadOpeningConflict(road, rest, undefined, true);
   return reason ? { reason } : { height: copyBlockHeight(height) };
 }
 

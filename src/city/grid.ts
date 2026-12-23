@@ -271,6 +271,7 @@ export function canPlaceBlockAt(
 export interface BlockPlacementPlan {
   readonly candidate: PlacedRoadBlock;
   readonly target?: PlacedRoadBlock;
+  readonly neighbours?: readonly { readonly target: PlacedRoadBlock; readonly candidate: PlacedRoadBlock }[];
 }
 
 export function findMatchingBlock(blocks: readonly PlacedRoadBlock[], target: PlacedRoadBlock): PlacedRoadBlock | undefined {
@@ -380,10 +381,24 @@ export function placeBlockAt(
   height?: BlockHeight,
 ): readonly PlacedRoadBlock[] | undefined {
   const plan = planBlockPlacement(blocks, pieceId, coord, rotation, replace, height);
-  if (!plan) return undefined;
-  const { candidate, target } = plan;
-  const nextBlocks = blocks.map((block) => block === target ? candidate : copyNormalizedBlock(block));
-  if (!target) nextBlocks.push(candidate);
+  return plan ? applyBlockPlacementPlan(blocks, plan) : undefined;
+}
+
+/** Apply an already validated placement against the layout it was planned for. */
+export function applyBlockPlacementPlan(
+  blocks: readonly PlacedRoadBlock[],
+  plan: BlockPlacementPlan,
+): readonly PlacedRoadBlock[] | undefined {
+  const { candidate, target, neighbours = [] } = plan;
+  const replacements = new Map<PlacedRoadBlock, PlacedRoadBlock>();
+  const swaps = target ? [{ target, candidate }, ...neighbours] : neighbours;
+  for (const swap of swaps) {
+    const original = findMatchingBlock(blocks, swap.target);
+    if (!original || replacements.has(original)) return undefined;
+    replacements.set(original, swap.candidate);
+  }
+  const nextBlocks = blocks.map(block => copyNormalizedBlock(replacements.get(block) ?? block));
+  if (!target) nextBlocks.push(copyNormalizedBlock(candidate));
   return nextBlocks;
 }
 

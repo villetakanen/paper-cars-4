@@ -137,7 +137,7 @@ export interface RoadPiecesToolbarOptions {
 
 export interface RoadPiecesToolbarHandle {
   readonly element: HTMLElement;
-  setSelectedTool(tool: PlacementTool | null): void;
+  setSelectedTool(tool: PlacementTool | null, fromRoadStrip?: boolean): void;
   setRotation(rotation: BlockRotation): void;
   setDisabled(disabled: boolean): void;
   setHistoryAvailable(undo: boolean, redo: boolean): void;
@@ -177,6 +177,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   let category: PaletteCategoryId = 'all';
   let shape: RoadShape | 'all' = 'all';
   let selectedTool: PlacementTool | null = null;
+  let fromRoadStrip = false;
   let roadStep: number | null = null;
   let roadRise = 0;
   let uphillBendExit = 0;
@@ -430,7 +431,8 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     toolButtons.set(tool, node);
     node.addEventListener('click', () => {
       if (disabled || interactionBlocked()) return;
-      selectedTool = selectedTool === tool ? null : tool;
+      selectedTool = !fromRoadStrip && selectedTool === tool ? null : tool;
+      fromRoadStrip = false;
       syncSelection();
       options.onSelectTool(selectedTool);
       if (selectedTool !== null && isTerrainSculptTool(selectedTool)) {
@@ -583,8 +585,9 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     toolbar.dataset.selectedPiece = selectedTool !== null && isPieceTool(selectedTool) ? selectedTool : '';
     toolbar.dataset.selectedTool = selectedTool ?? '';
     for (const [tool, node] of toolButtons) {
-      node.setAttribute('aria-pressed', String(selectedTool === tool));
-      node.dataset.selected = String(selectedTool === tool);
+      const selected = !fromRoadStrip && selectedTool === tool;
+      node.setAttribute('aria-pressed', String(selected));
+      node.dataset.selected = String(selected);
       node.disabled = disabled;
     }
     const sculpting = selectedTool !== null && isTerrainSculptTool(selectedTool);
@@ -618,6 +621,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   deselect.addEventListener('click', () => {
     if (disabled || interactionBlocked() || selectedTool === null) return;
     selectedTool = null;
+    fromRoadStrip = false;
     syncSelection();
     options.onSelectTool(null);
   }, listenerOptions);
@@ -628,9 +632,10 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   toolbar.append(top, body);
   return {
     element: toolbar,
-    setSelectedTool(tool) {
-      if (selectedTool === tool) return;
+    setSelectedTool(tool, nextFromRoadStrip = false) {
+      if (selectedTool === tool && fromRoadStrip === nextFromRoadStrip) return;
       selectedTool = tool;
+      fromRoadStrip = nextFromRoadStrip;
       syncSelection();
     },
     setRotation(nextRotation) { rotation = nextRotation; syncRotation(); syncRoadHeight(); },

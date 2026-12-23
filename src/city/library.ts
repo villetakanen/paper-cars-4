@@ -14,6 +14,7 @@ import {
   isIntegerGridCoord,
   isValidBlockRotation,
   normalizeGridCoord,
+  type BlockPlacementPlan,
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
@@ -24,6 +25,7 @@ import {
   markerCoordKey,
   listCityMarkers,
   placeCityBlock,
+  placeCityBlockPlan,
   placeRaceMarker,
   roadForMarker,
   type CityDefinition,
@@ -62,6 +64,7 @@ export type CityEditAction =
       readonly replace?: PlacedRoadBlock | null;
       readonly height?: BlockHeight;
     }
+  | { readonly kind: 'place-plan'; readonly plan: BlockPlacementPlan; readonly expected: CityDefinition }
   | { readonly kind: 'terrain'; readonly coord: GridCoord; readonly corners: TerrainCorners }
   | { readonly kind: 'sculpt'; readonly stroke: SculptStroke }
   | { readonly kind: 'paint'; readonly coord: GridCoord; readonly paint: TerrainPaint }
@@ -469,6 +472,8 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
       switch (action.kind) {
         case 'place':
           return placeCityBlock(city, action.pieceId, action.coord, action.rotation, action.replace, action.height);
+        case 'place-plan':
+          return areCityDefinitionsEqual(city, action.expected) ? placeCityBlockPlan(city, action.plan) : undefined;
         case 'terrain': {
           const terrain = editTerrainTile(city.terrain ?? [], action.coord, action.corners);
           return terrain && { ...city, terrain };

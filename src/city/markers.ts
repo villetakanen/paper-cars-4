@@ -7,6 +7,7 @@ import {
 } from './catalog.js';
 import { isElevation, isValidBlockHeight, sameBlockHeight, type BlockHeight } from './elevation.js';
 import {
+  applyBlockPlacementPlan,
   blockFootprintOverlapReason,
   canPlaceBlockAt,
   eraseBlockAt,
@@ -17,6 +18,7 @@ import {
   normalizeGridCoord,
   placeBlockAt,
   sameGridCoord,
+  type BlockPlacementPlan,
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
@@ -302,6 +304,11 @@ function applyBlockEdit(city: CityDefinition, blocks: readonly PlacedRoadBlock[]
       repairSlots: city.markers.repairSlots.flatMap((coord) => preserveMarker(coord, 'repair-slot')),
     },
   };
+}
+
+export function placeCityBlockPlan(city: CityDefinition, plan: BlockPlacementPlan): CityDefinition | undefined {
+  const blocks = applyBlockPlacementPlan(city.blocks, plan);
+  return blocks && applyBlockEdit(city, blocks);
 }
 
 /** Commit the block edit and clear markers that lose eligibility or all local road support. */

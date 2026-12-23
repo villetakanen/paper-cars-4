@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import {
   CURB_SURFACE_Y,
   GRID_CELL_SIZE,
@@ -198,6 +198,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(riseAcrossEdge).toBeGreaterThan(0);
     expect(edgeBounds.max.y - edgeBounds.min.y).toBeCloseTo(riseAcrossEdge);
     await canvas.click({ position: slopePosition });
+    expect(handle.element.dataset.selectedCells).toBe('2,0');
+    expect(reticle().visible).toBe(true);
     expect(commit).not.toHaveBeenCalled();
 
     handle.setPlacementMode('sculpt');
@@ -348,11 +350,11 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(handle.element.dataset.hoveredCell).toBe('1,1');
     expect(commit).not.toHaveBeenCalled();
 
-    sendPaintPointer(handle, before, 'pointerdown', origin, { pointerType: 'touch' });
+    sendPaintPointer(handle, before, 'pointerdown', origin);
     await new Promise(resolve => setTimeout(resolve, 450));
     expect(commit).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
-    sendPaintPointer(handle, before, 'pointerup', origin, { pointerType: 'touch' });
+    sendPaintPointer(handle, before, 'pointerup', origin);
     expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'elevate', height: 0, cells: [origin] }, undefined);
     expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(HEIGHT_STEP);
     expect(handle.getSnapshot().markers[0]!.worldPosition.y).toBeCloseTo(markerHeight + HEIGHT_STEP);
@@ -371,7 +373,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await expect.element(pill).toHaveTextContent(reason!);
     await canvas.click({ position: position(0) });
     expect(commit).toHaveBeenCalledTimes(2);
-    expect(start).toHaveBeenCalledTimes(2);
+    expect(start).not.toHaveBeenCalled();
     expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(0);
   });
 
@@ -453,115 +455,114 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(commit).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves a two-finger gesture free of paint and applies a single touch on release', async () => {
+  it('keeps the sweeping corner anchored while rotating and raising it at the tool controls', async () => {
     const target = vi.fn();
-    const start = vi.fn();
-    const end = vi.fn();
-    stage = mountCityStage(hostEl, createEmptyCity(), {
-      onTargetCell: target, onStrokeStart: start, onStrokeEnd: end,
+    const controls = document.createElement('button');
+    controls.textContent = 'Raise deck';
+    const change = vi.fn();
+    const confirm = vi.fn();
+    const handle = mountCityStage(hostEl, createEmptyCity(), {
+      onTargetCell: target, toolControls: controls, onSelectionChange: change, onSelectionConfirm: confirm,
     });
-    const handle = stage;
+    Object.assign(controls.style, { position: 'fixed', top: '400px', left: '250px', zIndex: '50' });
+    stage = handle;
     await handle.waitForReady();
-    handle.setPlacementMode('piece');
-    handle.setPlacementPreview('pavement-road', 90);
-    const snapshot = handle.getSnapshot();
+    hostEl.append(controls);
+    handle.setPlacementMode('roads');
+    handle.setSelectionModel('2×2');
+    const pieceId = 'empty-road-corner-large';
+    handle.setPlacementPreview(pieceId, 0);
     const origin = { x: 0, z: 0 };
-    const touch = { pointerType: 'touch' };
-    sendPaintPointer(handle, snapshot, 'pointerdown', origin, touch);
-    expect(target).not.toHaveBeenCalled();
-    sendPaintPointer(handle, snapshot, 'pointerdown', { x: 1, z: 0 }, {
-      ...touch, pointerId: 2, isPrimary: false,
-    });
-    sendPaintPointer(handle, snapshot, 'pointermove', { x: -1, z: 0 }, touch);
-    sendPaintPointer(handle, snapshot, 'pointerup', origin, touch);
-    expect(target).not.toHaveBeenCalled();
-    expect(start).not.toHaveBeenCalled();
-    expect(end).not.toHaveBeenCalled();
+    const canvas = page.getByTestId('city-stage-canvas');
+    const data = handle.element.dataset;
+    await canvas.hover({ position: projectGridCellToViewport(handle.getSnapshot(), origin) });
+    expect(data.selectedCells).toBe('0,0 1,0 0,1 1,1');
+    handle.setPlacementPreview(pieceId, 90);
+    expect(data.selectedCells).toBe('-1,0 0,0 -1,1 0,1');
 
-    sendPaintPointer(handle, snapshot, 'pointerdown', origin, touch);
+    const rotated = {
+      anchor: origin, cells: [{ x: -1, z: 0 }, origin, { x: -1, z: 1 }, { x: 0, z: 1 }],
+    };
+    expect(change).toHaveBeenLastCalledWith(rotated);
+    controls.onclick = () => handle.setRoadHeight(4, 0);
+    await page.getByRole('button', { name: 'Raise deck' }).click();
+    expect(data.hoveredCell).toBe('0,0');
+    expect(data.selectedCells).toBe('-1,0 0,0 -1,1 0,1');
+    const candidate = { ...origin, pieceId, rotation: 90, elevation: 4 };
+    await expect.poll(() => JSON.parse(data.previewGhostPieces ?? '[]')).toEqual([candidate]);
     expect(target).not.toHaveBeenCalled();
-    sendPaintPointer(handle, snapshot, 'pointerup', origin, touch);
-    expect(target).toHaveBeenCalledExactlyOnceWith(origin, {
-      kind: 'place',
-      plan: { candidate: { ...origin, pieceId: 'pavement-road', rotation: 90 } },
-    });
-    expect(start).toHaveBeenCalledOnce();
-    expect(end).toHaveBeenCalledOnce();
+    await canvas.click({ position: projectGridCellToViewport(handle.getSnapshot(), origin, GRID_CELL_SIZE, 4 * HEIGHT_STEP) });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(rotated);
+    expect(target).toHaveBeenCalledExactlyOnceWith(origin, { kind: 'place', plan: { candidate } });
+    await page.getByRole('button', { name: 'Raise deck' }).hover();
+    const outside = document.createElement('button');
+    outside.textContent = 'Outside tool controls';
+    Object.assign(outside.style, { position: 'fixed', top: '400px', left: '20px', zIndex: '50' });
+    hostEl.append(outside);
+    await page.getByRole('button', { name: 'Outside tool controls' }).hover();
+    expect(change).toHaveBeenLastCalledWith(null);
+    expect(data.selectedCells).toBeUndefined();
+    expect(data.previewGhostPieces).toBeUndefined();
   });
 
-  it('fills a fast paint path, respects an interactive overlay, and deduplicates a return pass', async () => {
-    const actions: string[] = [];
-    stage = mountCityStage(hostEl, createEmptyCity(), {
-      onStrokeStart: () => actions.push('start'),
-      onStrokeEnd: () => actions.push('end'),
-      onTargetCell: ({ x, z }, edit) => {
-        expect(edit).toMatchObject({ kind: 'place', plan: { candidate: { rotation: 90 } } });
-        actions.push(`${x},${z}`);
-      },
-    });
-    const handle = stage;
+  it('previews Sand on a slope, ignores a returning mouse drag and confirms only the clicked cell', async () => {
+    const readScene = observeStageScene();
+    const target = vi.fn();
+    const origin = { x: 0, z: 0 };
+    const corners = { northwest: 0, southwest: 0, northeast: 1, southeast: 1 };
+    const city = { ...createEmptyCity(), terrain: [{ ...origin, corners, paint: 'grass' as const }] };
+    const handle = mountCityStage(hostEl, city, { onTargetCell: target });
+    stage = handle;
     await handle.waitForReady();
-    handle.setPlacementMode('piece');
-    handle.setPlacementPreview('pavement-road', 90);
+    handle.setPlacementMode('paint');
+    handle.setPaintTool('sand');
+    const canvas = page.getByTestId('city-stage-canvas');
     const snapshot = handle.getSnapshot();
-    const left = projectWorldPointToViewport(snapshot, { x: -0.51 * GRID_CELL_SIZE, y: 0, z: 0 });
-    const right = projectWorldPointToViewport(snapshot, { x: 0.51 * GRID_CELL_SIZE, y: 0, z: 0 });
-    const canvasRect = handle.canvas.getBoundingClientRect();
-    const covering = document.createElement('button');
-    Object.assign(covering.style, {
-      position: 'fixed', top: '0', height: '100vh', width: `${right.x - left.x}px`,
-      left: `${canvasRect.left + left.x}px`, zIndex: '2147483647',
-    });
-    hostEl.append(covering);
-
-    sendPaintPointer(handle, snapshot, 'pointerdown', { x: 0, z: 0 });
-    sendPaintPointer(handle, snapshot, 'pointermove', { x: -3, z: 0 });
-    sendPaintPointer(handle, snapshot, 'pointerup', { x: -3, z: 0 });
-    expect(actions).toEqual([]);
-
-    sendPaintPointer(handle, snapshot, 'pointerdown', { x: -3, z: 0 });
-    sendPaintPointer(handle, snapshot, 'pointermove', { x: 3, z: 0 });
-    sendPaintPointer(handle, snapshot, 'pointermove', { x: -3, z: 0 });
-    sendPaintPointer(handle, snapshot, 'pointerup', { x: -3, z: 0 });
-
-    expect(actions).toEqual(['start', '-3,0', '-2,0', '-1,0', '1,0', '2,0', '3,0', 'end']);
+    const position = projectGridCellToViewport(snapshot, origin, GRID_CELL_SIZE, HEIGHT_STEP / 2);
+    await canvas.hover({ position });
+    expect(handle.element.dataset.selectedCells).toBe('0,0');
+    const preview = readScene().getObjectByName('paint-preview')!;
+    const profile = createHeightProfile(city);
+    for (const x of [-0.25, 0.25]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, 5, 0), new THREE.Vector3(0, -1, 0));
+      expect(ray.intersectObject(preview)[0]?.point.y).toBeCloseTo(profile.terrainOffset(x, 0), 5);
+    }
+    await userEvent.pointer({ target: canvas, coords: position, keys: '[MouseLeft>]' });
+    expect(target).not.toHaveBeenCalled();
+    await userEvent.pointer({ target: canvas, coords: projectGridCellToViewport(snapshot, { x: 2, z: 0 }) });
+    await userEvent.pointer({ target: canvas, coords: position });
+    await userEvent.pointer('[/MouseLeft]');
+    expect(target).not.toHaveBeenCalled();
+    await canvas.click({ position });
+    expect(target).toHaveBeenCalledExactlyOnceWith(origin);
   });
 
-  it.each(['pointercancel', 'lostpointercapture'])('ends an erase stroke on %s and keeps completed cells', async (interruption) => {
+  it.each(['pointercancel', 'lostpointercapture'])('cancels Erase on %s without deleting a piece', async (interruption) => {
     const blocks = [-1, 0, 1].map((x) => ({ x, z: 0, pieceId: 'pavement-road', rotation: 0 }) as const);
-    let city = { ...createEmptyCity(), blocks };
-    const actions: string[] = [];
-    stage = mountCityStage(hostEl, city, {
-      onStrokeStart: () => actions.push('start'),
-      onStrokeEnd: () => actions.push('end'),
-      onTargetCell: ({ x }, edit) => {
-        expect(edit).toMatchObject({ kind: 'erase', target: { x, z: 0 } });
-        actions.push(String(x));
-        city = { ...city, blocks: city.blocks.filter((block) => block.x !== x) };
-        void stage!.updateCity(city);
-      },
-    });
-    const handle = stage;
+    const target = vi.fn();
+    const handle = mountCityStage(hostEl, { ...createEmptyCity(), blocks }, { onTargetCell: target });
+    stage = handle;
     await handle.waitForReady();
     handle.setPlacementMode('erase');
     const snapshot = handle.getSnapshot();
-    sendPaintPointer(handle, snapshot, 'pointerdown', { x: -1, z: 0 });
-    sendPaintPointer(handle, snapshot, 'pointermove', { x: 0, z: 0 });
-    sendPaintPointer(handle, snapshot, interruption, { x: 0, z: 0 });
+    const origin = { x: 0, z: 0 };
+    sendPaintPointer(handle, snapshot, 'pointerdown', origin);
+    sendPaintPointer(handle, snapshot, interruption, origin);
+    sendPaintPointer(handle, snapshot, 'pointerup', origin);
+    expect(target).not.toHaveBeenCalled();
+    sendPaintPointer(handle, snapshot, 'pointerdown', origin);
     sendPaintPointer(handle, snapshot, 'pointermove', { x: 1, z: 0 });
     sendPaintPointer(handle, snapshot, 'pointerup', { x: 1, z: 0 });
-
-    expect(actions).toEqual(['start', '-1', '0', 'end']);
-    expect(handle.getSnapshot().blocks.map(({ x }) => x)).toEqual([1]);
+    expect(target).not.toHaveBeenCalled();
+    await page.getByTestId('city-stage-canvas').click({ position: projectGridCellToViewport(snapshot, origin) });
+    expect(target).toHaveBeenCalledExactlyOnceWith(origin, { kind: 'erase', target: blocks[1] });
   });
 
-  it('finishes a released path after an uncached piece has loaded', async () => {
+  it('places an uncached piece once and ignores clicks while the city is loading', async () => {
     let city = createEmptyCity();
     const actions: string[] = [];
     const updates: Promise<void>[] = [];
     stage = mountCityStage(hostEl, city, {
-      onStrokeStart: () => actions.push('start'),
-      onStrokeEnd: () => actions.push('end'),
       onTargetCell: ({ x }, edit) => {
         if (edit?.kind !== 'place') throw new Error('Expected a piece edit');
         actions.push(String(x));
@@ -582,16 +583,17 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     handle.setPlacementPreview('pavement-road', 90);
     const snapshot = handle.getSnapshot();
     sendPaintPointer(handle, snapshot, 'pointerdown', { x: -2, z: 0 });
-    sendPaintPointer(handle, snapshot, 'pointermove', { x: 2, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointerup', { x: -2, z: 0 });
+    sendPaintPointer(handle, snapshot, 'pointerdown', { x: 2, z: 0 });
     sendPaintPointer(handle, snapshot, 'pointerup', { x: 2, z: 0 });
 
-    expect(actions).toEqual(['start', '-2']);
+    expect(actions).toEqual(['-2']);
     expect(handle.element.dataset.stageBusy).toBe('true');
     release();
     await updates[0];
     await vi.waitFor(() => {
-      expect(actions).toEqual(['start', '-2', '-1', '0', '1', '2', 'end']);
-      expect(handle.getSnapshot().renderedBlockCount).toBe(5);
+      expect(actions).toEqual(['-2']);
+      expect(handle.getSnapshot().renderedBlockCount).toBe(1);
       expect(handle.element.dataset.stageBusy).toBe('false');
     });
   });
@@ -904,7 +906,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     handle.setPlacementMode('piece');
     handle.setPlacementPreview(lower.pieceId, 270);
     await canvas.hover({ position: position(0) });
-    await expect.element(pill).toMatchTextContent(/Click or drag to replace/);
+    await expect.element(pill).toMatchTextContent(/Click to replace/);
     expect(handle.element.dataset.previewGhostPos).toBe('0,0,0');
     await canvas.click({ position: position(0) });
     expect(target).toHaveBeenLastCalledWith(coord, {
@@ -952,6 +954,105 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
         ...coord, pieceId: upper.pieceId, rotation: 90, elevation: 2, slope: { uphill: 'east', highElevation: 3 },
       } },
     });
+  });
+
+  it('draws every planned road ghost in white on the selected deck and restores the replaced road on exit', async () => {
+    const readScene = observeStageScene();
+    const commit = vi.fn();
+    const origin = { x: 0, z: 0 };
+    const extension = { x: 1, z: 0 };
+    const elevation = 4;
+    stage = mountCityStage(hostEl, {
+      ...createEmptyCity(),
+      blocks: [{ ...origin, elevation, pieceId: 'empty-road', rotation: 0 }],
+    }, { onTargetCell: commit });
+    await stage.waitForReady();
+    stage.setPlacementMode('roads');
+    stage.setPlacementPreview('empty-road', 0);
+    stage.setRoadHeight(elevation, 0);
+
+    const scene = readScene();
+    const preview = scene.getObjectByName('placement-preview')!;
+    const originalRoad = scene.getObjectByName('block-empty-road-0-0')!;
+    const originalDraw = vi.fn();
+    originalRoad.traverse(part => {
+      if (part instanceof THREE.Mesh) part.onBeforeRender = originalDraw;
+    });
+    const rect = stage.canvas.getBoundingClientRect();
+    const point = projectWorldPointToViewport(stage.getSnapshot(), { ...extension, y: elevation * HEIGHT_STEP });
+    const atExtension = { clientX: rect.left + point.x, clientY: rect.top + point.y, bubbles: true };
+
+    stage.canvas.dispatchEvent(new PointerEvent('pointermove', atExtension));
+    await expect.poll(() => stage?.element.dataset.previewGhostVisible, { timeout: 5000 }).toBe('true');
+    const ghosts = JSON.parse(stage.element.dataset.previewGhostPieces!) as PlacedRoadBlock[];
+    expect(ghosts).toEqual([
+      expect.objectContaining({ ...extension, elevation, pieceId: 'empty-road-end' }),
+      expect.objectContaining({ ...origin, elevation, pieceId: 'empty-road-end' }),
+    ]);
+    expect(preview.children).toHaveLength(2);
+    for (const ghost of preview.children) {
+      expect(ghost.position.y).toBeCloseTo(elevation * HEIGHT_STEP);
+      let surfaces = 0;
+      ghost.traverse(part => {
+        if (!(part instanceof THREE.Mesh)) return;
+        surfaces += 1;
+        expect(part.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+        expect(part.material.color.getHex()).toBe(0xffffff);
+      });
+      expect(surfaces).toBeGreaterThan(0);
+    }
+
+    originalDraw.mockClear();
+    stage.resize();
+    expect(originalDraw).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+    stage.canvas.dispatchEvent(new PointerEvent('pointerleave'));
+    expect(preview.children).toHaveLength(0);
+    expect(stage.element.dataset.previewGhostPieces).toBeUndefined();
+    expect(originalDraw).toHaveBeenCalled();
+
+    stage.canvas.dispatchEvent(new PointerEvent('pointermove', atExtension));
+    stage.canvas.dispatchEvent(new MouseEvent('click', atExtension));
+    expect(commit).toHaveBeenCalledOnce();
+    expect(commit).toHaveBeenCalledWith(extension, {
+      kind: 'place',
+      plan: { candidate: ghosts[0], neighbours: [{ target: originalRoad.userData.block, candidate: ghosts[1] }] },
+    });
+  });
+
+  it('reveals a sweeping road ghost through its proposed hillside cut and restores the hill on exit', async () => {
+    const readScene = observeStageScene();
+    const commit = vi.fn();
+    const origin = { x: 0, z: 0 };
+    const corner = { ...origin, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+    stage = mountCityStage(hostEl, {
+      ...createEmptyCity(),
+      terrain: [{
+        x: 1, z: 0, corners: { northwest: 4, northeast: 4, southwest: 4, southeast: 4 }, paint: 'pavement',
+      }],
+    }, { onTargetCell: commit });
+    await stage.waitForReady();
+    stage.setPlacementMode('roads');
+    stage.setPlacementPreview(corner.pieceId, corner.rotation);
+    const snapshot = stage.getSnapshot();
+    sendPaintPointer(stage, snapshot, 'pointermove', origin, { buttons: 0 });
+    await expect.poll(() => stage?.element.dataset.previewGhostVisible, { timeout: 5000 }).toBe('true');
+
+    const scene = readScene();
+    const terrain = scene.getObjectByName('city-terrain')!;
+    const proposedCut = scene.getObjectByName('road-placement-terrain-preview');
+    expect(proposedCut).toBeDefined();
+    const hill = terrain.children.filter(part => part instanceof THREE.Mesh);
+    expect(hill.length).toBeGreaterThan(0);
+    expect(hill.every(part => !part.visible)).toBe(true);
+
+    sendPaintPointer(stage, snapshot, 'pointerdown', origin);
+    sendPaintPointer(stage, snapshot, 'pointerup', origin);
+    expect(commit).toHaveBeenCalledExactlyOnceWith(origin, { kind: 'place', plan: { candidate: corner } });
+    expect(scene.getObjectByName('road-placement-terrain-preview')).toBe(proposedCut);
+    stage.canvas.dispatchEvent(new PointerEvent('pointerleave'));
+    expect(scene.getObjectByName('road-placement-terrain-preview')).toBeUndefined();
+    expect(hill.every(part => part.visible)).toBe(true);
   });
 
   it.each([

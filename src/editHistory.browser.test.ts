@@ -9,7 +9,7 @@ import {
 } from './city/index.js';
 import { projectGridCellToViewport } from './stage/index.js';
 
-test('groups a drag into one saved edit and gives focused text fields their own undo shortcut', async () => {
+test('ignores a drag, saves a click and gives focused text fields their own undo shortcut', async () => {
   await page.viewport(1024, 600);
   localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
     version: CITY_LIBRARY_FORMAT_VERSION,
@@ -33,8 +33,11 @@ test('groups a drag into one saved edit and gives focused text fields their own 
       targetPosition: projectGridCellToViewport(snapshot, { x: 1, z: 0 }, GRID_CELL_SIZE),
     });
     const readSave = () => localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!;
+    expect(JSON.parse(readSave()).cities[0].blocks).toEqual([]);
+    await expect.element(button('Undo')).toBeDisabled();
+    await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }, GRID_CELL_SIZE) });
     const painted = readSave();
-    const expected = [-1, 0, 1].map((x) => ({ x, z: 0, pieceId: 'pavement-road', rotation: 0 }));
+    const expected = [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 }];
     expect(JSON.parse(painted).cities[0].blocks).toEqual(expected);
 
     const search = page.getByRole('textbox', { name: 'Search palette' });

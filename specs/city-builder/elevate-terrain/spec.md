@@ -1,17 +1,17 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-22T21:30:46Z"
+  by: openai-codex/gpt-6.3-astra
+  at: "2026-12-23T16:56:36Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-22T21:31:57Z"
+    at: "2026-12-23T20:44:38Z"
 ---
 
 # Elevate terrain
 
 ## Context
 
-Rise and Lower let players move a whole tile without selecting its contents individually. Hover feedback lets players check the proposed change before committing it.
+Rise and Lower let players move a whole tile without selecting its contents individually. A preview lets players check the proposed change before committing it.
 
 [City builder](../spec.md) · [Toolbar](../toolbar/spec.md) · [Elevation](../elevation/spec.md)
 
@@ -19,7 +19,7 @@ Rise and Lower let players move a whole tile without selecting its contents indi
 
 The `elevate-terrain` category contains two tools with distinct icons. Both use the same pointer handler. The handler pairs a single grid coordinate with a signed change in notches (`rise` = +1, `lower` = −1). Preview and commit use the same tile and direction. The preview is read-only.
 
-Commit only on primary pointer release over the original tile after a valid press. Once movement exceeds the click tolerance, cancel the pending click for the rest of that gesture. Holding the button starts no repeat timer.
+For mouse clicks, commit only on release of the primary button over the original tile after a valid press. Once movement exceeds the click tolerance, cancel the pending click for the rest of that gesture. Holding the button starts no repeat timer.
 
 ## Scenarios
 
@@ -56,7 +56,7 @@ Feature: Elevate terrain
 
   Scenario: Holding does not repeat
     Given Rise or Lower is active
-    When the player presses and holds the primary button on an eligible tile
+    When the player presses and holds the primary mouse button on an eligible tile
     Then the tool submits no edit while the button is held
     When the player releases without dragging
     Then the tool submits exactly one edit

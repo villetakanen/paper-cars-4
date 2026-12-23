@@ -211,12 +211,30 @@ it('follows a two-finger slide, pinch and twist without committing the pending t
   expect([window.scrollX, window.scrollY, window.visualViewport!.scale]).toEqual(scroll);
   expect(app.getActiveCity()).toEqual(city);
 
+  const tap = async (position: Point) => {
+    await touch('touchStart', position);
+    await touch('touchEnd');
+  };
+  const away = project(moved, { x: 2, z: 0 });
+  await tap(away);
+  expect(stage.element.dataset.selectedCells).toBe('2,0');
+  await tap(project(moved, east));
+  expect(stage.element.dataset.selectedCells).toBe('1,0');
+  expect(app.getActiveCity()).toEqual(city);
   await touch('touchStart', project(moved, east));
+  await touch('touchMove', away);
   await touch('touchEnd');
+  expect(stage.element.dataset.selectedCells).toBe('1,0');
+  expect(app.getActiveCity()).toEqual(city);
+  await tap(project(moved, east));
+  expect(stage.element.dataset.selectedCells).toBeUndefined();
   expect(app.getActiveCity()?.blocks).toContainEqual({ ...east, pieceId: 'pavement-road', rotation: 0 });
+  await tap(project(stage.getSnapshot(), { x: 2, z: 0 }));
+  expect(stage.element.dataset.selectedCells).toBe('2,0');
+  expect(app.getActiveCity()?.blocks).toHaveLength(2);
 });
 
-it('ends an active paint stroke when a second finger lands and ignores the remaining finger', async () => {
+it('cancels a pending confirmation when a second finger lands and ignores the remaining finger', async () => {
   await button('Straight Road').click();
   const snapshot = stage.getSnapshot();
   const rect = stage.canvas.getBoundingClientRect();
@@ -226,15 +244,15 @@ it('ends an active paint stroke when a second finger lands and ignores the remai
     clientX: rect.left + point.x, clientY: rect.top + point.y,
   }));
   const first = project(snapshot, { x: -1, z: 1 });
-  const second = project(snapshot, { x: 0, z: 1 });
-  const other = { x: second.x + 48, y: second.y };
+  const other = { x: first.x + 48, y: first.y };
   send('pointerdown', first);
-  send('pointermove', second);
-  await expect.poll(() => app.getActiveCity()?.blocks.length).toBe(3);
-  const painted = app.getActiveCity();
+  send('pointerup', first);
+  expect(stage.element.dataset.selectedCells).toBe('-1,1');
+  send('pointerdown', first);
+  expect(app.getActiveCity()).toEqual(city);
 
   send('pointerdown', other, 2);
-  send('pointermove', { x: second.x - 48, y: second.y });
+  send('pointermove', { x: first.x - 48, y: first.y });
   send('pointermove', { x: other.x - 48, y: other.y }, 2);
   send('pointerup', { x: other.x - 48, y: other.y }, 2);
   const remaining = project(stage.getSnapshot(), east);
@@ -242,7 +260,6 @@ it('ends an active paint stroke when a second finger lands and ignores the remai
   send('pointerup', remaining);
 
   expect(project(stage.getSnapshot(), origin).x).toBeLessThan(project(snapshot, origin).x - 30);
-  expect(app.getActiveCity()).toEqual(painted);
-  await button('Undo').click();
+  await expect.element(button('Undo')).toBeDisabled();
   expect(app.getActiveCity()).toEqual(city);
 });

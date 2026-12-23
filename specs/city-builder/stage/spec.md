@@ -1,23 +1,19 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T08:41:30Z"
+  at: "2026-12-23T17:51:25Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-23T08:41:30Z" # Placement guides and target feedback only
-  - by: human:ville-takanen
-    at: "2026-12-23T08:30:56Z" # Inactive cells and paint preview only
-  - by: human:ville-takanen
-    at: "2026-12-23T07:17:26Z" # Terrain editing link and city terminology only
-  - by: human:ville-takanen
-    at: "2026-12-23T07:15:50Z" # Navigation link and shared projection only
+    at: "2026-12-23T20:44:38Z"
 ---
 
 # Stage
 
 ## Context
 
-In [City builder](../spec.md), players need a readable view of the city to inspect streets and place pieces directly on the grid. [Pan, zoom and rotate](pan-and-zoom/spec.md) covers mouse, keyboard and touch navigation. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
+In [City builder](../spec.md), players need a readable view of the city to inspect streets and place pieces directly on the grid. [Pan, zoom and rotate](pan-and-zoom/spec.md) covers navigation. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
+
+[Selection](selection/spec.md) covers selecting grid cells with a mouse or by touch.
 
 Buildings help players recognise a street they built when they drive through it. A player can choose a building style repeatedly to fill a neighbourhood, then edit one lot without changing the appearance of its neighbours.
 
@@ -27,7 +23,7 @@ Selective bloom gives dusk lights a soft halo while preserving the contrast of p
 
 ## Blueprint
 
-The stage renders the current city layout from [Grid](../grid/spec.md) and marker locations from [Race markers](../race-markers/spec.md), and targets grid placement using the active selection from [Toolbar](../toolbar/spec.md).
+The stage renders the current city layout from [Grid](../grid/spec.md) and marker locations from [Race markers](../race-markers/spec.md), and receives the active tool from City Builder.
 
 - The stage presents the city using the shared cel rendering pipeline (`createGraphicStyle`):
   - The renderer supports separate silhouette and interior line weights on structures and props, with `0 px` outer hulls on flat ground/road tiles and smooth cel shading with silhouette-only outlines (`0` interior wireframe creases) on autumn foliage.
@@ -103,7 +99,7 @@ Feature: Stage
     And moving away without painting restores the tint
     When the player paints the cell with Grass and moves away
     Then the cell retains its normal colour
-    When the player undoes that stroke
+    When the player undoes that edit
     Then the inactive tint returns
 
   Scenario: Keep the inactive tint in Builder only
@@ -302,23 +298,6 @@ Feature: Stage
       | inside the placed piece's bounding rectangle                               |
       | outside that rectangle but in a cell touched by the placed piece           |
 
-  Scenario Outline: Paint with a primary-button drag on the editable Stage
-    Given <tool> is selected on the editable Stage
-    And the drag path contains several cells eligible for that tool
-    When the player presses the primary pointer button on the Stage, drags across those cells including a return to one earlier cell, and releases
-    Then eligible snapped cells are edited as the pointer visits them
-    And fast strokes fill intervening eligible cells along the pointer path using the same occlusion checks
-    And each snapped cell is edited at most once in the stroke
-    And each edit uses the same targeting and validation as a click with that tool
-    And the released stroke is one [City Builder history edit](../spec.md#scenarios) if it changed the city
-
-    Examples:
-      | tool                                        |
-      | a placeable piece at the displayed rotation |
-      | Erase                                       |
-      | Paint Grass                                 |
-      | Paint Pavement                              |
-
   Scenario: Read a terrain edit in metres
     Given the player selects Flatten at step 4 beside a step 3 hill
     When the player points at a tile at step 0
@@ -328,7 +307,7 @@ Feature: Stage
   Scenario: Preview the whole proposed terrain sculpting stroke
     Given Raise, Lower, Flatten, or Smooth is selected on the editable Stage
     Then fine grid lines follow the ground and leave the terrain visible between them
-    When the player drags with the primary pointer button held
+    When the player drags with the primary mouse button held
     Then the Stage previews the proposed heights across the stroke and the resulting surface on every affected neighbouring tile
     And the stroke is distinct from affected neighbours, with both ends of a Smooth approach marked
     And the player can tell when a proposal will be rejected
@@ -337,7 +316,7 @@ Feature: Stage
     Then the Stage submits the whole proposal for a single [terrain edit](../terrain-editing/spec.md#scenarios)
     And a valid stroke keeps the proposal framing on release when the edited ground still fits
 
-  Scenario Outline: Protect ineligible locations during clicks and painting
+  Scenario Outline: Protect ineligible locations during editing
     Given the Stage is editable
     When the player clicks, starts a drag or continues a stroke over <location>
     Then no edit occurs at that location or through it
@@ -349,11 +328,6 @@ Feature: Stage
       | an area covered by a toolbar or other interactive overlay |
       | a cell hidden behind 3D geometry under normal targeting   |
       | a target rejected by the Grid                            |
-
-  Scenario: Interrupt a paint stroke
-    Given a paint stroke has already changed two cells
-    When the pointer is cancelled or capture is lost before release
-    Then painting stops and the two changes remain saved as one undoable edit
 
   Scenario: Use a click to place a race marker
     Given a race marker tool is selected on the editable Stage

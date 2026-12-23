@@ -728,6 +728,21 @@ body {
   }
 }
 
+@media (max-height: 480px) {
+  .builder-tool-strip__trigger {
+    height: 38px;
+  }
+
+  .builder-tool-strip .builder-tool-strip__choice {
+    min-height: 38px;
+  }
+
+  .builder-tool-strip__slot:nth-child(n+3) .builder-tool-strip__flyout {
+    inset: auto auto -4px calc(100% + 6px);
+    grid-auto-flow: row;
+  }
+}
+
 .builder-tool-strip__flyout:has(> :nth-child(5)) {
   width: max-content;
   grid-template-columns: repeat(2, 1fr);

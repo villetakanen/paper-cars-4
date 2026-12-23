@@ -282,7 +282,8 @@ export interface TranslucentGhostInstance {
  * Clones a loaded piece template into a non-interactive, translucent 3D placement ghost.
  * Mesh `Material` instances are cloned per ghost (sharing the template's `BufferGeometry` and
  * `Texture` lifetimes without mutating opaque placed-block materials) so ghost disposal only
- * needs to `.dispose()` `clonedMaterials`.
+ * needs to `.dispose()` `clonedMaterials`. A supplied surface override is reused without
+ * cloning and is owned by the caller.
  */
 export function createTranslucentGhostInstance(
   pieceId: RoadBlockPieceId,
@@ -290,6 +291,7 @@ export function createTranslucentGhostInstance(
   edgeKind: PieceEdgeKind,
   ghostRoadEdgeMaterial: THREE.LineBasicMaterial,
   ghostFoliageEdgeMaterial: THREE.LineBasicMaterial,
+  surfaceOverride?: THREE.MeshBasicMaterial,
 ): TranslucentGhostInstance {
   const ghostRoot = template.clone(true);
   ghostRoot.name = `placement-ghost-${pieceId}`;
@@ -300,6 +302,7 @@ export function createTranslucentGhostInstance(
     edgeKind === 'foliage' ? ghostFoliageEdgeMaterial : ghostRoadEdgeMaterial;
 
   const cloneMeshMaterial = (src: THREE.Material): THREE.Material => {
+    if (surfaceOverride) return surfaceOverride;
     const existing = clonedBySource.get(src);
     if (existing) {
       return existing;
@@ -323,11 +326,11 @@ export function createTranslucentGhostInstance(
     return ghostMat;
   };
 
-  const hullsToRemove: THREE.Object3D[] = [];
+  const outlinesToRemove: THREE.Object3D[] = [];
   ghostRoot.traverse((child) => {
     if (child instanceof THREE.Mesh) {
       if (child.name === 'graphic-hull') {
-        hullsToRemove.push(child);
+        outlinesToRemove.push(child);
         return;
       }
       if (Array.isArray(child.material)) {
@@ -339,12 +342,16 @@ export function createTranslucentGhostInstance(
       child.receiveShadow = false;
       child.renderOrder = 6;
     } else if (child instanceof THREE.LineSegments) {
+      if (surfaceOverride) {
+        outlinesToRemove.push(child);
+        return;
+      }
       child.material = targetEdgeMaterial;
       child.renderOrder = 7;
     }
   });
-  for (const hull of hullsToRemove) {
-    hull.removeFromParent();
+  for (const outline of outlinesToRemove) {
+    outline.removeFromParent();
   }
 
   ghostRoot.userData = {

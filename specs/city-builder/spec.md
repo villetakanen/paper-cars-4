@@ -1,14 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T08:16:13Z"
+  at: "2026-12-23T17:51:25Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-23T08:30:56Z" # Paint terrain link only
-  - by: human:ville-takanen
-    at: "2026-12-23T07:17:26Z" # City terminology and child spec links only
-  - by: human:ville-takanen
-    at: "2026-12-20T04:58:21Z"
+    at: "2026-12-23T20:44:38Z"
 ---
 
 # City builder
@@ -17,9 +13,13 @@ verified:
 
 Paper Cars pairs city construction with open-city racing: players build streets with intersections and shortcuts rather than a single fixed track corridor, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
 
-Undo and redo let players revise recent layout and course edits without rebuilding them. Grouping a drag stroke into one edit lets players reverse the gesture as a whole.
+Undo and redo let players revise recent layout and course edits without rebuilding them.
 
 ## Blueprint
+
+### Editing
+
+The [Toolbar](toolbar/spec.md) reports a tool ID to City Builder. City Builder supplies the active tool and its settings to the [Stage](stage/spec.md). The Stage supplies the target. The tool uses the city model to propose an edit, which the Stage previews and City Builder applies on confirmation.
 
 ### Child specs
 
@@ -27,6 +27,7 @@ Undo and redo let players revise recent layout and course edits without rebuildi
 - [Toolbar](toolbar/spec.md)
 - [Elevate terrain](elevate-terrain/spec.md)
 - [Paint terrain](paint-terrain/spec.md)
+- [Roads toolbar group](road-tool/spec.md)
 - [Elevation](elevation/spec.md)
 - [Grid](grid/spec.md)
 - [Road placement](road-placement/spec.md)
@@ -137,9 +138,7 @@ Feature: City builder
   Rule: Edit history applies to the open city's layout, terrain heights and paint, and race markers
 
     Successful placements, replacements, erasures, ground paint edits, and marker edits each form one
-    reversible edit, including any marker changes caused by the block edit. A
-    completed [Stage paint stroke](stage/spec.md#scenarios) groups all its changes
-    into one reversible edit. Tool selection and rotation of the placement preview
+    reversible edit, including any marker changes caused by the block edit. Tool selection and rotation of the placement preview
     leave history untouched.
 
     Scenario: Reverse several edits and reapply them in order
@@ -160,12 +159,12 @@ Feature: City builder
       When the player redoes both erasures
       Then both roads and their markers are removed again, the remaining checkpoint is numbered 1, and the city is no longer race-ready
 
-    Scenario: Reverse a completed paint stroke as one edit
-      Given the last edit was a completed paint stroke that changed several cells
+    Scenario: Undo one painted cell
+      Given the player painted two Grass cells with Sand one after the other
       When the player undoes once
-      Then every change from that stroke is reversed together, including any block, terrain paint, or marker changes
+      Then the second cell returns to Grass and the first stays Sand
       When the player redoes once
-      Then all changes from that stroke return together
+      Then both cells are Sand again
 
     Scenario: Reverse a whole-tile edit
       Given the last edit changed the ground, two road decks and a checkpoint together
