@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T08:38:17Z"
+  at: "2026-12-23T09:14:11Z"
 verified: []
 ---
 
@@ -12,6 +12,10 @@ Playful 3D arcade city-building and split-screen racing in a warm autumn miniatu
 - Product vision: [vision.md](vision.md)
 - Living specifications: [specs/](specs/)
 - Agent operating guidance: [AGENTS.md](AGENTS.md)
+
+## Development site
+
+Each push to `dev` triggers a build on the Netlify project `paper-cars-4-dev`. Netlify runs `pnpm build` and publishes `dist/` to [pc-dev.villetakanen.com](https://pc-dev.villetakanen.com/). Feature branches leave this site unchanged.
 
 ## Getting Started
 
