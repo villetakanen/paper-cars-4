@@ -101,9 +101,24 @@ function orientedArea(a: TerrainVertex, b: TerrainVertex, c: TerrainVertex): num
   return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
 }
 
+function clipToFootprint(
+  polygon: readonly TerrainVertex[], footprint: GroundPolygon,
+): readonly TerrainVertex[] {
+  const winding = Math.sign(footprint.reduce((area, [x, z], i) => {
+    const [ex, ez] = footprint[(i + 1) % footprint.length]!;
+    return area + x * ez - z * ex;
+  }, 0));
+  for (const [i, [x, z]] of footprint.entries()) {
+    const [ex, ez] = footprint[(i + 1) % footprint.length]!;
+    polygon = clipTerrain(polygon, point =>
+      winding * ((ex - x) * (point.z - z) - (ez - z) * (point.x - x)));
+  }
+  return polygon;
+}
+
 function obstructsBridgeClearance(
   bridge: BridgeSpan, cellSize: number, { x, z }: GridCoord,
-  before: HeightProfile, after: HeightProfile, paintHeight: number,
+  before: HeightProfile, after: HeightProfile,
 ): boolean {
   const { minX, maxX, minY, minZ, maxZ } = bridge.slab;
   if ((x + 0.5) * cellSize <= minX || (x - 0.5) * cellSize >= maxX
@@ -114,17 +129,12 @@ function obstructsBridgeClearance(
     footprint: [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]] as const,
     base: () => minY,
   }];
-  return after.terrainTriangles(x, z).some(triangle => faces.some(({ footprint, base }) => {
-    const winding = Math.sign(footprint.reduce((area, [x, z], i) => {
-      const [ex, ez] = footprint[(i + 1) % footprint.length]!;
-      return area + x * ez - z * ex;
-    }, 0));
-    let underSlab: readonly TerrainVertex[] = triangle;
-    for (const [i, [x, z]] of footprint.entries()) {
-      const [ex, ez] = footprint[(i + 1) % footprint.length]!;
-      underSlab = clipTerrain(underSlab, point =>
-        winding * ((ex - x) * (point.z - z) - (ez - z) * (point.x - x)));
-    }
+  const pavement = after.surfaceContours.regions(x, z)
+    .filter(region => region.material === 'pavement')
+    .map(({ polygon }) => polygon.map(([px, pz]) => [px * cellSize, pz * cellSize] as const));
+  function exceedsClearance(
+    underSlab: readonly TerrainVertex[], base: (x: number, z: number) => number, paintHeight: number,
+  ): boolean {
     const aboveLimit = ({ x, y, z }: TerrainVertex) =>
       y - base(x, z) + BRIDGE_VEHICLE_CLEARANCE + paintHeight - epsilon;
     if (!underSlab.some(point => aboveLimit(point) > 0)) return false;
@@ -152,11 +162,16 @@ function obstructsBridgeClearance(
         return point.y - oldY > epsilon;
       });
     });
+  }
+  return after.terrainTriangles(x, z).some(triangle => faces.some(({ footprint, base }) => {
+    const underSlab = clipToFootprint(triangle, footprint);
+    return exceedsClearance(underSlab, base, 0)
+      || pavement.some(polygon => exceedsClearance(clipToFootprint(underSlab, polygon), base, PAVEMENT_HEIGHT));
   }));
 }
 
 function safetyReason(
-  city: CityDefinition, terrain: readonly TerrainTile[], before: HeightProfile, after: HeightProfile,
+  city: CityDefinition, before: HeightProfile, after: HeightProfile,
   changed: readonly GridCoord[], cliffs: readonly Cliff[],
 ): string | undefined {
   const { cellSize, blocks } = city;
@@ -170,17 +185,13 @@ function safetyReason(
   });
   const bridges = touched.some(isDrivableBlock) ? createBridgeSpans(blocks, cellSize, before) : [];
   let refittedSpans: readonly BridgeSpan[] | undefined;
-  const paint = new Set(terrain.filter(tile => tile.paint === 'pavement').map(gridCoordKey));
   for (const block of touched) {
     const bridge = bridges.find(span => span.block === block);
     if (!bridge) {
       return isDrivableBlock(block) ? 'This stroke would change the ground beneath a road.'
         : 'This stroke would disturb an existing piece’s foundation.';
     }
-    const blocksClearance = changed.some((cell) => {
-      const paintHeight = paint.has(gridCoordKey(cell)) ? PAVEMENT_HEIGHT : 0;
-      return obstructsBridgeClearance(bridge, cellSize, cell, before, after, paintHeight);
-    });
+    const blocksClearance = changed.some(cell => obstructsBridgeClearance(bridge, cellSize, cell, before, after));
     if (blocksClearance) return 'This stroke would obstruct the space below a bridge.';
     refittedSpans ??= createBridgeSpans(blocks, cellSize, after);
     const refitted = refittedSpans.find(span => span.block === block);
@@ -278,6 +289,6 @@ export function planSculpt(city: CityDefinition, { tool, cells, height }: Sculpt
       return { terrain: proposed, affected: [...affected.values()], reason: 'Drag farther to smooth this approach without a cliff.' };
     }
   }
-  const reason = safetyReason(city, proposed, before, after, [...changed.values()], cliffs);
+  const reason = safetyReason(city, before, after, [...changed.values()], cliffs);
   return { terrain: proposed, affected: [...affected.values()], ...(reason ? { reason } : {}) };
 }

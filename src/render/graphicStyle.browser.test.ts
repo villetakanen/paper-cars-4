@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { createHeightProfile } from '../city/profile.js';
+import type { TerrainTile } from '../city/terrain.js';
+import { createCityTerrain } from './cityTerrain.js';
+import { disposeObject3DResources } from './dispose.js';
 import { createGraphicStyle, defaultGraphicPreset } from './graphicStyle.js';
 import { createPostProcessing, northernDuskPostProcessingPreset } from './postProcessing.js';
 
@@ -11,7 +15,7 @@ function withGraphicScene(test: (fixture: {
   style: ReturnType<typeof createGraphicStyle>;
   camera: THREE.PerspectiveCamera;
   draw: () => (world: THREE.Vector3) => Uint8ClampedArray;
-}) => void) {
+}) => void, builder = false) {
   const renderer = new THREE.WebGLRenderer();
   const style = createGraphicStyle();
   const scene = new THREE.Scene();
@@ -22,7 +26,7 @@ function withGraphicScene(test: (fixture: {
   try {
     renderer.setSize(size, size, false);
     style.configureRenderer(renderer);
-    style.setupScene(scene, 5);
+    style.setupScene(scene, 5, builder);
     test({ renderer, scene, style, camera, draw: () => {
       renderer.render(scene, camera);
       ctx.drawImage(renderer.domElement, 0, 0);
@@ -45,6 +49,52 @@ function contrast(a: Uint8ClampedArray, b: Uint8ClampedArray) {
 }
 
 describe('Northern Dusk shader', () => {
+  it('applies half sepia to inactive grass and contour spill in Builder only', () => {
+    const corners = { northwest: 0, northeast: 0, southeast: 0, southwest: 0 };
+    const terrain: readonly TerrainTile[] = [
+      { x: 0, z: 0, corners, paint: 'dirt' },
+      { x: 1, z: 1, corners, paint: 'dirt' },
+      { x: 0, z: 1, corners },
+    ];
+    const city = { blocks: [], cellSize: 1, terrain };
+    const profile = createHeightProfile(city);
+    const points = [
+      new THREE.Vector3(0, 0, 0),          // Painted dirt
+      new THREE.Vector3(0.55, 0, 0.45),    // Dirt contour spilling into an inactive cell
+      new THREE.Vector3(1, 0, 0),          // Inactive grass in a contoured cell
+      new THREE.Vector3(1.7, -0.004, 0),   // Inactive grass on background meadow
+      new THREE.Vector3(0, 0, 1),          // Recorded grass
+    ];
+    const pixels = (builder: boolean) => {
+      let samples: Uint8ClampedArray[] = [];
+      withGraphicScene(({ renderer, scene, style, camera, draw }) => {
+        camera.position.set(0.6, 3.8, 0.4);
+        camera.up.set(0, 0, -1);
+        camera.lookAt(0.6, 0, 0.4);
+        renderer.shadowMap.enabled = false;
+        const mesh = createCityTerrain(city, profile, style.groundMaterial, style.pavementMaterial, builder);
+        scene.add(mesh);
+        samples = points.map(draw());
+        disposeObject3DResources([mesh], new Set([style.groundMaterial, style.pavementMaterial]));
+      }, builder);
+      return samples;
+    };
+    const [paint, spill, grass, meadow, recorded] = pixels(false);
+    const [builderPaint, builderSpill, builderGrass, builderMeadow, builderRecorded] = pixels(true);
+    const halfSepia = ([r, g, b]: Uint8ClampedArray) => new Uint8ClampedArray([
+      (r! + Math.min(255, r! * 0.393 + g! * 0.769 + b! * 0.189)) / 2,
+      (g! + Math.min(255, r! * 0.349 + g! * 0.686 + b! * 0.168)) / 2,
+      (b! + Math.min(255, r! * 0.272 + g! * 0.534 + b! * 0.131)) / 2,
+    ]);
+    expect(contrast(paint!, spill!)).toBeLessThan(3);
+    expect(contrast(paint!, builderPaint!)).toBeLessThan(3);
+    expect(contrast(recorded!, builderRecorded!)).toBeLessThan(3);
+    expect(contrast(halfSepia(spill!), builderSpill!)).toBeLessThan(3);
+    expect(contrast(halfSepia(grass!), builderGrass!)).toBeLessThan(3);
+    expect(contrast(halfSepia(meadow!), builderMeadow!)).toBeLessThan(3);
+    expect(contrast(builderGrass!, builderRecorded!)).toBeGreaterThan(10);
+  });
+
   it('distinguishes raised turf and opposing banks while preserving the level meadow tone', () => {
     withGraphicScene(({ renderer, scene, style, camera, draw }) => {
       camera.position.set(0, 3, 3);

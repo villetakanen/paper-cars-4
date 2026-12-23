@@ -564,7 +564,8 @@ body {
 .saved-city-sheet button:disabled,
 .road-toolbar__action:disabled,
 .road-toolbar__category-chip:disabled,
-.road-piece-button:disabled {
+.road-piece-button:disabled,
+.builder-tool-strip button:disabled {
   opacity: 0.48;
   cursor: not-allowed;
 }
@@ -576,7 +577,8 @@ body {
 .road-toolbar__action:focus-visible,
 .road-toolbar__category-chip:focus-visible,
 .road-toolbar__search-input:focus-visible,
-.road-piece-button:focus-visible {
+.road-piece-button:focus-visible,
+.builder-tool-strip button:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
@@ -584,9 +586,8 @@ body {
 /* Only the controls are laid out in flow; the Stage fills their parent. */
 .city-builder-workspace {
   flex: 1 1 auto;
-  display: flex;
-  justify-content: flex-end;
-  align-items: flex-end;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -608,6 +609,8 @@ body {
 }
 
 .city-builder-workbench {
+  grid-area: 1 / 1;
+  place-self: end;
   position: relative;
   z-index: 1;
   width: min(100%, 46rem);
@@ -625,6 +628,118 @@ body {
   border: 1px solid var(--ui-border-strong);
   border-radius: 12px;
   box-shadow: var(--shell-shadow);
+}
+
+.builder-tool-strip {
+  grid-area: 1 / 1;
+  place-self: start;
+  display: grid;
+  gap: 2px;
+  position: relative;
+  z-index: 1;
+  padding: 3px;
+  color: var(--ui-text);
+  background: var(--ui-shell-bg);
+  backdrop-filter: var(--ui-blur);
+  border-radius: 2px;
+  pointer-events: auto;
+}
+
+.builder-tool-strip__slot {
+  position: relative;
+}
+
+.builder-tool-strip button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.builder-tool-strip__trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+.builder-tool-strip__trigger::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  clip-path: polygon(0 100%, 100% 0, 100% 100%);
+}
+
+.builder-tool-strip__flyout {
+  position: absolute;
+  inset: 0 auto auto calc(100% + 6px);
+  display: grid;
+  gap: 2px;
+  min-width: 9.5rem;
+  padding: 4px;
+  background: rgb(18 23 33 / 94%);
+  border-radius: 2px;
+}
+
+.builder-tool-strip .builder-tool-strip__choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.builder-tool-strip button:hover:not(:disabled),
+.builder-tool-strip__trigger[aria-expanded='true'] {
+  background: var(--ui-control-bg-hover);
+}
+
+.builder-tool-strip button[aria-pressed='true'] {
+  color: var(--shell-accent);
+  background: var(--shell-accent-wash);
+  box-shadow: inset 2px 0 currentColor;
+}
+
+.builder-tool-strip svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-height: 420px) {
+  .builder-tool-strip__flyout {
+    grid-auto-flow: column;
+  }
+}
+
+.builder-tool-strip__flyout:has(> :nth-child(5)) {
+  width: max-content;
+  grid-template-columns: repeat(2, 1fr);
+  grid-auto-flow: row;
+}
+
+.builder-tool-strip .builder-tool-strip__layered-icon {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  stroke: none;
+  stroke-width: 0.9;
 }
 
 /* Sheets are positioned at the Builder root; the Stage behind them stays full size. */
@@ -1279,14 +1394,6 @@ body {
   width: 100%;
   height: 100%;
   object-fit: contain;
-}
-
-.road-toolbar__swatch--grass {
-  background: #4b7454;
-}
-
-.road-toolbar__swatch--pavement {
-  background: #c3b9ab;
 }
 
 .road-toolbar__sculpt-icon {

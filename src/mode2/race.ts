@@ -11,7 +11,7 @@ import { CAR_ARCHETYPES, DEFAULT_CAR, type CarId } from './cars.js';
 import { createHeightProfile, type HeightProfile } from '../city/profile.js';
 import { resolveContacts, type CarBody, type CollisionField } from './collision.js';
 import { createCourseGeometry, type CarChoices } from './courseGeometry.js';
-import { DEFAULT_TUNING, GROUND_DRIVETRAINS, type RaceTuning } from './handling.js';
+import { DEFAULT_TUNING, GROUND_DRIVETRAINS, surfaceTuning, type RaceTuning } from './handling.js';
 import { automaticDrive, tyreBudget, type ForwardGear } from './drivetrain.js';
 import type { GroundSample, SampleGround, Surface } from './surfaces.js';
 import { sampleSuspensionSupport, stepSuspension, suspensionLoad } from './suspension.js';
@@ -155,7 +155,7 @@ export function createRaceState(course: RaceCourse, choices: CarChoices = [DEFAU
   function spawn(pose: typeof first): RaceCar {
     const staged = course.sampleGround(pose.x, pose.z, pose.y);
     const { surface, y, pitch, roll } = sampleSuspensionSupport(course.sampleGround, pose, staged.y);
-    const { grip, drag } = DEFAULT_TUNING.surfaces[surface];
+    const { grip, drag } = surfaceTuning(DEFAULT_TUNING, surface);
     return { ...pose, y, vy: 0, grounded: true, surface, surfaceGrip: grip, surfaceDrag: drag,
       pitch, pitchRate: 0, roll, compression: 0, landingLoad: 0,
       ...(GROUND_DRIVETRAINS[pose.archetype] ? { gear: 1 as const } : {}),
@@ -193,16 +193,17 @@ function driveSupport(sampleGround: SampleGround, car: RaceCar, tuning: RaceTuni
   const support = sampleSuspensionSupport(sampleGround, car, car.y);
   const load = suspensionLoad(car, support);
   const patches = support.wheels.flatMap(wheel => wheel ? [wheel] : []);
-  const meanGrip = patches.reduce((sum, wheel) => sum + tuning.surfaces[wheel.surface].grip, 0) / (patches.length || 1);
+  const meanGrip = patches.reduce((sum, wheel) => sum + surfaceTuning(tuning, wheel.surface).grip, 0) / (patches.length || 1);
   // The aggregate material response is still filtered. Within that budget, each
   // axle gets only the supported patches' share, weighted by their local grip.
   const wheelGrip = support.wheels.map(wheel => wheel ? wheel.load * (
-    meanGrip > 0 ? tuning.surfaces[wheel.surface].grip / meanGrip : 1) : 0);
+    meanGrip > 0 ? surfaceTuning(tuning, wheel.surface).grip / meanGrip : 1) : 0);
   const front = (wheelGrip[0]! + wheelGrip[1]!) / 2;
   const rear = (wheelGrip[2]! + wheelGrip[3]!) / 2;
-  const grip = patches.length ? meanGrip : tuning.surfaces[car.surface].grip;
-  const drag = patches.length ? patches.reduce((sum, wheel) => sum + tuning.surfaces[wheel.surface].drag, 0) / patches.length
-    : tuning.surfaces[car.surface].drag;
+  const fallback = surfaceTuning(tuning, car.surface);
+  const grip = patches.length ? meanGrip : fallback.grip;
+  const drag = patches.length ? patches.reduce((sum, wheel) => sum + surfaceTuning(tuning, wheel.surface).drag, 0) / patches.length
+    : fallback.drag;
   const frontLoad = ((support.wheels[0]?.load ?? 0) + (support.wheels[1]?.load ?? 0)) / 2;
   const rearLoad = ((support.wheels[2]?.load ?? 0) + (support.wheels[3]?.load ?? 0)) / 2;
   return { grade: clamp(Math.tan(support.pitch), -0.5, 0.5), load, front, rear, frontLoad, rearLoad, grip, drag };
@@ -236,7 +237,7 @@ function drive(car: RaceCar, input: DriveInput, steeringLevel: number, tuning: R
   }
   const tune = CAR_ARCHETYPES[car.archetype];
   const handling = tuning.cars[car.archetype];
-  const targetSurface = support ?? tuning.surfaces[car.surface];
+  const targetSurface = support ?? surfaceTuning(tuning, car.surface);
   const surfaceBlend = 1 - Math.exp(-dt / SURFACE_RESPONSE_SECONDS);
   const surfaceGrip = car.surfaceGrip + (targetSurface.grip - car.surfaceGrip) * surfaceBlend;
   const surfaceDrag = car.surfaceDrag + (targetSurface.drag - car.surfaceDrag) * surfaceBlend;

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T11:03:32Z"
+  at: "2026-12-23T08:51:17Z"
 verified: []
 ---
 
@@ -27,7 +27,7 @@ For edits involving only ordinary single-cell blocks, a valid placement targetin
 
 - One world unit represents 16 metres. An ordinary grid cell measures 16 m × 16 m.
 - Existing city layouts (including the preloaded starter city and reloaded cities) remain editable on the grid.
-- [Mode 2 surface handling](../../mode-2/spec.md#driving-and-contact) derives drivable ground materials from the city layout, piece definitions, and placement transforms. A placed asphalt or dirt road supplies its road material over its transformed road surface. The five driving surfaces are road (asphalt), pavement, grass, sand, and dirt. Outside the road surface, the cell’s ground paint supplies grass or pavement. Raised scenery remains an obstacle.
+- [Terrain editing](../terrain-editing/spec.md) records ground paint. [Surfaces](../../world/surfaces/spec.md) resolves materials on terrain and road decks. Raised scenery remains an obstacle.
 - Grid state and validation are headless and decoupled from Three.js rendering and browser UI.
 - Terrain tiles record four independent corner heights, including separate values for neighbouring tiles at the same boundary. A flat road deck records one height. A sloped road deck records a low endpoint, a higher endpoint, and the uphill cardinal direction. Terrain corners and road heights use integer steps from 0 through 20 inclusive. One step is 1.5 m. At a crossing with four steps between road surfaces, the upper road is 6 m above the lower road. Its 1.2 m slab leaves 4.8 m of clear height for a large truck, including when the roads are at steps 0 and 4. Placement, rendering and driving share the [surface profile](../../../src/city/profile.ts).
 - Each generated building occupies exactly one editable cell. At every allowed rotation, its ground footprint stays within that cell and supplies the obstacle footprint for existing [Mode 2 driving contact](../../mode-2/spec.md#driving-and-contact). Decorative roof overhangs are not subject to the cell boundary and do not enlarge the contact footprint.
@@ -136,34 +136,6 @@ Feature: Grid
       | a direct road connection across a cliff       |
       | a hillside cut with ends at different heights |
       | a hillside cut over a dip below road level    |
-
-  Rule: Ground paint belongs to the terrain cell independently of placed pieces
-
-    Scenario: Start with grass in an unpainted cell
-      Given a cell has no ground paint
-      When the player views that cell
-      Then exposed terrain in that cell is grass
-
-    Scenario Outline: Paint a terrain cell with or without a road
-      Given a terrain cell contains <contents>
-      When the player applies <paint> to the cell
-      Then the exposed terrain uses <paint>
-      And the terrain corner heights are unchanged
-      And any road keeps its piece, deck height, rotation, surface material, footprint, and joins
-
-      Examples:
-        | contents                           | paint    |
-        | exposed grass with no placed piece | Pavement |
-        | a sloped road over grass           | Pavement |
-        | a rotated road over pavement       | Grass    |
-        | two stacked road decks             | Pavement |
-
-    Scenario: Keep ground paint when placing and erasing a road
-      Given an empty cell is painted with Pavement
-      When the player places a road on that cell
-      Then the road covers the pavement within its driving footprint and the surrounding pavement remains
-      When the player erases the road
-      Then the whole cell shows its existing pavement paint
 
   Rule: Terrain and road decks retain their own heights
 

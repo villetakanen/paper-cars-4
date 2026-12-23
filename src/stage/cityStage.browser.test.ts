@@ -118,6 +118,111 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     }));
   }
 
+  it('previews paint on inactive ground without saving and restores it on pointer exit', async () => {
+    const readScene = observeStageScene();
+    const commit = vi.fn();
+    stage = mountCityStage(hostEl, createEmptyCity(), { onTargetCell: commit });
+    await stage.waitForReady();
+    stage.setPlacementMode('piece');
+    const grid = readScene().getObjectByName('placement-grid')!;
+    const terrainGrid = grid.getObjectByName('terrain-grid-lines');
+    expect(terrainGrid).toBeInstanceOf(THREE.LineSegments);
+    stage.setPlacementMode('paint');
+    expect(grid.getObjectByName('terrain-grid-lines')).toBe(terrainGrid);
+    const origin = { x: 0, z: 0 };
+    for (const material of ['grass', 'pavement'] as const) {
+      stage.setPaintTool(material);
+      sendPaintPointer(stage, stage.getSnapshot(), 'pointermove', origin, { buttons: 0 });
+      const preview = readScene().getObjectByName('paint-preview')!;
+      const reticle = grid.getObjectByName('placement-hover-reticle')!;
+      expect(reticle.visible).toBe(true);
+      expect(reticle.children).toHaveLength(1);
+      expect(reticle.getObjectByName('paint-hover-outline')).toBeInstanceOf(THREE.LineSegments);
+      const ray = new THREE.Raycaster(new THREE.Vector3(0, 5, 0), new THREE.Vector3(0, -1, 0));
+      expect(ray.intersectObject(preview)[0]?.point.y).toBeCloseTo(material === 'grass' ? 0 : CURB_SURFACE_Y, 5);
+      sendPaintPointer(stage, stage.getSnapshot(), 'pointerleave', origin);
+      expect(readScene().getObjectByName('paint-preview')).toBeUndefined();
+    }
+    stage.setPlacementMode('piece');
+    expect(grid.getObjectByName('terrain-grid-lines')).toBe(terrainGrid);
+    expect(grid.children.map(child => child.name).sort()).toEqual(['placement-hover-reticle', 'terrain-grid-lines']);
+    expect(grid.getObjectByName('placement-hover-reticle')!.children.map(child => child.name))
+      .toEqual(['placement-hover-reticle-outline']);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('switches line-only placement guides between terrain and road decks and shows rejected targets without a ghost', async () => {
+    const slope = { x: 2, z: 0, corners: { northwest: 0, southwest: 0, northeast: 1, southeast: 1 } };
+    const city = { ...createEmptyCity(), terrain: [slope] };
+    const commit = vi.fn();
+    const readScene = observeStageScene();
+    const handle = mountCityStage(hostEl, city, { onTargetCell: commit });
+    stage = handle;
+    await handle.waitForReady();
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pill = page.getByTestId('stage-placement-pill');
+    const position = (x: number, y: number) => projectWorldPointToViewport(handle.getSnapshot(), { x, y, z: 0 });
+    const grid = readScene().getObjectByName('placement-grid')!;
+    const reticle = () => grid.getObjectByName('placement-hover-reticle')!;
+    const outline = () => reticle().children[0] as THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+
+    handle.setPlacementMode('piece');
+    handle.setPlacementPreview('building-shopfront', 0);
+    await canvas.hover({ position: position(0, 0) });
+    await expect.poll(() => handle.element.dataset.previewGhostVisible).toBe('true');
+    expect(reticle().visible).toBe(true);
+    expect(reticle().children).toHaveLength(1);
+    expect(outline()).toBeInstanceOf(THREE.LineSegments);
+    expect(outline().geometry.getAttribute('position').count).toBe(8);
+    const validColor = outline().material.color.getHex();
+    const terrainGrid = grid.getObjectByName('terrain-grid-lines');
+    expect(terrainGrid).toBeInstanceOf(THREE.LineSegments);
+    expect(grid.children).toHaveLength(2);
+
+    const slopePosition = position(slope.x, HEIGHT_STEP / 2);
+    await canvas.hover({ position: slopePosition });
+    await expect.element(pill).toHaveTextContent('Choose level ground for this piece.');
+    expect(handle.element.dataset.targetStatus).toBe('occupied');
+    expect(handle.element.dataset.previewGhostVisible).toBe('false');
+    expect(reticle().visible).toBe(true);
+    expect(outline().material.color.getHex()).not.toBe(validColor);
+    expect(outline().material.depthTest).toBe(true);
+    outline().geometry.computeBoundingBox();
+    const edgeBounds = outline().geometry.boundingBox!;
+    expect(edgeBounds.min.x).toBe(slope.x - 0.5);
+    expect(edgeBounds.max.x).toBe(slope.x + 0.5);
+    const edgeHeights = createHeightProfile(city).terrainTriangles(slope.x, slope.z).flat()
+      .filter(({ x, z }) => x === edgeBounds.min.x || x === edgeBounds.max.x || Math.abs(z) === 0.5)
+      .map(({ y }) => y);
+    const riseAcrossEdge = Math.max(...edgeHeights) - Math.min(...edgeHeights);
+    expect(riseAcrossEdge).toBeGreaterThan(0);
+    expect(edgeBounds.max.y - edgeBounds.min.y).toBeCloseTo(riseAcrossEdge);
+    await canvas.click({ position: slopePosition });
+    expect(commit).not.toHaveBeenCalled();
+
+    handle.setPlacementMode('sculpt');
+    expect(grid.getObjectByName('terrain-grid-lines')).toBe(terrainGrid);
+    await canvas.hover({ position: position(0, 0) });
+    expect(reticle().children.map(child => child.name)).toEqual(['sculpt-hover-outline']);
+
+    handle.setPlacementMode('road');
+    handle.setPlacementPreview('pavement-road', 90);
+    handle.setRoadHeight(4, 0);
+    const deckGrid = grid.getObjectByName('deck-grid-lines')!;
+    expect(deckGrid).toBeInstanceOf(THREE.LineSegments);
+    expect(deckGrid.position.y).toBeCloseTo(4 * HEIGHT_STEP);
+    expect(grid.getObjectByName('terrain-grid-lines')).toBeUndefined();
+    expect(grid.children).toHaveLength(2);
+    await canvas.hover({ position: position(0, 4 * HEIGHT_STEP) });
+    await expect.poll(() => handle.element.dataset.previewGhostVisible).toBe('true');
+    expect(reticle().visible).toBe(true);
+    expect(outline().material.color.getHex()).toBe(validColor);
+    handle.setPlacementMode('erase');
+    expect(deckGrid.visible).toBe(false);
+    expect(reticle().visible).toBe(false);
+    expect(handle.element.dataset.previewGhostVisible).toBe('false');
+  });
+
   it('previews lowered terrain and neighbouring facets, cancels cleanly, and submits a returned sculpt stroke once', async () => {
     const readScene = observeStageScene();
     const actions: string[] = [];

@@ -36,7 +36,6 @@ import {
   isSculptTool,
   isThumbnailInView,
   MARKER_TOOL_LABELS,
-  PAINT_TOOL_LABELS,
   SCULPT_TOOL_LABELS,
   palettePieceLabel,
   type PlacementTool,
@@ -50,6 +49,8 @@ import {
 } from './stage/index.js';
 import type { CityStageBlockEdit } from './stage/cityStage.js';
 import { createShellThumbnailRenderer, mountStarterBackdrop } from './stage/shellPreviews.js';
+import { PAINT_TOOL_LABELS, type ToolId } from './toolbar/registry.js';
+import { createToolbar, type ToolbarHandle } from './toolbar/toolbar.js';
 
 export type AppView = 'entry' | 'city-builder' | 'race';
 type RaceOrigin = Exclude<AppView, 'race'>;
@@ -76,6 +77,14 @@ export interface AppController {
 }
 
 let mountInstanceCounter = 0;
+const TOOLBAR_PLACEMENT_TOOLS = {
+  pavement: 'pavement',
+  asphalt: 'asphalt',
+  rock: 'rock',
+  dirt: 'dirt',
+  sand: 'sand',
+  grass: 'grass',
+} as const satisfies Record<ToolId, PlacementTool>;
 
 function toolLabel(tool: PlacementTool): string {
   if (isEraseTool(tool)) {
@@ -319,8 +328,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     if (tool !== null && isMarkerTool(tool)) handle.setMarkerPlacementType(tool);
     let mode: CityStagePlacementMode = null;
     if (tool !== null) {
-      if (isPaintTool(tool)) mode = 'paint';
-      else if (isSculptTool(tool)) {
+      if (isPaintTool(tool)) {
+        handle.setPaintTool(tool);
+        mode = 'paint';
+      } else if (isSculptTool(tool)) {
         handle.setSculptTool(tool, sculptHeight);
         mode = 'sculpt';
       } else if (isEraseTool(tool)) mode = 'erase';
@@ -333,6 +344,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   let stageHandle: CityStageHandle | null = null;
   let mode2Handle: Mode2Handle | null = null;
   let toolbarHandle: RoadPiecesToolbarHandle | null = null;
+  let toolStrip: ToolbarHandle | null = null;
   let stageUpdateFailed = false;
   let stageRecovering = false;
   let cityEpoch = 0;
@@ -623,7 +635,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
 
     function syncStrokeControls(): void {
-      toolbarHandle?.setDisabled(strokeOpen || library === null || isStageUnavailableForPlacement());
+      const toolsDisabled = strokeOpen || library === null || isStageUnavailableForPlacement();
+      toolbarHandle?.setDisabled(toolsDisabled);
+      toolStrip?.setDisabled(toolsDisabled);
       const navigationBlocked = strokeOpen || raceStarting;
       raceCityButtonEl.disabled = navigationBlocked;
       savedCitiesButtonEl.disabled = navigationBlocked;
@@ -643,6 +657,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     function syncWorkspaceInteraction(): void {
       workspaceEl.inert = overlay !== null || raceStarting;
+      if (workspaceEl.inert) toolStrip?.closeGroup();
       syncHistoryControls();
     }
 
@@ -810,16 +825,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         const action = selectedTool === 'overhead-lights' ? 'place' : 'place or replace';
         return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click or drag to ${action} and auto-save. Press R to rotate.`;
       }
-      return `Inspecting "${cityName}" · Select an editing tool in the palette (right-click any block to erase).`;
+      return `Inspecting "${cityName}" · Select an editing tool (right-click any block to erase).`;
     }
 
     function transitionToStorageUnavailable(cause: unknown): void {
       library = null;
       clearHistory();
       syncHistoryControls();
-      selectedTool = null;
-      toolbarHandle?.setSelectedTool(null);
+      syncToolSelection(null);
       toolbarHandle?.setDisabled(true);
+      toolStrip?.setDisabled(true);
       syncStageTool();
       syncHeaderAndLibraryControls();
       syncRecoveryButtons();
@@ -841,9 +856,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         renderCitySheet([]);
         newCityInputEl.disabled = true;
         createCityButtonEl.disabled = restoreStarter.disabled = resetAll.disabled = true;
-        toolbarHandle?.setSelectedTool(null);
+        syncToolSelection(null);
         toolbarHandle?.setDisabled(true);
-        selectedTool = null;
+        toolStrip?.setDisabled(true);
         return false;
       }
 
@@ -888,18 +903,26 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
     }
 
+    function syncToolSelection(tool: PlacementTool | null, stripTool: ToolId | null = null): void {
+      selectedTool = tool;
+      toolbarHandle?.setSelectedTool(tool);
+      toolStrip?.setActiveTool(stripTool);
+    }
+
+    function selectTool(tool: PlacementTool | null, stripTool: ToolId | null = null): void {
+      if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
+      syncToolSelection(tool, stripTool);
+      clearAppError();
+      syncStageTool();
+      setStatus(buildDefaultStatusForCurrentState());
+    }
+
     toolbarHandle = createRoadPiecesToolbar({
       idSuffix: instanceId,
       initialRotation: selectedRotation,
       initialSculptHeight: sculptHeight,
       renderThumbnail: (pieceId, isVisible) => getThumbnailRenderer().piece(pieceId, isVisible),
-      onSelectTool: (nextTool) => {
-        if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
-        selectedTool = nextTool;
-        clearAppError();
-        syncStageTool();
-        setStatus(buildDefaultStatusForCurrentState());
-      },
+      onSelectTool: selectTool,
       onSculptHeightChange: (height) => {
         if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
         sculptHeight = height;
@@ -920,6 +943,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       onRedo: () => applyHistory('Redo'),
       onFocusStage: () => getFocusableStage()?.focus(),
     });
+    toolStrip = createToolbar({
+      idSuffix: instanceId,
+      onSelectTool: (tool) => selectTool(tool === null ? null : TOOLBAR_PLACEMENT_TOOLS[tool], tool),
+    });
 
     workbenchEl.append(feedbackBarEl, toolbarHandle.element);
 
@@ -928,7 +955,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     stageHostEl.className = 'city-builder-stage-host';
     stageHostEl.dataset.testid = 'city-stage-host';
 
-    workspaceEl.append(stageHostEl, workbenchEl);
+    workspaceEl.append(stageHostEl, toolStrip.element, workbenchEl);
     builderViewEl.append(headerEl, workspaceEl, savedSheet.panel, raceChooser.panel);
     appEl.replaceChildren(builderViewEl);
 
@@ -1587,11 +1614,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
       if (strokeOpen) return;
       if (event.key === 'Escape') {
+        if (toolStrip?.closeGroup(true)) {
+          event.preventDefault();
+          return;
+        }
         if (selectedTool === null) {
           return;
         }
-        selectedTool = null;
-        toolbarHandle?.setSelectedTool(null);
+        syncToolSelection(null);
         syncStageTool();
         setStatus(buildDefaultStatusForCurrentState());
         return;
@@ -1752,6 +1782,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     builderCleanupListeners.length = 0;
     toolbarHandle?.dispose();
     toolbarHandle = null;
+    toolStrip?.dispose();
+    toolStrip = null;
     stageHandle?.dispose();
     stageHandle = null;
     stageRecovering = false;

@@ -1,8 +1,12 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T20:45:39Z"
-verified: []
+  at: "2026-12-23T08:22:01Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-23T08:30:56Z" # World surface identification at tyre contacts only
+  - by: human:ville-takanen
+    at: "2026-12-23T07:17:26Z" # Driving surfaces and collision footprint clarification only
 ---
 
 # Mode 2 racing
@@ -73,7 +77,9 @@ The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the plac
 
 Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
 
-Asphalt is the reference handling surface. Grass and sand slow the car and reduce grip compared with asphalt. Dirt has less grip than asphalt and remains driftable. When crossing between surfaces with different handling, the response eases toward the new surface in either direction without abrupt changes in speed or heading. [Grid](../city-builder/grid/spec.md#constraints) defines where the ground material comes from.
+At each tyre contact, use [World surfaces](../world/surfaces/spec.md) to identify the material on the supporting road deck or exposed terrain.
+
+Asphalt is the reference handling surface. Grass and sand slow the car and reduce grip compared with asphalt. Dirt has less grip than asphalt and remains driftable. When crossing between surfaces with different handling, the response eases toward the new surface in either direction without abrupt changes in speed or heading.
 
 ### Time Trial controls
 

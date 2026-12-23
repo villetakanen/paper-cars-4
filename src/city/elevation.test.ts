@@ -169,7 +169,7 @@ describe('Saved city elevation', () => {
     ['fractional terrain height', { terrain: [{ ...terrain[0], corners: { ...plateau, southwest: 0.5 } }] }],
     ['missing terrain corner', { terrain: [{ ...terrain[0], corners: { northwest: 7, northeast: 7, southeast: 7 } }] }],
     ['duplicate terrain tiles', { terrain: [terrain[0], terrain[0]] }],
-    ['unknown terrain paint', { terrain: [{ ...terrain[0], paint: 'dirt' }] }],
+    ['unknown terrain paint', { terrain: [{ ...terrain[0], paint: 'mud' }] }],
     ['road below zero', { blocks: [...flatRoads, { ...lowerRoad, elevation: -1 }] }],
     ['road above twenty', { blocks: [...flatRoads, { ...summit, elevation: 21 }] }],
     ['fractional road height', { blocks: [...flatRoads, { ...lowerRoad, elevation: 3.5 }] }],

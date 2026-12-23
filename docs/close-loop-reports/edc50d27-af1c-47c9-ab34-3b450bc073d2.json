@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "run_id": "edc50d27-af1c-47c9-ab34-3b450bc073d2",
+  "recorded_at": "2026-12-23T08:45:38Z",
+  "loop": "World surfaces, Builder terrain painting and retirement of placement pads",
+  "worked": [
+    "The concrete three-by-three layout and diagonal examples gave the contour tests observable geometric targets.",
+    "Comparing screenshots at two viewport sizes exposed the white placement pads even though the paint and persistence tests passed.",
+    "An isolated Chromium journey checked the road preview, rejected clearance, undo and tool switching against the built game."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I initially coupled the order of the paint tools to diagonal priority.",
+      "effect": "The user had to clarify that the two features own separate decisions.",
+      "interpretation": "I inferred a dependency from matching lists without a requirement for it."
+    },
+    {
+      "area": "project",
+      "observation": "The existing placement pads covered the new paint previews.",
+      "effect": "The grid obscured the difference between inactive ground and painted Grass until the pads were removed.",
+      "interpretation": "I think the initial preview assertions missed this because they checked geometry and saved state without the entire overlay."
+    },
+    {
+      "area": "harness",
+      "observation": "A live Builder playtest navigated again during concurrent edits and timed out.",
+      "effect": "I repeated the visual checks against a compiled snapshot.",
+      "interpretation": "Vite reloads may have interrupted the first run. I did not establish the exact trigger."
+    },
+    {
+      "area": "project",
+      "observation": "The new slope check initially compared an outline to one raw elevation notch.",
+      "effect": "It failed on a smoothed slope and passed after comparing the outline to the resolved terrain edge.",
+      "interpretation": "The test assumed the authored height difference survived terrain smoothing unchanged."
+    }
+  ]
+}

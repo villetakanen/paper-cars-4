@@ -4,8 +4,48 @@ import type { CityDefinition } from '../city/index.js';
 import { getPlacedRoadSurface } from '../city/footprints.js';
 import { createHeightProfile, HEIGHT_STEP, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
 import { STARTER_CITY } from '../city/starterCity.js';
-import { createPlacementGridContent } from '../stage/placementGrid3d.js';
+import { TERRAIN_PAINTS } from '../city/terrain.js';
+import {
+  createDeckGrid,
+  createPlacementHoverReticle,
+  createTerrainGrid,
+  setPlacementHoverReticleSurface,
+  setPlacementHoverReticleVariant,
+} from '../stage/placementGrid3d.js';
 import { createCityTerrain } from './cityTerrain.js';
+
+it('meshes each paint contour at the actual terrain height across a sloped junction', () => {
+  const city = {
+    blocks: [],
+    cellSize: 1.7,
+    terrain: TERRAIN_PAINTS.map((paint, i) => {
+      const x = i % 3;
+      const z = Math.floor(i / 3);
+      return { x, z, paint, corners: { northwest: x, southwest: x, northeast: x + 1, southeast: x + 1 } };
+    }),
+  };
+  const profile = createHeightProfile(city);
+  const surfaces = createCityTerrain(city, profile).children.filter(child =>
+    TERRAIN_PAINTS.some(paint => child.name === (paint === 'grass' ? 'terrain-grass-facets' : `terrain-${paint}`)));
+  expect(surfaces).toHaveLength(6);
+  for (const { x, z } of city.terrain) {
+    for (const dx of [-0.46, 0.02, 0.46]) {
+      for (const dz of [-0.44, 0.07, 0.43]) {
+        const gridX = x + dx;
+        const gridZ = z + dz;
+        const worldX = gridX * city.cellSize;
+        const worldZ = gridZ * city.cellSize;
+        const material = profile.surfaceContours.materialAt(gridX, gridZ);
+        const ray = new THREE.Raycaster(new THREE.Vector3(worldX, 2, worldZ), new THREE.Vector3(0, -1, 0));
+        const hits = ray.intersectObjects(surfaces);
+        expect(hits, `terrain faces at ${gridX}, ${gridZ}`).toHaveLength(1);
+        expect(hits[0]!.object.name).toBe(material === 'grass' ? 'terrain-grass-facets' : `terrain-${material}`);
+        expect(hits[0]!.point.y).toBeCloseTo(profile.terrainOffset(worldX, worldZ) +
+          (material === 'pavement' ? PAVEMENT_HEIGHT : 0), 6);
+      }
+    }
+  }
+});
 
 it('renders and guides placement along a mixed cliff even when its corners blend', () => {
   const city: CityDefinition = {
@@ -40,34 +80,64 @@ it('renders and guides placement along a mixed cliff even when its corners blend
   expect(wallHit?.point.x).toBeCloseTo(0.5);
 
   const bounds = { minX: 0, maxX: 1, minZ: 0, maxZ: 0, width: 2, depth: 1 };
-  const grid = createPlacementGridContent(bounds, [], 1, profile);
-  grid.updateMatrixWorld(true);
-  const pads = grid.getObjectByName('placement-free-cell-pads') as THREE.Mesh;
-  const padSurface = new THREE.Mesh(pads.geometry, pads.material);
-  const intoPad = new THREE.Raycaster(new THREE.Vector3(0.6, 2, 0.01), new THREE.Vector3(0, -1, 0));
-  expect(intoPad.intersectObject(padSurface)[0]?.point.y).toBeCloseTo(
-    profile.terrainOffset(0.6, 0.01) + 0.0022, 5,
-  );
-
-  const frames = grid.getObjectByName('placement-free-cell-frames') as THREE.LineSegments;
-  const framePositions = frames.geometry.getAttribute('position');
-  for (let i = 0; i < framePositions.count; i += 2) {
-    const x = (framePositions.getX(i) + framePositions.getX(i + 1)) / 2;
-    const y = (framePositions.getY(i) + framePositions.getY(i + 1)) / 2;
-    const z = (framePositions.getZ(i) + framePositions.getZ(i + 1)) / 2;
-    expect(y).toBeCloseTo(profile.terrainOffset(x, z) + 0.0045, 5);
-  }
-
-  const guides = grid.getObjectByName('placement-grid-lines') as THREE.LineSegments;
+  const guides = createTerrainGrid(bounds, profile, 1, new Set());
   const positions = guides.geometry.getAttribute('position');
   const midpointHeights: number[] = [];
   for (let i = 0; i < positions.count; i += 1) {
     if (positions.getX(i) === 0.5 && positions.getZ(i) === 0) midpointHeights.push(positions.getY(i));
   }
   expect(midpointHeights.sort((a, b) => a - b)).toEqual([
-    expect.closeTo(0.003), expect.closeTo(0.003),
-    expect.closeTo(4 * HEIGHT_STEP + 0.003), expect.closeTo(4 * HEIGHT_STEP + 0.003),
+    expect.closeTo(0.004), expect.closeTo(0.004),
+    expect.closeTo(4 * HEIGHT_STEP + 0.004), expect.closeTo(4 * HEIGHT_STEP + 0.004),
   ]);
+});
+
+it('draws the selected deck and placement target at tile boundaries', () => {
+  const bounds = { minX: -1, maxX: 0, minZ: 1, maxZ: 1, width: 2, depth: 1 };
+  const deck = createDeckGrid(bounds, 2);
+  deck.position.y = 4 * HEIGHT_STEP;
+  deck.updateMatrixWorld();
+  const deckPositions = deck.geometry.getAttribute('position');
+  expect(deckPositions.count).toBe(10);
+  const samples = Array.from({ length: deckPositions.count }, (_, i) =>
+    new THREE.Vector3().fromBufferAttribute(deckPositions, i).applyMatrix4(deck.matrixWorld));
+  expect(samples.map(({ x, z }) => [x, z])).toEqual([
+    [-3, 1], [-3, 3], [-1, 1], [-1, 3], [1, 1], [1, 3], [-3, 1], [1, 1], [-3, 3], [1, 3],
+  ]);
+  for (const { y } of samples) expect(y).toBeCloseTo(4 * HEIGHT_STEP + 0.008, 6);
+
+  const reticle = createPlacementHoverReticle(2);
+  expect(reticle.children).toHaveLength(1);
+  const [outline] = reticle.children as THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>[];
+  const positions = outline!.geometry.getAttribute('position');
+  expect(Array.from({ length: positions.count }, (_, i) => [positions.getX(i), positions.getZ(i)])).toEqual([
+    [-1, -1], [1, -1], [1, -1], [1, 1], [1, 1], [-1, 1], [-1, 1], [-1, -1],
+  ]);
+  expect(outline!.material.color.getHex()).toBe(0xffdc87);
+  setPlacementHoverReticleVariant(reticle, 'invalid');
+  expect(outline!.material.color.getHex()).toBe(0xff6857);
+});
+
+it('fits the target outline to the paved terrain edge', () => {
+  const coord = { x: 2, z: 1 };
+  const profile = createHeightProfile({
+    blocks: [],
+    cellSize: 1,
+    terrain: [{ ...coord, paint: 'pavement',
+      corners: { northwest: 0, northeast: 1, southwest: 0, southeast: 1 } }],
+  });
+  const reticle = createPlacementHoverReticle(1);
+  setPlacementHoverReticleSurface(reticle, 1, { profile, coord, paved: new Set(['2,1']) });
+  const outline = reticle.children[0] as THREE.LineSegments;
+  const positions = outline.geometry.getAttribute('position');
+  const samples = Array.from({ length: positions.count }, (_, i) =>
+    new THREE.Vector3().fromBufferAttribute(positions, i));
+  for (const { x, y, z } of samples) {
+    expect(x === 1.5 || x === 2.5 || z === 0.5 || z === 1.5).toBe(true);
+    const justInside = (edge: number, centre: number) => THREE.MathUtils.lerp(edge, centre, 1e-6);
+    expect(y).toBeCloseTo(profile.terrainOffset(justInside(x, coord.x), justInside(z, coord.z)) +
+      PAVEMENT_HEIGHT + 0.014, 6);
+  }
 });
 
 it('cuts paving around a rotated street on a slope and restores the paint when the road is erased', () => {

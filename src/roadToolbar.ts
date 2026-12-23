@@ -12,6 +12,7 @@ import { isElevation } from './city/elevation.js';
 import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
 import type { SculptTool } from './city/sculpt.js';
+import { isTerrainPaint } from './city/terrain.js';
 
 export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SculptTool | 'erase';
 export type PaletteCategoryId = 'all' | 'road' | 'building' | 'scenery' | 'marker';
@@ -43,11 +44,6 @@ const ROAD_SHAPES = [
   ['jump', 'Jumps'], ['dirt', 'Dirt roads'], ['other', 'Other roads'],
 ] as const;
 type RoadShape = (typeof ROAD_SHAPES)[number][0];
-
-export const PAINT_TOOL_LABELS = {
-  grass: 'Paint Grass',
-  pavement: 'Paint Pavement',
-} as const satisfies Record<TerrainPaint, string>;
 
 export const SCULPT_TOOL_LABELS = {
   raise: 'Raise',
@@ -94,7 +90,7 @@ export function isEraseTool(tool: PlacementTool): tool is 'erase' {
 }
 
 export function isPaintTool(tool: PlacementTool): tool is TerrainPaint {
-  return Object.hasOwn(PAINT_TOOL_LABELS, tool);
+  return isTerrainPaint(tool);
 }
 
 export function isSculptTool(tool: PlacementTool): tool is SculptTool {
@@ -417,11 +413,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       const icon = element('span', `road-toolbar__marker-icon road-toolbar__marker-icon--${id}`, MARKER_TOOL_ICONS[id]);
       icon.setAttribute('aria-hidden', 'true');
       node.append(icon);
-    } else if (isPaintTool(id)) {
-      node.dataset.testid = `paint-option-${id}`;
-      const swatch = element('span', `tool-thumbnail road-toolbar__swatch--${id}`);
-      swatch.setAttribute('aria-hidden', 'true');
-      node.append(swatch);
     } else if (isSculptTool(id)) {
       node.dataset.testid = `sculpt-option-${id}`;
       const icon = element('span', 'tool-thumbnail road-toolbar__sculpt-icon');
@@ -490,9 +481,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       const list = element('div', 'road-toolbar__list road-toolbar__terrain-tools');
       list.setAttribute('role', 'group');
       list.setAttribute('aria-label', 'Terrain tools');
-      for (const paint of Object.keys(PAINT_TOOL_LABELS) as TerrainPaint[]) {
-        addChoice(list, choices, paint, PAINT_TOOL_LABELS[paint], id);
-      }
       for (const tool of Object.keys(SCULPT_TOOL_LABELS) as SculptTool[]) {
         addChoice(list, choices, tool, SCULPT_TOOL_LABELS[tool], id);
       }

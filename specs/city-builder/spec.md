@@ -1,8 +1,12 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T16:29:38Z"
+  at: "2026-12-23T08:16:13Z"
 verified:
+  - by: human:ville-takanen
+    at: "2026-12-23T08:30:56Z" # Paint terrain link only
+  - by: human:ville-takanen
+    at: "2026-12-23T07:17:26Z" # City terminology and child spec links only
   - by: human:ville-takanen
     at: "2026-12-20T04:58:21Z"
 ---
@@ -17,12 +21,14 @@ Undo and redo let players revise recent layout and course edits without rebuildi
 
 ## Blueprint
 
-City builder (Mode 1) composes five child capabilities:
+City builder (Mode 1) composes the following child capabilities:
 
 | Child spec | Responsibility |
 | --- | --- |
 | [Stage](stage/spec.md) | Presents the current city layout and marker locations, and targets placement on the grid |
 | [Toolbar](toolbar/spec.md) | Selects tools and placement rotation from the build palette and exposes edit history controls |
+| [Paint terrain](paint-terrain/spec.md) | Selects and applies a ground material |
+| [Terrain editing](terrain-editing/spec.md) | Records terrain paint and map membership |
 | [Grid](grid/spec.md) | Owns headless grid-snapped block placement, terrain editing, and layout validation |
 | [Race markers](race-markers/spec.md) | Owns headless Start/Finish, ordered route checkpoint, and repair slot placement and rules |
 | [Saved cities](saved-cities/spec.md) | Manages the local library of saved cities, including the preloaded starter city and automatic in-place persistence across sessions |

@@ -149,6 +149,12 @@ export function groundPolygonsOverlap(a: readonly GroundPolygon[], b: readonly G
   ));
 }
 
+export function cellOverlaps(polygons: readonly GroundPolygon[], { x, z }: GridCoord): boolean {
+  return groundPolygonsOverlap(polygons, [[
+    [x - 0.5, z - 0.5], [x + 0.5, z - 0.5], [x + 0.5, z + 0.5], [x - 0.5, z + 0.5],
+  ]]);
+}
+
 /** Intersection vertices for two convex ground polygons with positive-area overlap. */
 export function intersectGroundPolygons(a: GroundPolygon, b: GroundPolygon): GroundPolygon {
   if (!groundPolygonsOverlap([a], [b])) return [];

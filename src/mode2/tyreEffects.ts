@@ -169,7 +169,7 @@ ${shader.fragmentShader}`
           lifetime: loose ? 0.34 : 0.28,
           size: THREE.MathUtils.lerp(0.021, loose ? 0.043 : 0.036, strength),
           angle,
-          color: PUFF_PALETTE[surface],
+          color: PUFF_PALETTE[surface === 'rock' ? 'pavement' : surface],
           velocityX: car.velocityX * 0.13 + Math.cos(angle) * 0.06,
           velocityZ: car.velocityZ * 0.13 + Math.sin(angle) * 0.06,
         });

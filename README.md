@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T12:07:48Z"
+  at: "2026-12-23T08:38:17Z"
 verified: []
 ---
 
@@ -56,7 +56,7 @@ See [height in Builder and split-screen](docs/design-notes/terrain-at-racing-spe
 4. Use **Saved cities** to switch between `Harbor Loop`, `Parkway Sprint`, and **Paper Harbor Commons**:
    - Confirm each city opens its own independent street layout.
    - Select a road piece on **Paper Harbor Commons** and place a road block on an open perimeter cell, confirming the block count updates in place without creating a duplicate saved-city option and all starter markers (`S/F`, checkpoints `1`–`4`, and both `+ PIT` bays) remain intact.
-5. In **Autumn Scenery & Terrain**, select **Paint Pavement** and drag over several cells, including one with a road. Confirm pavement appears around the road. Undo and redo the stroke, then erase the road and confirm the pavement remains. Use **Paint Grass** to restore grass.
+5. Select **Pavement** on the left toolbar and drag over several cells, including one with a road. Confirm pavement appears around the road. Undo and redo the stroke, then erase the road and confirm the pavement remains. Click the active tool again to open **Paint terrain**, then choose **Grass**. Paint an untouched square and confirm it loses its sepia tint.
 6. Reload the browser tab, click **City Builder**, and switch through **Saved cities** to confirm the layouts and ground paint persisted under `paper-cars-4.saved-cities`.
 
 Pre-alpha saves have no compatibility guarantee. The game opens compatible cities across releases and spec edits. An unsupported format starts with fresh **Paper Harbor Commons**. A retired block piece affects only the city that uses it. Opening the game leaves storage untouched. The next edit saves the playable cities. Corrupt storage and access errors still surface in Builder.

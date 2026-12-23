@@ -13,14 +13,15 @@ export interface TerrainTile extends GridCoord {
   readonly paint?: TerrainPaint;
 }
 
-export type TerrainPaint = 'grass' | 'pavement';
+export const TERRAIN_PAINTS = ['pavement', 'asphalt', 'rock', 'dirt', 'sand', 'grass'] as const;
+export type TerrainPaint = typeof TERRAIN_PAINTS[number];
 
 const FLAT_TERRAIN_CORNERS: TerrainCorners = {
   northwest: 0, northeast: 0, southeast: 0, southwest: 0,
 };
 
 export function isTerrainPaint(value: unknown): value is TerrainPaint {
-  return value === 'grass' || value === 'pavement';
+  return TERRAIN_PAINTS.some(paint => paint === value);
 }
 
 export function isTerrainCorners(value: unknown): value is TerrainCorners {
@@ -39,7 +40,7 @@ export function copyTerrainTile(coord: GridCoord, corners: TerrainCorners, paint
       southeast: 0 + corners.southeast,
       southwest: 0 + corners.southwest,
     },
-    ...(paint === undefined || paint === 'grass' ? {} : { paint }),
+    ...(paint === undefined ? {} : { paint }),
   };
 }
 
@@ -83,11 +84,10 @@ export function paintTerrainTile(
   if (!isIntegerGridCoord(coord) || !isTerrainPaint(paint)) return undefined;
   const index = terrain.findIndex((tile) => sameGridCoord(tile, coord));
   const existing = terrain[index];
-  if ((existing?.paint ?? 'grass') === paint) return undefined;
+  if (existing && (existing.paint ?? 'grass') === paint) return undefined;
   const next = [...terrain];
   const tile = copyTerrainTile(coord, existing?.corners ?? FLAT_TERRAIN_CORNERS, paint);
   if (!existing) next.push(tile);
-  else if (paint === 'grass' && sameTerrainCorners(tile.corners, FLAT_TERRAIN_CORNERS)) next.splice(index, 1);
   else next[index] = tile;
   return next;
 }

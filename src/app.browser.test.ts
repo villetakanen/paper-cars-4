@@ -3,8 +3,16 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { mountApp, type AppController } from './app.js';
-import { GRID_CELL_SIZE, createStarterCity, type CityDefinition } from './city/index.js';
-import { mountCityStage } from './stage/index.js';
+import {
+  CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_STORAGE_KEY,
+  GRID_CELL_SIZE,
+  STARTER_CITY_ID,
+  createStarterCity,
+  type CityDefinition,
+} from './city/index.js';
+import { HEIGHT_STEP } from './city/profile.js';
+import { mountCityStage, projectGridCellToViewport } from './stage/index.js';
 
 function smallCity(): CityDefinition {
   return {
@@ -335,5 +343,72 @@ describe('City Builder browser integration', () => {
     await userEvent.keyboard('r');
     await expect.element(rotation).toHaveTextContent('90°');
     await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-preview-rotation', '90');
+  });
+
+  it('remembers terrain paint and auto-saves and undoes a Grass edit', async () => {
+    await page.viewport(1024, 600);
+    const coord = { x: 1, z: 0 };
+    const corners = { northwest: 1, northeast: 0, southeast: 0, southwest: 1 };
+    const city: CityDefinition = {
+      ...smallCity(),
+      id: STARTER_CITY_ID,
+      terrain: [{ ...coord, corners, paint: 'rock' }],
+    };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [city],
+    }));
+    const savedCity = (): CityDefinition =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0];
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const trigger = (name: string) => strip.getByRole('button', { name, exact: true }).first();
+    const flyout = strip.getByRole('group', { name: 'Paint terrain' });
+    const choice = (name: string) => flyout.getByRole('button', { name, exact: true });
+    await expect.element(trigger('Pavement')).toHaveAttribute('aria-pressed', 'false');
+    await trigger('Pavement').click();
+    await expect.element(trigger('Pavement')).toHaveAttribute('aria-expanded', 'false');
+    await trigger('Pavement').click();
+    await expect.element(flyout).toBeVisible();
+    const choices = [...flyout.element().querySelectorAll('button')];
+    expect(choices.map((button) => button.textContent)).toEqual([
+      'Pavement', 'Asphalt', 'Rock', 'Dirt', 'Sand', 'Grass',
+    ]);
+    expect(new Set(choices.map((button) => button.querySelector('svg')?.innerHTML)).size).toBe(6);
+    const stripRect = trigger('Pavement').element().getBoundingClientRect();
+    const flyoutRect = flyout.element().getBoundingClientRect();
+    const trayRect = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+    expect(flyoutRect.left).toBeGreaterThan(stripRect.right);
+    expect(flyoutRect.bottom).toBeLessThan(trayRect.top);
+    expect(flyoutRect.right).toBeLessThan(window.innerWidth);
+
+    await choice('Sand').click();
+    await expect.element(trigger('Sand')).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(trigger('Sand')).toHaveAttribute('aria-expanded', 'false');
+    await page.getByRole('button', { name: 'Deselect', exact: true }).click();
+    await expect.element(trigger('Sand')).toHaveAttribute('aria-pressed', 'false');
+    await trigger('Sand').click();
+    await expect.element(trigger('Sand')).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(trigger('Sand')).toHaveAttribute('aria-pressed', 'true');
+    expect(savedCity().terrain).toEqual(city.terrain);
+
+    const clickTile = () => page.getByTestId('city-stage-canvas').click({
+      position: projectGridCellToViewport(stage.getSnapshot(), coord, GRID_CELL_SIZE, HEIGHT_STEP / 2),
+    });
+    await clickTile();
+    const painted = savedCity();
+    expect(painted.terrain).toEqual([{ ...coord, corners, paint: 'sand' }]);
+    expect(painted.blocks).toEqual(city.blocks);
+    expect(painted.markers).toEqual(city.markers);
+
+    await trigger('Sand').click();
+    await choice('Grass').click();
+    await clickTile();
+    expect(savedCity().terrain).toEqual([{ ...coord, corners, paint: 'grass' }]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(savedCity()).toEqual(painted);
   });
 });

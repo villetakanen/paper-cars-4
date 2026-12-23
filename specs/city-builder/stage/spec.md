@@ -1,8 +1,14 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T06:21:22Z"
+  at: "2026-12-23T08:41:30Z"
 verified:
+  - by: human:ville-takanen
+    at: "2026-12-23T08:41:30Z" # Placement guides and target feedback only
+  - by: human:ville-takanen
+    at: "2026-12-23T08:30:56Z" # Inactive cells and paint preview only
+  - by: human:ville-takanen
+    at: "2026-12-23T07:17:26Z" # Terrain editing link and city terminology only
   - by: human:ville-takanen
     at: "2026-12-23T07:15:50Z" # Navigation link and shared projection only
 ---
@@ -82,6 +88,28 @@ Feature: Stage
     Then the road is flush with grass and the pavement is 0.01 world units higher than the local terrain plane
     And the pavement meets the road at a shallow curb without covering the road surface
     And the road joins cleanly to aligned neighbouring roads
+
+  Scenario: Distinguish inactive ground from painted Grass
+    Given an empty cell with no saved terrain tile lies between two painted Grass cells
+    When the player views the city in Builder
+    Then the inactive cell's grass appears halfway between its normal colour and sepia
+    And the painted cells retain their normal colour
+    And the tint follows the grid cell even where neighbouring surface contours cross its edge
+
+  Scenario: Preview and activate an empty cell with Grass
+    Given the Grass tool is active over an inactive cell
+    When the player previews the cell
+    Then the preview shows Grass in its normal colour
+    And moving away without painting restores the tint
+    When the player paints the cell with Grass and moves away
+    Then the cell retains its normal colour
+    When the player undoes that stroke
+    Then the inactive tint returns
+
+  Scenario: Keep the inactive tint in Builder only
+    Given a race-ready city contains inactive cells
+    When the player launches a race
+    Then those cells show their normal ground colours without the Builder tint
 
   Scenario: Target the terrain beneath a road when painting
     Given a ground paint tool is selected on the editable Stage
@@ -173,6 +201,19 @@ Feature: Stage
     Given Builder uses SwiftShader
     When the player targets a cell with a selected block
     Then the ordinary cel scene and the snapped placement preview are visible with bloom and atmospheric perspective bypassed
+
+  Scenario: Keep the city visible through placement guides
+    Given the Builder displays a snapping grid
+    When the player moves the pointer across the grid
+    Then fine lines trace the terrain or the selected road height
+    And cells have no filled pads, inset frames or centre crosses
+    And a highlighted outline marks the targeted cell without obscuring the preview
+
+  Scenario: Distinguish a rejected placement
+    Given the player is previewing a piece on a valid cell
+    When the player points at a visible cell where that piece cannot be placed
+    Then the valid preview disappears and the Stage indicates that placement is blocked
+    And clicking the cell leaves the city unchanged
 
   Scenario: Target ordinary single-cell placement with an active selection
     Given the stage is presenting a city layout

@@ -14,6 +14,7 @@ import {
   STARTER_CITY,
   STARTER_CITY_ID,
   STARTER_CITY_NAME,
+  TERRAIN_PAINTS,
   canPlaceRoadBlockAt,
   getBlockAt,
   hasMarkerPrerequisites,
@@ -174,7 +175,7 @@ describe('Headless editable grid & saved-city library', () => {
     const raised = library.applyEdit(STARTER_CITY_ID, { kind: 'terrain', coord, corners })!;
     expect(raised.after.terrain).toContainEqual({ ...coord, corners, paint: 'pavement' });
     const grass = library.applyEdit(STARTER_CITY_ID, { ...action, paint: 'grass' })!;
-    expect(grass.after.terrain).toContainEqual({ ...coord, corners });
+    expect(grass.after.terrain).toContainEqual({ ...coord, corners, paint: 'grass' });
     expect(openCityLibrary(storage).get(STARTER_CITY_ID)).toEqual(grass.after);
 
     const empty = { x: 8, z: 8 };
@@ -183,8 +184,35 @@ describe('Headless editable grid & saved-city library', () => {
     expect(painted.after.terrain).toContainEqual({
       ...empty, corners: { northwest: 0, northeast: 0, southeast: 0, southwest: 0 }, paint: 'pavement',
     });
-    const erased = library.applyEdit(STARTER_CITY_ID, { kind: 'paint', coord: empty, paint: 'grass' })!;
-    expect(erased.after).toEqual(grass.after);
+    const restored = library.applyEdit(STARTER_CITY_ID, { kind: 'paint', coord: empty, paint: 'grass' })!;
+    expect(restored.after.terrain).toContainEqual({
+      ...empty, corners: { northwest: 0, northeast: 0, southeast: 0, southwest: 0 }, paint: 'grass',
+    });
+    expect(library.applyEdit(STARTER_CITY_ID, {
+      kind: 'sculpt', stroke: { tool: 'raise', cells: [empty], height: 0 },
+    })).toBeDefined();
+    const flattened = library.applyEdit(STARTER_CITY_ID, {
+      kind: 'sculpt', stroke: { tool: 'flatten', cells: [empty], height: 0 },
+    })!;
+    expect(flattened.after).toEqual(restored.after);
+    expect(openCityLibrary(storage).get(STARTER_CITY_ID)).toEqual(restored.after);
+  });
+
+  it.each(TERRAIN_PAINTS)('adds exactly one saved map cell when painting untouched terrain %s', (paint) => {
+    const storage = createMemoryStorage();
+    const library = openCityLibrary(storage);
+    const coord = { x: 40, z: 31 };
+    const action = { kind: 'paint', coord, paint } as const;
+    const edit = library.applyEdit(STARTER_CITY_ID, action)!;
+    const tile = { ...coord, paint, corners: { northwest: 0, northeast: 0, southeast: 0, southwest: 0 } };
+    expect(edit.after.terrain).toEqual([...(edit.before.terrain ?? []), tile]);
+    const reopened = openCityLibrary(storage).get(STARTER_CITY_ID)!;
+    expect(reopened).toEqual(edit.after);
+    const course = prepareRaceCourse(reopened);
+    expect(course.bounds).toMatchObject({ maxX: coord.x, maxZ: coord.z });
+    expect(course.sampleGround(coord.x * reopened.cellSize, coord.z * reopened.cellSize).surface)
+      .toBe(paint === 'asphalt' ? 'road' : paint);
+    expect(library.restoreLayout(edit.after, edit.before)).toEqual(edit.before);
   });
 
   it('preloads the race-ready starter city on empty storage without DOM, Three.js, or browser crypto', () => {

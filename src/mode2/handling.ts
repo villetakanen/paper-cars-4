@@ -22,7 +22,11 @@ interface SurfaceTuning {
 
 export interface RaceTuning {
   cars: Record<CarId, CarTuning>;
-  surfaces: Record<Surface, SurfaceTuning>;
+  surfaces: Record<Exclude<Surface, 'rock'>, SurfaceTuning>;
+}
+
+export function surfaceTuning(tuning: RaceTuning, surface: Surface): SurfaceTuning {
+  return tuning.surfaces[surface === 'rock' ? 'pavement' : surface];
 }
 
 export interface GroundDrivetrain {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PAVEMENT_COLOR } from './cityTerrain.js';
+import { createTerrainMaterial, TERRAIN_COLORS } from './terrainMaterials.js';
 import type { RoadBlockPieceDefinition } from '../city/catalog.js';
 import { buildCleanCreaseEdgesGeometry, shouldEnableWebGlAntialias } from './autumnScenery.js';
 import { isPostProcessingScenePass } from './postProcessing.js';
@@ -1078,10 +1078,11 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
   // flush roads when the camera looks along the ground.
   const groundGeometry = own(new THREE.PlaneGeometry(1, 1, 64, 64).rotateX(-Math.PI / 2));
   // Rich, sunlit deep emerald-pine meadow (alive, Ghibli/Art-of-Rally energy, zero brown, zero neon lime).
-  const groundSource = new THREE.MeshLambertMaterial({ color: 0x4b7454 });
+  const groundSource = new THREE.MeshLambertMaterial({ color: TERRAIN_COLORS.grass });
   const groundMaterial = celMaterial(groundSource, 'turf');
   groundSource.dispose();
-  const pavementSource = new THREE.MeshLambertMaterial({ color: PAVEMENT_COLOR });
+  let inactiveGroundMaterial: THREE.Material | undefined;
+  const pavementSource = new THREE.MeshLambertMaterial({ color: TERRAIN_COLORS.pavement });
   const pavementMaterial = celMaterial(pavementSource, 'ground');
   pavementSource.dispose();
 
@@ -1255,7 +1256,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       });
     },
 
-    setupScene(scene: THREE.Scene, radius: number): void {
+    setupScene(scene: THREE.Scene, radius: number, builder = false): void {
       if (rigs.has(scene)) return;
       scene.background = horizon.value.clone();
       scene.fog = new THREE.Fog(horizon.value, Math.max(6.0, radius * 1.35), Math.max(32, radius * 4.2));
@@ -1263,7 +1264,8 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       sky.name = 'graphic-sky';
       sky.frustumCulled = false;
       sky.renderOrder = -100;
-      const ground = new NonInteractiveMesh(groundGeometry, groundMaterial);
+      if (builder) inactiveGroundMaterial ??= own(createTerrainMaterial(TERRAIN_COLORS.grass, groundMaterial, true));
+      const ground = new NonInteractiveMesh(groundGeometry, builder ? inactiveGroundMaterial : groundMaterial);
       ground.name = 'graphic-ground';
       ground.position.y = -0.004;
       ground.scale.setScalar(Math.max(400, radius * 14));

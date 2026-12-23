@@ -1,4 +1,4 @@
-export const SURFACES = ['road', 'grass', 'dirt', 'sand', 'pavement'] as const;
+export const SURFACES = ['road', 'grass', 'dirt', 'sand', 'pavement', 'rock'] as const;
 export type Surface = typeof SURFACES[number];
 export interface GroundSample {
   readonly surface: Surface;

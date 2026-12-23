@@ -161,6 +161,40 @@ describe('city height profile', () => {
     expect(profile.terrainOffset(2, -2)).toBe(0);
   });
 
+  it('changes ground and landing material at the clipped Rock corner within the same cell', () => {
+    const profile = createHeightProfile({
+      cellSize: 2, blocks: [], terrain: [{ ...flatTile(0, 0, 0), paint: 'rock' }],
+    });
+    expect(profile.sampleGround(0.7, 0.7)).toEqual({ y: 0, surface: 'rock' });
+    expect(profile.sampleGround(0.96, 0.96)).toEqual({ y: 0, surface: 'grass' });
+    expect(profile.sampleLanding(0.7, 0.7, 1, -0.1)?.surface).toBe('rock');
+    expect(profile.sampleLanding(0.96, 0.96, 1, -0.1)?.surface).toBe('grass');
+  });
+
+  it('uses the rotated Dirt road footprint above a Pavement verge', () => {
+    const profile = createHeightProfile({
+      cellSize: 1,
+      blocks: [{ x: 0, z: 0, pieceId: 'dirt-path-straight', rotation: 90 }],
+      terrain: [{ ...flatTile(0, 0, 0), paint: 'pavement' }],
+    });
+    expect(profile.sampleGround(0.45, 0).surface).toBe('dirt');
+    expect(profile.sampleGround(0, 0.45).surface).toBe('pavement');
+    expect(profile.sampleLanding(0.45, 0, 1, -0.1)?.surface).toBe('dirt');
+    expect(profile.sampleLanding(0, 0.45, 1, -0.1)?.surface).toBe('pavement');
+  });
+
+  it('resolves Sand and Asphalt at different levels of the same horizontal point', () => {
+    const profile = createHeightProfile({
+      cellSize: 1,
+      blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: 4 }],
+      terrain: [{ ...flatTile(0, 0, 0), paint: 'sand' }],
+    });
+    const deck = 4 * HEIGHT_STEP;
+    expect(profile.sampleGround(0, 0, deck)).toEqual({ y: deck, surface: 'road' });
+    expect(profile.sampleGround(0, 0, 0)).toEqual({ y: 0, surface: 'sand' });
+    expect(profile.sampleLanding(0, 0, deck - HEIGHT_STEP, -0.1)?.surface).toBe('sand');
+  });
+
   it.each([0, 3])('clears a truck above step %i and preserves paint and road materials under the span', (base) => {
     const upper = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: base + 4 } as const;
     const lower = { x: 0, z: 0, pieceId: 'dirt-path-straight', rotation: 90, elevation: base } as const;
@@ -178,6 +212,7 @@ describe('city height profile', () => {
       const crossing = createHeightProfile({ blocks, cellSize: 1, terrain });
       expect(crossing.sampleGround(0, 0, lowerHeight).surface).toBe('dirt');
       expect(crossing.offset(0, 0, lowerHeight)).toBeCloseTo(lowerHeight);
+      expect(crossing.sampleGround(0, 0, (lowerHeight + upperHeight + PAVEMENT_HEIGHT) / 2).surface).toBe('road');
       expect(crossing.offset(0, 0)).toBeCloseTo(upperHeight);
       const bridge = createBridgeSpans(blocks, 1, crossing).find(({ block }) => block === upper)!;
       const clearance = bridge.slab.minY - crossing.offset(0, 0, lowerHeight);

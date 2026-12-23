@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T11:01:54Z"
-verified: []
+  at: "2026-12-23T08:51:17Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-22T21:31:57Z"
 ---
 
 # Toolbar
@@ -11,7 +13,33 @@ verified: []
 
 Building a raceable city in [City builder](../spec.md) requires switching between roads, buildings, scenery, and race markers. A slim tray keeps the city in view. Browsing by road shape helps builders find the street geometry. Separate ground paint tools let them choose the surrounding material, and searching by name helps them find a piece without scrolling through every group. Rendering the actual pieces makes the tray a reference for how they will look on the city stage. The [Gate 0 asset disposition](../../../docs/design-notes/04-art-direction-and-gfx-engineering.md#5-gate-0-asset-disposition-record-approved) defines the approved scenery for the flat kit.
 
+A single vertical strip on the left keeps editing tools within reach while leaving the city in view. Each category takes one slot. Its icon shows the last tool chosen in that category, so players can return to it with one click. Opening the group lets them choose a different tool.
+
 ## Blueprint
+
+### Component
+
+`src/toolbar/toolbar.ts` renders a labelled `role="toolbar"` with `aria-orientation="vertical"`. The controls select editing modes, so they use native buttons rather than navigation links. Each category button controls a labelled group of tool buttons. The button exposes its displayed tool through its accessible name, its active state through `aria-pressed`, and its group through `aria-controls` and `aria-expanded`.
+
+### Registration
+
+`src/toolbar/registry.ts` exports an ordered list of categories using the types in `src/toolbar/types.ts`. Each category has a unique ID, a label and a non-empty ordered list of tools. Each tool has a globally unique ID, a label and an icon. The first tool supplies the initial icon for its category.
+
+Register a tool by adding its definition to the category's list. Register a category by adding an entry to the registry. The component builds the strip and groups from those entries without branching on specific tool IDs.
+
+### Selection
+
+The toolbar tracks three values independently for each instance.
+
+| State | Meaning |
+| --- | --- |
+| `activeTool` | The active tool ID, or `null` when no tool is active |
+| `selectedByCategory` | The tool ID displayed in each category's slot |
+| `openCategory` | The expanded category ID, or `null` when all groups are closed |
+
+The component reports a selection change through `onSelectTool(tool: ToolId | null): void`. Opening or closing a group leaves the selection unchanged and emits no selection change. Clearing the active tool preserves the remembered choices.
+
+### Build palette
 
 - The toolbar exposes the player's active tool and placement angle to the editing workflow and does not own city state. [Stage](../stage/spec.md) owns placement targeting, [Grid](../grid/spec.md) validates block edits, and [Race markers](../race-markers/spec.md) governs marker eligibility.
 - Piece thumbnails render the same catalog models or generated building styles as the Stage through its shared [`createGraphicStyle` cel/ink pipeline](../stage/spec.md#blueprint).
@@ -20,6 +48,38 @@ Building a raceable city in [City builder](../spec.md) requires switching betwee
 
 ```gherkin
 Feature: Toolbar
+
+  Scenario: Show one slot per category
+    Given one category is registered with two tools
+    When the toolbar first appears
+    Then a single vertical strip on the left shows one button with the first tool's icon
+    And the group is closed
+
+  Scenario: Activate the displayed tool in one click
+    Given a category's displayed tool is inactive
+    When the player clicks its strip button
+    Then the displayed tool becomes active
+    And the button shows it is active without opening the group
+
+  Scenario: Toggle the active tool's group
+    Given the displayed tool is active and its group is closed
+    When the player clicks its strip button
+    Then the group opens and shows all its tools in registration order
+    When the player clicks the same strip button again
+    Then the group closes and the same tool remains active
+
+  Scenario: Choose another tool in the group
+    Given a group is open with its first tool active
+    When the player clicks the second tool's icon in the group
+    Then the second tool becomes active
+    And its icon replaces the first tool's icon in the same strip slot
+    And the group closes
+
+  Scenario: Return to a remembered tool
+    Given the player chose the second tool in a category
+    And that tool is no longer active
+    When the player clicks the category's strip button
+    Then the second tool becomes active again without opening the group
 
   Scenario: Show the supported tools in a slim tray
     Given City Builder is open
@@ -69,21 +129,15 @@ Feature: Toolbar
     And it offers the approved Racing Kit red and white barriers, pylons, start-light gantry, and covered grandstand as placeable scenery distinct from race markers
     And the existing raised grass and raised sand remain available as raised terrain choices
 
-  Scenario Outline: Select a ground paint tool independently of road pieces
+  Scenario: Choose a ground material on the left toolbar
     Given a city is open for editing
-    When the player selects <tool> in Autumn Scenery & Terrain
-    Then the active tool paints <material> on terrain cells
-    And the rotation control is disabled and the rotation readout is hidden
+    When the player selects a [Paint terrain](../paint-terrain/spec.md) tool
+    Then the rotation control is disabled and the rotation readout is hidden
 
-    Examples:
-      | tool           | material |
-      | Paint Grass    | grass    |
-      | Paint Pavement | pavement |
-
-  Scenario: Select a terrain sculpting tool beside ground paint
+  Scenario: Select a terrain sculpting tool
     Given a city is open for editing
     When the player browses Autumn Scenery & Terrain
-    Then Raise, Lower, Flatten, and Smooth are available beside Paint Grass and Paint Pavement
+    Then Raise, Lower, Flatten, and Smooth are available
     When the player selects a sculpting tool
     Then the player can see the grid square dimensions and height per step in metres
     When the player selects Flatten

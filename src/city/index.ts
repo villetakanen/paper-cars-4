@@ -40,7 +40,7 @@ export {
 } from './buildings.js';
 
 export type { BlockHeight, RoadSlope } from './elevation.js';
-export type { TerrainCorners, TerrainPaint, TerrainTile } from './terrain.js';
+export { TERRAIN_PAINTS, type TerrainCorners, type TerrainPaint, type TerrainTile } from './terrain.js';
 export { planSculpt, type SculptTool, type SculptStroke, type SculptPlan } from './sculpt.js';
 
 export {

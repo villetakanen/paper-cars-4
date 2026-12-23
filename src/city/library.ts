@@ -183,7 +183,7 @@ function parseTerrain(value: unknown, cityId: string): readonly TerrainTile[] | 
     }
     const paint: unknown = rawTile.paint;
     if (paint !== undefined && !isTerrainPaint(paint)) {
-      throw new CityLibraryError('malformed-storage-data', `Invalid paint for ${context}: expected grass or pavement.`);
+      throw new CityLibraryError('malformed-storage-data', `Invalid paint for ${context}: expected a terrain material.`);
     }
     const key = gridCoordKey(coord);
     if (coords.has(key)) {

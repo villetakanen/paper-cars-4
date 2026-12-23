@@ -30,7 +30,7 @@ import {
 } from '../city/index.js';
 import { resolvePlacementHeight } from '../city/placementHeight.js';
 import { planSculpt, smoothStrip, type SculptStroke, type SculptTool } from '../city/sculpt.js';
-import { sameTerrain, type TerrainCorners } from '../city/terrain.js';
+import { paintTerrainTile, sameTerrain, type TerrainCorners, type TerrainPaint } from '../city/terrain.js';
 import { isElevation, sameBlockHeight } from '../city/elevation.js';
 import { createHeightProfile, HEIGHT_STEP, isSuspendedRoad, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
 import { metres } from '../city/scale.js';
@@ -77,16 +77,16 @@ import {
   applyRoadGrade,
   placeCityPiece,
   getPieceSeatedTopY,
-  isNatureKitPiece,
   prepareLoadedPieceModel,
   type TranslucentGhostInstance,
 } from './pieceRendering.js';
 import {
-  createPlacementGridContent,
+  createDeckGrid,
   createPlacementHoverReticle,
   createSculptOutline,
-  createSculptGrid,
+  createTerrainGrid,
   createSmoothEndpoint,
+  setPlacementHoverReticleSurface,
   setPlacementHoverReticleVariant,
 } from './placementGrid3d.js';
 
@@ -179,6 +179,7 @@ export interface CityStageHandle {
   setPlacementEnabled(enabled: boolean): void;
   setPlacementMode(mode: CityStagePlacementMode): void;
   setRoadHeight(step: number | null, rise: number): void;
+  setPaintTool(tool: TerrainPaint): void;
   setSculptTool(tool: SculptTool, height: number): void;
   setMarkerPlacementType(type: RaceMarkerType): void;
   /**
@@ -282,17 +283,6 @@ function serializeMarkersSignature(
     const underBridge = isStartUnderBridge(marker, road, city.cellSize, city.blocks);
     return `${marker.type}${order}:${markerKey(marker)}:${support}:${city.cellSize}:${underBridge}`;
   }).join('|');
-}
-
-function serializePlacementGridSignature(
-  workingBounds: GridBounds,
-  city: CityDefinition,
-): string {
-  const occupied = city.blocks
-    .map((b) => gridCoordKey(b))
-    .sort()
-    .join(';');
-  return `${workingBounds.minX},${workingBounds.maxX},${workingBounds.minZ},${workingBounds.maxZ}|${city.cellSize}|${occupied}|${JSON.stringify(city.terrain)}`;
 }
 
 function extractBlockSurfaceOwner(object: THREE.Object3D): {
@@ -440,6 +430,7 @@ export function mountCityStage(
 
   let activeCity: CityDefinition = cloneCityDefinition(city);
   let heightProfile = createHeightProfile(activeCity);
+  let paintTool: TerrainPaint = 'pavement';
   let placementMode: CityStagePlacementMode = null;
   let roadStep: number | null = null;
   let roadRise = 0;
@@ -455,6 +446,7 @@ export function mountCityStage(
   let targetStatus: PointerTargetStatus = 'idle';
   let placementReason: string | undefined;
   let hoveredFreeCoord: GridCoord | null = null;
+  let hoveredInvalidCoord: GridCoord | null = null;
   let hoveredEdit: CityStageBlockEdit | undefined;
   let inspectedRoad: PlacedRoadBlock | undefined;
   let hoverPointer: { x: number; y: number } | null = null;
@@ -554,7 +546,7 @@ export function mountCityStage(
   );
   let pavedCells = indexPaving(activeCity);
   function buildTerrain(): THREE.Group {
-    const terrain = createCityTerrain(activeCity, heightProfile, groundMaterial, pavementMaterial);
+    const terrain = createCityTerrain(activeCity, heightProfile, groundMaterial, pavementMaterial, true);
     const bridge = createBridgeStructure(activeCity, heightProfile, graphicStyle);
     if (bridge.children.length) {
       bridge.traverse((part) => { if (part instanceof THREE.Mesh) part.raycast = () => {}; });
@@ -563,10 +555,10 @@ export function mountCityStage(
     return terrain;
   }
   let terrainGroup = buildTerrain();
-  let sculptPreview: THREE.Group | null = null;
+  let terrainPreview: THREE.Group | null = null;
   let sculptPreviewText: string | undefined;
   const initialBounds = computeGridSceneBounds(getFramingBounds(), activeCity.cellSize);
-  graphicStyle.setupScene(scene, initialBounds.radius);
+  graphicStyle.setupScene(scene, initialBounds.radius, true);
   graphicStyle.syncSceneBounds(scene, initialBounds.center, initialBounds.radius);
 
   const roadEdgeMaterial = createKenneyEdgeMaterial('road');
@@ -591,10 +583,10 @@ export function mountCityStage(
   placementPreviewGroup.name = 'placement-preview';
   placementPreviewGroup.visible = false;
 
-  let staticGridContent: THREE.Object3D | null = null;
+  let staticGridContent: THREE.LineSegments | null = null;
   let hoverReticleGroup: THREE.Group = createPlacementHoverReticle(activeCity.cellSize);
   let hoverReticleCellSize = activeCity.cellSize;
-  let hoverReticleIsSculpt = false;
+  let hoverReticleFollowsTerrain = false;
   placementGridGroup.add(hoverReticleGroup);
   let activeGhost: (TranslucentGhostInstance & {
     readonly generated?: { key: string; template: GeneratedBuildingInstance };
@@ -842,9 +834,17 @@ export function mountCityStage(
 
   function positionHoverReticle(coord: GridCoord): void {
     const size = activeCity.cellSize;
-    if (placementMode === 'sculpt') {
+    if (placementMode === 'sculpt' || placementMode === 'paint') {
       disposeObject3DResources(hoverReticleGroup.children);
       hoverReticleGroup.clear();
+      if (placementMode === 'paint') {
+        const outline = createSculptOutline(
+          heightProfile, [coord], size, pavedCells, new Set([gridCoordKey(coord)]), false,
+        );
+        outline.name = 'paint-hover-outline';
+        hoverReticleGroup.add(outline);
+        return;
+      }
       const key = gridCoordKey(coord);
       const rejected = sculptTool !== 'smooth' && Boolean(
         planSculpt(activeCity, { tool: sculptTool, height: sculptHeight, cells: [coord] }).reason,
@@ -857,23 +857,31 @@ export function mountCityStage(
     const x = coord.x * size;
     const z = coord.z * size;
     const deck = selectedRoadStep();
-    const block = deck !== null && hoveredEdit?.kind === 'place' ? hoveredEdit.plan.candidate
-      : inspectedRoad ?? (placementMode === 'paint' ? undefined
-        : hoveredEdit ? editOwner(hoveredEdit) : getGroundBlockAt(activeCity.blocks, coord));
-    const piece = block && getRoadBlockPiece(block.pieceId);
-    const groundY = heightProfile.terrainOffset(x, z);
-    let y = groundY;
-    if (block && piece && (placementMode !== 'road' || deck !== null)) {
-      const height = piece.drivable ? roadHeightOffset(block, size, x, z)
-        : block.elevation === undefined ? groundY : block.elevation * HEIGHT_STEP;
-      const top = piece.generatedBuildingStyle
-        ? generatedBlocks.get(buildingKey(activeCity.id, coord, piece.generatedBuildingStyle))?.topY ?? 0
-        : placementMode !== 'marker' && isNatureKitPiece(piece) ? 0 : getPieceSeatedTopY(piece);
-      y = height + top;
+    const block = hoveredEdit?.kind === 'place' ? hoveredEdit.plan.candidate
+      : inspectedRoad ?? editOwner(hoveredEdit);
+    const road = block && isDrivableBlock(block) && (deck !== null || placementMode === 'marker' || placementMode === 'erase'
+      || isSuspendedRoad(block, size, heightProfile)) ? block : undefined;
+    if (deck !== null || road) {
+      setPlacementHoverReticleSurface(hoverReticleGroup, size);
+      const piece = road && getRoadBlockPiece(road.pieceId);
+      const y = road ? roadHeightOffset(road, size, x, z) + (piece ? getPieceSeatedTopY(piece) : 0)
+        : (deck ?? 0) * HEIGHT_STEP;
+      hoverReticleGroup.position.set(x, y, z);
+      applyRoadGrade(hoverReticleGroup, road, size);
+    } else {
+      setPlacementHoverReticleSurface(hoverReticleGroup, size, { profile: heightProfile, coord, paved: pavedCells });
+      hoverReticleGroup.position.set(0, 0, 0);
+      applyRoadGrade(hoverReticleGroup, undefined, size);
     }
-    const visibleY = pavedCells.has(gridCoordKey(coord)) ? Math.max(y, groundY + PAVEMENT_HEIGHT) : y;
-    hoverReticleGroup.position.set(x, visibleY, z);
-    applyRoadGrade(hoverReticleGroup, block, size);
+  }
+
+  function syncHoverReticle(): void {
+    const coord = hoveredFreeCoord ?? hoveredInvalidCoord;
+    hoverReticleGroup.visible = coord !== null && !isBusy();
+    if (!coord || !hoverReticleGroup.visible) return;
+    setPlacementHoverReticleVariant(hoverReticleGroup, hoveredInvalidCoord ? 'invalid'
+      : placementMode === 'erase' ? 'erase' : 'place');
+    positionHoverReticle(coord);
   }
 
   function syncPlacementOverlayUI(): void {
@@ -1285,65 +1293,36 @@ export function mountCityStage(
       return;
     }
 
-    const sculpting = placementMode === 'sculpt';
-    const reticleVariant = sculpting ? 'sculpt' : placementMode === 'erase' ? 'erase' : 'place';
-    if (hoverReticleCellSize !== activeCity.cellSize || hoverReticleIsSculpt !== sculpting) {
+    const terrainEditing = placementMode === 'sculpt' || placementMode === 'paint';
+    if (hoverReticleCellSize !== activeCity.cellSize || hoverReticleFollowsTerrain !== terrainEditing) {
       placementGridGroup.remove(hoverReticleGroup);
       disposeObject3DResources([hoverReticleGroup]);
-      hoverReticleGroup = createPlacementHoverReticle(activeCity.cellSize, reticleVariant);
+      hoverReticleGroup = createPlacementHoverReticle(activeCity.cellSize, terrainEditing ? 'sculpt' : 'place');
       hoverReticleCellSize = activeCity.cellSize;
-      hoverReticleIsSculpt = sculpting;
+      hoverReticleFollowsTerrain = terrainEditing;
       placementGridGroup.add(hoverReticleGroup);
-    } else {
-      setPlacementHoverReticleVariant(hoverReticleGroup, reticleVariant);
     }
 
-    if (placementMode === 'marker' || placementMode === 'erase' || placementMode === null) {
-      placementGridGroup.visible = true;
-      if (staticGridContent) staticGridContent.visible = false;
-      if (targetStatus === 'free' && hoveredFreeCoord !== null && !isBusy()) {
-        positionHoverReticle(hoveredFreeCoord);
-        hoverReticleGroup.visible = true;
-      } else {
-        hoverReticleGroup.visible = false;
-      }
-      syncPlacementPreviewTransform();
-      return;
-    }
-
+    const showGrid = placementMode !== 'marker' && placementMode !== 'erase' && placementMode !== null;
     const deck = selectedRoadStep();
-    const gridCity = deck === null ? activeCity : {
-      ...activeCity, blocks: activeCity.blocks.filter(block => isDrivableBlock(block) && (block.elevation ?? 0) === deck),
-    };
-    const nextGridSignature = `${sculpting}:${deck}:${serializePlacementGridSignature(workingBounds, gridCity)}`;
-    if (nextGridSignature !== currentPlacementGridSignature || !staticGridContent) {
+    const { cellSize } = activeCity;
+    const nextGridSignature = `${stageEl.dataset.gridBounds}|${cellSize}|${deck}`;
+    if (showGrid && (nextGridSignature !== currentPlacementGridSignature || !staticGridContent)) {
       if (staticGridContent) {
         placementGridGroup.remove(staticGridContent);
         disposeObject3DResources([staticGridContent]);
       }
-      if (deck !== null) {
-        staticGridContent = createPlacementGridContent(workingBounds, gridCity.blocks, activeCity.cellSize);
-        staticGridContent.position.y = deck * HEIGHT_STEP;
-        // Keep the raised plane a light guide and leave the layout below visible.
-        const pads = staticGridContent.getObjectByName('placement-free-cell-pads');
-        if (pads) pads.visible = false;
-      } else {
-        staticGridContent = sculpting
-          ? createSculptGrid(workingBounds, heightProfile, activeCity.cellSize, pavedCells)
-          : createPlacementGridContent(workingBounds, activeCity.blocks, activeCity.cellSize, heightProfile, pavedCells);
-      }
+      staticGridContent = deck === null
+        ? createTerrainGrid(workingBounds, heightProfile, cellSize, pavedCells)
+        : createDeckGrid(workingBounds, cellSize);
+      if (deck !== null) staticGridContent.position.y = deck * HEIGHT_STEP;
       placementGridGroup.add(staticGridContent);
       currentPlacementGridSignature = nextGridSignature;
     }
 
     placementGridGroup.visible = true;
-    staticGridContent.visible = true;
-    if (targetStatus === 'free' && hoveredFreeCoord) {
-      positionHoverReticle(hoveredFreeCoord);
-      hoverReticleGroup.visible = !isBusy();
-    } else {
-      hoverReticleGroup.visible = false;
-    }
+    if (staticGridContent) staticGridContent.visible = showGrid;
+    syncHoverReticle();
     syncPlacementPreviewTransform();
   }
 
@@ -1538,9 +1517,11 @@ export function mountCityStage(
   }
 
   function clearHoverState(shouldRender: boolean): void {
+    if (terrainPreview?.name === 'paint-preview') clearTerrainPreview();
     const hadVisibleHover = hoverReticleGroup.visible || placementPreviewGroup.visible;
     const hadStatus = targetStatus !== 'idle' || hoveredFreeCoord !== null;
     hoveredFreeCoord = null;
+    hoveredInvalidCoord = null;
     hoveredEdit = undefined;
     inspectedRoad = undefined;
     targetStatus = 'idle';
@@ -1594,16 +1575,16 @@ export function mountCityStage(
     ].filter(Boolean).join(' · ');
   }
 
-  function clearSculptPreview(): void {
+  function clearTerrainPreview(): void {
     const hadFeedback = sculptPreviewText !== undefined;
     sculptPreviewText = undefined;
-    if (!sculptPreview) {
+    if (!terrainPreview) {
       if (hadFeedback) syncPlacementOverlayUI();
       return;
     }
-    sculptPreview.removeFromParent();
-    disposeObject3DResources([sculptPreview], sharedTerrainMaterials);
-    sculptPreview = null;
+    terrainPreview.removeFromParent();
+    disposeObject3DResources([terrainPreview], sharedTerrainMaterials);
+    terrainPreview = null;
     for (const part of terrainGroup.children) {
       if (part instanceof THREE.Mesh) part.visible = true;
     }
@@ -1613,9 +1594,28 @@ export function mountCityStage(
     if (renderer) renderer.shadowMap.needsUpdate = true;
   }
 
+  function showPaintPreview(coord: GridCoord): void {
+    clearTerrainPreview();
+    const terrain = paintTerrainTile(activeCity.terrain ?? [], coord, paintTool);
+    if (!terrain) return;
+    const proposal = { ...activeCity, terrain };
+    terrainPreview = createCityTerrain(proposal, createHeightProfile(proposal), groundMaterial, pavementMaterial, true);
+    terrainPreview.name = 'paint-preview';
+    showTerrainPreview(terrainPreview);
+  }
+
+  function showTerrainPreview(preview: THREE.Group): void {
+    // Keep targeting the canonical terrain so the preview cannot move its own target.
+    for (const part of terrainGroup.children) {
+      if (part instanceof THREE.Mesh) part.visible = false;
+    }
+    scene.add(preview);
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
+
   function showSculptPreview(plan: ReturnType<typeof planSculpt>, sculpt: SculptStroke): void {
-    const hadPreview = sculptPreview !== null;
-    clearSculptPreview();
+    const hadPreview = terrainPreview !== null;
+    clearTerrainPreview();
     const strip = sculpt.tool === 'smooth' ? smoothStrip(sculpt.cells) : [];
     sculptPreviewText = strip.length
       ? smoothPreviewText(strip, sculpt.cells.at(-1)!, plan)
@@ -1639,25 +1639,21 @@ export function mountCityStage(
       outlined.set(key, cell);
       authored.add(key);
     }
-    sculptPreview = createCityTerrain(proposedCity, proposedProfile, groundMaterial, pavementMaterial);
-    sculptPreview.name = 'sculpt-preview';
-    sculptPreview.add(createSculptGrid(getWorkingBounds(), proposedProfile, activeCity.cellSize, pavedCells));
-    sculptPreview.add(createSculptOutline(
+    terrainPreview = createCityTerrain(proposedCity, proposedProfile, groundMaterial, pavementMaterial, true);
+    terrainPreview.name = 'sculpt-preview';
+    terrainPreview.add(createTerrainGrid(getWorkingBounds(), proposedProfile, activeCity.cellSize, pavedCells));
+    terrainPreview.add(createSculptOutline(
       proposedProfile, [...outlined.values()], activeCity.cellSize, pavedCells, authored, Boolean(plan.reason),
     ));
     if (strip.length) {
       const { cellSize } = activeCity;
       const start = strip[0]!;
-      sculptPreview.add(createSmoothEndpoint(proposedProfile, start, cellSize, pavedCells, 'start'));
+      terrainPreview.add(createSmoothEndpoint(proposedProfile, start, cellSize, pavedCells, 'start'));
       if (strip.length > 1) {
-        sculptPreview.add(createSmoothEndpoint(proposedProfile, strip.at(-1)!, cellSize, pavedCells, 'end'));
+        terrainPreview.add(createSmoothEndpoint(proposedProfile, strip.at(-1)!, cellSize, pavedCells, 'end'));
       }
     }
-    // Continue targeting the canonical terrain so the preview cannot move the pointer's target.
-    for (const part of terrainGroup.children) {
-      if (part instanceof THREE.Mesh) part.visible = false;
-    }
-    scene.add(sculptPreview);
+    showTerrainPreview(terrainPreview);
     placementGridGroup.visible = false;
     placementReason = plan.reason;
     syncPlacementOverlayUI();
@@ -1666,12 +1662,13 @@ export function mountCityStage(
   }
 
   function applyCanonicalCity(nextCity: CityDefinition, revision: number): void {
-    clearSculptPreview();
+    clearTerrainPreview();
     clearRoadDeckFade();
     if (nextCity.id !== activeCity.id || nextCity.cellSize !== activeCity.cellSize) navigationFitDistance = null;
     activeCity = nextCity;
     heightProfile = createHeightProfile(activeCity);
     pavedCells = indexPaving(activeCity);
+    currentPlacementGridSignature = '';
     terrainGroup.removeFromParent();
     disposeObject3DResources([terrainGroup], sharedTerrainMaterials);
     terrainGroup = buildTerrain();
@@ -1900,7 +1897,9 @@ export function mountCityStage(
         ? { kind: 'free', coord: owner, edit: { kind: 'erase', target: owner } }
         : { kind: 'off-grid' };
     }
-    if (placementMode === 'road' && owner) return { kind: 'occupied', coord: owner };
+    if (placementMode === 'road' && owner) {
+      return { kind: 'occupied', coord: snapped ?? owner, reason: 'Cell occupied · Select an open grid slot' };
+    }
     const replace = placementMode === 'piece' && !addOnlyGantry ? owner ?? null : null;
     const coord = replace ?? snapped;
     if (!coord) return { kind: 'off-grid' };
@@ -1920,7 +1919,8 @@ export function mountCityStage(
       return { kind: 'occupied', coord, reason: 'Choose ground outside the suspended road span.' };
     }
     const plan = planBlockPlacement(activeCity.blocks, previewPieceId, coord, previewRotation, replace, resolution.height);
-    return plan ? { kind: 'free', coord: plan.candidate, edit: { kind: 'place', plan } } : { kind: 'occupied', coord };
+    return plan ? { kind: 'free', coord: plan.candidate, edit: { kind: 'place', plan } }
+      : { kind: 'occupied', coord: snapped ?? coord, reason: 'Piece does not fit here · Choose clear ground or rotate' };
   }
 
   function resolveMarkerTarget(coord: MarkerCoord | null): PointerTargetResolution {
@@ -1963,17 +1963,14 @@ export function mountCityStage(
         return;
       }
 
+      if (placementMode === 'paint' && !stroke) showPaintPreview(resolution.coord);
       hoveredFreeCoord = resolution.coord;
+      hoveredInvalidCoord = null;
       targetStatus = 'free';
       placementReason = undefined;
       stageEl.dataset.targetStatus = 'free';
       stageEl.dataset.hoveredCell = `${resolution.coord.x},${resolution.coord.z}`;
-      setPlacementHoverReticleVariant(
-        hoverReticleGroup,
-        placementMode === 'erase' ? 'erase' : 'place',
-      );
-      positionHoverReticle(resolution.coord);
-      hoverReticleGroup.visible = true;
+      syncHoverReticle();
       syncPlacementPreviewTransform();
       syncPlacementOverlayUI();
       renderFrame(true);
@@ -1981,28 +1978,29 @@ export function mountCityStage(
     }
 
     if (resolution.kind === 'occupied') {
+      const { coord } = resolution;
       const unchanged =
         targetStatus === 'occupied' &&
         placementReason === resolution.reason &&
-        hoveredFreeCoord === null &&
-        !hoverReticleGroup.visible &&
-        !placementPreviewGroup.visible;
+        (coord && hoveredInvalidCoord ? sameGridCoord(coord, hoveredInvalidCoord) : coord === hoveredInvalidCoord);
       if (unchanged) {
         return;
       }
 
+      if (placementMode === 'paint') clearTerrainPreview();
       const wasHoverVisible = hoverReticleGroup.visible || placementPreviewGroup.visible;
       hoveredFreeCoord = null;
+      hoveredInvalidCoord = coord;
       hoveredEdit = undefined;
       inspectedRoad = undefined;
       targetStatus = 'occupied';
       placementReason = resolution.reason;
       stageEl.dataset.targetStatus = 'occupied';
       delete stageEl.dataset.hoveredCell;
-      hoverReticleGroup.visible = false;
+      syncHoverReticle();
       syncPlacementPreviewTransform();
       syncPlacementOverlayUI();
-      if (wasHoverVisible) {
+      if (wasHoverVisible || hoverReticleGroup.visible) {
         renderFrame(true);
       }
       return;
@@ -2085,7 +2083,7 @@ export function mountCityStage(
     if (!stroke) return;
     const { pointerId, started, sculpt } = stroke;
     stroke = null;
-    clearSculptPreview();
+    clearTerrainPreview();
     if (strokeFrame !== null) {
       cancelAnimationFrame(strokeFrame);
       strokeFrame = null;
@@ -2892,6 +2890,11 @@ export function mountCityStage(
     setPlacementEnabled: (enabled) => setPlacementMode(enabled ? 'road' : null),
     setPlacementMode,
     setRoadHeight,
+    setPaintTool(tool) {
+      if (paintTool === tool || disposed || resourcesReleased) return;
+      paintTool = tool;
+      if (placementMode === 'paint') clearHoverState(true);
+    },
     setSculptTool,
     setMarkerPlacementType,
     setPlacementPreview,

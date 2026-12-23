@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 import { STARTER_CITY, type PlacedRoadBlock } from '../city/index.js';
+import { createHeightProfile } from '../city/profile.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { isCarPoseClear } from './collision.js';
 import { carVolume, vertices } from './contactGeometry.js';
-import { DEFAULT_TUNING, type RaceTuning } from './handling.js';
+import { DEFAULT_TUNING, surfaceTuning, type RaceTuning } from './handling.js';
 import { createRaceState, prepareRaceCourse, stepRace, type DriveInput, type RaceCourse, type RaceState } from './race.js';
 import { sampleSuspensionSupport, suspensionTraction } from './suspension.js';
 
@@ -108,6 +109,17 @@ test.each(['grass', 'sand', 'dirt'] as const)('eases into %s and recovers on ret
   expect(maximumSlip).toBeGreaterThan(0.25);
 });
 
+test('samples Rock and Grass at individual tyres inside one terrain cell', () => {
+  const { sampleGround } = createHeightProfile({
+    blocks: [], cellSize: 2,
+    terrain: [{ x: 0, z: 0, paint: 'rock', corners: { northwest: 0, northeast: 0, southeast: 0, southwest: 0 } }],
+  });
+  const support = sampleSuspensionSupport(sampleGround, { x: 0.7, z: 0.7, heading: 0, archetype: 'family' }, 0);
+  expect(support.surface).toBe('rock');
+  expect(support.wheels.map(wheel => wheel?.surface)).toEqual(['rock', 'rock', 'rock', 'grass']);
+  expect(surfaceTuning(DEFAULT_TUNING, 'rock')).toEqual(DEFAULT_TUNING.surfaces.pavement);
+});
+
 const gas = { ...idle, accelerate: true };
 const brake = { ...idle, brake: true };
 const gearedCars = ['sports', 'truck'] as const;
@@ -115,7 +127,7 @@ const gearedCars = ['sports', 'truck'] as const;
 function entry(course: RaceCourse, id: CarId, speed = 0): RaceState {
   const start = approach(course, id);
   const { y, surface } = course.sampleGround(0, 0);
-  const { grip, drag } = DEFAULT_TUNING.surfaces[surface];
+  const { grip, drag } = surfaceTuning(DEFAULT_TUNING, surface);
   return { ...start, cars: [{ ...start.cars[0], y, surface, surfaceGrip: grip, surfaceDrag: drag, speed, velocityZ: -speed }] };
 }
 
