@@ -140,6 +140,8 @@ export interface RoadBlockPieceDefinition {
   readonly surface?: RoadSurface;
   /** Union of occupied ground polygons; absent means the ordinary 1 × 1 placement cell. */
   readonly footprint?: readonly GroundPolygon[];
+  /** Side length in tiles of the road reservation centered on the anchor, independent of geometry. */
+  readonly roadReservationSize?: number;
   /** Height of the drivable top above seated ground, and its XZ polygon union. */
   readonly roadSurface?: { readonly y: number; readonly polygons: readonly GroundPolygon[] };
   /** Unrotated mouth segments, possibly wider than or off-centre from a normal road. */

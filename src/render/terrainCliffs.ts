@@ -260,29 +260,43 @@ export function addTerrainCliffs(
     }
   }
 
-  for (const cut of profile.cutWalls) {
+  function appendCut(cut: Cliff, start: number, end: number, roadHigh: boolean): void {
     const dx = cut.x2 - cut.x1;
     const dz = cut.z2 - cut.z1;
-    const length = Math.hypot(dx, dz);
-    if (length <= EPSILON) continue;
+    const edgeLength = Math.hypot(dx, dz);
+    const length = edgeLength * (end - start);
+    if (length <= EPSILON) return;
     const lerp = THREE.MathUtils.lerp;
     const point: FacePoint = (along, height, recess = 0) => {
-      const low = lerp(cut.a1, cut.a2, along);
-      const high = lerp(cut.b1, cut.b2, along);
+      const t = lerp(start, end, along);
+      const deck = lerp(cut.a1, cut.a2, t);
+      const bank = lerp(cut.b1, cut.b2, t);
+      const low = roadHigh ? bank : deck;
+      const high = roadHigh ? deck : bank;
       const depth = Math.min(recess * cellSize, length * Math.min(along, 1 - along) * 0.4,
-        Math.max(0, high - low) * Math.min(height, 1 - height) * 0.48);
-      // The road is to the left of the directed segment. Recess details into the bank.
+        Math.max(0, high - low) * Math.min(height, 1 - height) * 0.48) * (roadHigh ? -1 : 1);
       return [
-        lerp(cut.x1, cut.x2, along) + dz / length * depth,
+        lerp(cut.x1, cut.x2, t) + dz / edgeLength * depth,
         lerp(low, high, height),
-        lerp(cut.z1, cut.z2, along) - dx / length * depth,
+        lerp(cut.z1, cut.z2, t) - dx / edgeLength * depth,
       ];
     };
-    band(targeting, point, false, 0, 1, 0);
-    if (paved.has(gridCoordKey({ x: cut.cellX, z: cut.cellZ }))) {
-      addRetainingWall(walls, point, false, length, cellSize);
+    band(targeting, point, roadHigh, 0, 1, 0);
+    if (roadHigh || paved.has(gridCoordKey({ x: cut.cellX, z: cut.cellZ }))) {
+      addRetainingWall(walls, point, roadHigh, length, cellSize);
     } else {
       addRock(rock, soil, point, false, cut.x1 / cellSize, cut.z1 / cellSize, walls);
+    }
+  }
+  for (const cut of profile.cutWalls) {
+    const from = cut.a1 - cut.b1;
+    const to = cut.a2 - cut.b2;
+    if (from * to < 0) {
+      const crossing = from / (from - to);
+      appendCut(cut, 0, crossing, from > 0);
+      appendCut(cut, crossing, 1, to > 0);
+    } else {
+      appendCut(cut, 0, 1, from + to > 0);
     }
   }
 

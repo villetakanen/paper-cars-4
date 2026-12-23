@@ -1,5 +1,6 @@
 import { getRoadBlockPiece, type GroundPoint, type GroundPolygon } from './catalog.js';
-import { getPlacedRoadOpenings, getPlacedRoadSurface } from './footprints.js';
+import { isLargeBend, roadGradeCriticalPoints, roadHeightOffset } from './elevation.js';
+import { getPlacedRoadOpenings, getPlacedRoadSurface, intersectGroundPolygons } from './footprints.js';
 import type { PlacedRoadBlock } from './grid.js';
 import type { CliffSegment, TerrainTriangle, TerrainVertex } from './profile.js';
 
@@ -9,8 +10,7 @@ type Terrain = (x: number, z: number) => readonly TerrainTriangle[];
 type Span = readonly [number, number];
 
 export function supportsRoadCut(block: PlacedRoadBlock): boolean {
-  const shape = getRoadBlockPiece(block.pieceId)?.roadShape;
-  return !block.slope && (shape === 'corner-large' || shape === 'corner-large-open');
+  return isLargeBend(getRoadBlockPiece(block.pieceId));
 }
 
 function cross(a: GroundPoint, b: GroundPoint, p: GroundPoint): number {
@@ -76,64 +76,57 @@ function facetsNear(polygon: GroundPolygon, size: number, terrain: Terrain) {
   return facets;
 }
 
-function overlapVertices(polygon: GroundPolygon, clip: GroundPolygon): GroundPolygon {
-  return [
-    ...polygon.flatMap((a, i) => {
-      const b = polygon[(i + 1) % polygon.length]!;
-      const span = segmentInPolygon(a, b, clip);
-      return span ? span.map(t => along(a, b, t)) : [];
-    }),
-    ...clip.flatMap((a, i) => {
-      const b = clip[(i + 1) % clip.length]!;
-      const span = segmentInPolygon(a, b, polygon);
-      return span ? span.map(t => along(a, b, t)) : [];
-    }),
-  ];
-}
-
-/** Find the common height of both full mouths, sampling both sides of any terrain seam. */
-export function roadCutMouthHeight(block: PlacedRoadBlock, size: number, terrain: Terrain): number | undefined {
-  const openings = getPlacedRoadOpenings(block);
-  if (openings.length !== 2) return undefined;
-  let height: number | undefined;
-  for (const { from, to } of openings) {
+/** Sample the full width of each opening on both sides of any terrain seam. */
+export function roadCutMouthRanges(block: PlacedRoadBlock, size: number, terrain: Terrain) {
+  return getPlacedRoadOpenings(block).map(({ from, to, direction }) => {
     const a = world(from, size);
     const b = world(to, size);
+    let min = Infinity;
+    let max = -Infinity;
     for (const { triangle, shape } of facetsNear([a, b], size, terrain)) {
       const span = segmentInPolygon(a, b, shape);
       if (!span) continue;
       for (const t of span) {
         const y = sampleTriangle(triangle, along(a, b, t));
-        height ??= y;
-        if (Math.abs(height - y) > EPSILON) return undefined;
+        min = Math.min(min, y);
+        max = Math.max(max, y);
       }
     }
-  }
-  return height;
+    const deck = roadHeightOffset(block, size, ...along(a, b, 0.5));
+    return { min, max, deck, direction };
+  });
 }
 
-export function roadCutPolygons(
-  block: PlacedRoadBlock, size: number, terrain: Terrain, height: number,
-): readonly GroundPolygon[] | undefined {
+export function roadCutMouthsMatch(block: PlacedRoadBlock, size: number, terrain: Terrain): boolean {
+  const mouths = roadCutMouthRanges(block, size, terrain);
+  return mouths.length === 2 && mouths.every(({ min, max, deck }) =>
+    max - min < EPSILON && Math.abs(min - deck) < EPSILON);
+}
+
+export function roadCutFootprint(block: PlacedRoadBlock, size: number, terrain: Terrain) {
   const road = getPlacedRoadSurface(block);
   if (!road) return undefined;
   const polygons = road.polygons.map(polygon => polygon.map(p => world(p, size)));
   let higher = false;
+  let lower = false;
   for (const polygon of polygons) {
     for (const { triangle, shape } of facetsNear(polygon, size, terrain)) {
-      // A shared edge with outside terrain has no road support area.
-      const vertices = overlapVertices(polygon, shape);
-      const a = vertices[0];
-      const b = a && vertices.find(p => Math.hypot(p[0] - a[0], p[1] - a[1]) > EPSILON);
-      if (!a || !b || !vertices.some(p => Math.abs(cross(a, b, p)) > EPSILON)) continue;
-      for (const p of vertices) {
-        const y = sampleTriangle(triangle, p);
-        if (y < height - EPSILON) return undefined;
-        higher ||= y > height + EPSILON;
+      const overlap = intersectGroundPolygons(polygon, shape);
+      // The deck is constant along each ray from the turn center. Ground is affine,
+      // so extrema along a ray occur on the boundary of the overlap.
+      for (const [i, a] of overlap.entries()) {
+        const b = overlap[(i + 1) % overlap.length]!;
+        const y = sampleTriangle(triangle, a);
+        const rise = sampleTriangle(triangle, b) - y;
+        for (const t of [0, ...roadGradeCriticalPoints(block, size, a, b, rise)]) {
+          const difference = y + t * rise - roadHeightOffset(block, size, ...along(a, b, t));
+          lower ||= difference < -EPSILON;
+          higher ||= difference > EPSILON;
+        }
       }
     }
   }
-  return higher ? polygons : undefined;
+  return { higher, lower, polygons };
 }
 
 function* exteriorEdges(polygons: readonly GroundPolygon[]): Generator<readonly [GroundPoint, GroundPoint]> {
@@ -163,7 +156,7 @@ function* exteriorEdges(polygons: readonly GroundPolygon[]): Generator<readonly 
 
 /** Walls trace the exposed exterior edges of the road's triangulated surface. */
 export function createRoadCutWalls(
-  polygons: readonly GroundPolygon[], size: number, terrain: Terrain, height: number,
+  block: PlacedRoadBlock, polygons: readonly GroundPolygon[], size: number, terrain: Terrain,
 ): CliffSegment[] {
   const walls: CliffSegment[] = [];
   for (const [a, b] of exteriorEdges(polygons)) {
@@ -173,12 +166,26 @@ export function createRoadCutWalls(
       if (!span) continue;
       const p = along(a, b, span[0]);
       const q = along(a, b, span[1]);
-      const b1 = Math.max(height, sampleTriangle(triangle, p));
-      const b2 = Math.max(height, sampleTriangle(triangle, q));
-      if (Math.max(b1, b2) <= height + EPSILON) continue;
-      walls.push({
-        x1: p[0], z1: p[1], x2: q[0], z2: q[1], a1: height, a2: height, b1, b2, cellX, cellZ, roadCut: true,
-      });
+      const from = sampleTriangle(triangle, p);
+      const rise = sampleTriangle(triangle, q) - from;
+      // The outside face is a plane while the bend varies with azimuth, even
+      // along a long straight inner edge of the open variant.
+      const divisions = block.slope ? Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / size * 24)) : 1;
+      const samples = Array.from({ length: divisions + 1 }, (_, i) => i / divisions);
+      const ends = [...new Set([...samples, ...roadGradeCriticalPoints(block, size, p, q, rise)])].sort((a, b) => a - b);
+      for (let i = 1; i < ends.length; i += 1) {
+        const s = ends[i - 1]!;
+        const t = ends[i]!;
+        if (t - s <= EPSILON) continue;
+        const [x1, z1] = along(p, q, s);
+        const [x2, z2] = along(p, q, t);
+        const a1 = roadHeightOffset(block, size, x1, z1);
+        const a2 = roadHeightOffset(block, size, x2, z2);
+        const b1 = from + s * rise;
+        const b2 = from + t * rise;
+        if (Math.max(Math.abs(b1 - a1), Math.abs(b2 - a2)) <= EPSILON) continue;
+        walls.push({ x1, z1, x2, z2, a1, a2, b1, b2, cellX, cellZ, roadCut: true });
+      }
     }
   }
   return walls;

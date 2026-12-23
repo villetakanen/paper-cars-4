@@ -226,7 +226,6 @@ export function createCourseGeometry(
   ]);
   for (const block of profile?.cutRoads ?? []) {
     if (block.pieceId !== 'road-curve') continue;
-    const y = (block.elevation ?? 0) * HEIGHT_STEP;
     const world = (x: number, z: number) => {
       const p = rotateLocalPointXZ({ x: x + 0.5, z: z + 0.5 }, block.rotation);
       return [(p.x + block.x) * cellSize, (p.z + block.z) * cellSize] as const;
@@ -236,11 +235,14 @@ export function createCourseGeometry(
     for (let i = 1; i < rail.length; i++) {
       const [x1, z1] = rail[i - 1]!;
       const [x2, z2] = rail[i]!;
-      walls.push({ x1, z1, x2, z2, a1: y, a2: y, b1: y + 0.08, b2: y + 0.08,
+      const a1 = roadHeightOffset(block, cellSize, x1, z1);
+      const a2 = roadHeightOffset(block, cellSize, x2, z2);
+      walls.push({ x1, z1, x2, z2, a1, a2, b1: a1 + 0.08, b2: a2 + 0.08,
         cellX: block.x, cellZ: block.z, roadCut: true });
     }
     function post(x: number, z: number, half: number, height: number) {
       const [cx, cz] = world(x, z);
+      const y = roadHeightOffset(block, cellSize, cx, cz);
       structures.push({ minX: cx - half, maxX: cx + half, minZ: cz - half, maxZ: cz + half,
         minY: y, maxY: y + height });
     }

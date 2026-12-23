@@ -296,6 +296,109 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(readScene().getObjectByName('sculpt-preview')).toBeUndefined();
   });
 
+  it('previews Rise and Lower and moves an occupied tile and its marker only on valid release', async () => {
+    const readScene = observeStageScene();
+    const origin = { x: 0, z: 0 };
+    let city: CityDefinition = {
+      ...createEmptyCity(),
+      blocks: [{ ...origin, pieceId: 'pavement-road', rotation: 0 }],
+      markers: { startFinish: origin, routeCheckpoints: [], repairSlots: [] },
+    };
+    const commit = vi.fn((stroke: Parameters<typeof planSculpt>[1]) => {
+      const { reason, blocks, terrain, markers } = planSculpt(city, stroke);
+      if (reason) return;
+      city = { ...city, blocks, terrain, markers };
+      void stage!.updateCity(city);
+    });
+    const start = vi.fn();
+    const handle = mountCityStage(hostEl, city, { onSculpt: commit, onStrokeStart: start });
+    stage = handle;
+    await handle.waitForReady();
+    handle.setPlacementMode('sculpt');
+    handle.setSculptTool('elevate', 0);
+
+    const before = handle.getSnapshot();
+    const markerHeight = before.markers[0]!.worldPosition.y;
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pill = page.getByTestId('stage-placement-pill');
+    const position = (step: number) => projectWorldPointToViewport(handle.getSnapshot(), { ...origin, y: step * HEIGHT_STEP });
+    await canvas.hover({ position: position(0) });
+    await expect.element(pill).toHaveTextContent('Rise · Notch 0 → 1 (0 → 1.5 m) · Click to move tile and contents');
+    const outline = readScene().getObjectByName('sculpt-hover-outline') as THREE.LineSegments;
+    outline.geometry.computeBoundingBox();
+    expect(outline.geometry.boundingBox!.min.y).toBeCloseTo(HEIGHT_STEP + 0.014 * city.cellSize);
+    expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(0);
+    expect(handle.getSnapshot().markers[0]!.worldPosition.y).toBeCloseTo(markerHeight);
+
+    sendPaintPointer(handle, before, 'pointerdown', origin);
+    expect(readScene().getObjectByName('sculpt-preview')).toBeUndefined();
+    sendPaintPointer(handle, before, 'pointermove', { x: 1, z: 0 });
+    sendPaintPointer(handle, before, 'pointermove', origin);
+    sendPaintPointer(handle, before, 'pointerup', origin);
+    expect(commit).not.toHaveBeenCalled();
+
+    const boundary = (z: number) => projectWorldPointToViewport(before, { x: 1, y: 0, z });
+    const from = boundary(0.47);
+    const to = boundary(0.53);
+    expect(Math.hypot(to.x - from.x, to.y - from.y)).toBeLessThan(12);
+    const rect = handle.canvas.getBoundingClientRect();
+    sendPaintPointer(handle, before, 'pointerdown', origin, { clientX: rect.left + from.x, clientY: rect.top + from.y });
+    expect(handle.element.dataset.hoveredCell).toBe('1,0');
+    sendPaintPointer(handle, before, 'pointerup', origin, { clientX: rect.left + to.x, clientY: rect.top + to.y });
+    expect(handle.element.dataset.hoveredCell).toBe('1,1');
+    expect(commit).not.toHaveBeenCalled();
+
+    sendPaintPointer(handle, before, 'pointerdown', origin, { pointerType: 'touch' });
+    await new Promise(resolve => setTimeout(resolve, 450));
+    expect(commit).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    sendPaintPointer(handle, before, 'pointerup', origin, { pointerType: 'touch' });
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'elevate', height: 0, cells: [origin] }, undefined);
+    expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(HEIGHT_STEP);
+    expect(handle.getSnapshot().markers[0]!.worldPosition.y).toBeCloseTo(markerHeight + HEIGHT_STEP);
+
+    handle.setSculptTool('de-elevate', 0);
+    await canvas.hover({ position: position(1) });
+    await expect.element(pill).toHaveTextContent('Lower · Notch 1 → 0 (1.5 → 0 m) · Click to move tile and contents');
+    await canvas.click({ position: position(1) });
+    expect(commit).toHaveBeenNthCalledWith(2, { tool: 'de-elevate', height: 0, cells: [origin] }, undefined);
+    expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(0);
+    expect(handle.getSnapshot().markers[0]!.worldPosition.y).toBeCloseTo(markerHeight);
+
+    const stroke = { tool: 'de-elevate', height: 0, cells: [origin] } as const;
+    const { reason } = planSculpt(city, stroke);
+    expect(reason).toBeTruthy();
+    await expect.element(pill).toHaveTextContent(reason!);
+    await canvas.click({ position: position(0) });
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(0);
+  });
+
+  it('targets the roundabout overhang and its adjacent exit road as separate elevation tiles', async () => {
+    const roundabout = { x: 0, z: 0, pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90 } as const;
+    const approach = { x: 1, z: 0, pieceId: 'empty-road', rotation: 0 } as const;
+    const city = { ...createEmptyCity(), blocks: [roundabout, approach] };
+    const commit = vi.fn();
+    const handle = mountCityStage(hostEl, city, { onSculpt: commit });
+    stage = handle;
+    await handle.waitForReady();
+    handle.setPlacementMode('sculpt');
+    handle.setSculptTool('elevate', 0);
+    const canvas = page.getByTestId('city-stage-canvas');
+    const position = (x: number, z: number) => projectWorldPointToViewport(handle.getSnapshot(), { x, y: CURB_SURFACE_Y, z });
+
+    await canvas.hover({ position: position(0.61, 0.61) });
+    expect(handle.element.dataset.hoveredCell).toBe('1,1');
+    await canvas.click({ position: position(0.61, 0.61) });
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'elevate', height: 0, cells: [{ x: 1, z: 1 }] }, undefined);
+
+    await canvas.hover({ position: position(0.8, 0) });
+    expect(handle.element.dataset.hoveredCell).toBe('1,0');
+    await canvas.click({ position: position(0.8, 0) });
+    expect(commit).toHaveBeenNthCalledWith(2, { tool: 'elevate', height: 0, cells: [{ x: 1, z: 0 }] }, undefined);
+  });
+
   it('shows Smooth steps and snapped endpoints for changed, unchanged, and rejected strips', async () => {
     const readScene = observeStageScene();
     const commit = vi.fn();
@@ -851,8 +954,11 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
   });
 
-  it('picks the roundabout overhang owner but keeps the empty part of a touched cell editable', async () => {
-    const roundabout = { x: 0, z: 0, pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90 } as const;
+  it.each([
+    { pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90 },
+    { pieceId: 'pavement-road-roundabout-assembled-grid-three', rotation: 180 },
+  ] as const)('picks the roundabout overhang owner and reserves empty tiles for $pieceId', async (piece) => {
+    const roundabout = { x: 0, z: 0, ...piece };
     const city = { ...createEmptyCity(), blocks: [roundabout] };
     const target = vi.fn<(coord: GridCoord, edit?: CityStageBlockEdit) => void>();
     const erase = vi.fn<(coord: GridCoord, target: PlacedRoadBlock) => void>();
@@ -875,12 +981,19 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
     stage.setPlacementMode('piece');
     stage.setPlacementPreview('empty-road-small', 0);
+    target.mockClear();
+    await canvas.hover({ position: empty() });
+    await canvas.click({ position: empty() });
+    expect(target).not.toHaveBeenCalled();
+
+    stage.setPlacementPreview('empty-road-end', 0);
     await canvas.hover({ position: empty() });
     await expect.poll(() => stage?.element.dataset.previewGhostVisible).toBe('true');
     await canvas.click({ position: empty() });
     expect(target).toHaveBeenLastCalledWith({ x: 1, z: 0 }, {
-      kind: 'place', plan: { candidate: { x: 1, z: 0, pieceId: 'empty-road-small', rotation: 0 } },
+      kind: 'place', plan: { candidate: { x: 1, z: 0, pieceId: 'empty-road-end', rotation: 0 } },
     });
+    stage.setPlacementPreview('empty-road-small', 0);
     await canvas.click({ position: overhang() });
     expect(target).toHaveBeenLastCalledWith({ x: 0, z: 0 }, {
       kind: 'place', plan: { candidate: { x: 0, z: 0, pieceId: 'empty-road-small', rotation: 0 }, target: roundabout },

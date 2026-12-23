@@ -10,7 +10,7 @@
  * is shared across variants.
  */
 import type { BoundingBox3D, GroundPoint, GroundPolygon, RoadOpening, RoadSurface, RoadVerge } from './catalog.js';
-import { GRID_ROUNDABOUT } from './catalogRoundaboutData.js';
+import { GRID_ROUNDABOUT, GRID_ROUNDABOUT_THREE } from './catalogRoundaboutData.js';
 
 export interface FlatRoadData {
   readonly label: string;
@@ -20,6 +20,7 @@ export interface FlatRoadData {
   readonly bounds: BoundingBox3D;
   readonly geometry: FlatRoadGeometry;
   readonly modelOffsetXZ?: GroundPoint;
+  readonly roadReservationSize?: number;
 }
 
 interface FlatRoadGeometry {
@@ -2671,6 +2672,7 @@ export const FLAT_ROADS = {
     bounds: { min: [-0.5,0.0,-0.5], max: [0.5,0.21,0.5] }, geometry: geometry82,
   },
   'pavement-road-roundabout-assembled-grid': GRID_ROUNDABOUT,
+  'pavement-road-roundabout-assembled-grid-three': GRID_ROUNDABOUT_THREE,
   'pavement-road-small': {
     label: 'Urban Narrow Straight', roadShape: 'narrow-straight', verge: 'pavement', surface: 'asphalt',
     bounds: { min: [-0.5,0.0,-0.5], max: [0.5,0.21,0.5] }, geometry: geometry63,

@@ -73,7 +73,7 @@ On the ground at speed, lifting off the accelerator without braking helps the ca
 
 [Vehicle physics](vehicle-physics/spec.md) governs wheel support, takeoff, three-dimensional contact, landing, and rollover recovery in both race modes. Placed buildings and raised scenery obstacles (including raised scenery blocks and placed autumn trees) occupy volumes defined by their rotated footprints and vertical extent; they do not block clear space outside those volumes.
 
-The [Grid](../city-builder/grid/spec.md) defines the occupied ground of the placeable Racing Kit start-light gantry; it is separate from the non-colliding [Start / Finish marker](../city-builder/race-markers/spec.md).
+Decorative roof overhangs do not enlarge a building’s collision footprint. The [Start / Finish marker](../city-builder/race-markers/spec.md) has no collision volume.
 
 Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
 

@@ -17,13 +17,13 @@ verified:
 
 ## Context
 
-In [City builder](../spec.md), players need a readable view of the miniature city to inspect streets and place pieces directly on the grid. [Pan, zoom and rotate](pan-and-zoom/spec.md) covers mouse, keyboard and touch navigation. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
+In [City builder](../spec.md), players need a readable view of the city to inspect streets and place pieces directly on the grid. [Pan, zoom and rotate](pan-and-zoom/spec.md) covers mouse, keyboard and touch navigation. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
 
 Buildings help players recognise a street they built when they drive through it. A player can choose a building style repeatedly to fill a neighbourhood, then edit one lot without changing the appearance of its neighbours.
 
 Readable banks and cuts let players trace the grade from above and anticipate the bend from the car. The [terrain art direction](../../../DESIGN.md#terrain-at-racing-speed) guides their treatment.
 
-Selective bloom gives dusk lights a soft halo while preserving the contrast of pale stone and ink. Atmospheric perspective gives the miniature city a sense of depth while keeping streets and structures crisp for editing.
+Selective bloom gives dusk lights a soft halo while preserving the contrast of pale stone and ink. Atmospheric perspective gives the city a sense of depth while keeping streets and structures crisp for editing.
 
 ## Blueprint
 
@@ -334,7 +334,7 @@ Feature: Stage
     And the player can tell when a proposal will be rejected
     And the city keeps its original heights throughout the drag
     When the player releases the stroke
-    Then the Stage submits the whole proposal for a single edit under the [Grid sculpting rules](../grid/spec.md#scenarios)
+    Then the Stage submits the whole proposal for a single [terrain edit](../terrain-editing/spec.md#scenarios)
     And a valid stroke keeps the proposal framing on release when the edited ground still fits
 
   Scenario Outline: Protect ineligible locations during clicks and painting

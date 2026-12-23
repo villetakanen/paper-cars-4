@@ -345,6 +345,229 @@ describe('City Builder browser integration', () => {
     await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-preview-rotation', '90');
   });
 
+  it('previews either rotated bend exit uphill and reopens the saved grade', async () => {
+    await page.viewport(1024, 600);
+    const city = { ...smallCity(), id: STARTER_CITY_ID };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION, cities: [city],
+    }));
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pill = page.getByTestId('stage-placement-pill');
+    const coord = { x: 0, z: 0 };
+    const pointer = () => ({
+      position: projectGridCellToViewport(stage.getSnapshot(), coord, GRID_CELL_SIZE, 4 * HEIGHT_STEP),
+    });
+
+    await page.getByRole('textbox', { name: 'Search palette' }).fill('large sweeping corner');
+    await button('Large Sweeping Corner').click();
+    await page.getByRole('combobox', { name: 'Road height' }).selectOptions('4');
+    await button('Ramp up 2 steps').click();
+    await page.getByTestId('rotate-piece-button').click();
+    const uphill = page.getByRole('combobox', { name: 'Uphill exit' });
+    await uphill.selectOptions('north');
+    await canvas.hover(pointer());
+    await expect.element(pill).toMatchTextContent(/north exit Step 6/);
+    await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-preview-ghost-visible', 'true');
+    await uphill.selectOptions('west');
+    await canvas.hover(pointer());
+    await expect.element(pill).toMatchTextContent(/west exit Step 6/);
+    await canvas.click(pointer());
+
+    const saved = () => JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0] as CityDefinition;
+    const bend = {
+      ...coord, pieceId: 'pavement-road-corner-large', rotation: 90, elevation: 4,
+      slope: { uphill: 'west', highElevation: 6 },
+    };
+    expect(saved().blocks).toEqual([...city.blocks, bend]);
+    await button('Undo').click();
+    expect(saved().blocks).toEqual(city.blocks);
+    await button('Redo').click();
+    expect(saved().blocks).toEqual([...city.blocks, bend]);
+    app.dispose();
+    app = mountApp(mountRoot);
+    await app.openCityBuilder().waitForReady();
+    expect(app.getActiveCity()?.blocks).toEqual([...city.blocks, bend]);
+  });
+
+  it('places a three-exit roundabout and verge-free approaches from the palette', async () => {
+    const city = { ...smallCity(), id: STARTER_CITY_ID, blocks: [] };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION, cities: [city],
+    }));
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const canvas = page.getByTestId('city-stage-canvas');
+    const place = async (label: string, coord: { x: number; z: number }) => {
+      await search.fill(label);
+      await button(label).click();
+      await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), coord) });
+      await stage.waitForReady();
+    };
+
+    await search.fill('assembled roundabout');
+    await expect.element(button('Assembled Roundabout')).toBeVisible();
+    await expect.element(button('Assembled Roundabout (3 Exits)')).toBeVisible();
+    await place('Assembled Roundabout (3 Exits)', { x: 0, z: 0 });
+    await place('Verge-Free Straight Road', { x: 1, z: 0 });
+    await page.getByTestId('rotate-piece-button').click();
+    await place('Verge-Free Road End', { x: 0, z: 1 });
+
+    const saved = JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0] as CityDefinition;
+    expect(saved.blocks).toEqual([
+      { x: 0, z: 0, pieceId: 'pavement-road-roundabout-assembled-grid-three', rotation: 0 },
+      { x: 1, z: 0, pieceId: 'empty-road', rotation: 0 },
+      { x: 0, z: 1, pieceId: 'empty-road-end', rotation: 90 },
+    ]);
+  });
+
+  it('activates, expands and remembers elevation tools in the left toolbar', async () => {
+    await page.viewport(1024, 600);
+    app = mountApp(mountRoot, { createCity: smallCity });
+    await app.openCityBuilder().waitForReady();
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const riseTrigger = strip.getByRole('button', { name: 'Rise', exact: true }).first();
+    const flyout = strip.getByRole('group', { name: 'Elevate terrain' });
+    const rise = flyout.getByRole('button', { name: 'Rise', exact: true });
+    const lower = flyout.getByRole('button', { name: 'Lower', exact: true });
+
+    await expect.element(strip).toHaveAttribute('aria-orientation', 'vertical');
+    await expect.element(riseTrigger).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(riseTrigger).toHaveAttribute('aria-expanded', 'false');
+    const trigger = riseTrigger.element() as HTMLButtonElement;
+    const riseIcon = trigger.querySelector('path')?.getAttribute('d');
+
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(riseTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(riseTrigger).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(riseTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect.element(flyout).toHaveAttribute('id', trigger.getAttribute('aria-controls')!);
+    await expect.element(rise).toHaveAttribute('aria-pressed', 'true');
+    const tray = page.getByTestId('city-builder-side-sheet');
+    const verifyLayout = () => {
+      const stripRect = trigger.getBoundingClientRect();
+      const flyoutRect = flyout.element().getBoundingClientRect();
+      const trayRect = tray.element().getBoundingClientRect();
+      const headerRect = mountRoot.querySelector('.city-builder-header')!.getBoundingClientRect();
+      expect(stripRect.bottom).toBeLessThan(trayRect.top);
+      expect(stripRect.top).toBeGreaterThan(headerRect.bottom);
+      expect(flyoutRect.left).toBeGreaterThan(stripRect.right);
+      expect(flyoutRect.bottom).toBeLessThan(trayRect.top);
+      expect(flyoutRect.right).toBeLessThan(window.innerWidth);
+    };
+    verifyLayout();
+    await page.viewport(375, 667);
+    verifyLayout();
+
+    await userEvent.keyboard('{Enter}');
+    await expect.element(riseTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(riseTrigger).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.keyboard('{Enter}{Tab}');
+    await expect.element(rise).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(lower).toHaveFocus();
+    await userEvent.keyboard(' ');
+    const lowerTrigger = strip.getByRole('button', { name: 'Lower', exact: true });
+    await expect.element(lowerTrigger).toHaveFocus();
+    await expect.element(lowerTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(lowerTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(lowerTrigger.element()).toBe(trigger);
+    expect(trigger.querySelector('path')?.getAttribute('d')).not.toBe(riseIcon);
+
+    await userEvent.keyboard('{Enter}{Tab}{Tab}');
+    await expect.element(lower).toHaveFocus();
+    await expect.element(lower).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(lowerTrigger).toHaveFocus();
+    await expect.element(lowerTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(lowerTrigger).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(lowerTrigger).toHaveAttribute('aria-pressed', 'false');
+
+    await lowerTrigger.click();
+    await expect.element(lowerTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(lowerTrigger).toHaveAttribute('aria-expanded', 'false');
+    await lowerTrigger.click();
+    await page.getByTestId('category-chip-scenery').click();
+    await expect.element(lowerTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(page.getByTestId('sculpt-option-raise')).toBeVisible();
+    const legacyLower = page.getByTestId('sculpt-option-lower');
+    await legacyLower.click();
+    await expect.element(lowerTrigger).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(legacyLower).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('auto-saves an elevated tile and restores the whole edit through undo and redo', async () => {
+    await page.viewport(1024, 600);
+    const coord = { x: 0, z: 0 };
+    const fixture = smallCity();
+    const city: CityDefinition = {
+      ...fixture,
+      id: STARTER_CITY_ID,
+      blocks: [...fixture.blocks, { ...coord, pieceId: 'pavement-road', rotation: 90, elevation: 4 }],
+      markers: { ...fixture.markers, routeCheckpoints: [{ ...coord, elevation: 4 }] },
+    };
+    const otherCity = { ...smallCity(), id: 'other-city', name: 'Other City' };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [city, otherCity],
+    }));
+    const readCity = (id: string): CityDefinition => {
+      const cities: CityDefinition[] = JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities;
+      return cities.find((candidate) => candidate.id === id)!;
+    };
+    app = mountApp(mountRoot);
+    let stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const trigger = strip.getByRole('button', { name: 'Rise', exact: true });
+    const canvas = page.getByTestId('city-stage-canvas');
+    const clickTile = (step: number) => canvas.click({
+      position: projectGridCellToViewport(stage.getSnapshot(), coord, GRID_CELL_SIZE, step * HEIGHT_STEP),
+    });
+
+    await trigger.click();
+    await clickTile(4);
+    const elevated = readCity(city.id);
+    expect(elevated.blocks.map(({ elevation }) => elevation)).toEqual([1, 5]);
+    expect(elevated.markers.routeCheckpoints).toEqual([{ ...coord, elevation: 5 }]);
+    expect(elevated.terrain?.[0]).toMatchObject({
+      ...coord, corners: { northwest: 1, northeast: 1, southeast: 1, southwest: 1 },
+    });
+    const savedOther = readCity(otherCity.id);
+    expect(savedOther.blocks).toEqual(otherCity.blocks);
+
+    await button('Undo').click();
+    expect(readCity(city.id).blocks.map(({ elevation }) => elevation ?? 0)).toEqual([0, 4]);
+    expect(readCity(city.id).markers).toEqual(city.markers);
+    expect(readCity(city.id).terrain ?? []).toEqual([]);
+    await button('Redo').click();
+    expect(readCity(city.id)).toEqual(elevated);
+
+    app.dispose();
+    app = mountApp(mountRoot);
+    stage = app.openCityBuilder();
+    await stage.waitForReady();
+    expect(app.getActiveCity()).toEqual(elevated);
+    await trigger.click();
+    await trigger.click();
+    await strip.getByRole('group', { name: 'Elevate terrain' }).getByRole('button', { name: 'Lower' }).click();
+    await clickTile(5);
+    expect(readCity(city.id).blocks.map(({ elevation }) => elevation ?? 0)).toEqual([0, 4]);
+    expect(readCity(city.id).markers).toEqual(city.markers);
+    expect(readCity(otherCity.id)).toEqual(savedOther);
+  });
+
   it('remembers terrain paint and auto-saves and undoes a Grass edit', async () => {
     await page.viewport(1024, 600);
     const coord = { x: 1, z: 0 };
@@ -388,7 +611,7 @@ describe('City Builder browser integration', () => {
     await choice('Sand').click();
     await expect.element(trigger('Sand')).toHaveAttribute('aria-pressed', 'true');
     await expect.element(trigger('Sand')).toHaveAttribute('aria-expanded', 'false');
-    await page.getByRole('button', { name: 'Deselect', exact: true }).click();
+    await trigger('Rise').click();
     await expect.element(trigger('Sand')).toHaveAttribute('aria-pressed', 'false');
     await trigger('Sand').click();
     await expect.element(trigger('Sand')).toHaveAttribute('aria-expanded', 'false');

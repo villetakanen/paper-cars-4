@@ -13,14 +13,17 @@ import {
 } from './grid.js';
 import type { CityDefinition } from './markers.js';
 import { createHeightProfile, HEIGHT_STEP, type HeightProfile } from './profile.js';
-import { roadCutMouthHeight, roadCutPolygons, supportsRoadCut } from './roadCut.js';
+import { roadCutFootprint, roadCutMouthRanges, roadCutMouthsMatch, supportsRoadCut } from './roadCut.js';
 
 type PlacementHeight = { height: BlockHeight; reason?: never } | { reason: string; height?: never };
 const EPSILON = 1e-8;
 
-function terrainAboveRoad(
-  road: PlacedRoadBlock, polygons: readonly GroundPolygon[], cellSize: number, profile: HeightProfile,
+export function terrainAboveBlock(
+  block: PlacedRoadBlock, polygons: readonly GroundPolygon[], cellSize: number, profile: HeightProfile,
 ): boolean {
+  if (block.slope && supportsRoadCut(block)) {
+    return roadCutFootprint(block, cellSize, profile.terrainTriangles)?.higher ?? false;
+  }
   for (const polygon of polygons) {
     const xs = polygon.map(([x]) => x + 0.5);
     const zs = polygon.map(([, z]) => z + 0.5);
@@ -37,7 +40,7 @@ function terrainAboveRoad(
             const u = (dx * (c.z - a.z) - dz * (c.x - a.x)) / determinant;
             const v = ((b.x - a.x) * dz - (b.z - a.z) * dx) / determinant;
             const terrain = a.y + u * (b.y - a.y) + v * (c.y - a.y);
-            return terrain > roadHeightOffset(road, cellSize, px * cellSize, pz * cellSize) + EPSILON;
+            return terrain > roadHeightOffset(block, cellSize, px * cellSize, pz * cellSize) + EPSILON;
           })) return true;
         }
       }
@@ -127,10 +130,12 @@ function resolveExplicitHeight(
   }
   if (road.slope) {
     const directions = getPlacedBlockConnections(road);
-    if (getRoadBlockPiece(road.pieceId)?.roadShape !== 'straight'
-      || !directions.includes(road.slope.uphill) || !directions.includes(oppositeCardinalDirection(road.slope.uphill))
+    const bend = supportsRoadCut(road);
+    const straight = getRoadBlockPiece(road.pieceId)?.roadShape === 'straight'
+      && directions.includes(oppositeCardinalDirection(road.slope.uphill));
+    if ((!bend && !straight) || !directions.includes(road.slope.uphill)
       || road.slope.highElevation - (road.elevation ?? 0) > 3) {
-      return { reason: 'A ramp needs a straight road aligned with a rise of one to three steps.' };
+      return { reason: 'A ramp needs a straight road or large bend aligned with an uphill exit one to three steps higher.' };
     }
   }
   const target = placementTarget(city.blocks, road, replace);
@@ -142,14 +147,13 @@ function resolveExplicitHeight(
     const reason = blockOverlapReason(road, block);
     if (reason) return { reason };
   }
-  const level = (height.elevation ?? 0) * HEIGHT_STEP;
-  const cut = !road.slope && supportsRoadCut(road)
-    && Math.abs((roadCutMouthHeight(road, city.cellSize, profile.terrainTriangles) ?? Infinity) - level) < EPSILON
-    && roadCutPolygons(road, city.cellSize, profile.terrainTriangles, level);
-  if (!cut && cliffBlocksOpening(road, city.cellSize, profile.cliffs)) {
+  const cut = supportsRoadCut(road) && roadCutMouthsMatch(road, city.cellSize, profile.terrainTriangles)
+    && roadCutFootprint(road, city.cellSize, profile.terrainTriangles);
+  const hasCut = cut && cut.higher && !cut.lower;
+  if (!hasCut && cliffBlocksOpening(road, city.cellSize, profile.cliffs)) {
     return { reason: 'Roads cannot join across a cliff that reaches their opening.' };
   }
-  if (!cut && terrainAboveRoad(road, getPlacedRoadSurface(road)?.polygons ?? [], city.cellSize, profile)) {
+  if (!hasCut && terrainAboveBlock(road, getPlacedRoadSurface(road)?.polygons ?? [], city.cellSize, profile)) {
     return { reason: 'Terrain would bury the road at this height.' };
   }
   const reason = roadOpeningConflict(road, rest, undefined, true);
@@ -170,20 +174,32 @@ export function resolvePlacementHeight(
   if (!placement.height || !isDrivableBlock(candidate)) return placement;
   const road = { ...candidate, elevation: placement.height.elevation, slope: placement.height.slope };
   const target = placementTarget(city.blocks, road, replace);
+  for (const block of city.blocks) {
+    if (block === target) continue;
+    const reason = blockOverlapReason(road, block);
+    if (reason) return { reason };
+  }
   const reason = roadOpeningConflict(road, city.blocks, target, false);
   return reason ? { reason } : placement;
 }
 
 function resolveTerrainHeight(city: CityDefinition, candidate: PlacedRoadBlock, profile: HeightProfile): PlacementHeight {
   if (supportsRoadCut(candidate)) {
-    const height = roadCutMouthHeight(candidate, city.cellSize, profile.terrainTriangles);
-    const step = Math.round((height ?? NaN) / HEIGHT_STEP);
-    if (height === undefined || !isElevation(step) || Math.abs(height - step * HEIGHT_STEP) >= 1e-8) {
-      return { reason: 'Both ends of this corner need level ground at the same height.' };
+    const mouths = roadCutMouthRanges(candidate, city.cellSize, profile.terrainTriangles)
+      .map(mouth => ({ ...mouth, step: Math.round(mouth.min / HEIGHT_STEP) }))
+      .sort((a, b) => a.step - b.step);
+    const [low, high] = mouths;
+    if (!low || !high || mouths.some(({ min, max, step }) => !isElevation(step)
+      || max - min >= EPSILON || Math.abs(min - step * HEIGHT_STEP) >= EPSILON)) {
+      return { reason: 'Both ends of this corner need level ground across the full opening.' };
     }
-    if (roadCutPolygons(candidate, city.cellSize, profile.terrainTriangles, height)) {
-      return { height: step ? { elevation: step } : {} };
-    }
+    if (high.step - low.step > 3) return { reason: 'The bend cannot connect across a cliff of four or more steps.' };
+    const height: BlockHeight = high.step === low.step ? (low.step ? { elevation: low.step } : {})
+      : { elevation: low.step, slope: { highElevation: high.step, uphill: high.direction } };
+    const cut = roadCutFootprint({ ...candidate, elevation: height.elevation, slope: height.slope }, city.cellSize,
+      profile.terrainTriangles);
+    if (!cut || cut.lower) return { reason: 'This corner would cross a dip below road level.' };
+    return { height };
   }
   const { x, z } = candidate;
   const { northwest: nw, northeast: ne, southwest: sw, southeast: se } = profile.terrainCorners(x, z);

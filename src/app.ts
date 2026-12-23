@@ -23,7 +23,8 @@ import {
   type PlacedRoadBlock,
   type RoadBlockPieceId,
 } from './city/index.js';
-import type { SculptStroke } from './city/sculpt.js';
+import { isTileElevationTool, type SculptStroke } from './city/sculpt.js';
+import { isLargeBend } from './city/elevation.js';
 import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
 import type { Mode2Handle, Mode2Options } from './mode2/mountMode2.js';
@@ -78,6 +79,8 @@ export interface AppController {
 
 let mountInstanceCounter = 0;
 const TOOLBAR_PLACEMENT_TOOLS = {
+  rise: 'elevate',
+  lower: 'de-elevate',
   pavement: 'pavement',
   asphalt: 'asphalt',
   rock: 'rock',
@@ -318,6 +321,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   let sculptHeight = 0;
   let roadStep: number | null = null;
   let roadRise = 0;
+  let uphillBendExit = 0;
 
   function syncStageTool(handle: CityStageHandle | null = stageHandle): void {
     if (!handle) return;
@@ -338,7 +342,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       else mode = piece ? 'piece' : 'marker';
     }
     handle.setPlacementMode(mode);
-    handle.setRoadHeight(roadStep, piece && getRoadBlockPiece(piece)?.roadShape === 'straight' ? roadRise : 0);
+    const definition = piece ? getRoadBlockPiece(piece) : undefined;
+    const canGrade = definition?.roadShape === 'straight' || isLargeBend(definition);
+    handle.setRoadHeight(roadStep, canGrade ? roadRise : 0, uphillBendExit);
     handle.setPlacementPreview(piece, selectedRotation);
   }
   let stageHandle: CityStageHandle | null = null;
@@ -816,6 +822,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           return `Selected ${toolLabel(selectedTool)} · Click or drag over the ground to paint and auto-save.`;
         }
         if (isSculptTool(selectedTool)) {
+          if (isTileElevationTool(selectedTool)) {
+            const direction = selectedTool === 'elevate' ? 'up' : 'down';
+            return `${toolLabel(selectedTool)} · Click to move a tile and its contents ${direction} ${metres(HEIGHT_STEP)} m.`;
+          }
           if (selectedTool === 'flatten') {
             return `Flatten to ${metres(sculptHeight * HEIGHT_STEP)} m (step ${sculptHeight}) · Click or drag over terrain.`;
           }
@@ -930,10 +940,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         syncStageTool();
         setStatus(buildDefaultStatusForCurrentState());
       },
-      onRoadHeightChange: (step, rise) => {
+      onRoadHeightChange: (step, rise, uphillExit) => {
         if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
         roadStep = step;
         roadRise = rise;
+        uphillBendExit = uphillExit;
         clearAppError();
         syncStageTool();
         setStatus(buildDefaultStatusForCurrentState());
@@ -1148,17 +1159,22 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     function handleStageSculpt(stroke: SculptStroke, reason?: string): void {
       if (!activeCity || !library || isStageUnavailableForPlacement()) return;
+      const elevation = isTileElevationTool(stroke.tool);
+      const target = elevation ? 'tile' : 'terrain';
+      const action = stroke.tool === 'elevate' ? 'raise' : stroke.tool === 'de-elevate' ? 'lower' : 'sculpt';
       if (reason) {
         clearAppError();
-        setStatus(`Cannot sculpt terrain · ${reason}`);
+        setStatus(`Cannot ${action} ${target} · ${reason}`);
         return;
       }
       const { name } = activeCity;
+      const saved = stroke.tool === 'elevate' ? 'Raised tile' : stroke.tool === 'de-elevate' ? 'Lowered tile' : 'Sculpted terrain';
+      const unchanged = elevation ? 'Tile is unchanged.' : 'Terrain is unchanged.';
       saveStageEdit({ kind: 'sculpt', stroke }, {
-        error: `Could not auto-save terrain in "${name}"`,
-        failed: `Save failed for "${name}" · Terrain is unchanged.`,
-        rejected: 'Terrain is unchanged.',
-        saved: `Sculpted terrain · Auto-saved to "${name}".`,
+        error: `Could not auto-save ${target} in "${name}"`,
+        failed: `Save failed for "${name}" · ${unchanged}`,
+        rejected: unchanged,
+        saved: `${saved} · Auto-saved to "${name}".`,
       });
     }
 
@@ -1792,6 +1808,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     selectedRotation = DEFAULT_BLOCK_ROTATION;
     roadStep = null;
     roadRise = 0;
+    uphillBendExit = 0;
     activeCity = null;
     library = null;
   }

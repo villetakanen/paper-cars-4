@@ -1,7 +1,7 @@
 import { getRoadBlockPiece, type GroundPoint, type GroundPolygon } from './catalog.js';
 import { getPlacedRoadOpenings, getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap } from './footprints.js';
 import { oppositeCardinalDirection, type PlacedRoadBlock } from './grid.js';
-import { HEIGHT_STEP, isSuspendedRoad, PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from './profile.js';
+import { CLIFF_STEPS, HEIGHT_STEP, isSuspendedRoad, PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from './profile.js';
 import { worldUnits } from './scale.js';
 import { CAR_ARCHETYPES } from '../mode2/cars.js';
 
@@ -19,6 +19,8 @@ export interface BridgeSpan {
   readonly slab: BridgeBox;
   readonly guardrails: readonly BridgeVolume[];
   readonly pillars: readonly BridgeBox[];
+  /** Grounded straight road with a guardrail overlooking a nearby plateau wall. */
+  readonly terrainSupported?: true;
   readonly shapedDeck?: { readonly faces: readonly BridgePrism[]; readonly edges: readonly RoadEdge[] };
 }
 
@@ -217,11 +219,31 @@ export function createBridgeSpans(
     const alongCenter = (minAlong + maxAlong) / 2;
     const acrossCenter = (minAcross + maxAcross) / 2;
     const insetFromLip = 0.002 * cellSize;
-    const leftExposed = terrainGap(alongCenter, minAcross - insetFromLip) >= SLAB_DEPTH - EPSILON;
-    const rightExposed = terrainGap(alongCenter, maxAcross + insetFromLip) >= SLAB_DEPTH - EPSILON;
+    const leftLipExposed = terrainGap(alongCenter, minAcross - insetFromLip) >= SLAB_DEPTH - EPSILON;
+    const rightLipExposed = terrainGap(alongCenter, maxAcross + insetFromLip) >= SLAB_DEPTH - EPSILON;
     // Sample along the sides away from the mouths, where a blend into the
     // neighboring cell can briefly lower the terrain under a ground road.
-    if (!leftExposed && !rightExposed && terrainGap(alongCenter, acrossCenter) < HEIGHT_STEP - EPSILON) return [];
+    const terrainSupported = !leftLipExposed && !rightLipExposed
+      && terrainGap(alongCenter, acrossCenter) < HEIGHT_STEP - EPSILON;
+    const tileCenter = (alongZ ? block.x : block.z) * cellSize;
+    const minBorder = tileCenter - 0.5 * cellSize;
+    const maxBorder = tileCenter + 0.5 * cellSize;
+    const borderProbe = 1e-6 * cellSize;
+    const minBorderGap = terrainGap(alongCenter, minBorder - borderProbe);
+    const maxBorderGap = terrainGap(alongCenter, maxBorder + borderProbe);
+    // A road along a plateau edge can have level ground between its lip and the wall.
+    const plateauSideExposed = (outward: number) => {
+      const [border, outsideGap, plateauGap] = outward < 0
+        ? [minBorder, minBorderGap, maxBorderGap] : [maxBorder, maxBorderGap, minBorderGap];
+      const insideGap = terrainGap(alongCenter, border - outward * borderProbe);
+      const drop = outsideGap - insideGap;
+      return Math.abs(plateauGap) <= PAVEMENT_HEIGHT && Math.abs(insideGap) <= PAVEMENT_HEIGHT
+        && outsideGap >= SLAB_DEPTH - EPSILON
+        && drop >= SLAB_DEPTH - EPSILON && drop < CLIFF_STEPS * HEIGHT_STEP - EPSILON;
+    };
+    const leftExposed = leftLipExposed || (terrainSupported && plateauSideExposed(-1));
+    const rightExposed = rightLipExposed || (terrainSupported && plateauSideExposed(1));
+    if (terrainSupported && !leftExposed && !rightExposed) return [];
     const box = (low: number, high: number, left: number, right: number, minY: number, maxY: number) => alongZ
       ? { minX: left, maxX: right, minZ: low, maxZ: high, minY, maxY }
       : { minX: low, maxX: high, minZ: left, maxZ: right, minY, maxY };
@@ -275,6 +297,6 @@ export function createBridgeSpans(
         if (!overlapsRoad) pillars.push({ ...bounds, minY: bottom });
       }
     }
-    return [{ block, slab, guardrails, pillars }];
+    return [{ block, slab, guardrails, pillars, ...(terrainSupported && { terrainSupported: true as const }) }];
   });
 }

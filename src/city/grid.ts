@@ -10,7 +10,8 @@ import {
   type RoadBlockPieceId,
 } from './catalog.js';
 import {
-  copyBlockHeight, HEIGHT_STEP, isValidBlockHeight, ROAD_CLEARANCE_STEPS, roadHeightOffset, sameBlockHeight,
+  copyBlockHeight, HEIGHT_STEP, isValidBlockHeight, ROAD_CLEARANCE_STEPS, roadClearanceCriticalPoints,
+  roadHeightOffset, sameBlockHeight,
   type BlockHeight,
 } from './elevation.js';
 import {
@@ -24,6 +25,7 @@ import {
   rotateCardinalDirection,
   sameOpeningSegment,
 } from './footprints.js';
+import { roadReservationConflict } from './roadReservation.js';
 
 export {
   getPlacedGroundPolygons,
@@ -282,6 +284,14 @@ export function sharesPlacementLayer(a: PlacedRoadBlock, b: PlacedRoadBlock): bo
 }
 
 export function blockOverlapReason(a: PlacedRoadBlock, b: PlacedRoadBlock): string | undefined {
+  if (roadReservationConflict(a, b) || roadReservationConflict(b, a)) {
+    return 'The roundabout reserves this space for roads at its height. Align the approach with an exit.';
+  }
+  return blockFootprintOverlapReason(a, b);
+}
+
+/** Physical overlap also applies to saved layouts created before road reservations. */
+export function blockFootprintOverlapReason(a: PlacedRoadBlock, b: PlacedRoadBlock): string | undefined {
   if (sharesPlacementLayer(a, b) || getRoadBlockPiece(a.pieceId)?.roadShape === 'jump'
     || getRoadBlockPiece(b.pieceId)?.roadShape === 'jump') {
     return groundPolygonsOverlap(getPlacedGroundPolygons(a), getPlacedGroundPolygons(b))
@@ -299,9 +309,14 @@ export function blockOverlapReason(a: PlacedRoadBlock, b: PlacedRoadBlock): stri
     for (const bPolygon of bSurface.polygons) {
       const intersection = intersectGroundPolygons(aPolygon, bPolygon);
       if (!intersection.length) continue;
-      const gaps = intersection.map(([x, z]) => roadHeightOffset(a, 1, x, z) - roadHeightOffset(b, 1, x, z));
-      // Supported ramps are affine on their road footprint. A consistent
-      // sign also rules out ramps that cross through one another.
+      const gapAt = (x: number, z: number) => roadHeightOffset(a, 1, x, z) - roadHeightOffset(b, 1, x, z);
+      const gaps = intersection.flatMap((start, index) => {
+        const end = intersection[(index + 1) % intersection.length]!;
+        return [gapAt(...start), ...roadClearanceCriticalPoints(a, b, start, end).map(t =>
+          gapAt(start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t))];
+      });
+      // Height differences of these planes and angular bend grades reach
+      // their extrema on the boundary. The sign rules out intersecting ramps.
       if (Math.min(...gaps) < minClearance && Math.max(...gaps) > -minClearance) {
         return 'Crossing roads need at least four steps of clearance throughout the overlap.';
       }

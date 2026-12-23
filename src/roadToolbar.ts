@@ -8,7 +8,8 @@ import {
   type RoadBlockPieceId,
   type TerrainPaint,
 } from './city/index.js';
-import { isElevation } from './city/elevation.js';
+import { isElevation, isLargeBend } from './city/elevation.js';
+import { getPlacedRoadOpenings } from './city/footprints.js';
 import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
 import type { SculptTool } from './city/sculpt.js';
@@ -45,28 +46,41 @@ const ROAD_SHAPES = [
 ] as const;
 type RoadShape = (typeof ROAD_SHAPES)[number][0];
 
-export const SCULPT_TOOL_LABELS = {
+const TERRAIN_SCULPT_TOOL_LABELS = {
   raise: 'Raise',
   lower: 'Lower',
   flatten: 'Flatten',
   smooth: 'Smooth',
+} as const;
+
+export const SCULPT_TOOL_LABELS = {
+  ...TERRAIN_SCULPT_TOOL_LABELS,
+  elevate: 'Rise',
+  'de-elevate': 'Lower',
 } as const satisfies Record<SculptTool, string>;
+
+type TerrainSculptTool = keyof typeof TERRAIN_SCULPT_TOOL_LABELS;
 
 const SCULPT_TOOL_PATHS = {
   raise: 'M6 9l4-4 4 4m-4-4v8m-6 3h12',
   lower: 'M6 9l4 4 4-4m-4 4V5m-6 11h12',
   flatten: 'M3 8h14M3 12h14',
   smooth: 'M2 14h3c4 0 6-8 10-8h3',
-} as const satisfies Record<SculptTool, string>;
+} as const satisfies Record<TerrainSculptTool, string>;
 
 export function palettePieceLabel(piece: RoadBlockPieceDefinition): string {
-  return piece.category === 'road' ? piece.label.replace(/^(Urban|Parkside|Verge-Free) /, '') : piece.label;
+  return piece.category === 'road' && !isVergeFreeApproach(piece)
+    ? piece.label.replace(/^(Urban|Parkside|Verge-Free) /, '') : piece.label;
+}
+
+function isVergeFreeApproach(piece: RoadBlockPieceDefinition): boolean {
+  return piece.id === 'empty-road' || piece.id === 'empty-road-end';
 }
 
 function roadPalettePieces(pieces: readonly RoadBlockPieceDefinition[]): RoadBlockPieceDefinition[] {
   const byShape = new Map<string, RoadBlockPieceDefinition>();
   for (const piece of pieces) {
-    const key = !piece.id.startsWith('road-') && piece.roadShape && piece.id !== 'pavement-road-roundabout-assembled-grid'
+    const key = !piece.id.startsWith('road-') && piece.roadShape && !piece.roadReservationSize && !isVergeFreeApproach(piece)
       ? `${piece.surface}:${piece.roadShape}` : piece.id;
     const previous = byShape.get(key);
     if (!previous || (previous.verge !== 'pavement' && piece.verge === 'pavement')) byShape.set(key, piece);
@@ -97,6 +111,10 @@ export function isSculptTool(tool: PlacementTool): tool is SculptTool {
   return Object.hasOwn(SCULPT_TOOL_LABELS, tool);
 }
 
+function isTerrainSculptTool(tool: PlacementTool): tool is TerrainSculptTool {
+  return Object.hasOwn(TERRAIN_SCULPT_TOOL_LABELS, tool);
+}
+
 export function isPieceTool(tool: PlacementTool): tool is RoadBlockPieceId {
   return !isMarkerTool(tool) && !isEraseTool(tool) && !isPaintTool(tool) && !isSculptTool(tool);
 }
@@ -108,7 +126,7 @@ export interface RoadPiecesToolbarOptions {
   readonly initialSculptHeight?: number;
   readonly onSelectTool: (tool: PlacementTool | null) => void;
   readonly onSculptHeightChange?: (height: number) => void;
-  readonly onRoadHeightChange?: (step: number | null, rise: number) => void;
+  readonly onRoadHeightChange?: (step: number | null, rise: number, uphillBendExit: number) => void;
   readonly onRotate?: () => void;
   readonly onUndo?: () => void;
   readonly onRedo?: () => void;
@@ -161,6 +179,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   let selectedTool: PlacementTool | null = null;
   let roadStep: number | null = null;
   let roadRise = 0;
+  let uphillBendExit = 0;
   let disabled = false;
   let disposed = false;
   const listeners = new AbortController();
@@ -283,7 +302,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
 
   const roadGrades = element('div', 'road-toolbar__road-grades');
   roadGrades.setAttribute('role', 'group');
-  roadGrades.setAttribute('aria-label', 'Straight road profile');
+  roadGrades.setAttribute('aria-label', 'Road profile');
   const gradeButtons = [0, 1, 2, 3].map((rise) => {
     const control = button('road-toolbar__action road-toolbar__grade-button');
     const diagram = element('span', 'road-toolbar__grade-diagram');
@@ -295,9 +314,17 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     roadGrades.append(control);
     return control;
   });
+  const uphillField = element('label', 'road-toolbar__sculpt-height', 'Uphill exit');
+  const uphillSelect = element('select', 'city-library-select');
+  uphillSelect.addEventListener('change', () => {
+    if (disabled || interactionBlocked() || roadStep === null) return;
+    uphillBendExit = uphillSelect.selectedIndex;
+    setRoadHeight(roadStep, roadRise);
+  }, listenerOptions);
+  uphillField.append(uphillSelect);
   const roadExit = element('span', 'road-toolbar__road-exit');
   roadExit.setAttribute('role', 'status');
-  roadHeightControls.append(roadHeightField, heightButtons, roadGrades, roadExit);
+  roadHeightControls.append(roadHeightField, heightButtons, roadGrades, uphillField, roadExit);
   top.append(header, actions, searchRow, categoryBar, roadHeightControls);
 
   function setRoadHeight(step: number | null, rise: number): void {
@@ -305,7 +332,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     roadStep = step;
     roadRise = step !== null && isElevation(step + rise) ? rise : 0;
     syncRoadHeight();
-    options.onRoadHeightChange?.(roadStep, roadRise);
+    options.onRoadHeightChange?.(roadStep, roadRise, uphillBendExit);
   }
 
   function syncRoadHeight(): void {
@@ -320,10 +347,18 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       const current = roadStep ?? 0;
       control.disabled = disabled || (delta < 0 ? current === 0 : !isElevation(current + 1));
     }
-    roadGrades.hidden = piece?.roadShape !== 'straight';
+    const bend = isLargeBend(piece);
+    roadGrades.hidden = piece?.roadShape !== 'straight' && !bend;
     for (const [rise, control] of gradeButtons.entries()) {
       control.disabled = disabled || roadStep === null || !isElevation(roadStep + rise);
       control.setAttribute('aria-pressed', String(roadStep !== null && roadRise === rise));
+    }
+    uphillField.hidden = !bend;
+    uphillSelect.disabled = disabled || roadStep === null;
+    if (bend && piece) {
+      const openings = getPlacedRoadOpenings({ x: 0, z: 0, rotation, pieceId: piece.id });
+      uphillSelect.replaceChildren(...openings.map(({ direction }) => element('option', '', direction)));
+      uphillSelect.selectedIndex = uphillBendExit;
     }
     const exitStep = roadStep === null ? null : roadStep + (roadGrades.hidden ? 0 : roadRise);
     roadExit.textContent = piece?.drivable && exitStep !== null ? `Exit step ${exitStep}` : '';
@@ -398,7 +433,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       selectedTool = selectedTool === tool ? null : tool;
       syncSelection();
       options.onSelectTool(selectedTool);
-      if (selectedTool !== null && isSculptTool(selectedTool)) {
+      if (selectedTool !== null && isTerrainSculptTool(selectedTool)) {
         sculptControls.parentElement?.scrollIntoView({ block: 'nearest' });
       }
     }, listenerOptions);
@@ -413,7 +448,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       const icon = element('span', `road-toolbar__marker-icon road-toolbar__marker-icon--${id}`, MARKER_TOOL_ICONS[id]);
       icon.setAttribute('aria-hidden', 'true');
       node.append(icon);
-    } else if (isSculptTool(id)) {
+    } else if (isTerrainSculptTool(id)) {
       node.dataset.testid = `sculpt-option-${id}`;
       const icon = element('span', 'tool-thumbnail road-toolbar__sculpt-icon');
       icon.setAttribute('aria-hidden', 'true');
@@ -481,8 +516,8 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       const list = element('div', 'road-toolbar__list road-toolbar__terrain-tools');
       list.setAttribute('role', 'group');
       list.setAttribute('aria-label', 'Terrain tools');
-      for (const tool of Object.keys(SCULPT_TOOL_LABELS) as SculptTool[]) {
-        addChoice(list, choices, tool, SCULPT_TOOL_LABELS[tool], id);
+      for (const tool of Object.keys(TERRAIN_SCULPT_TOOL_LABELS) as TerrainSculptTool[]) {
+        addChoice(list, choices, tool, TERRAIN_SCULPT_TOOL_LABELS[tool], id);
       }
       tools.append(list, sculptControls);
       node.append(tools);
@@ -552,8 +587,8 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       node.dataset.selected = String(selectedTool === tool);
       node.disabled = disabled;
     }
-    const sculpting = selectedTool !== null && isSculptTool(selectedTool);
-    const terrainTool = sculpting || (selectedTool !== null && isPaintTool(selectedTool));
+    const sculpting = selectedTool !== null && isTerrainSculptTool(selectedTool);
+    const terrainTool = selectedTool !== null && (isSculptTool(selectedTool) || isPaintTool(selectedTool));
     rotate.disabled = disabled || terrainTool;
     readout.hidden = terrainTool;
     sculptControls.hidden = !sculpting;
@@ -593,8 +628,12 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   toolbar.append(top, body);
   return {
     element: toolbar,
-    setSelectedTool(tool) { selectedTool = tool; syncSelection(); },
-    setRotation(nextRotation) { rotation = nextRotation; syncRotation(); },
+    setSelectedTool(tool) {
+      if (selectedTool === tool) return;
+      selectedTool = tool;
+      syncSelection();
+    },
+    setRotation(nextRotation) { rotation = nextRotation; syncRotation(); syncRoadHeight(); },
     setDisabled(nextDisabled) { disabled = nextDisabled; syncSelection(); },
     setHistoryAvailable(canUndo, canRedo) { undo.disabled = !canUndo; redo.disabled = !canRedo; },
     setStageFocusAvailable(available) { focusStage.disabled = !available; },

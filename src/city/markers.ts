@@ -7,7 +7,7 @@ import {
 } from './catalog.js';
 import { isElevation, isValidBlockHeight, sameBlockHeight, type BlockHeight } from './elevation.js';
 import {
-  blockOverlapReason,
+  blockFootprintOverlapReason,
   canPlaceBlockAt,
   eraseBlockAt,
   getGroundBlockAt,
@@ -21,7 +21,7 @@ import {
   type PlacedRoadBlock,
 } from './grid.js';
 import { resolvePlacementHeight } from './placementHeight.js';
-import { createHeightProfile } from './profile.js';
+import { createHeightProfile, type HeightProfile } from './profile.js';
 import { sameTerrain, type TerrainTile } from './terrain.js';
 import { createCourseGeometry, findMarkerRoads, findRoadsInCell, supportsEveryStart } from '../mode2/courseGeometry.js';
 
@@ -142,8 +142,10 @@ export function getMarkerAt(
 
 type CourseGeometry = ReturnType<typeof createCourseGeometry>;
 
-function markerGeometry({ id, blocks, terrain }: Pick<CityDefinition, 'id' | 'blocks' | 'terrain'>) {
-  const profile = createHeightProfile({ blocks, cellSize: GRID_CELL_SIZE, terrain });
+function markerGeometry(
+  { id, blocks, terrain }: Pick<CityDefinition, 'id' | 'blocks' | 'terrain'>,
+  profile = createHeightProfile({ blocks, cellSize: GRID_CELL_SIZE, terrain }),
+) {
   return createCourseGeometry(blocks, GRID_CELL_SIZE, id, profile, terrain);
 }
 
@@ -177,6 +179,26 @@ function isEligible(geometry: CourseGeometry, coord: MarkerCoord, type: RaceMark
     case 'route-checkpoint': return geometry.isCheckpointCell(coord);
     case 'repair-slot': return true;
   }
+}
+
+/** A layout translation must retain the supporting deck and usability of each existing marker. */
+export function preservesMarkerSupport(
+  before: CityDefinition, after: CityDefinition, beforeProfile: HeightProfile, afterProfile: HeightProfile,
+  moved: ReadonlyMap<PlacedRoadBlock, PlacedRoadBlock>,
+): boolean {
+  const original = listCityMarkers(before.markers);
+  if (!original.length) return true;
+  const updated = listCityMarkers(after.markers);
+  const oldGeometry = markerGeometry(before, beforeProfile);
+  const newGeometry = markerGeometry(after, afterProfile);
+  return original.every((marker, index) => {
+    const next = updated[index];
+    if (!next) return false;
+    const previousDeck = resolvedRoad(oldGeometry, marker);
+    if (!previousDeck) return true;
+    return resolvedRoad(newGeometry, next) === (moved.get(previousDeck) ?? previousDeck)
+      && (!isEligible(oldGeometry, marker, marker.type) || isEligible(newGeometry, next, next.type));
+  });
 }
 
 /** Untyped probes ask whether at least one marker type could use this cell. */
@@ -372,7 +394,7 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
       continue;
     }
 
-    const overlap = footprints.find((other) => blockOverlapReason(block, other));
+    const overlap = footprints.find((other) => blockFootprintOverlapReason(block, other));
     if (overlap) {
       const sameAnchor = sameGridCoord(block, overlap);
       errors.push({

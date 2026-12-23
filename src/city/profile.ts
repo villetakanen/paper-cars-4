@@ -3,13 +3,14 @@ import { HEIGHT_STEP, roadHeightOffset } from './elevation.js';
 import { getPlacedRoadSurface, groundContainsPoint } from './footprints.js';
 import { gridCoordKey, type GridCoord, type PlacedRoadBlock } from './grid.js';
 import type { CityDefinition } from './markers.js';
-import { clipRoadCutCliff, createRoadCutWalls, roadCutMouthHeight, roadCutPolygons, supportsRoadCut } from './roadCut.js';
+import { clipRoadCutCliff, createRoadCutWalls, roadCutFootprint, supportsRoadCut } from './roadCut.js';
+import { resolveRoadTerrain } from './roadTerrain.js';
 import { createSurfaceContours, type SurfaceContours } from './surfaceContours.js';
-import type { TerrainPaint, TerrainCorners } from './terrain.js';
+import type { TerrainCorners, TerrainPaint } from './terrain.js';
 
 export const PAVEMENT_HEIGHT = CURB_SURFACE_Y;
 export { HEIGHT_STEP, roadHeightOffset } from './elevation.js';
-const CLIFF_STEPS = 4;
+export const CLIFF_STEPS = 4;
 const PATCH_DIVISIONS = 4;
 const HEIGHT_EPSILON = 1e-8;
 const FLAT: TerrainCorners = { northwest: 0, northeast: 0, southeast: 0, southwest: 0 };
@@ -110,25 +111,14 @@ export function getTerrainPieceGrade(
   return { dx: 0, dz: 0, offset: () => height };
 }
 
-function isEastCliff(west: TerrainCorners, east: TerrainCorners): boolean {
-  return Math.abs(west.northeast - east.northwest) >= CLIFF_STEPS
-    || Math.abs(west.southeast - east.southwest) >= CLIFF_STEPS;
-}
-
-function isSouthCliff(north: TerrainCorners, south: TerrainCorners): boolean {
-  return Math.abs(north.southwest - south.northwest) >= CLIFF_STEPS
-    || Math.abs(north.southeast - south.northeast) >= CLIFF_STEPS;
-}
-
 export function createHeightProfile({
   blocks,
   cellSize,
   terrain = [],
 }: Pick<CityDefinition, 'blocks' | 'cellSize' | 'terrain'>): HeightProfile {
   const raw = new Map(terrain.map((tile) => [gridCoordKey(tile), tile.corners]));
-  const rawCorners = (x: number, z: number) => raw.get(gridCoordKey({ x, z })) ?? FLAT;
   const cells = new Map<string, GridCoord>();
-  for (const tile of terrain) {
+  function includeTerrainCell(tile: GridCoord): void {
     // At a shared vertex an authored corner can influence any touching tile.
     for (let dz = -1; dz <= 1; dz += 1) {
       for (let dx = -1; dx <= 1; dx += 1) {
@@ -137,6 +127,29 @@ export function createHeightProfile({
       }
     }
   }
+  for (const tile of terrain) includeTerrainCell(tile);
+  const { corners: rawCorners, isRoadCliff, isGrounded } = resolveRoadTerrain(blocks, cellSize,
+    (x, z) => raw.get(gridCoordKey({ x, z })) ?? FLAT, includeTerrainCell, key => cells.has(key));
+
+  const eastCliffs = new Set<string>();
+  const southCliffs = new Set<string>();
+  const roadCliffVertices = new Set<string>();
+  for (const [key, { x, z }] of cells) {
+    const here = rawCorners(x, z);
+    const east = rawCorners(x + 1, z);
+    const south = rawCorners(x, z + 1);
+    const roadEast = isRoadCliff(x, z, 'east');
+    const roadSouth = isRoadCliff(x, z, 'south');
+    if (roadEast || Math.abs(here.northeast - east.northwest) >= CLIFF_STEPS
+      || Math.abs(here.southeast - east.southwest) >= CLIFF_STEPS) eastCliffs.add(key);
+    if (roadSouth || Math.abs(here.southwest - south.northwest) >= CLIFF_STEPS
+      || Math.abs(here.southeast - south.northeast) >= CLIFF_STEPS) southCliffs.add(key);
+    if (roadEast) roadCliffVertices.add(gridCoordKey({ x: x + 1, z }));
+    if (roadSouth) roadCliffVertices.add(gridCoordKey({ x, z: z + 1 }));
+    if (roadEast || roadSouth) roadCliffVertices.add(gridCoordKey({ x: x + 1, z: z + 1 }));
+  }
+  const isEastCliff = (x: number, z: number) => eastCliffs.has(gridCoordKey({ x, z }));
+  const isSouthCliff = (x: number, z: number) => southCliffs.has(gridCoordKey({ x, z }));
 
   const resolved = new Map<string, TerrainCorners>();
   const vertices = new Map<string, readonly number[]>();
@@ -150,24 +163,34 @@ export function createHeightProfile({
     const se = rawCorners(x, z);
     const sw = rawCorners(x - 1, z);
     const values = [nw.southeast, ne.southwest, se.northwest, sw.northeast];
-    const joins = [!isEastCliff(nw, ne), !isSouthCliff(ne, se), !isEastCliff(sw, se), !isSouthCliff(nw, sw)];
+    const joins = [!isEastCliff(x - 1, z - 1), !isSouthCliff(x, z - 1),
+      !isEastCliff(x - 1, z), !isSouthCliff(x - 1, z - 1)];
+    const grounded = roadCliffVertices.has(key) ? [
+      isGrounded({ x: x - 1, z: z - 1 }, 'southeast'), isGrounded({ x, z: z - 1 }, 'southwest'),
+      isGrounded({ x, z }, 'northwest'), isGrounded({ x: x - 1, z }, 'northeast'),
+    ] : [];
     // Average each group of corners reached through continuous edges at the vertex.
     const offsets = values.map((value, index) => {
       let sum = value;
       let count = 1;
       let next = index;
+      let road = grounded[index] ? value : Infinity;
       while (count < 4 && joins[next]) {
         next = (next + 1) % 4;
         sum += values[next]!;
+        if (grounded[next]) road = Math.min(road, values[next]!);
         count += 1;
       }
       let previous = (index + 3) % 4;
       while (count < 4 && joins[previous]) {
         sum += values[previous]!;
+        if (grounded[previous]) road = Math.min(road, values[previous]!);
         previous = (previous + 3) % 4;
         count += 1;
       }
-      return sum * HEIGHT_STEP / count;
+      // Soft corners at the end of a road wall meet below the lowest deck,
+      // while open mouths and the surrounding terrain retain their joins.
+      return (Number.isFinite(road) ? road : sum / count) * HEIGHT_STEP;
     });
     vertices.set(key, offsets);
     return offsets;
@@ -221,12 +244,12 @@ export function createHeightProfile({
     const a = terrainCorners(x, z);
     const rawEast = rawCorners(x + 1, z);
     const rawSouth = rawCorners(x, z + 1);
-    if (isEastCliff(current, rawEast)) {
+    if (isEastCliff(x, z)) {
       const b = terrainCorners(x + 1, z);
       addCliff(x, z, 'east', a.northeast, a.southeast, b.northwest, b.southwest,
         [current.northeast, current.southeast], [rawEast.northwest, rawEast.southwest]);
     }
-    if (isSouthCliff(current, rawSouth)) {
+    if (isSouthCliff(x, z)) {
       const b = terrainCorners(x, z + 1);
       addCliff(x, z, 'south', a.southwest, a.southeast, b.northwest, b.northeast,
         [current.southwest, current.southeast], [rawSouth.northwest, rawSouth.northeast]);
@@ -256,10 +279,10 @@ export function createHeightProfile({
     const east = rawCorners(x + 1, z);
     const south = rawCorners(x, z + 1);
     const west = rawCorners(x - 1, z);
-    const n = edgeControl('north', 'south', north, isSouthCliff(north, authored));
-    const e = edgeControl('east', 'west', east, isEastCliff(authored, east));
-    const s = edgeControl('south', 'north', south, isSouthCliff(authored, south));
-    const w = edgeControl('west', 'east', west, isEastCliff(west, authored));
+    const n = edgeControl('north', 'south', north, isSouthCliff(x, z - 1));
+    const e = edgeControl('east', 'west', east, isEastCliff(x, z));
+    const s = edgeControl('south', 'north', south, isSouthCliff(x, z));
+    const w = edgeControl('west', 'east', west, isEastCliff(x - 1, z));
     const center = (authored.northwest + authored.northeast + authored.southeast + authored.southwest) * HEIGHT_STEP / 4;
     const planeCenter = (northeast + southwest) / 2;
     const controlsMatchPlane = [
@@ -355,14 +378,13 @@ export function createHeightProfile({
   if (terrain.length) {
     for (const block of blocks) {
       if (!supportsRoadCut(block)) continue;
-      const height = roadHeightOffset(block, cellSize, 0, 0);
-      const mouthHeight = roadCutMouthHeight(block, cellSize, terrainTriangles);
-      if (mouthHeight === undefined || Math.abs(mouthHeight - height) > HEIGHT_EPSILON) continue;
-      const polygons = roadCutPolygons(block, cellSize, terrainTriangles, height);
-      if (!polygons) continue;
+      // Placement checks the full opening on both sides. A later tile raise can
+      // leave an open end above the approach while the deck still cuts the hill.
+      const cut = roadCutFootprint(block, cellSize, terrainTriangles);
+      if (!cut?.higher || cut.lower) continue;
       cutRoads.add(block);
-      cutPolygons.push(...polygons);
-      cutWalls.push(...createRoadCutWalls(polygons, cellSize, terrainTriangles, height));
+      cutPolygons.push(...cut.polygons);
+      cutWalls.push(...createRoadCutWalls(block, cut.polygons, cellSize, terrainTriangles));
     }
   }
 

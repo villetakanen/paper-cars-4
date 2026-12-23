@@ -4,10 +4,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createGraphicStyle } from '../render/graphicStyle.js';
 import { getPiecePlacementTransform } from '../stage/pieceRendering.js';
 import { BLOCK_ROTATIONS, ROAD_BLOCK_CATALOG, type BlockRotation } from './catalog.js';
-import { getPlacedRoadSurface, groundContainsPoint } from './footprints.js';
+import { getPlacedRoadSurface, groundContainsPoint, rotateLocalPointXZ } from './footprints.js';
 import { placeBlockAt, validateRoadNetworkConnectivity, type PlacedRoadBlock } from './grid.js';
 
 const roundabout = ROAD_BLOCK_CATALOG['pavement-road-roundabout-assembled-grid'];
+const threeExitRoundabout = ROAD_BLOCK_CATALOG['pavement-road-roundabout-assembled-grid-three'];
 const approach = ROAD_BLOCK_CATALOG['empty-road-end'];
 const tolerance = 1e-6;
 
@@ -70,15 +71,20 @@ function seam(triangles: THREE.Vector3[][], axis: 'x' | 'z', plane: number): num
   return [intervals[0]![0]!, end];
 }
 
-describe('grid-fit Kenney assembled roundabout', () => {
-  let model: Awaited<ReturnType<typeof load>>;
+describe('grid-fit Kenney assembled roundabout', { tags: ['geometry'] }, () => {
+  let models: Awaited<ReturnType<typeof load>>[];
   let roadEnd: THREE.Object3D;
 
   beforeAll(async () => {
-    [model, { scene: roadEnd }] = await Promise.all([load(roundabout.modelUrl), load(approach.modelUrl)]);
+    const [four, three, end] = await Promise.all([
+      load(roundabout.modelUrl), load(threeExitRoundabout.modelUrl), load(approach.modelUrl),
+    ]);
+    models = [four, three];
+    roadEnd = end.scene;
   });
 
-  it('keeps the upstream PBR color inputs and 1.5 × 1.5 ground extents', async () => {
+  it.each([roundabout, threeExitRoundabout])('keeps the upstream PBR inputs and footprint for $label', async (piece) => {
+    const model = models[piece === roundabout ? 0 : 1]!;
     const source = await load(roundabout.modelUrl.replace('-grid.glb', '.glb'));
     for (const key of ['images', 'materials', 'samplers', 'textures']) {
       expect(model.json[key]).toEqual(source.json[key]);
@@ -94,7 +100,7 @@ describe('grid-fit Kenney assembled roundabout', () => {
     expect(bounds.min.y).toBe(0);
     expect(bounds.max.y).toBeCloseTo(0.21, 6);
 
-    const surface = roundabout.roadSurface!.polygons;
+    const surface = piece.roadSurface!.polygons;
     const rendered = asphalt(model.scene);
     const triangleKey = (points: readonly (readonly number[])[]) => points
       .map((point) => point.map(Math.fround).join(',')).sort().join(';');
@@ -109,13 +115,13 @@ describe('grid-fit Kenney assembled roundabout', () => {
         const z = (iz + 0.5) / 20;
         ray.ray.origin.set(x, 1, z);
         expect(ray.intersectObject(model.scene).length > 0)
-          .toBe(groundContainsPoint(roundabout.footprint!, { x, z }));
+          .toBe(groundContainsPoint(piece.footprint!, { x, z }));
       }
     }
   });
 
   it('lets the shared ground style remove the exact back-face pairs without z-fighting', () => {
-    const clone = model.scene.clone();
+    const clone = models[0]!.scene.clone();
     const mesh = clone.children[0] as THREE.Mesh<THREE.BufferGeometry>;
     const count = mesh.geometry.index!.count;
     const style = createGraphicStyle();
@@ -127,23 +133,26 @@ describe('grid-fit Kenney assembled roundabout', () => {
     }
   });
 
-  it.each(BLOCK_ROTATIONS)('places one roundabout at %d° with four exact mesh joins', (rotation) => {
+  it.each([roundabout, threeExitRoundabout].flatMap(piece => BLOCK_ROTATIONS.map(rotation => ({ piece, rotation }))))(
+    'places $piece.label at $rotation° with exact mesh joins', ({ piece, rotation }) => {
     const anchor = { x: 4, z: -6 };
-    const placed = { ...anchor, rotation, pieceId: roundabout.id };
-    const neighbors = [
+    const placed = { ...anchor, rotation, pieceId: piece.id };
+    const north = rotateLocalPointXZ({ x: 0, z: -1 }, rotation);
+    const neighbors = ([
       { dx: 0, dz: -1, rotation: 270 }, { dx: 1, dz: 0, rotation: 0 },
       { dx: 0, dz: 1, rotation: 90 }, { dx: -1, dz: 0, rotation: 180 },
-    ] as const satisfies readonly { dx: number; dz: number; rotation: BlockRotation }[];
+    ] as const satisfies readonly { dx: number; dz: number; rotation: BlockRotation }[])
+      .filter(({ dx, dz }) => piece === roundabout || dx !== north.x || dz !== north.z);
     const approaches = neighbors.map(({ dx, dz, rotation: endRotation }) => ({
       x: anchor.x + dx, z: anchor.z + dz, rotation: endRotation, pieceId: approach.id,
     }));
-    const layout = placeBlockAt(approaches, roundabout.id, anchor, rotation, null);
+    const layout = placeBlockAt(approaches, piece.id, anchor, rotation, null);
     expect(layout).toEqual([...approaches, placed]);
     expect(validateRoadNetworkConnectivity(layout!)).toEqual({
-      valid: true, drivableCellCount: 5, componentCount: 1, disconnectedOpenings: [],
+      valid: true, drivableCellCount: approaches.length + 1, componentCount: 1, disconnectedOpenings: [],
     });
     expect(getPlacedRoadSurface(placed)?.y).toBe(0.2);
-    const fitted = asphalt(place(model.scene, placed));
+    const fitted = asphalt(place(models[piece === roundabout ? 0 : 1]!.scene, placed));
     approaches.forEach((end, i) => {
       const { dx, dz } = neighbors[i]!;
       const axis = dx === 0 ? 'z' : 'x';
@@ -161,5 +170,11 @@ describe('grid-fit Kenney assembled roundabout', () => {
       expect(Math.max(...fitted.flat().map((p) => (p[axis] - plane) * sign))).toBeLessThan(tolerance);
       expect(Math.min(...approachTop.flat().map((p) => (p[axis] - plane) * sign))).toBeGreaterThan(-tolerance);
     });
+    if (piece === threeExitRoundabout) {
+      const { x, z } = rotateLocalPointXZ({ x: 0, z: -0.375 }, rotation);
+      expect(groundContainsPoint(getPlacedRoadSurface(placed)!.polygons, { x: x + anchor.x, z: z + anchor.z })).toBe(true);
+      expect(groundContainsPoint(getPlacedRoadSurface(placed)!.polygons,
+        { x: anchor.x + north.x / 2, z: anchor.z + north.z / 2 })).toBe(false);
+    }
   });
 });

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createBridgeSpans, isBridgePrism, type BridgeBox, type BridgePrism } from '../city/bridge.js';
-import type { GroundPoint } from '../city/catalog.js';
+import { getRoadBlockPiece, type GroundPoint } from '../city/catalog.js';
+import { isLargeBend } from '../city/elevation.js';
 import type { CityDefinition } from '../city/index.js';
 import type { HeightProfile } from '../city/profile.js';
 import type { GraphicStyle } from './graphicStyle.js';
@@ -54,23 +55,50 @@ export function createBridgeStructure(
     parent.add(mesh);
   }
 
-  function appendFace(out: number[], points: readonly GroundPoint[], height: BridgePrism['base'], top = false) {
+  function appendFace(
+    out: number[], points: readonly GroundPoint[], height: BridgePrism['base'], divisions: number, top = false,
+  ) {
     const [x0, z0] = points[0]!;
     const signedArea = points.reduce((area, [x, z], i) => {
       const [ex, ez] = points[(i + 1) % points.length]!;
       return area + (x - x0) * (ez - z0) - (z - z0) * (ex - x0);
     }, 0);
     const polygon = (signedArea < 0) !== top ? [...points].reverse() : points;
+    const [ax, az] = polygon[0]!;
     for (let i = 1; i < polygon.length - 1; i += 1) {
-      for (const [x, z] of [polygon[0]!, polygon[i]!, polygon[i + 1]!]) out.push(x, height(x, z), z);
+      const [bx, bz] = polygon[i]!;
+      const [cx, cz] = polygon[i + 1]!;
+      const vertex = (u: number, v: number) => {
+        const x = ax + ((bx - ax) * u + (cx - ax) * v) / divisions;
+        const z = az + ((bz - az) * u + (cz - az) * v) / divisions;
+        out.push(x, height(x, z), z);
+      };
+      for (let v = 0; v < divisions; v += 1) {
+        for (let u = 0; u < divisions - v; u += 1) {
+          vertex(u, v);
+          vertex(u + 1, v);
+          vertex(u, v + 1);
+          if (u + v + 1 === divisions) continue;
+          vertex(u + 1, v);
+          vertex(u + 1, v + 1);
+          vertex(u, v + 1);
+        }
+      }
     }
   }
 
-  function appendSide(out: number[], [x, z]: GroundPoint, [ex, ez]: GroundPoint,
-    base: BridgePrism['base'], low: number, high: number) {
-    const a = base(x, z), b = base(ex, ez);
-    out.push(x, a + low, z, x, a + high, z, ex, b + high, ez,
-      x, a + low, z, ex, b + high, ez, ex, b + low, ez);
+  function appendSide(out: number[], [sx, sz]: GroundPoint, [ex, ez]: GroundPoint,
+    base: BridgePrism['base'], low: number, high: number, divisions: number) {
+    let x = sx, z = sz, a = base(x, z);
+    for (let i = 1; i <= divisions; i += 1) {
+      const nx = sx + (ex - sx) * i / divisions, nz = sz + (ez - sz) * i / divisions;
+      const b = base(nx, nz);
+      out.push(x, a + low, z, x, a + high, z, nx, b + high, nz,
+        x, a + low, z, nx, b + high, nz, nx, b + low, nz);
+      x = nx;
+      z = nz;
+      a = b;
+    }
   }
 
   for (const { block, slab, shapedDeck, guardrails, pillars } of spans) {
@@ -78,15 +106,16 @@ export function createBridgeStructure(
     group.name = 'bridge-span';
     group.userData.block = block;
     structure.add(group);
+    const divisions = block.slope && isLargeBend(getRoadBlockPiece(block.pieceId)) ? 16 : 1;
     if (shapedDeck) {
       const soffit: number[] = [];
       const fascia: number[] = [];
       const { faces, edges } = shapedDeck;
       const { base, depth } = faces[0]!;
-      for (const face of faces) appendFace(soffit, face.footprint, face.base);
+      for (const face of faces) appendFace(soffit, face.footprint, face.base, divisions);
       for (const [a, b] of edges) {
-        appendSide(soffit, a, b, base, 0, 0.025);
-        appendSide(fascia, a, b, base, 0.025, depth);
+        appendSide(soffit, a, b, base, 0, 0.025, divisions);
+        appendSide(fascia, a, b, base, 0.025, depth, divisions);
       }
       surface(group, 'bridge-soffit', soffit, girder);
       surface(group, 'bridge-fascia', fascia, stone);
@@ -127,9 +156,9 @@ export function createBridgeStructure(
         for (const [name, low, high, material] of bands) {
           const positions: number[] = [];
           for (const [i, point] of footprint.entries()) {
-            appendSide(positions, point, footprint[(i + 1) % footprint.length]!, base, low, high);
+            appendSide(positions, point, footprint[(i + 1) % footprint.length]!, base, low, high, divisions);
           }
-          if (high === depth) appendFace(positions, footprint, (x, z) => base(x, z) + depth, true);
+          if (high === depth) appendFace(positions, footprint, (x, z) => base(x, z) + depth, divisions, true);
           surface(barrier, name, positions, material);
         }
         continue;

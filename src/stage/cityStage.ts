@@ -29,15 +29,15 @@ import {
   type WorldPoint3D,
 } from '../city/index.js';
 import { resolvePlacementHeight } from '../city/placementHeight.js';
-import { planSculpt, smoothStrip, type SculptStroke, type SculptTool } from '../city/sculpt.js';
+import { isTileElevationTool, planSculpt, smoothStrip, type SculptStroke, type SculptTool } from '../city/sculpt.js';
 import { paintTerrainTile, sameTerrain, type TerrainCorners, type TerrainPaint } from '../city/terrain.js';
-import { isElevation, sameBlockHeight } from '../city/elevation.js';
+import { isElevation, isLargeBend, sameBlockHeight } from '../city/elevation.js';
 import { createHeightProfile, HEIGHT_STEP, isSuspendedRoad, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
 import { metres } from '../city/scale.js';
 import { createBridgeStructure } from '../render/bridgeStructure.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
-import { getPlacedGroundPolygons, groundContainsPoint, includeGroundFootprints, isSingleCellFootprint } from '../city/footprints.js';
+import { getPlacedGroundPolygons, getPlacedRoadOpenings, groundContainsPoint, includeGroundFootprints, isSingleCellFootprint } from '../city/footprints.js';
 import { getGroundBlockAt, planBlockPlacement, rotateCardinalDirection, type BlockPlacementPlan } from '../city/grid.js';
 import {
   applyTabletopCameraFrame,
@@ -178,7 +178,7 @@ export interface CityStageHandle {
    */
   setPlacementEnabled(enabled: boolean): void;
   setPlacementMode(mode: CityStagePlacementMode): void;
-  setRoadHeight(step: number | null, rise: number): void;
+  setRoadHeight(step: number | null, rise: number, uphillBendExit?: number): void;
   setPaintTool(tool: TerrainPaint): void;
   setSculptTool(tool: SculptTool, height: number): void;
   setMarkerPlacementType(type: RaceMarkerType): void;
@@ -434,11 +434,19 @@ export function mountCityStage(
   let placementMode: CityStagePlacementMode = null;
   let roadStep: number | null = null;
   let roadRise = 0;
+  let uphillBendExit = 0;
   const roadDeckPlane = TABLETOP_GROUND_PLANE.clone();
   const restoreRoadDeck: (() => void)[] = [];
   const fadedRoadMaterials = new Map<THREE.Material, THREE.Material>();
   let sculptTool: SculptTool = 'raise';
   let sculptHeight = 0;
+  let sculptHoverPlan: {
+    city: CityDefinition;
+    coord: GridCoord;
+    tool: SculptTool;
+    height: number;
+    plan: ReturnType<typeof planSculpt>;
+  } | undefined;
   let eraseEnabled = options.eraseEnabled ?? true;
   let previewPieceId: RoadBlockPieceId | null = null;
   let previewRotation: BlockRotation = DEFAULT_BLOCK_ROTATION;
@@ -845,11 +853,20 @@ export function mountCityStage(
         hoverReticleGroup.add(outline);
         return;
       }
-      const key = gridCoordKey(coord);
-      const rejected = sculptTool !== 'smooth' && Boolean(
-        planSculpt(activeCity, { tool: sculptTool, height: sculptHeight, cells: [coord] }).reason,
+      const plan = sculptTool === 'smooth' ? undefined : planHoveredSculpt(coord);
+      const tileElevation = isTileElevationTool(sculptTool);
+      const proposed = tileElevation && plan && !plan.reason ? plan : undefined;
+      const profile = proposed ? createHeightProfile({
+        cellSize: size, terrain: proposed.terrain, blocks: proposed.blocks,
+      }) : heightProfile;
+      let cells: readonly GridCoord[] = [coord];
+      if (proposed) {
+        const currentTiles = new Set(activeCity.terrain);
+        cells = proposed.terrain.filter(tile => !currentTiles.has(tile));
+      }
+      const outline = createSculptOutline(
+        profile, cells, size, pavedCells, new Set([gridCoordKey(coord)]), Boolean(plan?.reason), tileElevation,
       );
-      const outline = createSculptOutline(heightProfile, [coord], size, pavedCells, new Set([key]), rejected);
       outline.name = 'sculpt-hover-outline';
       hoverReticleGroup.add(outline);
       return;
@@ -931,13 +948,13 @@ export function mountCityStage(
       if (!cell) {
         placementTextEl.textContent = sculptTool === 'smooth'
           ? 'Smooth · Drag between two terrain heights'
-          : 'Click or drag over the ground to sculpt';
+          : isTileElevationTool(sculptTool) ? 'Click a tile to move it and its contents by one notch'
+            : 'Click or drag over the ground to sculpt';
       } else if (sculptTool === 'smooth') {
         const height = terrainStepRange(activeCity.terrain?.find(tile => sameGridCoord(tile, cell))?.corners);
         placementTextEl.textContent = `Smooth · Step ${stepRangeLabel(height)} (${stepRangeLabel(height, metres(HEIGHT_STEP))} m) · Drag to grade`;
       } else {
-        const plan = planSculpt(activeCity, { tool: sculptTool, height: sculptHeight, cells: [cell] });
-        placementTextEl.textContent = tileSculptFeedback(sculptTool, cell, plan);
+        placementTextEl.textContent = tileSculptFeedback(sculptTool, cell, planHoveredSculpt(cell));
       }
       return;
     }
@@ -1549,15 +1566,28 @@ export function mountCityStage(
     return low === high ? String(low * scale) : `${low * scale}–${high * scale}`;
   }
 
+  function planHoveredSculpt(coord: GridCoord): ReturnType<typeof planSculpt> {
+    if (sculptHoverPlan?.city === activeCity && sculptHoverPlan.tool === sculptTool &&
+      sculptHoverPlan.height === sculptHeight && sameGridCoord(sculptHoverPlan.coord, coord)) {
+      return sculptHoverPlan.plan;
+    }
+    const plan = planSculpt(activeCity, { tool: sculptTool, height: sculptHeight, cells: [coord] });
+    sculptHoverPlan = { city: activeCity, coord, tool: sculptTool, height: sculptHeight, plan };
+    return plan;
+  }
+
   function tileSculptFeedback(tool: SculptTool, cell: GridCoord, plan: ReturnType<typeof planSculpt>): string {
     if (plan.reason) return plan.reason;
-    const label = tool[0]!.toUpperCase() + tool.slice(1);
+    const label = tool === 'elevate' ? 'Rise' : tool === 'de-elevate' ? 'Lower' : tool[0]!.toUpperCase() + tool.slice(1);
     const before = terrainStepRange(activeCity.terrain?.find(tile => sameGridCoord(tile, cell))?.corners);
     const after = terrainStepRange(plan.terrain.find(tile => sameGridCoord(tile, cell))?.corners);
     const heights = before[0] === after[0] && before[1] === after[1] ? [before] : [before, after];
     const steps = heights.map(height => stepRangeLabel(height)).join(' → ');
     const metric = heights.map(height => stepRangeLabel(height, metres(HEIGHT_STEP))).join(' → ');
-    return `${label} · Step ${steps} (${metric} m)`;
+    const tileElevation = isTileElevationTool(tool);
+    const unit = tileElevation ? 'Notch' : 'Step';
+    const action = tileElevation ? ' · Click to move tile and contents' : '';
+    return `${label} · ${unit} ${steps} (${metric} m)${action}`;
   }
 
   function smoothPreviewText(strip: readonly GridCoord[], pointer: GridCoord, plan: ReturnType<typeof planSculpt>): string {
@@ -1625,7 +1655,7 @@ export function mountCityStage(
       if (hadPreview) renderFrame(true);
       return;
     }
-    const proposedCity = { ...activeCity, terrain: plan.terrain };
+    const proposedCity = { ...activeCity, terrain: plan.terrain, blocks: plan.blocks, markers: plan.markers };
     const proposedProfile = createHeightProfile(proposedCity);
     const originalTiles = new Map((activeCity.terrain ?? []).map(tile => [gridCoordKey(tile), tile]));
     const authored = new Set(plan.terrain.filter(tile => {
@@ -1850,18 +1880,21 @@ export function mountCityStage(
       if (placementMode === 'erase') {
         return owner ? { kind: 'free', coord: owner, edit: { kind: 'erase', target: owner } } : { kind: 'off-grid' };
       }
-      if (placementMode === 'road' && owner) return { kind: 'occupied', coord: owner };
+      if (placementMode === 'road' && owner) {
+        return { kind: 'occupied', coord: cell ?? owner, reason: 'Cell occupied · Select an open grid slot' };
+      }
       if (!previewPieceId) return { kind: 'free', coord };
 
+      const candidate = { ...coord, pieceId: previewPieceId, rotation: previewRotation };
       const piece = getRoadBlockPiece(previewPieceId);
-      if (roadRise && piece?.roadShape !== 'straight') {
-        return { kind: 'occupied', coord, reason: 'Choose a straight road to place a ramp.' };
-      }
+      const bend = isLargeBend(piece);
       const baseDirection = piece?.connections.includes('north') ? 'north' : 'east';
-      const slope = roadRise ? {
-        uphill: rotateCardinalDirection(baseDirection, previewRotation), highElevation: deck + roadRise,
-      } : undefined;
-      const candidate = { x: coord.x, z: coord.z, pieceId: previewPieceId, rotation: previewRotation };
+      const uphill = bend ? getPlacedRoadOpenings(candidate)[uphillBendExit]?.direction
+        : piece?.roadShape === 'straight' ? rotateCardinalDirection(baseDirection, previewRotation) : undefined;
+      if (roadRise && !uphill) {
+        return { kind: 'occupied', coord, reason: 'Choose a straight road or large bend to place a ramp.' };
+      }
+      const slope = roadRise && uphill ? { uphill, highElevation: deck + roadRise } : undefined;
       const replace = owner ?? null;
       const resolution = resolvePlacementHeight(activeCity, candidate, heightProfile, { elevation: deck, slope }, replace);
       if (resolution.height === undefined) return { kind: 'occupied', coord, reason: resolution.reason };
@@ -1871,13 +1904,18 @@ export function mountCityStage(
     }
 
     const addOnlyGantry = placementMode === 'piece' && previewPieceId === 'overhead-lights';
-    const surfaces = readPointerSurfaces(placementMode === 'erase' ? 'erase'
+    const tileElevation = placementMode === 'sculpt' && isTileElevationTool(sculptTool);
+    const surfaces = readPointerSurfaces(placementMode === 'erase' || tileElevation ? 'erase'
       : placementMode === 'piece' && !addOnlyGantry ? 'replace' : 'blocks-only');
-    const owner = resolveBlockOwner(surfaces);
     const snapped = pointerCell(surfaces);
     if (placementMode === 'sculpt') {
-      return snapped ? { kind: 'free', coord: snapped } : { kind: 'off-grid' };
+      const surfaceBlock = surfaces.surface?.block;
+      // Roofs and marker structures can extend beyond the tile carrying them.
+      const coord = tileElevation && surfaceBlock && isSingleCellFootprint(surfaceBlock)
+        ? { x: surfaceBlock.x, z: surfaceBlock.z } : snapped;
+      return coord ? { kind: 'free', coord } : { kind: 'off-grid' };
     }
+    const owner = resolveBlockOwner(surfaces);
     if (placementMode === 'paint') {
       const terrainCell = surfaces.surface && !isDrivableBlock(surfaces.surface.block)
         ? pointerCell({ ...surfaces, surface: undefined }) : snapped;
@@ -2206,20 +2244,29 @@ export function mountCityStage(
     }
     if (!event.isPrimary || event.buttons !== 1) return;
 
+    const tileElevation = placementMode === 'sculpt' && isTileElevationTool(sculptTool);
+    let pressedTile: GridCoord | undefined;
+    hoverPointer = point;
+    if (tileElevation) {
+      const target = resolvePointerTarget(point.x, point.y);
+      applyHoverResolution(target);
+      if (target.kind !== 'free' || planHoveredSculpt(target.coord).reason) return;
+      pressedTile = target.coord;
+    }
     stroke = {
       pointerId: event.pointerId,
       touch: event.pointerType === 'touch',
       collecting: true,
       started: false,
       submitSculpt: false,
-      sculpt: placementMode === 'sculpt' ? { tool: sculptTool, height: sculptHeight, cells: [] } : undefined,
+      sculpt: placementMode === 'sculpt'
+        ? { tool: sculptTool, height: sculptHeight, cells: pressedTile ? [pressedTile] : [] } : undefined,
       visited: new Set<string>(),
-      pending: [point],
+      pending: pressedTile ? [] : [point],
       lastPoint: point,
     };
     if (event.isTrusted) canvas.setPointerCapture(event.pointerId);
-    hoverPointer = point;
-    if (!stroke.touch) {
+    if (!pressedTile && !stroke.touch) {
       startStroke(stroke);
       drainStroke();
     }
@@ -2238,6 +2285,15 @@ export function mountCityStage(
       if (!activeStroke.collecting || event.pointerId !== activeStroke.pointerId) return;
       if (event.buttons !== 1) {
         interruptStroke();
+        return;
+      }
+      if (activeStroke.sculpt && isTileElevationTool(activeStroke.sculpt.tool)) {
+        const { x, y } = activeStroke.lastPoint;
+        if (Math.hypot(point.x - x, point.y - y) > POINTER_DRAG_SLOP_PX ||
+          event.getCoalescedEvents?.().some(sample => Math.hypot(sample.clientX - x, sample.clientY - y) > POINTER_DRAG_SLOP_PX)) {
+          hoverPointer = point;
+          interruptStroke();
+        }
         return;
       }
       if (!activeStroke.started && Math.hypot(
@@ -2275,7 +2331,21 @@ export function mountCityStage(
     if (!stroke?.collecting || event.pointerId !== stroke.pointerId || event.button !== 0) return;
     const activeStroke = stroke;
     hoverPointer = { x: event.clientX, y: event.clientY };
-    if (activeStroke.started) queueStrokePoint(activeStroke, hoverPointer);
+    if (activeStroke.sculpt && isTileElevationTool(activeStroke.sculpt.tool)) {
+      const { x, y } = hoverPointer;
+      const release = resolvePointerTarget(x, y);
+      if (release.kind !== 'free' || !sameGridCoord(release.coord, activeStroke.sculpt.cells[0]!) ||
+        Math.hypot(x - activeStroke.lastPoint.x, y - activeStroke.lastPoint.y) > POINTER_DRAG_SLOP_PX) {
+        interruptStroke();
+        return;
+      }
+      const plan = planHoveredSculpt(release.coord);
+      if (plan.reason) {
+        interruptStroke();
+        return;
+      }
+      activeStroke.sculptPlan = plan;
+    } else if (activeStroke.started) queueStrokePoint(activeStroke, hoverPointer);
     else activeStroke.pending[0] = hoverPointer;
     activeStroke.collecting = false;
     activeStroke.submitSculpt = Boolean(activeStroke.sculpt);
@@ -2550,13 +2620,14 @@ export function mountCityStage(
     }
   }
 
-  function setRoadHeight(step: number | null, rise: number): void {
+  function setRoadHeight(step: number | null, rise: number, bendExit = 0): void {
     const selected = isElevation(step) ? step : null;
     const grade = selected !== null && Number.isInteger(rise) && rise >= 1 && rise <= 3 ? rise : 0;
-    if (disposed || resourcesReleased || (selected === roadStep && grade === roadRise)) return;
+    if (disposed || resourcesReleased || (selected === roadStep && grade === roadRise && bendExit === uphillBendExit)) return;
     interruptStroke();
     roadStep = selected;
     roadRise = grade;
+    uphillBendExit = bendExit;
     clearHoverState(false);
     if (state === 'ready') {
       syncRoadDeckFade();

@@ -2,3 +2,6 @@ node_modules/
 .DS_Store
 dist/
 .vitest/
+
+# Local Codex chat attachments
+.codex-attachments/

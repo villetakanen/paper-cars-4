@@ -15,29 +15,30 @@ verified:
 
 ## Context
 
-Paper Cars pairs city construction with open-city racing: players build miniature streets with intersections and shortcuts rather than a single fixed track corridor, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
+Paper Cars pairs city construction with open-city racing: players build streets with intersections and shortcuts rather than a single fixed track corridor, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
 
 Undo and redo let players revise recent layout and course edits without rebuilding them. Grouping a drag stroke into one edit lets players reverse the gesture as a whole.
 
 ## Blueprint
 
-City builder (Mode 1) composes the following child capabilities:
+### Child specs
 
-| Child spec | Responsibility |
-| --- | --- |
-| [Stage](stage/spec.md) | Presents the current city layout and marker locations, and targets placement on the grid |
-| [Toolbar](toolbar/spec.md) | Selects tools and placement rotation from the build palette and exposes edit history controls |
-| [Paint terrain](paint-terrain/spec.md) | Selects and applies a ground material |
-| [Terrain editing](terrain-editing/spec.md) | Records terrain paint and map membership |
-| [Grid](grid/spec.md) | Owns headless grid-snapped block placement, terrain editing, and layout validation |
-| [Race markers](race-markers/spec.md) | Owns headless Start/Finish, ordered route checkpoint, and repair slot placement and rules |
-| [Saved cities](saved-cities/spec.md) | Manages the local library of saved cities, including the preloaded starter city and automatic in-place persistence across sessions |
+- [Stage](stage/spec.md)
+- [Toolbar](toolbar/spec.md)
+- [Elevate terrain](elevate-terrain/spec.md)
+- [Paint terrain](paint-terrain/spec.md)
+- [Elevation](elevation/spec.md)
+- [Grid](grid/spec.md)
+- [Road placement](road-placement/spec.md)
+- [Terrain editing](terrain-editing/spec.md)
+- [Race markers](race-markers/spec.md)
+- [Saved cities](saved-cities/spec.md)
 
 ### Constraints
 
-- Headless domain logic ([Grid](grid/spec.md), [Race markers](race-markers/spec.md), [Saved cities](saved-cities/spec.md)) stays decoupled from Three.js scene/mesh rendering and browser input/UI ([Stage](stage/spec.md), [Toolbar](toolbar/spec.md)).
-- [Mode 2 racing](../mode-2/spec.md) owns the race receiver, car selection, and in-race presentation. The shell selects and validates the saved city snapshot it passes to that receiver using the existing [Grid](grid/spec.md) and [Race markers](race-markers/spec.md) prerequisites.
-- Edit history is held in memory. Autosaving edits and restoring their results use the [saved-city library](saved-cities/spec.md).
+- Keep headless city logic independent of Three.js rendering and browser input.
+- Before handing off to [Mode 2 racing](../mode-2/spec.md), the shell selects and validates the saved city snapshot.
+- Keep edit history in memory and save changes to the open city.
 - Custom 3D model authoring tools beyond grid-snapped modular block placement are out of scope for v1.
 
 ## Scenarios
@@ -165,6 +166,13 @@ Feature: City builder
       Then every change from that stroke is reversed together, including any block, terrain paint, or marker changes
       When the player redoes once
       Then all changes from that stroke return together
+
+    Scenario: Reverse a whole-tile edit
+      Given the last edit changed the ground, two road decks and a checkpoint together
+      When the player undoes once
+      Then the ground, both decks and the checkpoint return to their previous state
+      When the player redoes once and reopens the city
+      Then all changes from that edit are restored together
 
     Scenario: Save and reverse a completed terrain sculpting stroke as one edit
       Given the player is editing a saved city

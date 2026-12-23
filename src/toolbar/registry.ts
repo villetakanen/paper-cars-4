@@ -17,6 +17,22 @@ function paintTool<T extends TerrainPaint>(id: T) {
 
 export const TOOLBAR_CATEGORIES = [
   {
+    id: 'elevate-terrain',
+    label: 'Elevate terrain',
+    tools: [
+      {
+        id: 'rise',
+        label: 'Rise',
+        icon: 'M8 6l4-4 4 4m-4-4v9m-4-4l-5 3 9 5 9-5-5-3M3 15l9 5 9-5',
+      },
+      {
+        id: 'lower',
+        label: 'Lower',
+        icon: 'M8 8l4 4 4-4m-4 4V3m-4 4l-5 3 9 5 9-5-5-3M3 15l9 5 9-5',
+      },
+    ],
+  },
+  {
     id: 'paint-terrain',
     label: 'Paint terrain',
     tools: [

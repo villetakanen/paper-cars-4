@@ -18,8 +18,10 @@ import {
   type ApplyKenneyCelEdgeOptions,
 } from '../render/autumnScenery.js';
 import { getTerrainPieceGrade, HEIGHT_STEP, roadHeightOffset, type HeightProfile } from '../city/profile.js';
+import { isLargeBend } from '../city/elevation.js';
 import { getPieceGraphicRole } from '../render/graphicStyle.js';
 import { resolveAssetUrl } from './assets.js';
+import { gradeCurvedRoadMesh } from './curvedRoadMesh.js';
 import {
   NATURE_KIT_ASSET_BASE_URL,
   RACING_KIT_ASSET_BASE_URL,
@@ -88,12 +90,12 @@ export function getPiecePlacementTransform(
 export function applyRoadGrade(object: THREE.Object3D, block: PlacedRoadBlock | undefined, cellSize: number): void {
   object.matrixAutoUpdate = !block?.slope;
   if (!block?.slope) return;
-  const x = block.x * cellSize;
-  const z = block.z * cellSize;
-  const delta = cellSize / 4;
-  const center = roadHeightOffset(block, cellSize, x, z);
-  const dx = (roadHeightOffset(block, cellSize, x + delta, z) - center) / delta;
-  const dz = (roadHeightOffset(block, cellSize, x, z + delta) - center) / delta;
+  const bend = isLargeBend(getRoadBlockPiece(block.pieceId));
+  const x = bend ? object.position.x : block.x * cellSize;
+  const z = bend ? object.position.z : block.z * cellSize;
+  const delta = cellSize * (bend ? 1e-4 : 0.25);
+  const dx = (roadHeightOffset(block, cellSize, x + delta, z) - roadHeightOffset(block, cellSize, x - delta, z)) / (2 * delta);
+  const dz = (roadHeightOffset(block, cellSize, x, z + delta) - roadHeightOffset(block, cellSize, x, z - delta)) / (2 * delta);
   applyGrade(object, dx, dz, object.position.x, object.position.z);
 }
 
@@ -138,6 +140,8 @@ export function placeCityPiece(
   object.scale.setScalar(scale);
   if (terrainGrade && (terrainGrade.dx !== 0 || terrainGrade.dz !== 0)) {
     applyGrade(object, terrainGrade.dx, terrainGrade.dz, x, z);
+  } else if (gradeCurvedRoadMesh(object, block, cellSize)) {
+    object.matrixAutoUpdate = true;
   } else {
     applyRoadGrade(object, block, cellSize);
   }

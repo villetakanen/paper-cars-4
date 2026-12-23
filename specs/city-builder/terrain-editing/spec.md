@@ -15,7 +15,7 @@ verified:
 
 Players can paint a verge without rebuilding the road or grade an approach while keeping the rest of a plateau intact.
 
-[City builder](../spec.md) · [Paint terrain](../paint-terrain/spec.md) · [Grid](../grid/spec.md) · [Stage](../stage/spec.md)
+[City builder](../spec.md) · [Paint terrain](../paint-terrain/spec.md) · [Grid](../grid/spec.md) · [Elevation](../elevation/spec.md) · [Stage](../stage/spec.md)
 
 ## Blueprint
 
@@ -78,4 +78,56 @@ Feature: Terrain editing
       Then the road covers the pavement within its driving footprint and the surrounding pavement remains
       When the player erases the road
       Then the whole cell shows its existing pavement paint
+
+  Rule: Sculpting changes only the touched tiles
+
+    Scenario Outline: Change each touched tile by one notch
+      Given each touched tile can safely move one notch in the intended direction
+      When the player completes a <tool> stroke that revisits one of those tiles
+      Then every corner of each touched tile moves <change> exactly once
+
+      Examples:
+        | tool  | change |
+        | Raise | up     |
+        | Lower | down   |
+
+    Scenario Outline: Flatten touched tiles to the selected height
+      Given a stroke across empty terrain is safe at notch <height>
+      When the player completes a Flatten stroke at notch <height>
+      Then all four corners of every touched tile are at notch <height>
+
+      Examples:
+        | height |
+        | 0      |
+        | 20     |
+
+    Scenario: Grade one straight approach between fixed endpoints
+      Given five tiles lie in a straight strip with the first tile flat at notch 0 and the last flat at notch 4
+      When the player completes a safe Smooth drag from the first tile to the last
+      Then the strip has tile heights 0, 1, 2, 3, 4 in drag order
+      And the endpoint heights and all stored heights outside the strip are unchanged
+      And the surrounding hills and cliffs still follow the shared-edge rules
+
+  Rule: A stroke preserves existing placements and routes
+
+    Scenario Outline: Reject the entire stroke when any part is unsafe
+      Given a sculpting stroke includes otherwise safe terrain changes
+      When the player releases the stroke and any proposed change <conflict>
+      Then Builder explains the conflict
+      And all terrain heights and paint, placed pieces, race markers, edit history, and the saved city remain as they were before the stroke
+
+      Examples:
+        | conflict                                      |
+        | changes ground occupied by a ground road      |
+        | changes ground occupied by a building or prop |
+        | would bury a road or obstruct a route         |
+        | would break a road join                       |
+        | would invalidate a placed piece's foundation  |
+        | would leave an existing bridge unsupported    |
+
+    Scenario: Sculpt exposed terrain under an existing bridge
+      Given the proposed changes beneath an existing bridge leave ground roads, buildings, and props undisturbed
+      And bridge supports can refit to the proposed terrain while both routes and their exits stay clear
+      When the player completes the sculpting stroke
+      Then the new terrain heights take effect and the supports fit that terrain
 ```

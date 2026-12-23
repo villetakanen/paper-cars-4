@@ -8,12 +8,12 @@ import {
 } from './catalog.js';
 import { isElevation, isValidBlockHeight, type BlockHeight } from './elevation.js';
 import {
+  blockFootprintOverlapReason,
   copyNormalizedBlock,
   gridCoordKey,
   isIntegerGridCoord,
   isValidBlockRotation,
   normalizeGridCoord,
-  planBlockPlacement,
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
@@ -276,14 +276,14 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
         `Invalid elevation or slope for block at (${coord.x}, ${coord.z}) in city "${id}".`,
       );
     }
-    const plan = planBlockPlacement(blocks, pieceId, coord, rotation, null, rawBlock);
-    if (!plan) {
+    const block = copyNormalizedBlock({ ...rawBlock, ...coord, pieceId, rotation });
+    if (blocks.some(other => blockFootprintOverlapReason(block, other))) {
       throw new CityLibraryError(
         'malformed-storage-data',
         `Overlapping block at (${coord.x}, ${coord.z}) in city "${id}".`,
       );
     }
-    blocks.push(plan.candidate);
+    blocks.push(block);
   }
 
   const rawMarkers = rawCity['markers'];
@@ -474,8 +474,8 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
           return terrain && { ...city, terrain };
         }
         case 'sculpt': {
-          const { terrain, reason } = planSculpt(city, action.stroke);
-          return !reason && terrain !== city.terrain && terrain.length > 0 ? { ...city, terrain } : undefined;
+          const { terrain, blocks, markers, reason } = planSculpt(city, action.stroke);
+          return !reason && terrain !== city.terrain && terrain.length > 0 ? { ...city, terrain, blocks, markers } : undefined;
         }
         case 'paint': {
           const terrain = paintTerrainTile(city.terrain ?? [], action.coord, action.paint);

@@ -59,9 +59,9 @@ function createMemoryStorage(initialValue?: string): MemoryStorage {
   return storage;
 }
 
-// Leave space between fixtures for pieces whose footprints overhang their anchors.
+// Leave space between fixtures for overhanging footprints and roundabout reservations.
 function catalogCoord(index: number): GridCoord {
-  return { x: -120 + 4 * index, z: 85 - 4 * index };
+  return { x: -120 + 9 * index, z: 85 - 9 * index };
 }
 
 describe('Headless editable grid & saved-city library', () => {
@@ -94,6 +94,44 @@ describe('Headless editable grid & saved-city library', () => {
     expect(reopened.get(STARTER_CITY_ID)).toEqual(edit.after);
     expect(reopened.restoreLayout(edit.after, edit.before)).toEqual(before);
     expect(reopened.restoreLayout(edit.before, edit.after)).toEqual(edit.after);
+  });
+
+  it('saves and restores occupied tile elevation as one edit', () => {
+    const storage = createMemoryStorage();
+    const library = openCityLibrary(storage);
+    const coord = { x: 30, z: 30 };
+    const approach = { x: coord.x, z: coord.z + 1 };
+    library.applyEdit(STARTER_CITY_ID, { kind: 'place', pieceId: 'pavement-road', coord, rotation: 0 });
+    library.applyEdit(STARTER_CITY_ID, { kind: 'place', pieceId: 'pavement-road', coord: approach, rotation: 0 });
+    library.applyEdit(STARTER_CITY_ID, { kind: 'marker', type: 'repair-slot', coord });
+    const before = library.get(STARTER_CITY_ID)!;
+    const previousWrites = storage.setCalls;
+    expect(library.applyEdit(STARTER_CITY_ID, {
+      kind: 'sculpt', stroke: { tool: 'de-elevate', cells: [coord], height: 0 },
+    })).toBeUndefined();
+    expect(storage.setCalls).toBe(previousWrites);
+    expect(library.get(STARTER_CITY_ID)).toEqual(before);
+    const edit = library.applyEdit(STARTER_CITY_ID, { kind: 'sculpt', stroke: { tool: 'elevate', cells: [coord], height: 0 } })!;
+    expect(storage.setCalls).toBe(previousWrites + 1);
+    expect(edit.before).toEqual(before);
+    expect(getBlockAt(edit.after.blocks, coord)?.elevation).toBe(1);
+    expect(getBlockAt(edit.after.blocks, approach)?.slope).toEqual({
+      automaticBaseElevation: 0, highElevation: 1, uphill: 'north',
+    });
+    expect(edit.after.markers.repairSlots).toContainEqual({ ...coord, elevation: 1 });
+    expect(edit.after.terrain).toContainEqual({
+      ...coord, corners: { northwest: 1, northeast: 1, southeast: 1, southwest: 1 },
+    });
+
+    const reopened = openCityLibrary(storage);
+    expect(reopened.get(STARTER_CITY_ID)).toEqual(edit.after);
+    expect(reopened.restoreLayout(edit.after, edit.before)).toEqual(before);
+    expect(reopened.restoreLayout(edit.before, edit.after)).toEqual(edit.after);
+    const lowered = reopened.applyEdit(STARTER_CITY_ID, {
+      kind: 'sculpt', stroke: { tool: 'de-elevate', cells: [coord], height: 0 },
+    })!;
+    expect(getBlockAt(lowered.after.blocks, approach)?.slope).toBeUndefined();
+    expect(getBlockAt(lowered.after.blocks, approach)?.elevation ?? 0).toBe(0);
   });
 
   it.each([undefined, 'previous-spec-revision'])('loads compatible cities without writing for spec metadata %s', (specRevision) => {
@@ -822,22 +860,25 @@ describe('Headless editable grid & saved-city library', () => {
     expect(invalidStorage.setCalls).toBe(0);
   });
 
-  it('reopens the rotated assembled roundabout with the same footprint and four approach joins', () => {
+  it.each([
+    { pieceId: 'pavement-road-roundabout-assembled-grid', exits: 4 },
+    { pieceId: 'pavement-road-roundabout-assembled-grid-three', exits: 3 },
+  ] as const)('reopens a rotated roundabout with the same footprint and $exits approach joins', ({ pieceId, exits }) => {
     const storage = createMemoryStorage();
     const writer = openCityLibrary(storage);
     const city = writer.create('roundabout', 'Roundabout');
-    const roundabout = { x: 4, z: -6, pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90 } as const;
-    const approaches = [
+    const roundabout = { x: 4, z: -6, pieceId, rotation: 90 } as const;
+    const approaches = ([
       { x: 4, z: -7, pieceId: 'empty-road-end', rotation: 270 },
       { x: 5, z: -6, pieceId: 'empty-road-end', rotation: 0 },
       { x: 4, z: -5, pieceId: 'empty-road-end', rotation: 90 },
       { x: 3, z: -6, pieceId: 'empty-road-end', rotation: 180 },
-    ] as const satisfies readonly PlacedRoadBlock[];
+    ] as const satisfies readonly PlacedRoadBlock[]).filter(approach => exits === 4 || approach.x !== 5);
     for (const approach of approaches) {
       writer.placeBlock(city.id, approach.pieceId, approach, approach.rotation, null);
     }
 
-    const joined = { valid: true, drivableCellCount: 5, componentCount: 1, disconnectedOpenings: [] };
+    const joined = { valid: true, drivableCellCount: exits + 1, componentCount: 1, disconnectedOpenings: [] };
     const editor = openCityLibrary(storage);
     expect(editor.get(city.id)?.blocks).toEqual(approaches);
     const placed = editor.placeBlock(city.id, roundabout.pieceId, roundabout, roundabout.rotation, null)!;
@@ -846,7 +887,7 @@ describe('Headless editable grid & saved-city library', () => {
     const committed = getBlockAt(placed.blocks, roundabout)!;
     const footprint = getPlacedGroundPolygons(committed);
     const openings = getPlacedRoadOpenings(committed);
-    expect(openings).toHaveLength(4);
+    expect(openings).toHaveLength(exits);
 
     const writes = storage.setCalls;
     const reloaded = openCityLibrary(storage).get(city.id)!;
@@ -856,6 +897,21 @@ describe('Headless editable grid & saved-city library', () => {
     expect(getPlacedRoadOpenings(restored)).toEqual(openings);
     expect(validateRoadNetworkConnectivity(reloaded.blocks)).toEqual(joined);
     expect(storage.setCalls).toBe(writes);
+  });
+
+  it('reopens a previously saved road in the new roundabout reservation and applies the reservation to new edits', () => {
+    const roundabout = { x: 4, z: -6, pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90 } as const;
+    const existing = { x: 6, z: -4, pieceId: 'empty-road', rotation: 0 } as const;
+    const empty = openCityLibrary(createMemoryStorage()).create('roundabout-legacy', 'Roundabout');
+    const city = { ...empty, blocks: [roundabout, existing] };
+    const storage = createMemoryStorage(JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [city] }));
+    const library = openCityLibrary(storage);
+    expect(library.get(city.id)).toEqual(city);
+    expect(library.placeBlock(city.id, existing.pieceId, { x: 6, z: -5 }, 0, null)).toBeUndefined();
+    expect(storage.setCalls).toBe(0);
+    const edited = library.placeBlock(city.id, existing.pieceId, { x: 9, z: -6 }, 0, null);
+    expect(edited?.blocks).toHaveLength(3);
+    expect(openCityLibrary(storage).get(city.id)).toEqual(edited);
   });
 
   it('surfaces synchronous storage read/write failures and preserves consistent in-memory state on failed writes', () => {

@@ -8,6 +8,7 @@ import {
   type PlacedRoadBlock,
   type RoadBlockPieceId,
 } from '../city/index.js';
+import { isLargeBend } from '../city/elevation.js';
 import {
   createKenneyEdgeMaterial,
   loadAutumnFoliageTemplates,
@@ -390,8 +391,9 @@ export async function loadRaceBlocks(
         });
         extractRoadSurface(model, piece);
         const instances: THREE.Object3D[] = [];
+        const keepTemplate = isLargeBend(piece) && blocks.some(block => block.slope);
         for (const [index, block] of blocks.entries()) {
-          const instance = index === 0 ? model : model.clone(true);
+          const instance = index === 0 && !keepTemplate ? model : model.clone(true);
           placeCityPiece(instance, block, course.city.cellSize, course.heightProfile);
           instances.push(instance);
         }

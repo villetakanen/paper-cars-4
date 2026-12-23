@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBridgeSpans } from './bridge.js';
+import type { PlacedRoadBlock } from './grid.js';
 import { createHeightProfile, HEIGHT_STEP, PAVEMENT_HEIGHT } from './profile.js';
 import { METRES_PER_WORLD_UNIT } from './scale.js';
 import type { TerrainTile } from './terrain.js';
@@ -71,6 +72,63 @@ describe('city height profile', () => {
     expect(profile.cliffs).toContainEqual(expect.objectContaining({ x1: 1, z1: -1, x2: 1, z2: 1 }));
     expect(profile.terrainOffset(1 - 1e-6, 0)).toBe(0);
     expect(profile.terrainOffset(1 + 1e-6, 0) * METRES_PER_WORLD_UNIT).toBe(6);
+  });
+
+  it.each([1, 2, 3])('forms a cliff at a road’s side and open end at %i notches', (step) => {
+    const upper = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: step } as const;
+    const lower = { x: 1, z: 0, pieceId: 'pavement-road', rotation: 90 } as const;
+    const profile = createHeightProfile({ blocks: [upper, lower], cellSize: 1, terrain: [flatTile(0, 0, step)] });
+    expect(profile.cliffs).toContainEqual(expect.objectContaining({
+      x1: 0.5, z1: -0.5, x2: 0.5, z2: 0.5, a1: step * HEIGHT_STEP, b1: 0,
+    }));
+    expect(profile.cliffs).toContainEqual(expect.objectContaining({
+      x1: -0.5, z1: 0.5, x2: 0.5, z2: 0.5, a1: step * HEIGHT_STEP, b1: 0,
+    }));
+    expect(profile.sampleGround(0.499, 0)).toEqual({ surface: 'road', y: step * HEIGHT_STEP });
+    expect(profile.sampleGround(0.501, 0)).toEqual({ surface: 'road', y: 0 });
+    expect(profile.sampleLanding(0.501, 0, step * HEIGHT_STEP, HEIGHT_STEP / 2)).toBeUndefined();
+    expect(profile.sampleLanding(0.501, 0, HEIGHT_STEP / 2, -HEIGHT_STEP / 2)).toEqual({ surface: 'road', y: 0 });
+    expect(createBridgeSpans([upper, lower], 1, profile)).toEqual([]);
+  });
+
+  it.each([1, 2, 3])('builds a continuous %i-notch approach while keeping cliffs along the sides', (step) => {
+    const blocks: PlacedRoadBlock[] = [
+      { x: -1, z: 0, pieceId: 'pavement-road', rotation: 90 },
+      {
+        x: 0, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: 0,
+        slope: { highElevation: step, uphill: 'east', automaticBaseElevation: 0 },
+      },
+      { x: 1, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: step },
+    ];
+    const profile = createHeightProfile({ blocks, cellSize: 1, terrain: [flatTile(1, 0, step)] });
+    expect(profile.cliffs.some(({ x1, x2, cellX, cellZ }) => x1 === x2 && cellZ === 0 && cellX < 1))
+      .toBe(false);
+    for (const x of [-0.499, -0.25, 0, 0.25, 0.499]) {
+      expect(profile.terrainOffset(x, 0)).toBeCloseTo((x + 0.5) * step * HEIGHT_STEP);
+      expect(profile.offset(x, 0)).toBeCloseTo(profile.terrainOffset(x, 0));
+    }
+    expect(profile.terrainOffset(0.25, 0.5 - 1e-6)).toBeCloseTo(0.75 * step * HEIGHT_STEP, 6);
+    expect(profile.terrainOffset(0.25, 0.5 + 1e-6)).toBeCloseTo(0, 6);
+  });
+
+  it.each([[1, 0], [0, 1]])('joins a roundabout at notch %i to its approach at notch %i', (center, ground) => {
+    const blocks: PlacedRoadBlock[] = [
+      { x: 0, z: 0, pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90, elevation: center },
+      {
+        x: 1, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: 0,
+        slope: { highElevation: 1, uphill: center > ground ? 'west' : 'east', automaticBaseElevation: ground },
+      },
+    ];
+    const terrain = [-2, -1, 0, 1, 2].flatMap(x => [-2, -1, 0, 1, 2].map(z => flatTile(x, z,
+      (x === 0 && z === 0) || (Math.abs(x) === 1 && Math.abs(z) === 1) ? center : ground,
+    )));
+    const profile = createHeightProfile({ blocks, cellSize: 1, terrain });
+    expect(profile.offset(0.499, 0)).toBeCloseTo(center * HEIGHT_STEP);
+    expect(profile.offset(0.501, 0)).toBeCloseTo(center * HEIGHT_STEP, 3);
+    expect(profile.terrainOffset(0.499999, 0)).toBeCloseTo(profile.terrainOffset(0.500001, 0), 6);
+    expect(profile.cliffs).toContainEqual(expect.objectContaining({
+      x1: 1.5, z1: 0.5, x2: 1.5, z2: 1.5, a1: center * HEIGHT_STEP, b1: ground * HEIGHT_STEP,
+    }));
   });
 
   it('keeps a visible cliff midpoint between corners blended from both ends', () => {
