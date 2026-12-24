@@ -9,6 +9,7 @@ import type { CityDefinition } from './markers.js';
 import { resolvePlacementHeight } from './placementHeight.js';
 import { createHeightProfile } from './profile.js';
 import { planRoadPlacement } from './roadPlacement.js';
+import { createStarterCity } from './starterCity.js';
 
 const straight = (x: number, z: number, rotation: PlacedRoadBlock['rotation'] = 0): PlacedRoadBlock =>
   ({ x, z, rotation, pieceId: 'empty-road' });
@@ -69,6 +70,51 @@ describe('Roads tool placement plans', () => {
     const cross = place(branchedCity, straight(0, -1, 90)).plan!;
     expect(cross.candidate).toEqual(roadEnd(0, -1, 270));
     expect(cross.neighbours).toEqual([{ target: junction, candidate: { ...junction, pieceId: 'empty-road-crossing' } }]);
+  });
+
+  it('branches off a starter avenue, extends the capped branch, and turns into a corner', () => {
+    const city = createStarterCity();
+    const avenue = { x: 3, z: -1, pieceId: 'road-straight', rotation: 90 } as const;
+    const branch = { x: 4, z: -1, pieceId: 'road-straight', rotation: 0 } as const;
+    const branchEnd = { ...branch, pieceId: 'road-end' } as const;
+    const first = place(city, branch);
+    expect(first.plan).toEqual({
+      candidate: branchEnd,
+      neighbours: [{ target: avenue, candidate: { ...avenue, pieceId: 'road-intersection', rotation: 270 } }],
+    });
+    const branched = { ...city, blocks: applyBlockPlacementPlan(city.blocks, first.plan!)! };
+
+    const extension = { ...branch, x: 5 };
+    const extensionEnd = { ...branchEnd, x: 5 };
+    const second = place(branched, extension);
+    expect(second.plan).toEqual({
+      candidate: extensionEnd,
+      neighbours: [{ target: branchEnd, candidate: branch }],
+    });
+    const extended = { ...city, blocks: applyBlockPlacementPlan(branched.blocks, second.plan!)! };
+    expect(validateRoadNetworkConnectivity(extended.blocks)).toMatchObject({ valid: true });
+
+    const corner = { ...branch, x: 6, pieceId: 'road-bend' } as const;
+    const turn = place(extended, corner);
+    expect(turn.plan).toEqual({ candidate: corner, neighbours: [{ target: extensionEnd, candidate: extension }] });
+    const turned = applyBlockPlacementPlan(extended.blocks, turn.plan!)!;
+    expect(validateRoadNetworkConnectivity(turned)).toMatchObject({
+      componentCount: 1,
+      disconnectedOpenings: [{ coord: { x: 6, z: -1 }, direction: 'south' }],
+    });
+  });
+
+  it('fills the missing arm of a starter junction at its deck height', () => {
+    const city = createStarterCity();
+    const junction = { x: -9, z: 5, pieceId: 'road-intersection', rotation: 180, elevation: 3 } as const;
+    const arm = { x: -9, z: 6, pieceId: 'road-straight', rotation: 90, elevation: 3 } as const;
+    const result = place(city, arm);
+    expect(result.plan).toEqual({
+      candidate: { ...arm, pieceId: 'road-end' },
+      neighbours: [{ target: junction, candidate: { ...junction, pieceId: 'road-crossroad' } }],
+    });
+    const blocks = applyBlockPlacementPlan(city.blocks, result.plan!)!;
+    expect(validateRoadNetworkConnectivity(blocks).valid).toBe(true);
   });
 
   it('joins both mouths of a rotated sweeping bend and preserves the existing curve', () => {

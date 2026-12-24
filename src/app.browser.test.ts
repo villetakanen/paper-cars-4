@@ -707,15 +707,15 @@ describe('City Builder browser integration', () => {
     await flyout.getByRole('button', { name: 'Straight', exact: true }).click();
 
     await canvas.hover(pointer(origin));
-    await expect.poll(() => stage.element.dataset.previewGhostPiece, { timeout: 4000 }).toBe('empty-road');
+    await expect.poll(() => stage.element.dataset.previewGhostPiece, { timeout: 4000 }).toBe('road-straight');
     await canvas.click(pointer(origin));
     await stage.waitForReady();
-    const [started, untouched] = savedCities();
-    expect(started!.blocks).toEqual([{ ...origin, pieceId: 'empty-road', rotation: 0 }]);
+    const [started] = savedCities();
+    expect(started!.blocks).toEqual([{ ...origin, pieceId: 'road-straight', rotation: 0 }]);
     expect(started!.terrain).toEqual(city.terrain);
 
-    const westEnd = { ...origin, pieceId: 'empty-road-end', rotation: 180 };
-    const eastEnd = { ...adjacent, pieceId: 'empty-road-end', rotation: 0 };
+    const westEnd = { ...origin, pieceId: 'road-end', rotation: 180 };
+    const eastEnd = { ...adjacent, pieceId: 'road-end', rotation: 0 };
     await canvas.hover(pointer(adjacent));
     const preview = () => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]');
     await expect.poll(preview, { timeout: 4000 }).toEqual([eastEnd, westEnd]);
@@ -730,7 +730,7 @@ describe('City Builder browser integration', () => {
     expect(connected!.blocks).toEqual([westEnd, eastEnd]);
     expect(connected!.terrain).toEqual(city.terrain);
     expect(connected!.markers).toEqual(city.markers);
-    expect(savedCities()[1]).toEqual(untouched);
+    expect(savedCities()[1]).toEqual(otherCity);
 
     await button('Undo').click();
     expect(savedCities()[0]).toEqual(started);
@@ -747,7 +747,7 @@ describe('City Builder browser integration', () => {
     const origin = { x: 0, z: 0 };
     const city: CityDefinition = {
       ...smallCity(), id: STARTER_CITY_ID,
-      blocks: [{ ...origin, pieceId: 'empty-road', rotation: 0 }],
+      blocks: [{ ...origin, pieceId: 'road-straight', rotation: 0 }],
     };
     localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
       version: CITY_LIBRARY_FORMAT_VERSION, cities: [city],
@@ -763,7 +763,7 @@ describe('City Builder browser integration', () => {
     await userEvent.keyboard('r');
     await canvas.hover({ position: projectGridCellToViewport(stage.getSnapshot(), origin) });
     const preview = () => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]');
-    const ground = { ...origin, pieceId: 'empty-road', rotation: 90 };
+    const ground = { ...origin, pieceId: 'road-straight', rotation: 90 };
     await expect.poll(preview).toEqual([ground]);
 
     const deck = { ...ground, elevation: 4 };
@@ -776,6 +776,62 @@ describe('City Builder browser integration', () => {
     expect(savedCity().blocks).toEqual(city.blocks);
   });
 
+  it.each([
+    { shape: 'Corner', pieceId: 'road-bend', cells: '0,0' },
+    { shape: 'Large Sweeping Corner', pieceId: 'road-curve', cells: '-1,0 0,0 -1,1 0,1' },
+  ] as const)('previews and saves the rotated Roads tool $shape at the chosen height', async ({ shape, pieceId, cells }) => {
+    await page.viewport(1024, 600);
+    const origin = { x: 0, z: 0 };
+    const corners = { northwest: 0, northeast: 0, southeast: 0, southwest: 0 };
+    const city: CityDefinition = {
+      ...smallCity(), id: STARTER_CITY_ID, blocks: [],
+      terrain: [{ ...origin, corners, paint: 'dirt' }],
+    };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION, cities: [city],
+    }));
+    const savedCity = (): CityDefinition =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0];
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const straight = strip.getByRole('button', { name: 'Straight', exact: true }).first();
+    await straight.click();
+    await straight.click();
+    await strip.getByRole('group', { name: 'Roads' }).getByRole('button', { name: shape, exact: true }).click();
+    expect(app.getSelectedPieceId()).toBe(pieceId);
+    await userEvent.keyboard('r');
+
+    const canvas = page.getByTestId('city-stage-canvas');
+    const preview = () => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]');
+    const ground = { ...origin, pieceId, rotation: 90 } as const;
+    await canvas.hover({ position: projectGridCellToViewport(stage.getSnapshot(), origin) });
+    await expect.poll(preview).toEqual([ground]);
+    expect(stage.element.dataset.selectedCells).toBe(cells);
+
+    const height = page.getByRole('combobox', { name: 'Road height' });
+    const deck = { ...ground, elevation: 4 };
+    await height.selectOptions('4');
+    await expect.poll(preview).toEqual([deck]);
+    await height.selectOptions('auto');
+    await expect.poll(preview).toEqual([ground]);
+    expect(savedCity()).toEqual(city);
+
+    await height.selectOptions('4');
+    let expected: CityDefinition['blocks'][number] = deck;
+    if (pieceId === 'road-curve') {
+      await page.getByRole('button', { name: 'Ramp up 2 steps' }).click();
+      await page.getByRole('combobox', { name: 'Uphill exit' }).selectOptions('north');
+      expected = { ...deck, slope: { uphill: 'north', highElevation: 6 } };
+    } else {
+      await expect.element(page.getByRole('group', { name: 'Road profile' })).not.toBeInTheDocument();
+    }
+    await expect.poll(preview).toEqual([expected]);
+    await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), origin, GRID_CELL_SIZE, 4 * HEIGHT_STEP) });
+    expect(savedCity()).toEqual({ ...city, blocks: [expected] });
+  });
+
   it('previews a crossing when a rotated Roads tool straight completes its fourth arm', { timeout: 10_000 }, async () => {
     await page.viewport(1024, 600);
     const origin = { x: 0, z: 0 };
@@ -784,10 +840,10 @@ describe('City Builder browser integration', () => {
       ...smallCity(),
       id: STARTER_CITY_ID,
       blocks: [
-        { ...origin, pieceId: 'empty-road-junction', rotation: 270 },
-        { x: -1, z: 0, pieceId: 'empty-road-end', rotation: 180 },
-        { x: 1, z: 0, pieceId: 'empty-road-end', rotation: 0 },
-        { x: 0, z: 1, pieceId: 'empty-road-end', rotation: 90 },
+        { ...origin, pieceId: 'road-intersection', rotation: 0 },
+        { x: -1, z: 0, pieceId: 'road-end', rotation: 180 },
+        { x: 1, z: 0, pieceId: 'road-end', rotation: 0 },
+        { x: 0, z: 1, pieceId: 'road-end', rotation: 90 },
       ],
     };
     localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
@@ -802,8 +858,8 @@ describe('City Builder browser integration', () => {
       .getByRole('button', { name: 'Straight', exact: true });
     const canvas = page.getByTestId('city-stage-canvas');
     const undo = page.getByRole('button', { name: 'Undo', exact: true });
-    const end = { ...north, pieceId: 'empty-road-end', rotation: 270 };
-    const crossing = { ...origin, pieceId: 'empty-road-crossing', rotation: 270 };
+    const end = { ...north, pieceId: 'road-end', rotation: 270 };
+    const crossing = { ...origin, pieceId: 'road-crossroad', rotation: 0 };
 
     await straight.click();
     await userEvent.keyboard('r');

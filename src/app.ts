@@ -87,9 +87,9 @@ const TOOLBAR_PLACEMENT_TOOLS = {
   dirt: 'dirt',
   sand: 'sand',
   grass: 'grass',
-  'empty-road': 'empty-road',
-  'empty-road-corner': 'empty-road-corner',
-  'empty-road-corner-large': 'empty-road-corner-large',
+  'road-straight': 'road-straight',
+  'road-bend': 'road-bend',
+  'road-curve': 'road-curve',
 } as const satisfies Record<ToolId, PlacementTool>;
 
 function paletteToolLabel(tool: PlacementTool): string {
@@ -351,9 +351,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       else mode = piece ? 'piece' : 'marker';
     }
     handle.setPlacementMode(mode);
-    handle.setSelectionModel(mode === 'roads' && selectedRoadTool?.id === 'empty-road-corner-large' ? '2×2' : 'single-cell');
     const definition = piece ? getRoadBlockPiece(piece) : undefined;
-    const canGrade = definition?.roadShape === 'straight' || isLargeBend(definition);
+    const largeBend = isLargeBend(definition);
+    handle.setSelectionModel(mode === 'roads' && largeBend ? '2×2' : 'single-cell');
+    const canGrade = definition?.roadShape === 'straight' || largeBend;
     handle.setRoadHeight(roadStep, canGrade ? roadRise : 0, uphillBendExit);
     handle.setPlacementPreview(piece, selectedRotation);
   }

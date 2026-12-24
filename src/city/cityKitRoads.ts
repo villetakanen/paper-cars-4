@@ -9,6 +9,8 @@ const west: RoadOpening = { direction: 'west', from: [-0.5, -halfWidth], to: [-0
 const east: RoadOpening = { direction: 'east', from: [0.5, -halfWidth], to: [0.5, halfWidth] };
 const north: RoadOpening = { direction: 'north', from: [-halfWidth, -0.5], to: [halfWidth, -0.5] };
 const south: RoadOpening = { direction: 'south', from: [-halfWidth, 0.5], to: [halfWidth, 0.5] };
+// road-end.glb shortens the straight to three quarters of its length from the west mouth.
+const endTip = 0.25;
 
 function deck(roadOpenings: RoadOpening[], polygons: GroundPolygon[]) {
   return { roadOpenings, roadSurface: { y: 0.01, polygons } };
@@ -34,6 +36,9 @@ function bend(size: 1 | 2, width = halfWidth) {
 
 export const CITY_ROADS = {
   'road-straight': { ...road, label: 'Wide Straight Road', roadShape: 'straight', geometry: deck([west, east], [through]) },
+  'road-end': { ...road, label: 'Wide Road End', roadShape: 'end',
+    bounds: { min: tile.min, max: [endTip, tile.max[1], tile.max[2]] },
+    geometry: deck([west], [[west.from, west.to, [endTip, halfWidth], [endTip, -halfWidth]]]) },
   'road-crossing': { ...road, label: 'Wide Crosswalk Road', roadShape: 'pedestrian', geometry: deck([west, east], [through]) },
   'road-bend': { ...road, label: 'Wide Road Corner', roadShape: 'corner', geometry: bend(1) },
   'road-curve': {
@@ -54,6 +59,7 @@ const strip: GroundPolygon = [[-0.5, -edge], [-0.5, edge], [0.5, edge], [0.5, -e
 const arm: GroundPolygon = [[-edge, edge], [-edge, 0.5], [edge, 0.5], [edge, edge]];
 export const GRAVEL_OUTLINES: Readonly<Record<keyof typeof CITY_ROADS, readonly GroundPolygon[]>> = {
   'road-straight': [strip],
+  'road-end': [[[-0.5, -edge], [-0.5, edge], [endTip + 0.025, edge], [endTip + 0.025, -edge]]],
   'road-crossing': [strip],
   'road-bend': bend(1, edge).roadSurface.polygons,
   'road-curve': bend(2, edge).roadSurface.polygons,

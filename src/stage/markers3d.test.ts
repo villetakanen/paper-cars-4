@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it, vi } from 'vitest';
-import { BLOCK_ROTATIONS, DRIVABLE_ROAD_BLOCK_PIECES, ROAD_SURFACE_Y, type PlacedRaceMarker } from '../city/index.js';
-import { getPlacedRoadSurface } from '../city/footprints.js';
-import { HEIGHT_STEP, roadHeightOffset } from '../city/profile.js';
+import { BLOCK_ROTATIONS, DRIVABLE_ROAD_BLOCK_PIECES, ROAD_BLOCK_CATALOG, ROAD_SURFACE_Y, type PlacedRaceMarker } from '../city/index.js';
+import { getPlacedRoadSurface, rotateLocalPointXZ } from '../city/footprints.js';
+import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from '../city/profile.js';
 import { worldUnits } from '../city/scale.js';
 import { createCourseGeometry, supportsEveryStart } from '../mode2/courseGeometry.js';
 import { getPiecePlacementTransform, getPieceSeatedTopY } from './pieceRendering.js';
@@ -194,6 +194,37 @@ describe('shared race marker geometry', () => {
       disposeObject3DResources([road]);
     }
   }
+
+  it('joins the straight at full width and ends both visual and driving surfaces before the next tile', { tags: ['geometry'] }, async () => {
+    const piece = ROAD_BLOCK_CATALOG['road-end'];
+    const straight = ROAD_BLOCK_CATALOG['road-straight'];
+    expect(piece.roadOpenings).toEqual(straight.roadOpenings!.filter(opening => opening.direction === 'west'));
+    expect(piece.textureUrl).toBe(straight.textureUrl);
+    expect(piece.modelUrl).not.toBe(straight.modelUrl);
+    const road = await loadRoadGeometry(piece.modelUrl);
+    const down = new THREE.Vector3(0, -1, 0);
+    try {
+      extractRoadSurface(road, piece);
+      for (const rotation of BLOCK_ROTATIONS) {
+        const block = { ...coord, pieceId: piece.id, rotation };
+        const profile = createHeightProfile({ blocks: [block], cellSize: 1 });
+        road.position.set(coord.x, 0, coord.z);
+        road.rotation.y = -rotation * Math.PI / 180;
+        road.updateMatrixWorld(true);
+        for (const [x, z, isRoad] of [
+          [-0.499, -0.399, true], [-0.499, 0.399, true], [0.24, 0, true], [0.26, 0, false],
+        ] as const) {
+          const local = rotateLocalPointXZ({ x, z }, rotation);
+          const worldX = coord.x + local.x, worldZ = coord.z + local.z;
+          const ray = new THREE.Raycaster(new THREE.Vector3(worldX, 2, worldZ), down);
+          expect(ray.intersectObject(road, true).length > 0).toBe(isRoad);
+          expect(profile.sampleGround(worldX, worldZ).surface === 'road').toBe(isRoad);
+        }
+      }
+    } finally {
+      disposeObject3DResources([road]);
+    }
+  });
 
   it('matches the launch ramp support to the visible asphalt in all rotations', { tags: ['geometry'] }, async () => {
     const piece = DRIVABLE_ROAD_BLOCK_PIECES.find(({ id }) => id === 'road-launch-ramp')!;
