@@ -25,6 +25,7 @@ The [Toolbar](toolbar/spec.md) reports a tool ID to City Builder. City Builder s
 
 - [Stage](stage/spec.md)
 - [Toolbar](toolbar/spec.md)
+- [Rotate selection](rotate-selection/spec.md)
 - [Elevate terrain](elevate-terrain/spec.md)
 - [Paint terrain](paint-terrain/spec.md)
 - [Roads toolbar group](road-tool/spec.md)

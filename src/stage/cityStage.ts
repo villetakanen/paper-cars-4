@@ -143,7 +143,7 @@ export interface MountCityStageOptions {
   /** Override base URL for catalog GLB / texture resolution (defaults to `import.meta.env.BASE_URL`). */
   readonly assetBaseUrl?: string;
   /** Keep the selection while the pointer is over these settings. */
-  readonly toolControls?: HTMLElement;
+  readonly toolControls?: HTMLElement | readonly HTMLElement[];
   readonly onSelectionChange?: (selection: Selection | null) => void;
   readonly onSelectionConfirm?: (selection: Selection) => void;
   /** Retain the WebGL drawing buffer after presentation for `readPixels` verification (defaults to `false`). */
@@ -436,6 +436,9 @@ export function mountCityStage(
 ): CityStageHandle {
   const assetBaseUrl = options.assetBaseUrl ?? import.meta.env.BASE_URL;
   const preserveDrawingBuffer = options.preserveDrawingBuffer ?? false;
+  const toolControls = options.toolControls instanceof HTMLElement
+    ? [options.toolControls]
+    : options.toolControls ?? [];
 
   let activeCity: CityDefinition = cloneCityDefinition(city);
   let heightProfile = createHeightProfile(activeCity);
@@ -2495,17 +2498,21 @@ export function mountCityStage(
     clearHoverState(state === 'ready');
   }
 
+  function isToolControl(target: EventTarget | null): boolean {
+    return target instanceof Node && toolControls.some(control => control.contains(target));
+  }
+
   const onCanvasPointerLeave = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') return;
     press = null;
     rightPointerDownClientPos = null;
-    if (disposed || stroke || touchSelected || (event.relatedTarget instanceof Node &&
-      options.toolControls?.contains(event.relatedTarget))) return;
+    if (disposed || stroke || touchSelected || isToolControl(event.relatedTarget)) return;
     resetTarget();
   };
 
   const onControlsLeave = (event: PointerEvent): void => {
-    if (event.pointerType !== 'touch' && !touchSelected && event.relatedTarget !== canvas) resetTarget();
+    if (event.pointerType !== 'touch' && !touchSelected && event.relatedTarget !== canvas &&
+      !isToolControl(event.relatedTarget)) resetTarget();
   };
 
   function targetAnchor(target: PointerTargetResolution): GridCoord | null {
@@ -2677,7 +2684,7 @@ export function mountCityStage(
 
   window.addEventListener('pointerdown', onAdditionalTouch, true);
   window.addEventListener('keydown', onSculptEscape, true);
-  options.toolControls?.addEventListener('pointerleave', onControlsLeave);
+  for (const control of toolControls) control.addEventListener('pointerleave', onControlsLeave);
   canvas.addEventListener('pointerdown', onCanvasPointerDown);
   canvas.addEventListener('pointermove', onCanvasPointerMove);
   canvas.addEventListener('pointerleave', onCanvasPointerLeave);
@@ -3133,7 +3140,7 @@ export function mountCityStage(
 
     window.removeEventListener('pointerdown', onAdditionalTouch, true);
     window.removeEventListener('keydown', onSculptEscape, true);
-    options.toolControls?.removeEventListener('pointerleave', onControlsLeave);
+    for (const control of toolControls) control.removeEventListener('pointerleave', onControlsLeave);
     canvas.removeEventListener('pointerdown', onCanvasPointerDown);
     canvas.removeEventListener('pointermove', onCanvasPointerMove);
     canvas.removeEventListener('pointerleave', onCanvasPointerLeave);

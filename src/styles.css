@@ -332,6 +332,8 @@ body {
   --builder-right: max(8px, env(safe-area-inset-right));
   --builder-bottom: max(8px, env(safe-area-inset-bottom));
   --builder-left: max(8px, env(safe-area-inset-left));
+  --rotate-selection-size: 44px;
+  --rotate-selection-space: calc(var(--rotate-selection-size) + 8px);
   --tray-height: min(33dvh, 284px);
   position: relative;
   isolation: isolate;
@@ -565,6 +567,7 @@ body {
 .road-toolbar__action:disabled,
 .road-toolbar__category-chip:disabled,
 .road-piece-button:disabled,
+.builder-rotate-selection:disabled,
 .builder-tool-strip button:disabled {
   opacity: 0.48;
   cursor: not-allowed;
@@ -578,6 +581,7 @@ body {
 .road-toolbar__category-chip:focus-visible,
 .road-toolbar__search-input:focus-visible,
 .road-piece-button:focus-visible,
+.builder-rotate-selection:focus-visible,
 .builder-tool-strip button:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
@@ -613,7 +617,7 @@ body {
   place-self: end;
   position: relative;
   z-index: 1;
-  width: min(100%, 46rem);
+  width: min(calc(100% - var(--rotate-selection-space)), 46rem);
   max-height: min(100%, var(--tray-height));
   min-width: 0;
   display: flex;
@@ -628,6 +632,52 @@ body {
   border: 1px solid var(--ui-border-strong);
   border-radius: 12px;
   box-shadow: var(--shell-shadow);
+}
+
+.builder-rotate-selection {
+  grid-area: 1 / 1;
+  place-self: end start;
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: var(--rotate-selection-size);
+  height: var(--rotate-selection-size);
+  padding: 0;
+  color: var(--ui-text);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.builder-rotate-selection::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 3px;
+  background: var(--ui-shell-bg);
+  backdrop-filter: var(--ui-blur);
+  transform: skewX(-8deg);
+}
+
+.builder-rotate-selection:hover:not(:disabled) {
+  color: var(--shell-accent-ink);
+}
+
+.builder-rotate-selection:hover:not(:disabled)::before {
+  background: var(--shell-accent);
+}
+
+.builder-rotate-selection svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .builder-tool-strip {
@@ -956,7 +1006,7 @@ body {
 
 .road-toolbar__actions {
   display: grid;
-  grid-template-columns: repeat(5, auto);
+  grid-template-columns: repeat(4, auto);
   gap: 6px;
   min-width: 0;
 }
@@ -1000,23 +1050,6 @@ body {
 .road-toolbar__action-icon {
   flex: 0 0 auto;
   display: block;
-}
-
-.road-toolbar__kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 17px;
-  padding: 0 4px;
-  font-family: inherit;
-  font-size: 0.66rem;
-  font-weight: 700;
-  line-height: 1;
-  color: #cbd5e1;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 4px;
 }
 
 .road-toolbar__erase[aria-pressed='true'] {
@@ -1741,8 +1774,8 @@ body {
 .city-builder-view .city-stage__legend {
   position: absolute;
   bottom: var(--builder-bottom);
-  left: var(--builder-left);
-  max-width: calc(100% - 46rem - var(--builder-left) - var(--builder-right) - 8px);
+  left: calc(var(--builder-left) + var(--rotate-selection-space));
+  max-width: calc(100% - 46rem - var(--builder-left) - var(--rotate-selection-space) - var(--builder-right) - 8px);
   justify-content: flex-start;
   gap: 4px 10px;
   padding: 6px 9px;
@@ -1803,7 +1836,7 @@ body {
   }
 
   .road-toolbar__actions {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
   }
 

@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "run_id": "a5c70310-7fd6-4a6c-8bd4-926ef07f6819",
+  "recorded_at": "2026-12-24T07:31:16Z",
+  "loop": "City Builder selection rotation",
+  "worked": [
+    "The verified examples guided a Chromium test that exercised keyboard, mouse and touch through placement, undo, redo and reopening.",
+    "Coordinating the button and stage changes preserved the preview when the pointer moved onto the separate control."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "My first draft omitted rotation persistence across anchors and tools.",
+      "effect": "The user pointed out the gap and I added both examples before verification.",
+      "interpretation": "I focused on the turn itself and overlooked what should carry over to the next action."
+    },
+    {
+      "area": "harness",
+      "observation": "The sandbox denied the Chromium test server permission to listen on localhost.",
+      "effect": "I reran the browser checks with permission and they passed.",
+      "interpretation": null
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { mountApp, type AppController } from './app.js';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
@@ -343,6 +343,94 @@ describe('City Builder browser integration', () => {
     await userEvent.keyboard('r');
     await expect.element(rotation).toHaveTextContent('90°');
     await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-preview-rotation', '90');
+  });
+
+  it('rotates the active selection in place and saves its orientation after placement', { timeout: 10_000 }, async () => {
+    await page.viewport(1024, 600);
+    const city = { ...smallCity(), id: STARTER_CITY_ID, blocks: [] };
+    const otherCity = { ...smallCity(), id: 'other-city', name: 'Other City' };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION, cities: [city, otherCity],
+    }));
+    const savedCities = (): CityDefinition[] =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities;
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    const rotate = page.getByTestId('rotate-piece-button');
+    const canvas = page.getByTestId('city-stage-canvas');
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const roads = strip.getByRole('group', { name: 'Roads' });
+    const origin = { x: 0, z: 0 };
+    const east = { x: 1, z: 0 };
+    const position = (coord: typeof origin) => projectGridCellToViewport(stage.getSnapshot(), coord);
+    const checkPreview = async (block: CityDefinition['blocks'][number], cells: string) => {
+      await expect.poll(() => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]')).toEqual([block]);
+      expect(stage.element.dataset.selectedCells).toBe(cells);
+      expect(Number(stage.element.dataset.previewGhostYaw)).toBeCloseTo(-block.rotation * Math.PI / 180, 5);
+      expect(app?.getActiveCity()).toEqual(city);
+      expect(savedCities()).toEqual([city, otherCity]);
+    };
+    const touch = cdp();
+    const tap = async (element: Element, { x, y }: { x: number; y: number }) => {
+      const rect = element.getBoundingClientRect();
+      const frame = window.frameElement?.getBoundingClientRect();
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: rect.left + (frame?.left ?? 0) + x, y: rect.top + (frame?.top ?? 0) + y }],
+      });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+
+    const straight = strip.getByRole('button', { name: 'Straight', exact: true }).first();
+    await straight.click();
+    await straight.click();
+    await roads.getByRole('button', { name: 'Corner', exact: true }).click();
+    await canvas.hover({ position: position(origin) });
+    const bend = { ...origin, pieceId: 'road-bend', rotation: 0 } as const;
+    await checkPreview(bend, '0,0');
+    await userEvent.keyboard('r');
+    await checkPreview({ ...bend, rotation: 90 }, '0,0');
+
+    await strip.getByRole('button', { name: 'Corner', exact: true }).click();
+    await roads.getByRole('button', { name: 'Large Sweeping Corner', exact: true }).click();
+    await canvas.hover({ position: position(origin) });
+    const curve = { ...origin, pieceId: 'road-curve', rotation: 90 } as const;
+    await checkPreview(curve, '-1,0 0,0 -1,1 0,1');
+    await expect.element(rotate).toBeVisible();
+    const rotateElement = rotate.element();
+    expect(rotateElement.closest('[role="toolbar"]')).toBeNull();
+    const rect = rotateElement.getBoundingClientRect();
+    expect(rect.left).toBeLessThan(window.innerWidth / 2);
+    expect(rect.top).toBeGreaterThan(window.innerHeight / 2);
+
+    await rotate.click();
+    await checkPreview({ ...curve, rotation: 180 }, '-1,-1 0,-1 -1,0 0,0');
+    await rotate.click({ modifiers: ['Shift'] });
+    await checkPreview(curve, '-1,0 0,0 -1,1 0,1');
+    await canvas.hover({ position: position(east) });
+    const placed = { ...curve, ...east };
+    await checkPreview(placed, '0,0 1,0 0,1 1,1');
+    await userEvent.keyboard('l');
+    await checkPreview({ ...placed, rotation: 0 }, '1,0 2,0 1,1 2,1');
+
+    await tap(stage.canvas, position(east));
+    await tap(rotateElement, { x: rect.width / 2, y: rect.height / 2 });
+    await checkPreview(placed, '0,0 1,0 0,1 1,1');
+    await expect.element(undo).toBeDisabled();
+    await tap(stage.canvas, position(east));
+    const edited = { ...city, blocks: [placed] };
+    expect(savedCities()).toEqual([edited, otherCity]);
+    await undo.click();
+    expect(savedCities()).toEqual([city, otherCity]);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(savedCities()).toEqual([edited, otherCity]);
+    app.dispose();
+    app = mountApp(mountRoot);
+    await app.openCityBuilder().waitForReady();
+    expect(app.getActiveCity()).toEqual(edited);
   });
 
   it('previews either rotated bend exit uphill and reopens the saved grade', async () => {

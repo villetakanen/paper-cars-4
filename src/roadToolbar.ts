@@ -127,7 +127,7 @@ export interface RoadPiecesToolbarOptions {
   readonly onSelectTool: (tool: PlacementTool | null) => void;
   readonly onSculptHeightChange?: (height: number) => void;
   readonly onRoadHeightChange?: (step: number | null, rise: number, uphillBendExit: number) => void;
-  readonly onRotate?: () => void;
+  readonly onRotate?: (direction: 1 | -1) => void;
   readonly onUndo?: () => void;
   readonly onRedo?: () => void;
   readonly onFocusStage: () => void;
@@ -137,6 +137,7 @@ export interface RoadPiecesToolbarOptions {
 
 export interface RoadPiecesToolbarHandle {
   readonly element: HTMLElement;
+  readonly rotateButton: HTMLButtonElement;
   setSelectedTool(tool: PlacementTool | null, fromRoadStrip?: boolean): void;
   setRotation(rotation: BlockRotation): void;
   setDisabled(disabled: boolean): void;
@@ -201,11 +202,17 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   header.append(title, readout);
 
   const actions = element('div', 'road-toolbar__actions');
-  const rotate = button('road-toolbar__action road-toolbar__rotate', 'Rotate');
+  const rotate = button('builder-rotate-selection');
   rotate.dataset.testid = 'rotate-piece-button';
-  const key = element('kbd', 'road-toolbar__kbd', 'R');
-  key.setAttribute('aria-hidden', 'true');
-  rotate.append(key);
+  rotate.title = 'Rotate selection · R clockwise · L or Shift-click counterclockwise';
+  rotate.setAttribute('aria-keyshortcuts', 'R L');
+  const rotateIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  rotateIcon.setAttribute('viewBox', '0 0 24 24');
+  rotateIcon.setAttribute('aria-hidden', 'true');
+  const rotateArrow = document.createElementNS(rotateIcon.namespaceURI, 'path');
+  rotateArrow.setAttribute('d', 'M20 12a8 8 0 1 0-3.1 6.32M20 6v6h-6');
+  rotateIcon.append(rotateArrow);
+  rotate.append(rotateIcon);
   const erase = button('road-toolbar__action road-toolbar__erase', 'Erase');
   erase.dataset.testid = 'erase-tool-button';
   const deselect = button('road-toolbar__action road-toolbar__deselect', 'Deselect');
@@ -218,7 +225,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   redo.dataset.testid = 'redo-button';
   redo.setAttribute('aria-keyshortcuts', 'Meta+Shift+Z Control+Shift+Z Control+Y');
   redo.disabled = true;
-  actions.append(rotate, erase, deselect, undo, redo);
+  actions.append(erase, deselect, undo, redo);
 
   const searchRow = element('div', 'road-toolbar__search');
   const search = element('input', 'road-toolbar__search-input');
@@ -615,7 +622,10 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     onSearch();
   }, listenerOptions);
   focusStage.addEventListener('click', () => { if (!interactionBlocked()) options.onFocusStage(); }, listenerOptions);
-  rotate.addEventListener('click', () => { if (!disabled && !interactionBlocked()) options.onRotate?.(); }, listenerOptions);
+  rotate.addEventListener('click', (event) => {
+    if (rotate.disabled || rotate.closest('[inert]') !== null) return;
+    options.onRotate?.(event.shiftKey ? -1 : 1);
+  }, listenerOptions);
   undo.addEventListener('click', () => { if (!undo.disabled && !interactionBlocked()) options.onUndo?.(); }, listenerOptions);
   redo.addEventListener('click', () => { if (!redo.disabled && !interactionBlocked()) options.onRedo?.(); }, listenerOptions);
   deselect.addEventListener('click', () => {
@@ -632,6 +642,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   toolbar.append(top, body);
   return {
     element: toolbar,
+    rotateButton: rotate,
     setSelectedTool(tool, nextFromRoadStrip = false) {
       if (selectedTool === tool && fromRoadStrip === nextFromRoadStrip) return;
       selectedTool = tool;

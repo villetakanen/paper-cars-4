@@ -103,10 +103,6 @@ function paletteToolLabel(tool: PlacementTool): string {
   return piece ? palettePieceLabel(piece) : tool;
 }
 
-function nextBlockRotation(rotation: BlockRotation): BlockRotation {
-  return ((rotation + 90) % 360) as BlockRotation;
-}
-
 function isEditableEventTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -844,7 +840,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           return `${toolLabel(selectedTool)} · Click or drag over terrain to move it one step.`;
         }
         const action = selectedTool === 'overhead-lights' ? 'place' : 'place or replace';
-        return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click or tap twice to ${action} and auto-save. Press R to rotate.`;
+        return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click or tap twice to ${action} and auto-save. R turns clockwise, L turns counterclockwise.`;
       }
       return `Inspecting "${cityName}" · Select an editing tool (right-click any block to erase).`;
     }
@@ -906,12 +902,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       return true;
     }
 
-    function rotateSelectedPiece(): void {
+    function rotateSelectedPiece(direction: 1 | -1): void {
       if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) {
         return;
       }
       if (selectedTool !== null && (isPaintTool(selectedTool) || isSculptTool(selectedTool))) return;
-      selectedRotation = nextBlockRotation(selectedRotation);
+      selectedRotation = ((selectedRotation + direction * 90 + 360) % 360) as BlockRotation;
       toolbarHandle?.setRotation(selectedRotation);
       clearAppError();
       syncStageTool();
@@ -972,13 +968,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     });
 
     workbenchEl.append(feedbackBarEl, toolbarHandle.element);
+    const rotateButton = toolbarHandle.rotateButton;
 
     // 3. 3D Stage Host
     const stageHostEl = document.createElement('div');
     stageHostEl.className = 'city-builder-stage-host';
     stageHostEl.dataset.testid = 'city-stage-host';
 
-    workspaceEl.append(stageHostEl, toolStrip.element, workbenchEl);
+    workspaceEl.append(stageHostEl, toolStrip.element, workbenchEl, rotateButton);
     builderViewEl.append(headerEl, workspaceEl, savedSheet.panel, raceChooser.panel);
     appEl.replaceChildren(builderViewEl);
 
@@ -1254,7 +1251,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       let mountedHandle: CityStageHandle | null = null;
       const stageOptions: MountCityStageOptions = {
         // Include the feedback bar that the pointer crosses on its way to the controls.
-        toolControls: workbenchEl,
+        toolControls: [workbenchEl, rotateButton],
         onSelectionChange: options.onSelectionChange,
         onSelectionConfirm: options.onSelectionConfirm,
         eraseEnabled: false,
@@ -1618,7 +1615,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       retryStageButtonEl.removeEventListener('click', onRetryStageClick),
     );
 
-    // Keyboard shortcuts outside editable controls: Escape deselects, R rotates 90° clockwise.
     const onBuilderKeyDown = (event: KeyboardEvent): void => {
       if (disposed || currentView !== 'city-builder' || (event.key === 'Escape' && event.repeat)) return;
       if (overlay) {
@@ -1664,14 +1660,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         return;
       }
       if (
-        (event.key === 'r' || event.key === 'R') &&
+        (key === 'r' || key === 'l') &&
         !event.ctrlKey &&
         !event.metaKey &&
         !event.altKey &&
         library !== null
       ) {
         event.preventDefault();
-        rotateSelectedPiece();
+        if (!event.repeat) rotateSelectedPiece(key === 'r' ? 1 : -1);
       }
     };
     window.addEventListener('keydown', onBuilderKeyDown);
