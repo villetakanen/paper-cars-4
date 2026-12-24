@@ -193,7 +193,7 @@ interface BuilderOverlay {
 }
 
 const BUILDER_NAV_ICONS = {
-  menu: 'M4 6h16M4 12h16M4 18h16',
+  menu: 'M4.8 3.2h18.4l-4 4.8H.8z M4.8 9.6h18.4l-4 4.8H.8z M4.8 16h18.4l-4 4.8H.8z',
   close: 'm6 6 12 12M6 18 18 6',
   race: 'M5 21V4m0 1c5-4 9 4 14 0v10c-5 4-9-4-14 0m5-11v10m5-8v10M5 10c5-4 9 4 14 0',
   cities: 'M3 19V7h18v12H3Zm0-9h18M6 7V4h12v3m-9 7h6',
@@ -600,19 +600,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     railEl.dataset.testid = 'builder-navigation-rail';
     railEl.setAttribute('aria-label', 'Builder navigation');
     const navigationToggle = createBuilderNavButton('Open Builder navigation', 'menu', 'builder-navigation-toggle');
-    const raceCityButtonEl = createBuilderNavButton('Race', 'race', 'race-city');
-    const savedCitiesButtonEl = createBuilderNavButton('Saved cities', 'cities', 'open-saved-cities');
-    const backButtonEl = createBuilderNavButton('Back to menu', 'back', 'back-to-menu');
-    const shortcutsEl = document.createElement('div');
-    shortcutsEl.className = 'builder-navigation-rail__shortcuts';
-    shortcutsEl.dataset.testid = 'city-library-controls';
-    shortcutsEl.append(savedCitiesButtonEl, backButtonEl, raceCityButtonEl);
-    railEl.append(navigationToggle, shortcutsEl);
-    const navigationButtons = [navigationToggle, raceCityButtonEl, savedCitiesButtonEl, backButtonEl,
-      expandedRace, expandedSavedCities, expandedBack];
+    railEl.append(navigationToggle);
+    const navigationButtons = [navigationToggle, expandedRace, expandedSavedCities, expandedBack];
     connectOverlay(navigationToggle, navigationPanel);
-    for (const button of [raceCityButtonEl, expandedRace]) connectOverlay(button, raceChooser.panel);
-    for (const button of [savedCitiesButtonEl, expandedSavedCities]) connectOverlay(button, savedSheet.panel);
+    connectOverlay(expandedRace, raceChooser.panel);
+    connectOverlay(expandedSavedCities, savedSheet.panel);
 
     // Overlay tray and feedback.
     const workspaceEl = document.createElement('div');
@@ -721,8 +713,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
 
     function syncWorkspaceInteraction(): void {
-      workspaceEl.inert = overlay !== null || raceStarting;
-      if (workspaceEl.inert) toolStrip?.closeGroup();
+      const blocked = overlay !== null || raceStarting;
+      railEl.inert = blocked;
+      workspaceEl.inert = blocked;
+      if (blocked) toolStrip?.closeGroup();
       syncHistoryControls();
       if (!overlay) syncStageTool();
     }
@@ -1031,9 +1025,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     const leftControlsEl = document.createElement('div');
     leftControlsEl.className = 'builder-left-controls';
-    leftControlsEl.append(railEl, toolStrip.element);
+    leftControlsEl.append(toolStrip.element);
     workspaceEl.append(stageHostEl, leftControlsEl, workbenchEl, rotateButton);
-    builderViewEl.append(workspaceEl, navigationScrimEl, navigationPanel, savedSheet.panel, raceChooser.panel);
+    builderViewEl.append(railEl, workspaceEl, navigationScrimEl, navigationPanel, savedSheet.panel, raceChooser.panel);
     appEl.replaceChildren(builderViewEl);
 
     function getFocusableStage(): HTMLElement | null {
@@ -1450,15 +1444,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     navigationScrimEl.addEventListener('click', dismissNavigation);
     builderCleanupListeners.push(() => navigationScrimEl.removeEventListener('click', dismissNavigation));
 
-    function showSavedCities(opener: HTMLButtonElement): void {
+    bindClick(expandedSavedCities, () => {
       if (!canNavigate()) return;
       dismissNavigation();
-      openOverlay(savedSheet, opener);
+      openOverlay(savedSheet, expandedSavedCities);
       if (library === null) showAppError('Saved cities are unavailable. Close the sheet to retry loading storage.');
       syncCityNavigation();
-    }
-    bindClick(savedCitiesButtonEl, () => showSavedCities(savedCitiesButtonEl));
-    bindClick(expandedSavedCities, () => showSavedCities(expandedSavedCities));
+    });
     bindClick(closeSheetButtonEl, closeOverlay);
     bindClick(restoreStarter, () => resetCities('starter'));
     bindClick(resetAll, () => resetCities('all'));
@@ -1482,7 +1474,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       activateCity(starter, scope === 'all' ? 'All cities reset to defaults.' : 'Starter city restored.');
     }
 
-    function showRaceChooser(opener: HTMLButtonElement): void {
+    bindClick(expandedRace, () => {
       if (!canNavigate() || activeCity === null) return;
       dismissNavigation();
       clearAppError();
@@ -1493,10 +1485,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         return;
       }
       chooserCityId = activeCity.id;
-      openOverlay(raceChooser, opener);
-    }
-    bindClick(raceCityButtonEl, () => showRaceChooser(raceCityButtonEl));
-    bindClick(expandedRace, () => showRaceChooser(expandedRace));
+      openOverlay(raceChooser, expandedRace);
+    });
     const launchFromBuilder = (mode: RaceMode): void => {
       if (disposed || raceStarting || overlay !== raceChooser || chooserCityId === null) return;
       const cityId = chooserCityId;
@@ -1510,13 +1500,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     bindClick(soloModeButtonEl, () => launchFromBuilder('time-trial'));
     bindClick(splitModeButtonEl, () => launchFromBuilder('split-screen'));
     bindClick(cancelModeButtonEl, closeOverlay);
-    function returnToMenu(): void {
+    bindClick(expandedBack, () => {
       if (!canNavigate()) return;
       teardownBuilder();
       showEntry(openButtonEl);
-    }
-    bindClick(backButtonEl, returnToMenu);
-    bindClick(expandedBack, returnToMenu);
+    });
 
     const onSavedCityClick = (event: MouseEvent): void => {
       if (disposed || library === null || overlay !== savedSheet || raceStarting) return;
@@ -1876,8 +1864,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     const handle = mountStageForActiveCity();
     if (returnCity && !missingReturnCity) {
-      if (raceCityButtonEl.getClientRects().length) raceCityButtonEl.focus();
-      else openOverlay(navigationOverlay, navigationToggle, expandedRace);
+      openOverlay(navigationOverlay, navigationToggle, expandedRace);
     } else {
       navigationToggle.focus();
     }

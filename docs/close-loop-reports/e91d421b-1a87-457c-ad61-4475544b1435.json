@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "run_id": "e91d421b-1a87-457c-ad61-4475544b1435",
+  "recorded_at": "2026-12-24T21:04:31Z",
+  "loop": "Builder rail separation and hamburger-only navigation",
+  "worked": [
+    "Checking the DOM hierarchy directly helped isolate the rail from the existing editing controls.",
+    "Comparing screenshots of the idle, hovered and keyboard-focused icon exposed a focus underline that looked like a fourth stroke.",
+    "Exercising the expanded menu at several widths checked that city management and race entry stayed reachable."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I first stopped at a spec edit, then repositioned Stage controls when the user wanted the navigation rail removed from their container.",
+      "effect": "The user had to repeat the intended boundary and request a rollback.",
+      "interpretation": "I think I confused a correction to component ownership with permission to redesign the editing layout."
+    },
+    {
+      "area": "context",
+      "observation": "I pushed an earlier feature commit directly to dev after a request to commit and push on a feature branch.",
+      "effect": "The user reported an unplanned Netlify deployment.",
+      "interpretation": "I followed the earlier default delivery rule without accounting for the branch context and deployment consequences."
+    }
+  ]
+}

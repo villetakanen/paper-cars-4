@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T19:39:03Z"
+  at: "2026-12-24T20:58:52Z"
 verified: []
 ---
 
@@ -11,9 +11,8 @@ verified: []
 
 Players can race the current city, open a saved city, or return to launch from
 [City Builder](../spec.md). The navigation rail keeps these destinations
-separate from the editing toolbar and gives the city more room on compact
-screens. The expanded rail gives players the names of the actions and the
-status of the open city.
+separate from the editing toolbar at every screen size. The expanded rail
+shows the action labels and the status of the open city.
 
 [Toolbar](../toolbar/spec.md) · [Race entry](../race-entry/spec.md) · [Saved cities](../saved-cities/spec.md) · [Race markers](../race-markers/spec.md)
 
@@ -23,9 +22,9 @@ guides the rail's appearance.
 ## Blueprint
 
 The web rail follows the Material 3 modal wide navigation rail model for
-interaction and responsive behaviour. A collapsed rail can offer direct icon
-actions. The expanded rail pairs icons with labels and uses a scrim to block
-input to the rest of the interface. Both states overlay the
+modal interaction. Navigation sits alongside the Builder workspace, outside
+the editing toolbar container. The expanded rail pairs icons with labels and
+uses a scrim to block input to the rest of the interface. Both states overlay the
 [Stage](../stage/spec.md), whose viewport and camera framing are independent
 of navigation.
 [Material 3 ModalWideNavigationRail](https://developer.android.com/reference/kotlin/androidx/compose/material3/ModalWideNavigationRail.composable)
@@ -35,20 +34,13 @@ of navigation.
 ```gherkin
 Feature: Builder navigation
 
-  Rule: Collapsed navigation adapts to viewport width and leaves the Stage edge to edge
+  Rule: Collapsed navigation leaves the Stage edge to edge
 
-    Scenario: Show only the navigation toggle on a compact screen
-      Given the viewport is less than 600 CSS pixels wide
-      When the player opens a city in Builder
-      Then the collapsed navigation shows only the hamburger button
-      And compact navigation controls overlay the Stage without reserving space for a header or sidebar
-
-    Scenario: Offer direct navigation on tablet and desktop widths
-      Given the viewport is at least 600 CSS pixels wide
-      When the player opens a city in Builder
-      Then the hamburger button and direct icons for Saved cities, Back to menu, and Race, in that order, are above the left editing toolbar
-      And each icon can activate its action without opening the rail
-      And compact navigation controls overlay the Stage without reserving space for a header or sidebar
+    Scenario: Show a single menu button at every viewport width
+      Given the player is editing a city
+      When navigation is collapsed
+      Then the only navigation control is a hamburger with three bold strokes
+      And it overlays the Stage without reserving space for a header or sidebar
 
   Rule: The expanded rail is modal over the same city view
 
@@ -84,7 +76,7 @@ Feature: Builder navigation
 
     Scenario Outline: Follow a navigation action
       Given the player is editing a race-ready city
-      When the player activates <action> from the expanded rail or its available direct icon
+      When the player activates <action> from the expanded rail
       Then <result>
       And activating the control does not edit the city beneath it
 

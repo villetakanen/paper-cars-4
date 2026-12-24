@@ -69,6 +69,8 @@ const customCity = { ...editedStarter, id: 'custom', name: 'Canal Course' };
 
 const navigationToggle = () => page.getByRole('button', { name: 'Open Builder navigation', exact: true });
 const navigationDialog = () => page.getByRole('dialog', { name: 'Builder navigation', exact: true });
+const navigationAction = (name: 'Race' | 'Saved cities' | 'Back to menu') =>
+  navigationDialog().getByRole('button', { name, exact: true });
 
 function save(cities: readonly CityDefinition[]): string {
   const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities });
@@ -83,8 +85,7 @@ async function startFromGarage(): Promise<void> {
     { timeout: 7500 }).toMatch(/^(prestart|playing)$/);
 }
 
-test('Builder navigation collapses below 600px and dismisses without editing the city', async () => {
-  await page.viewport(600, 667);
+test('Builder shows only the navigation toggle at every width and dismisses without editing the city', async () => {
   const saved = save([editedStarter]);
   app = mountApp(root);
   const stage = app.openCityBuilder();
@@ -92,25 +93,22 @@ test('Builder navigation collapses below 600px and dismisses without editing the
   const rail = page.getByRole('navigation', { name: 'Builder navigation', exact: true });
   const toggle = navigationToggle();
   const navigation = navigationDialog();
-  const actions = (['Race', 'Saved cities', 'Back to menu'] as const)
-    .map((name) => rail.getByRole('button', { name, exact: true }));
 
-  await expect.element(toggle).toBeVisible();
-  await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
-  for (const action of actions) {
-    await expect.element(action).toBeVisible();
-    expect(action.element().querySelector('svg')).toBeInTheDocument();
+  for (const width of [1280, 600, 599]) {
+    await page.viewport(width, 667);
+    await expect.element(toggle).toBeVisible();
+    await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(rail.getByRole('button').elements()).toEqual([toggle.element()]);
+    await expect.element(navigation).not.toBeInTheDocument();
   }
-  expect(rail.getByRole('button').elements()).toHaveLength(4);
-  await expect.element(navigation).not.toBeInTheDocument();
-
-  await page.viewport(599, 667);
-  await expect.element(toggle).toBeVisible();
-  for (const action of actions) await expect.element(action).not.toBeInTheDocument();
-  expect(rail.getByRole('button').elements()).toEqual([toggle.element()]);
 
   const straight = page.getByRole('button', { name: 'Straight Road', exact: true });
   const workspace = page.getByTestId('city-builder-workspace').element() as HTMLElement;
+  const railElement = rail.element() as HTMLElement;
+  expect(railElement.parentElement).toBe(workspace.parentElement);
+  expect(workspace.querySelector('.builder-left-controls')).toContainElement(
+    page.getByRole('toolbar', { name: 'Builder tool strip' }).element(),
+  );
   const placement = page.getByTestId('city-stage');
   const rotation = page.getByTestId('rotation-readout');
   await straight.click();
@@ -127,6 +125,7 @@ test('Builder navigation collapses below 600px and dismisses without editing the
   await expect.element(navigation.getByRole('heading', { name: editedStarter.name })).toBeVisible();
   await expect.element(navigation.getByTestId('city-summary-badge')).toMatchTextContent(/Race-ready/);
   expect(workspace.inert).toBe(true);
+  expect(railElement.inert).toBe(true);
   expect(stageFraming()).toEqual(framing);
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
   await expect.element(navigation.getByRole('button', { name: 'Race', exact: true })).toHaveFocus();
@@ -158,49 +157,48 @@ test('opens Race, Saved cities and the launch menu from narrow Builder navigatio
   await app.getStage()!.waitForReady();
   const toggle = navigationToggle();
   const navigation = navigationDialog();
-  const action = (name: string) => navigation.getByRole('button', { name, exact: true });
   const chooser = page.getByRole('dialog', { name: 'Choose race mode' });
   const sheet = page.getByRole('dialog', { name: 'Saved cities' });
 
   await toggle.click();
-  await action('Race').click();
+  await navigationAction('Race').click();
   await expect.element(navigation).not.toBeInTheDocument();
   await expect.element(chooser).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await expect.element(toggle).toHaveFocus();
 
   await toggle.click();
-  await action('Race').click();
+  await navigationAction('Race').click();
   await chooser.getByRole('button', { name: 'Time Trial', exact: true }).click();
   await expect.element(startButton()).toBeVisible();
   expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(editedStarter);
   await leaveButton().click();
-  await expect.element(action('Race')).toHaveFocus();
+  await expect.element(navigationAction('Race')).toHaveFocus();
   expect(app.getActiveCity()).toEqual(editedStarter);
   await userEvent.keyboard('{Escape}');
   await expect.element(toggle).toHaveFocus();
 
   await toggle.click();
-  await action('Saved cities').click();
+  await navigationAction('Saved cities').click();
   await expect.element(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await expect.element(toggle).toHaveFocus();
 
   await toggle.click();
-  await action('Saved cities').click();
+  await navigationAction('Saved cities').click();
   await sheet.getByRole('button', { name: draft.name, exact: true }).click();
   await expect.element(toggle).toHaveFocus();
   expect(app.getActiveCity()).toEqual(draft);
   await toggle.click();
   await expect.element(navigation.getByRole('heading', { name: draft.name })).toBeVisible();
   await expect.element(navigation.getByTestId('city-summary-badge')).toMatchTextContent(/Draft/);
-  await action('Race').click();
+  await navigationAction('Race').click();
   await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/Canal Course.*not race-ready.*Repair slot/);
   await expect.element(toggle).toHaveFocus();
   expect(mountMode2).toHaveBeenCalledTimes(1);
 
   await toggle.click();
-  await action('Back to menu').click();
+  await navigationAction('Back to menu').click();
   await expect.element(menuButton('Track Builder')).toHaveFocus();
   expect(app.getView()).toBe('entry');
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
@@ -261,17 +259,19 @@ test('locks Builder during handoff, rechecks the saved city and restores it on r
   save([editedStarter, customCity]);
   app = mountApp(root);
   activate(menuButton('Track Builder'));
-  activate(page.getByRole('button', { name: 'Saved cities', exact: true }));
+  activate(navigationToggle());
+  activate(navigationAction('Saved cities'));
   activate(page.getByRole('dialog', { name: 'Saved cities' })
     .getByRole('button', { name: customCity.name, exact: true }));
 
   const stage = app.getStage()!;
   const workspace = page.getByTestId('city-builder-workspace').element() as HTMLElement;
-  const race = page.getByRole('button', { name: 'Race', exact: true });
+  const race = navigationAction('Race');
   const modeChooser = page.getByRole('dialog', { name: 'Choose race mode' });
 
   activate(page.getByRole('button', { name: 'Repair slot', exact: true }));
   expect(stage.element.dataset.placementMode).toBe('marker');
+  activate(navigationToggle());
   activate(race);
   activate(modeChooser.getByRole('button', { name: 'Time Trial', exact: true }));
   expect(workspace.inert).toBe(true);
@@ -287,6 +287,7 @@ test('locks Builder during handoff, rechecks the saved city and restores it on r
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(draftSave);
 
   save([editedStarter, customCity]);
+  activate(navigationToggle());
   activate(race);
   activate(modeChooser.getByRole('button', { name: 'Split-screen', exact: true }));
   const updated = {
@@ -302,7 +303,7 @@ test('locks Builder during handoff, rechecks the saved city and restores it on r
   expect(app.getActiveCity()).toEqual(updated);
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(latestSave);
 
-  activate(page.getByRole('button', { name: 'Back to menu', exact: true }));
+  activate(navigationAction('Back to menu'));
   activate(menuButton('1 Player'));
   await expect.element(page.getByRole('heading', { name: customCity.name, exact: true })).toBeVisible();
   expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(updated);
