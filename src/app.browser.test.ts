@@ -286,7 +286,7 @@ describe('City Builder browser integration', () => {
     });
 
     await page.getByRole('button', { name: 'Track Builder', exact: true }).click();
-    await expect.element(page.getByText('Paper Cars · Track Builder', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('navigation', { name: 'Builder navigation' })).toBeVisible();
 
     const stage = app.getStage();
     expect(stage).not.toBeNull();
@@ -545,9 +545,9 @@ describe('City Builder browser integration', () => {
       const stripRect = trigger.getBoundingClientRect();
       const flyoutRect = flyout.element().getBoundingClientRect();
       const trayRect = tray.element().getBoundingClientRect();
-      const headerRect = mountRoot.querySelector('.city-builder-header')!.getBoundingClientRect();
+      const railRect = page.getByTestId('builder-navigation-rail').element().getBoundingClientRect();
       expect(stripRect.bottom).toBeLessThan(trayRect.top);
-      expect(stripRect.top).toBeGreaterThan(headerRect.bottom);
+      expect(stripRect.top).toBeGreaterThanOrEqual(railRect.bottom);
       expect(flyoutRect.left).toBeGreaterThan(stripRect.right);
       expect(flyoutRect.bottom).toBeLessThan(trayRect.top);
       expect(flyoutRect.right).toBeLessThan(window.innerWidth);

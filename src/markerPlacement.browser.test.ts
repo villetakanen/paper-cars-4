@@ -72,7 +72,10 @@ test('saves crossing checkpoints on their selected decks through erase, undo, re
     await clickDeck(3);
     await waitForMarkers(1);
     expect(saved().markers.routeCheckpoints).toEqual([markerCoords[0]]);
+    await button('Open Builder navigation').click();
+    await expect.element(summary).toBeVisible();
     await expect.element(summary).toHaveAttribute('data-readiness', 'race-ready');
+    await userEvent.keyboard('{Escape}');
     await picker.selectOptions('7');
     await clickDeck(7);
     await waitForMarkers(2);

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T16:51:05Z"
+  at: "2026-12-24T19:39:03Z"
 verified: []
 ---
 
@@ -70,10 +70,13 @@ When the player can commit an edit, use action yellow on the anchor cell’s fou
 
 Use motorsport and broadcast graphics for compact, legible controls and telemetry. *Ridge Racer Type 4* informs the editorial layout, *Wipeout* the forward motion of graphic forms, *Art of Rally* the restraint over scenery, and *Gran Turismo* the hierarchy of Garage information. Keep the scene visible so the player can read the street, car or edit. Give the main action one clear anchor and bring supporting controls and details forward when they become useful.
 
+Use the Paper Cars title screen as the reference for menu composition, typography and slanted plates on labelled actions. Use Garage as the reference for how in-game overlays frame the scene and give the current selection priority. For Builder navigation, apply Material 3 only to interaction and responsive behaviour. See [Builder navigation](specs/city-builder/navigation/spec.md).
+
 - **Shape and surface.** Use borderless, shadowless flat or translucent surfaces. Slanted plates (`4°`–`11°`) suit short action bars, tabs and timing strips. Upright panels with crisp corners suit tall drawers and lists. Skew the backing plate only and keep type upright except where the chosen face is italic. The [Rally Chrome decision](docs/design-notes/mode-2-rally-chrome.md) records the live Garage and HUD treatment.
 - **State and contrast.** Use a controlled backdrop, solid fill or a leading-edge accent to clarify control state. Keep foreground text and telemetry in normal blending and provide a clear keyboard focus state. Try the same overlay against the bright horizon and dark streets.
 - **Type.** Use Kanit (`700`–`900`, regular or italic) for display, JetBrains Mono (`600`–`800`, tabular numerals) for telemetry and keycaps, and Plus Jakarta Sans (`400`–`700`) for labels and controls.
 - **Screen hierarchy.** On the launch menu, keep the title and choices over the live world. In Garage, frame the car large, give its silhouette space and let stats support the car choice and start action. During a race, keep progress and time in compact corner readouts. In Builder, keep city controls and the piece dock compact around the full-bleed canvas.
+- **Builder navigation.** Use upright, bare icons for icon-only controls, including Close. The icon itself turns action yellow on hover. Anchor the expanded rail with a labelled Race action on a slanted brand-green plate that fades toward its trailing edge.
 
 | Token | Value | Role |
 | --- | --- | --- |

@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "run_id": "207ee389-68f0-4739-8220-0aa99acbc88e",
+  "recorded_at": "2026-12-24T20:15:31Z",
+  "loop": "Adaptive Builder navigation and Paper Cars menu styling",
+  "worked": [
+    "Comparing live title, Garage and Builder screenshots at the same size made differences in type scale and action hierarchy clear.",
+    "Checking five screen sizes exposed the oversized focus outline and confirmed the starter city menu fit in short landscape.",
+    "Focused browser tests exercised camera stability, saved cities and keyboard return from Garage."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I initially treated Material 3 as visual guidance as well as an interaction model.",
+      "effect": "Several rounds of colour and shape changes left the menu typography and composition far from the title screen.",
+      "interpretation": "I think assigning each reference a specific role before styling would have reduced rework."
+    },
+    {
+      "area": "project",
+      "observation": "A focused test found that opening navigation with a placement tool armed changed the camera framing.",
+      "effect": "The overlay handling needed a separate path that preserved placement mode for navigation.",
+      "interpretation": "The existing overlay behaviour appears to have assumed every modal should clear placement."
+    }
+  ]
+}

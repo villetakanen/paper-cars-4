@@ -548,10 +548,9 @@ export function mountCityStage(
   stageEl.append(viewportEl, legendEl);
   container.replaceChildren(stageEl);
 
-  // Only the Builder host opts in. Measure its actual overlays so wrapping text,
-  // responsive tray sizing and safe-area CSS all feed the same camera fit.
+  // The Builder tray covers the bottom of the view. Left-side controls sit
+  // beside the main scene and do not reserve a band across the top.
   const builder = container.matches('.city-builder-stage-host') ? container.closest('.city-builder-view') : null;
-  const builderHeader = builder?.querySelector('.city-builder-header');
   const builderTray = builder?.querySelector('.city-builder-workbench');
 
   let state: CityStageState = 'loading';
@@ -1189,13 +1188,12 @@ export function mountCityStage(
     const rect = viewportEl.getBoundingClientRect();
     const width = Math.max(Math.round(rect.width || viewportEl.clientWidth || 640), 1);
     const height = Math.max(Math.round(rect.height || viewportEl.clientHeight || 360), 1);
-    const header = builderHeader?.getBoundingClientRect();
     const tray = builderTray?.getBoundingClientRect();
     return {
       width,
       height,
       safeArea: {
-        top: header?.height ? Math.max(0, header.bottom - rect.top) : 0,
+        top: 0,
         bottom: tray?.height ? Math.max(0, rect.bottom - tray.top) : 0,
       },
     };
@@ -3293,7 +3291,6 @@ export function mountCityStage(
       resizeTo(measured);
     });
     resizeObserver.observe(viewportEl);
-    if (builderHeader) resizeObserver.observe(builderHeader);
     if (builderTray) resizeObserver.observe(builderTray);
   }
 

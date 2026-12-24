@@ -261,8 +261,12 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       const corrupt = '{corrupt-cross-tab-json';
       localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, corrupt);
       notifyOtherTab(valid);
+      foreground(1);
+      await button('Open Builder navigation', one).click();
+      await expect.element(one.getByTestId('city-summary-badge')).toBeVisible();
       await expect.element(one.getByTestId('city-summary-badge')).toMatchTextContent(/Read-only/);
       expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(corrupt);
+      await button('Close Builder navigation', one).click();
       localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, valid);
       notifyOtherTab(corrupt);
       await expect.element(one.getByTestId('builder-error')).not.toBeVisible();

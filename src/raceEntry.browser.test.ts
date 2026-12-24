@@ -67,6 +67,9 @@ const editedStarter: CityDefinition = {
 };
 const customCity = { ...editedStarter, id: 'custom', name: 'Canal Course' };
 
+const navigationToggle = () => page.getByRole('button', { name: 'Open Builder navigation', exact: true });
+const navigationDialog = () => page.getByRole('dialog', { name: 'Builder navigation', exact: true });
+
 function save(cities: readonly CityDefinition[]): string {
   const raw = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities });
   localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, raw);
@@ -79,6 +82,129 @@ async function startFromGarage(): Promise<void> {
   await expect.poll(() => root.querySelector('[data-mode2-state]')?.getAttribute('data-mode2-state'),
     { timeout: 7500 }).toMatch(/^(prestart|playing)$/);
 }
+
+test('Builder navigation collapses below 600px and dismisses without editing the city', async () => {
+  await page.viewport(600, 667);
+  const saved = save([editedStarter]);
+  app = mountApp(root);
+  const stage = app.openCityBuilder();
+  await stage.waitForReady();
+  const rail = page.getByRole('navigation', { name: 'Builder navigation', exact: true });
+  const toggle = navigationToggle();
+  const navigation = navigationDialog();
+  const actions = (['Race', 'Saved cities', 'Back to menu'] as const)
+    .map((name) => rail.getByRole('button', { name, exact: true }));
+
+  await expect.element(toggle).toBeVisible();
+  await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+  for (const action of actions) {
+    await expect.element(action).toBeVisible();
+    expect(action.element().querySelector('svg')).toBeInTheDocument();
+  }
+  expect(rail.getByRole('button').elements()).toHaveLength(4);
+  await expect.element(navigation).not.toBeInTheDocument();
+
+  await page.viewport(599, 667);
+  await expect.element(toggle).toBeVisible();
+  for (const action of actions) await expect.element(action).not.toBeInTheDocument();
+  expect(rail.getByRole('button').elements()).toEqual([toggle.element()]);
+
+  const straight = page.getByRole('button', { name: 'Straight Road', exact: true });
+  const workspace = page.getByTestId('city-builder-workspace').element() as HTMLElement;
+  const placement = page.getByTestId('city-stage');
+  const rotation = page.getByTestId('rotation-readout');
+  await straight.click();
+  await expect.element(placement).toHaveAttribute('data-placement-mode', 'piece');
+  const stageFraming = () => {
+    const { viewport, cameraPosition, cameraTarget, viewOffsetY } = stage.getSnapshot();
+    return { viewport, cameraPosition, cameraTarget, viewOffsetY };
+  };
+  await expect.poll(() => stageFraming().viewport).toEqual({ width: 599, height: 667 });
+  const framing = stageFraming();
+  await pressEnter(toggle);
+  await expect.element(navigation).toBeVisible();
+  await expect.element(navigation.getByRole('button', { name: 'Close Builder navigation' })).toHaveFocus();
+  await expect.element(navigation.getByRole('heading', { name: editedStarter.name })).toBeVisible();
+  await expect.element(navigation.getByTestId('city-summary-badge')).toMatchTextContent(/Race-ready/);
+  expect(workspace.inert).toBe(true);
+  expect(stageFraming()).toEqual(framing);
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  await expect.element(navigation.getByRole('button', { name: 'Race', exact: true })).toHaveFocus();
+  await userEvent.keyboard('r{Escape}');
+  await expect.element(navigation).not.toBeInTheDocument();
+  await expect.element(toggle).toHaveFocus();
+  await expect.element(rotation).toHaveTextContent('0°');
+  await expect.element(placement).toHaveAttribute('data-placement-mode', 'piece');
+
+  await toggle.click();
+  const scrim = page.getByTestId('builder-navigation-scrim');
+  const scrimRect = scrim.element().getBoundingClientRect();
+  await scrim.click({ position: { x: scrimRect.width - 16, y: scrimRect.height / 2 } });
+  await expect.element(navigation).not.toBeInTheDocument();
+  await expect.element(toggle).toHaveFocus();
+  expect(workspace.inert).toBe(false);
+  expect(stageFraming()).toEqual(framing);
+  await expect.element(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  expect(app.getActiveCity()).toEqual(editedStarter);
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
+});
+
+test('opens Race, Saved cities and the launch menu from narrow Builder navigation', { timeout: 20_000 }, async () => {
+  await page.viewport(375, 667);
+  const draft = { ...customCity, markers: { ...customCity.markers, repairSlots: [] } };
+  const saved = save([editedStarter, draft]);
+  app = mountApp(root);
+  await menuButton('Track Builder').click();
+  await app.getStage()!.waitForReady();
+  const toggle = navigationToggle();
+  const navigation = navigationDialog();
+  const action = (name: string) => navigation.getByRole('button', { name, exact: true });
+  const chooser = page.getByRole('dialog', { name: 'Choose race mode' });
+  const sheet = page.getByRole('dialog', { name: 'Saved cities' });
+
+  await toggle.click();
+  await action('Race').click();
+  await expect.element(navigation).not.toBeInTheDocument();
+  await expect.element(chooser).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(toggle).toHaveFocus();
+
+  await toggle.click();
+  await action('Race').click();
+  await chooser.getByRole('button', { name: 'Time Trial', exact: true }).click();
+  await expect.element(startButton()).toBeVisible();
+  expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(editedStarter);
+  await leaveButton().click();
+  await expect.element(action('Race')).toHaveFocus();
+  expect(app.getActiveCity()).toEqual(editedStarter);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(toggle).toHaveFocus();
+
+  await toggle.click();
+  await action('Saved cities').click();
+  await expect.element(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect.element(toggle).toHaveFocus();
+
+  await toggle.click();
+  await action('Saved cities').click();
+  await sheet.getByRole('button', { name: draft.name, exact: true }).click();
+  await expect.element(toggle).toHaveFocus();
+  expect(app.getActiveCity()).toEqual(draft);
+  await toggle.click();
+  await expect.element(navigation.getByRole('heading', { name: draft.name })).toBeVisible();
+  await expect.element(navigation.getByTestId('city-summary-badge')).toMatchTextContent(/Draft/);
+  await action('Race').click();
+  await expect.element(page.getByTestId('builder-error')).toMatchTextContent(/Canal Course.*not race-ready.*Repair slot/);
+  await expect.element(toggle).toHaveFocus();
+  expect(mountMode2).toHaveBeenCalledTimes(1);
+
+  await toggle.click();
+  await action('Back to menu').click();
+  await expect.element(menuButton('Track Builder')).toHaveFocus();
+  expect(app.getView()).toBe('entry');
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
+});
 
 test('1 Player starts a solo Time Trial on the clean starter and returns without creating a save', { tags: ['smoke'], timeout: 20_000 }, async () => {
   await page.viewport(720, 440);

@@ -352,93 +352,6 @@ body {
   padding: var(--builder-top) var(--builder-right) var(--builder-bottom) var(--builder-left);
 }
 
-.city-builder-header {
-  z-index: 1;
-  flex: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 6px 8px 6px 10px;
-  background: var(--ui-shell-bg);
-  backdrop-filter: var(--ui-blur);
-  -webkit-backdrop-filter: var(--ui-blur);
-  border: 1px solid var(--ui-border-strong);
-  border-radius: 12px;
-  box-shadow: var(--shell-shadow);
-}
-
-.city-builder-header__identity {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.city-builder-header__game {
-  font-size: 0.71rem;
-  font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ui-text-muted);
-}
-
-.city-builder-header__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  min-width: 0;
-}
-
-.city-builder-header__city {
-  margin: 0;
-  font-size: 1.12rem;
-  line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  color: #f8fafc;
-  overflow-wrap: anywhere;
-}
-
-.city-builder-header__badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
-  font-size: 0.73rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text-secondary);
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.city-builder-header__badge[data-readiness='race-ready'] {
-  color: #bbf7d0;
-  background: rgba(22, 163, 74, 0.22);
-  border-color: rgba(74, 222, 128, 0.42);
-}
-
-.city-builder-header__badge[data-readiness='unavailable'] {
-  color: #fecaca;
-  background: rgba(220, 38, 38, 0.22);
-  border-color: rgba(248, 113, 113, 0.45);
-}
-
-/* Saved Cities Switcher & Create City Controls */
-.city-library-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px 14px;
-  min-width: 0;
-  max-width: 100%;
-}
-
 .city-library-field,
 .city-create-form {
   display: flex;
@@ -531,34 +444,6 @@ body {
   border-color: var(--ui-border-strong);
 }
 
-.city-race-button:not(:disabled) {
-  color: var(--ui-black);
-  background: var(--ui-action);
-  border-color: var(--ui-action);
-}
-
-.city-race-button:hover:not(:disabled) {
-  background: var(--ui-action);
-  border-color: var(--ui-white);
-}
-
-.city-builder-navigation {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.city-menu-button {
-  color: var(--ui-text);
-  background: var(--ui-control-bg);
-  border-color: rgba(255, 255, 255, 0.18);
-}
-
-.city-menu-button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.13);
-  border-color: rgba(255, 255, 255, 0.28);
-}
-
 .city-create-button:active:not(:disabled) {
   transform: translateY(1px);
 }
@@ -567,6 +452,7 @@ body {
 .city-create-input:disabled,
 .city-create-button:disabled,
 .city-builder-action-button:disabled,
+.builder-nav-button:disabled,
 .saved-city-sheet button:disabled,
 .road-toolbar__action:disabled,
 .road-toolbar__category-chip:disabled,
@@ -581,6 +467,7 @@ body {
 .city-create-input:focus-visible,
 .city-create-button:focus-visible,
 .city-builder-action-button:focus-visible,
+.builder-nav-button:focus-visible,
 .road-toolbar__action:focus-visible,
 .road-toolbar__category-chip:focus-visible,
 .road-toolbar__search-input:focus-visible,
@@ -684,9 +571,218 @@ body {
   stroke-linejoin: round;
 }
 
-.builder-tool-strip {
+.builder-left-controls {
   grid-area: 1 / 1;
   place-self: start;
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.builder-navigation-rail {
+  display: grid;
+  gap: 4px;
+  padding: 3px;
+  color: var(--ui-text);
+  pointer-events: auto;
+}
+
+.city-builder-view:has(> .builder-navigation:not([hidden])) :is(
+  .builder-left-controls,
+  .builder-rotate-selection,
+  .city-builder-workbench,
+  .city-stage__legend,
+  .city-stage__placement-overlay
+) {
+  visibility: hidden;
+}
+
+.builder-navigation-rail__shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.builder-nav-button {
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.builder-nav-button[aria-label] {
+  position: relative;
+  width: 44px;
+  justify-content: center;
+  color: var(--ui-white);
+}
+
+.builder-nav-button[aria-label][data-icon='race'] {
+  color: var(--ui-brand);
+}
+
+.builder-nav-button[aria-label]:not(:disabled):is(:hover, :focus-visible, :active) {
+  color: var(--ui-action);
+}
+
+.builder-nav-button[aria-label] svg {
+  filter: drop-shadow(0 1px 1px #111522) drop-shadow(0 0 2px #111522);
+}
+
+.builder-nav-button:focus-visible {
+  outline-color: var(--ui-action);
+}
+
+.builder-nav-button[aria-label]:focus-visible {
+  outline: none;
+}
+
+.builder-nav-button[aria-label]:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset-inline: 13px;
+  inset-block-end: 6px;
+  border-block-end: 3px solid currentColor;
+  box-shadow: 0 1px 2px #111522;
+  pointer-events: none;
+}
+
+.builder-nav-button:not([aria-label]) {
+  --plate-fill: rgb(15 19 32 / 82%);
+  position: relative;
+  isolation: isolate;
+  gap: clamp(10px, 2vw, 16px);
+  min-height: clamp(48px, 9.3dvh, 56px);
+  padding: 8px clamp(14px, 2vw, 20px);
+  font: italic 800 clamp(1.2rem, 3.8vw, 1.65rem) / 1.05 var(--font-display);
+  text-transform: uppercase;
+}
+
+.builder-nav-button:not([aria-label])::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 5px;
+  pointer-events: none;
+  background: var(--plate-fill);
+  transform: skewX(-10deg);
+}
+
+.builder-nav-button:not([aria-label], [data-icon='race'], :disabled):is(:hover, :focus-visible, :active) {
+  --plate-fill: var(--ui-action);
+  color: #111522;
+}
+
+.builder-nav-button svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.builder-navigation-scrim {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  background: linear-gradient(90deg,
+    #111522 0,
+    rgb(17 21 34 / 94%) 9rem,
+    rgb(17 21 34 / 70%) min(23rem, 78vw),
+    rgb(17 21 34 / 20%) min(45rem, 100vw));
+  touch-action: none;
+}
+
+.builder-navigation {
+  --font-display: 'Kanit', 'Arial Black', var(--ui-font-sans);
+  --font-hud: 'JetBrains Mono', ui-monospace, monospace;
+  --gutter: clamp(16px, 2.8vw, 42px);
+  position: absolute;
+  z-index: 4;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: min(26rem, calc(100% - var(--builder-right) - 36px));
+  padding: max(12px, var(--builder-top)) var(--gutter) max(16px, var(--builder-bottom))
+    max(var(--gutter), var(--builder-left));
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #f4efe6;
+}
+
+.builder-navigation > .builder-nav-button {
+  flex: none;
+}
+
+.builder-navigation > .builder-nav-button[data-icon='race'] {
+  --plate-fill: linear-gradient(90deg, var(--ui-brand) 36%, rgb(0 214 155 / 38%));
+  margin-block-start: auto;
+  color: #111522;
+}
+
+.builder-navigation > .builder-nav-button[data-icon='race']:not(:disabled):is(:hover, :focus-visible, :active)::before {
+  border-inline-start: 4px solid var(--ui-action);
+}
+
+.builder-navigation__identity {
+  padding-block: clamp(8px, 2.4dvh, 20px) clamp(10px, 3dvh, 24px);
+}
+
+.builder-navigation__city {
+  margin: 0;
+  font: italic 900 clamp(2.1rem, 5vw, 3.55rem) / 0.94 var(--font-display);
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.builder-navigation__readiness {
+  margin: 10px 0 0;
+  color: var(--ui-text-secondary);
+  font: 700 0.75rem / 1.35 var(--font-hud);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.builder-navigation__readiness[data-readiness='race-ready'] {
+  color: #4cd4b0;
+}
+
+.builder-navigation__readiness[data-readiness='unavailable'] {
+  color: #fecaca;
+}
+
+@media (width < 600px) {
+  .builder-navigation-rail__shortcuts {
+    display: none;
+  }
+}
+
+@media (min-width: 600px) and (max-height: 380px) {
+  .builder-navigation-rail {
+    grid-auto-flow: column;
+  }
+
+  .builder-navigation-rail__shortcuts {
+    flex-direction: row;
+  }
+}
+
+.builder-tool-strip {
   display: grid;
   gap: 2px;
   position: relative;
@@ -1855,7 +1951,16 @@ body {
 }
 
 @media (forced-colors: active) {
-  .entry-menu__action::before {
+  .builder-navigation {
+    background: Canvas;
+  }
+
+  .builder-nav-button[aria-label]:focus-visible::after {
+    border-block-end-color: ButtonText;
+  }
+
+  .entry-menu__action::before,
+  .builder-nav-button:not([aria-label])::before {
     border-block-end: 1px solid ButtonText;
   }
 }
@@ -1877,14 +1982,6 @@ body {
 }
 
 @media (min-width: 560px) and (max-height: 420px) {
-  .city-builder-header__identity {
-    flex: 1 1 15rem;
-  }
-
-  .city-builder-header__game {
-    display: none;
-  }
-
   .city-builder-view .stage-marker {
     transform: translate(-50%, -100%) scale(0.8);
     transform-origin: center bottom;

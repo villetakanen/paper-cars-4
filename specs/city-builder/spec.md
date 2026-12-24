@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T16:51:55Z"
+  at: "2026-12-24T17:29:15Z"
 verified: []
 ---
 
@@ -27,6 +27,8 @@ The [Toolbar](toolbar/spec.md) reports a tool ID to City Builder. City Builder s
 
 - [Stage](stage/spec.md)
 - [Toolbar](toolbar/spec.md)
+- [Builder navigation](navigation/spec.md)
+- [Builder race entry](race-entry/spec.md)
 - [Rotate selection](rotate-selection/spec.md)
 - [Elevate terrain](elevate-terrain/spec.md)
 - [Paint terrain](paint-terrain/spec.md)
@@ -106,39 +108,6 @@ Feature: City builder
       Then Time Trial uses city B's current saved layout and markers, including the added checkpoint in its saved order
       And it uses neither the earlier version of city B, city A, nor the starter city shown behind the menu
 
-  Rule: Builder keeps the open city in view and hands off its exact current saved snapshot for either race mode
-
-    Scenario: Present editing controls over the city
-      Given a saved city is available to edit
-      When the player opens it in City Builder
-      Then the Stage fills the viewport edge to edge with no space reserved for a header or sidebar
-      And compact dark translucent controls overlay the Stage and show the open city's name and race readiness
-      And the editor identity, when displayed, reads “Paper Cars · Track Builder”
-      And the controls provide Race, access to the saved-city sheet, and a return to the launch menu
-      And readiness text or legends, if shown, do not take space away from the Stage
-      And activating the overlaid controls does not edit the city beneath them
-
-    Scenario: Reflect the open city's race readiness after a saved edit
-      Given the open city is race-ready
-      When a saved edit removes its only Repair slot under the marker rules
-      Then the readiness control shows the city is no longer race-ready
-
-    Scenario Outline: Race the just-saved city without returning to launch
-      Given the player is editing <city> in City Builder
-      And the player has just placed a road at a chosen rotation, painted pavement beneath it, and added a route checkpoint on it
-      And the edits have auto-saved and the city remains race-ready
-      When the player opens Race, chooses <mode>, and confirms the required car choices
-      Then <mode> starts without going through the launch menu
-      And Mode 2 receives the exact current saved snapshot of the open city, including its identity, terrain heights and paint, all placed blocks and their rotations, Start / Finish, ordered route checkpoints, and Repair slots
-      And the course includes the newly saved road at its chosen rotation, the pavement around it, and the new checkpoint at the end of the sequence
-
-      Examples:
-        | city                     | mode         |
-        | the starter city        | Time Trial   |
-        | the starter city        | Split-screen |
-        | a non-starter saved city | Time Trial   |
-        | a non-starter saved city | Split-screen |
-
   Rule: Edit history applies to the open city's layout, terrain heights and paint, and race markers
 
     Successful placements, replacements, erasures, terrain edits, and marker edits
@@ -213,27 +182,24 @@ Feature: City builder
         | switches to a different saved city |
         | creates and opens a new city       |
 
-  Rule: Every race entry refuses an unavailable city or any failure of the Grid or Race markers prerequisites without substituting a course or altering saves
+  Rule: Launch shortcuts refuse an unavailable city or any failure of the Grid or Race markers prerequisites without substituting a course or altering saves
 
-    Scenario Outline: Explain why the targeted city cannot be raced
+    Scenario Outline: Explain why the launch shortcut's targeted city cannot be raced
       Given the city targeted by <action> <condition>
-      When the player attempts to race it from <view>
-      Then they remain in that view and it explains why the race cannot start
+      When the player attempts to race it from the launch menu
+      Then they remain at the launch menu and it explains why the race cannot start
       And no race starts, no other city is selected, and saved cities are unchanged
 
       Examples:
-        | action   | condition                                                                     | view         |
-        | 1 Player | is missing a Repair slot                                                      | launch       |
-        | 2 Player | is missing a Repair slot                                                      | launch       |
-        | Race     | is missing a Repair slot                                                      | City Builder |
-        | 1 Player | is unavailable                                                                | launch       |
-        | 2 Player | is unavailable                                                                | launch       |
-        | Race     | is unavailable                                                                | City Builder |
-        | 1 Player | has all required markers but Start / Finish cannot support safe starting poses | launch       |
-        | 2 Player | has all required markers but Start / Finish cannot support safe starting poses | launch       |
-        | Race     | has all required markers but Start / Finish cannot support safe starting poses | City Builder |
+        | action   | condition                                                                     |
+        | 1 Player | is missing a Repair slot                                                      |
+        | 2 Player | is missing a Repair slot                                                      |
+        | 1 Player | is unavailable                                                                |
+        | 2 Player | is unavailable                                                                |
+        | 1 Player | has all required markers but Start / Finish cannot support safe starting poses |
+        | 2 Player | has all required markers but Start / Finish cannot support safe starting poses |
 
-  Rule: Cancelling car selection or leaving a race always returns to its originating view without writing city saves
+  Rule: Cancelling car selection or leaving a race entered from a launch shortcut returns to the launch menu without writing city saves
 
     Scenario Outline: Return to the launch menu regardless of course availability
       Given the player entered car selection or racing from the launch menu
@@ -247,28 +213,4 @@ Feature: City builder
         | cancels car selection |
         | leaves the race       |
 
-    Scenario Outline: Reopen the same city in Builder when it is still available
-      Given the player entered car selection or racing from City Builder and that city is still available
-      When the player <action>
-      Then City Builder reopens the same city
-      And keyboard focus returns to the Race control
-      And the return does not write city saves
-
-      Examples:
-        | action                |
-        | cancels car selection |
-        | leaves the race       |
-
-    Scenario Outline: Return to Builder when the originating city was removed
-      Given the player entered car selection or racing from City Builder
-      And the originating city was removed from saved cities while Builder was closed
-      When the player <action>
-      Then the player returns to City Builder
-      And Builder explains that the originating city is no longer available
-      And the return does not write city saves or recreate the removed city
-
-      Examples:
-        | action                |
-        | cancels car selection |
-        | leaves the race       |
 ```
