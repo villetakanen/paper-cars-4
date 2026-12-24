@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T20:44:38Z"
+  at: "2026-12-24T20:26:32Z"
 verified: []
 ---
 
@@ -55,15 +55,10 @@ a reason to invalidate saved cities.
 
 ### Branches and delivery
 
-`dev` is the living branch. Start from the latest `origin/dev` by default.
-Work on `dev` or any suitable branch or worktree. Check the current branch and
-how it differs from `origin/dev` before starting, especially in shared checkouts.
+`dev` is the default base for new work. Continue existing work on its current
+branch. Check the branch and how it differs from `origin/dev` before starting,
+especially in shared checkouts.
 
-When asked to commit and push or merge work, always land it on `origin/dev`
-unless the user explicitly names another destination. Integrate changes from
-other branches with the current `dev`, verify the combined result, and push
-`dev` or merge into it. Confirm the result on the remote before reporting
-delivery. A pushed topic branch or open pull request alone is still pending.
 If delivery is blocked, report what remains and where the work is saved.
 
 ## Planning
@@ -128,7 +123,8 @@ See [verification commands and budgets](README.md#verification--build-commands).
 
 **NEVER**
 
-- Commit directly to `main` or push without being asked.
+- Commit directly to `main`.
+- Push or merge into `main` or `dev` without explicit authorization naming the destination.
 - Edit installed prefab skills in `.agents/skills/` in place; update them from
   their prefab source.
 - Load `first-mate` unless explicitly requested.
