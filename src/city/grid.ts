@@ -26,6 +26,7 @@ import {
   sameOpeningSegment,
 } from './footprints.js';
 import { roadReservationConflict } from './roadReservation.js';
+import type { TerrainTile } from './terrain.js';
 
 export {
   getPlacedGroundPolygons,
@@ -272,6 +273,8 @@ export interface BlockPlacementPlan {
   readonly candidate: PlacedRoadBlock;
   readonly target?: PlacedRoadBlock;
   readonly neighbours?: readonly { readonly target: PlacedRoadBlock; readonly candidate: PlacedRoadBlock }[];
+  readonly removed?: readonly PlacedRoadBlock[];
+  readonly terrain?: readonly TerrainTile[];
 }
 
 export function findMatchingBlock(blocks: readonly PlacedRoadBlock[], target: PlacedRoadBlock): PlacedRoadBlock | undefined {
@@ -296,7 +299,7 @@ export function blockFootprintOverlapReason(a: PlacedRoadBlock, b: PlacedRoadBlo
   if (sharesPlacementLayer(a, b) || getRoadBlockPiece(a.pieceId)?.roadShape === 'jump'
     || getRoadBlockPiece(b.pieceId)?.roadShape === 'jump') {
     return groundPolygonsOverlap(getPlacedGroundPolygons(a), getPlacedGroundPolygons(b))
-      ? 'This piece overlaps an occupied space.' : undefined;
+      ? `Space occupied by ${getRoadBlockPiece(b.pieceId)?.label ?? 'another piece'}.` : undefined;
   }
   const aSurface = getPlacedRoadSurface(a);
   const bSurface = getPlacedRoadSurface(b);
@@ -327,8 +330,8 @@ export function blockFootprintOverlapReason(a: PlacedRoadBlock, b: PlacedRoadBlo
 }
 
 /**
- * Validates against all occupied ground except the one piece targeted for removal.
- * `null` is add-only; `undefined` infers an ordinary single-cell replacement only.
+ * Validates the footprint and records any scenery displaced by a road.
+ * `null` disables a targeted swap; `undefined` infers a single-cell swap only.
  * A gantry placement is always add-only, regardless of what lies beneath its beam.
  */
 export function planBlockPlacement(
@@ -359,10 +362,16 @@ export function planBlockPlacement(
     if (owner && sameGridCoord(owner, coord) && isSingleCellFootprint(owner)) target = owner;
   }
 
-  if (blocks.some((block) => block !== target && blockOverlapReason(candidate, block))) {
-    return null;
+  if (target && !drivable && isDrivableBlock(target)) return null;
+  if (target && drivable && !isDrivableBlock(target)) target = undefined;
+
+  const removed: PlacedRoadBlock[] = [];
+  for (const block of blocks) {
+    if (block === target || !blockOverlapReason(candidate, block)) continue;
+    if (!drivable || isDrivableBlock(block)) return null;
+    removed.push(block);
   }
-  return target ? { candidate, target } : { candidate };
+  return { candidate, ...(target ? { target } : {}), ...(removed.length ? { removed } : {}) };
 }
 
 export function copyNormalizedBlock(block: PlacedRoadBlock): PlacedRoadBlock {
@@ -389,7 +398,8 @@ export function applyBlockPlacementPlan(
   blocks: readonly PlacedRoadBlock[],
   plan: BlockPlacementPlan,
 ): readonly PlacedRoadBlock[] | undefined {
-  const { candidate, target, neighbours = [] } = plan;
+  const { candidate, target, neighbours = [], removed = [] } = plan;
+  if (!isDrivableBlock(candidate) && (removed.length || isDrivableBlock(target))) return undefined;
   const replacements = new Map<PlacedRoadBlock, PlacedRoadBlock>();
   const swaps = target ? [{ target, candidate }, ...neighbours] : neighbours;
   for (const swap of swaps) {
@@ -397,7 +407,14 @@ export function applyBlockPlacementPlan(
     if (!original || replacements.has(original)) return undefined;
     replacements.set(original, swap.candidate);
   }
-  const nextBlocks = blocks.map(block => copyNormalizedBlock(replacements.get(block) ?? block));
+  const displaced = new Set<PlacedRoadBlock>();
+  for (const piece of removed) {
+    const original = findMatchingBlock(blocks, piece);
+    if (!original || replacements.has(original) || isDrivableBlock(original)) return undefined;
+    displaced.add(original);
+  }
+  const nextBlocks = blocks.filter(block => !displaced.has(block))
+    .map(block => copyNormalizedBlock(replacements.get(block) ?? block));
   if (!target) nextBlocks.push(copyNormalizedBlock(candidate));
   return nextBlocks;
 }

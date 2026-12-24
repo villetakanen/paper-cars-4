@@ -1,170 +1,100 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T10:41:51Z"
+  at: "2026-12-24T16:51:05Z"
 verified: []
 ---
 
 # Paper Cars 4 — Art Direction & Design System
 
 > [!NOTE]
-> Non-normative living art direction, visual guardrails, and UI design-system guidance. Expected product behaviour lives in [`specs/`](specs/); historical 0.4.0 Gate 0 engineering contracts and the locked preset live in [04-art-direction-and-gfx-engineering.md](docs/design-notes/04-art-direction-and-gfx-engineering.md).
+> This is living art direction. Player-facing requirements live in [the specs](specs/), and the 0.4.0 rendering preset and engineering detail live in the [graphics engineering notes](docs/design-notes/04-art-direction-and-gfx-engineering.md).
 
----
+## 1. Design intent
 
-## 1. Visual North Star: Classic-Anime Dusk & Mechanical Craft
+The project began with a friend's suggestion to make a *Stunts*-like racer with AI assistance. Building and driving are part of the same arcade loop. In Track Builder, players arrange roads, shape terrain and place checkpoints to plan the next run. The city is the setting for that course. At chase height, it has the scale and detail of a place people could drive through.
 
-Paper Cars 4 targets a cohesive **classic 80s/90s anime cel & industrial-craft** aesthetic (Otomo / Shirow / *Initial D* dusk): **fun, energetic, and tactile — never childish or toy-plastic**.
+- **Reduced.** Start with the few forms and cues that carry the subject. Add detail where it explains structure, distinguishes a landmark or helps the player act.
+- **Sophisticated.** Give familiar vehicles and streets convincing proportions and materials. Use measured colour, precise alignment and care where parts meet. The fun comes from driving an ordinary car sideways or over a jump.
+- **Graphic.** Make silhouettes, big value shapes and the information hierarchy clear at a glance. Use line, colour and type to direct attention to what matters in the current view.
+- **Kinetic.** Show speed, weight and direction through the car's pose, the road ahead and the rhythm of roadside detail. In the interface, use the hierarchy to carry the player's eye from state to action.
 
-Three pillars anchor the look:
+## 2. Cars
 
-1. **Northern Dusk Atmosphere** ([northern-dusk-mood.jpeg](docs/design-notes/references/northern-dusk-mood.jpeg)) — Low rose-gold sunset (`22°` sun elevation), layered misty distant hills, long crisp shadows cutting across cool asphalt, warm pools of light from headlights, crimson tail lights, streetlamps, and storefronts, plus energetic drift smoke.
-2. **Town Craft & Street Energy** ([shirow-ghibli-street.jpg](docs/design-notes/references/shirow-ghibli-street.jpg)) — Sunlit warm-ivory buildings with disciplined vermilion and verdigris accents, crisp architectural craft (projecting roof slabs, striped awnings, recessed doorways and framed windows, compact rooftop AC/vents, red/white racing curbs, truss start-light gantries), and fiery autumn foliage contrasting against deep evergreens.
-3. **Classic-Anime Cel Finish** — Restrained high-contrast colour blocking, razor-clean outer silhouettes paired with fine interior panel seams that explain structure without clutter, stepped cel lighting bands with grounded crevice contrast, selective emissive bloom, and crisp atmospheric perspective.
+Origami and Japanese designer collectibles inspired the reduction of the chassis to a few primary planes. The bonnet, roofline and shoulders should give each car a distinct character and give its body geometry a credible way to buckle in future crumple work. Keep convincing wheelbase, cabin height and overhangs. Each broad plane should change the silhouette, describe a real panel or catch light where the body would.
+
+Make the body read as painted metal. Glazing, lamps, tyres and trim retain their own materials and detail. Thin pillars, wheels tucked into cut arches, sparse panel seams, restrained factory paints and distinct rear lamp shapes hold up at chase distance. Keep Rally Vermilion and Signal Cobalt available for player identifiers when choosing liveries. The origami and collectible influence stops at the primary chassis geometry. Keep paper grain, cutout edges, folded tabs and hobby-craft detailing out of the cars, town, interface and edit cues. Avoid children's-toy proportions and toy-plastic finishes.
+
+Use the AE86 side photo for wheelbase, overhangs and the bonnet-to-hatch line of the sports coupé. The 3D proportional study checks those volumes from other angles. Period illustrations show how to simplify the forms, and Northern Dusk gives the lighting target. The [car design notes](docs/design-notes/mode-2-car-design.md) collect the references and model-specific choices.
+
+## 3. Environment
+
+Classic 1980s and 1990s anime cel craft guides the rendering. Start with clean outer silhouettes, stepped lighting bands and quiet planes. Use fine interior ink where it explains mechanical or architectural construction, and let foliage canopies read by silhouette. The rock cutting below is a reference for that cel treatment across the scene.
+
+A warm, low sun, deep slate-indigo shadows and cool asphalt give the town its Northern Dusk atmosphere. Warm shopfronts and lamps give the eye points to settle on. Use selective bloom around emissives where it helps the light read. Distant forms and ink soften through dusty mauve and smoky lavender toward rose grey, cooler than the peach sky at the horizon. Keep the fade subtle in Builder and stronger in chase. Preserve crisp lines and clear contrast on the car and nearby route. The [shared renderer](src/render/graphicStyle.ts) carries the look across both views.
+
+Use 60 / 30 / 10 as a guide to how the world palette reads in a frame.
+
+| Share | Role | Palette |
+| --- | --- | --- |
+| 60% | Structural base | Ivory walls (`#e9e5db`–`#fbf8f2`), pale cool stone pavements, slate asphalt and pine-green meadow (`#4b7454`). |
+| 30% | Dusk shadows | Deep, restrained slate-indigo, with enough contrast at crevices and bases to ground the forms. |
+| 10% | Accents | Vermilion and verdigris architecture, autumn foliage against deep evergreens, factory paints and warm pools of light. |
+
+Use distinct roof and tower profiles to recognise buildings from Builder. At chase height, use deep canopies, recessed glazing, striped awnings and compact signs to identify a street. Leave most of a wall quiet and put mechanical detail where it connects to something, such as a return pipe or conduit. In Paper Harbor Commons, the workshop and terminal frame the pit straight, the market awnings mark the central junction, the fire station sits above the climb, and the signal box marks the valley crossing. Let trees and open verges give those groups room to read.
+
+Use the [Kenney road kit studies](src/lookdev/assets/README.md) for ordinary street proportions, paving and verge treatment. Read the centre line into bends and compare the apparent width across joins from above and at chase height. Give tyres and surfaces enough definition for tyre marks, leaves and drift smoke to describe what the car is doing.
 
 ### Terrain at racing speed
 
-See the [terrain design note](docs/design-notes/terrain-at-racing-speed.md) for the visual studies and how to judge the same bend in Look-Dev, Builder and a race.
+Give bridges and road cuts believable structural weight. Let grass follow broad slopes and expose broken rock on steeper faces. Where a road cuts into a bank, show what holds it up. From above, the player should be able to trace the climb. From the car, the same bank should tell them where the road turns. The [terrain design note](docs/design-notes/terrain-at-racing-speed.md) follows the same bend across Look-Dev, Builder and a race.
 
-**Ordinary cars doing extraordinary things** works because the world takes the cars seriously. Give a bridge enough weight to carry a truck. Then let the player jump the gap. The miniature scale comes from the Builder camera. Keep the proportions of the road, structures and vehicles convincing all the way down to chase height.
-
-Use the [rock cutting](docs/design-notes/references/rock-cut-cel-study.png) as the **cel rendering reference**. A few large planes carry the weight of the rock. Deep fractures interrupt its silhouette. A thin strip of sunset catches the top edges. The bright guardrail and repeating chevrons lead the eye through the bend before the driver can see the exit. Keep that graphic clarity when borrowing from the three mood references below.
-
-| Mood reference | What to carry into the game |
+| Reference | What to use |
 | --- | --- |
-| [Harbour jump](docs/design-notes/references/harbour-jump.jpg) | **Scale and play.** Heavy concrete decks frame the empty space under the airborne pickup. Cranes and pinpricks of light far below tell you how high it is. |
-| [Autumn rally descent](docs/design-notes/references/autumn-rally-descent.jpg) | **The shape of the drive.** The road drops away and reappears across the slope. Low rock cuts, poles and rails trace the next bends. Let the tyres throw a few leaves. Leave the pastoral nostalgia out. |
-| [Blue-hour truss bridge](docs/design-notes/references/blue-hour-truss-bridge.jpg) | **Rhythm and light.** Repeated steel diagonals and pools of amber light give the driver a sense of speed. Against the cool span, a distant pair of tail lights is enough to pick out a rival. |
+| [Northern Dusk](docs/design-notes/references/northern-dusk-mood.jpeg) | Lighting and atmosphere. Low rose-gold sun, cool asphalt, warm light pools and distant hills softened by mist. |
+| [Shirow–Ghibli street](docs/design-notes/references/shirow-ghibli-street.jpg) | Architectural craft. Projecting slabs, recessed openings, quiet ivory walls and small areas of saturated colour. |
+| [Rock cutting](docs/design-notes/references/rock-cut-cel-study.png) | Shared cel rendering reference. Large planes, clean ink and deep silhouette breaks, with selective edge light and guardrail and chevrons carrying the bend. |
+| [Harbour jump](docs/design-notes/references/harbour-jump.jpg) | Scale and play. Heavy concrete decks frame the gap and cranes below show its height. |
+| [Autumn rally descent](docs/design-notes/references/autumn-rally-descent.jpg) | Road shape and anticipation. The descent reappears across the slope, with rock cuts, poles and rails tracing the next bends. |
+| [Blue-hour truss bridge](docs/design-notes/references/blue-hour-truss-bridge.jpg) | Rhythm and light. Steel diagonals and amber light pools signal speed, with tail lamps readable against the cool span. |
 
-Let grass follow broad slopes and expose broken rock on steep faces. Where a road cuts into a bank, show what holds it up. A concrete wall can taper into exposed bedrock as the grade changes. From above, the player should be able to trace the climb. From the car, the same bank should tell them where the road turns.
+## 4. World-space interaction
 
-The rock cutting is a generated concept. The other three images were supplied as visual references. All four are art direction studies. Vehicle designs and liveries follow the [car design notes](docs/design-notes/mode-2-car-design.md).
+Builder feedback should read as part of a racing tool laid over a real scene. Start with where the player is aimed. Make the primary tile and the extent of the selected cells easy to pick out. Then make the tool's assessment apparent. The edit preview shows the proposed change where it will occur, including any affected neighbour or elevated deck. Keep the distinction between the selection and the change readable even when the preview extends beyond the target. Reveal contextual detail where it helps a player interpret a state or complete a choice. See the [Selection spec](specs/city-builder/stage/selection/spec.md) for expected behaviour.
 
----
+Use the [Builder selection reference](docs/design-notes/builder-selection-reference.png) for the grid, contrast and corner treatment. A white perimeter encloses the selected cells. Let the grid lines continue beyond the perimeter and fade into the city. Darken the ground just outside the selection, fading back to normal over roughly one cell. Keep the edit itself visible.
 
-## 2. World Colour Discipline (60 / 30 / 10)
-
-| Share | Role | Target Palette & Behaviour |
-| --- | --- | --- |
-| **60%** | **Neutral structural base** | Sunlit ivory/bone walls (`#e9e5db`–`#fbf8f2`), pale cool architectural stone pavements (linear-RGB neutralized so concrete never reads warm-tan), cool slate asphalt, and deep emerald-pine meadow (`#4b7454`). |
-| **30%** | **Luminous slate-indigo dusk shadows** | Cool twilight shadows that stay **deep and slightly desaturated slate-indigo** rather than electric or cornflower blue, letting lit bone-white walls, vermilion accents, and warm glows lead the frame. |
-| **10%** | **Focused accents & emissive glows** | Punchy vermilion-orange and verdigris-teal architectural accents, fiery autumn oaks against deep evergreen pines, restrained factory paint with dark trim and small period graphics, and warm dusk glows (café windows, wall lanterns, headlights, crimson tail-light bars, mint/amber technical cues). |
-
-### Anti-Drift Guardrails
-
-| Reject (Drift / Slop) | Require Instead |
-| --- | --- |
-| **Cardboard / sepia / brown wash** (yellow light on tan concrete, kraft-board plinth, brown walls) | Crisp bone-ivory walls, linear-RGB neutralized pale stone pavements, seamless emerald-pine ground to horizon fog |
-| **Candy / wide rainbow gamut** (neon lime turf, 6-colour pastel storefronts, baby-blue `//` window clipart) | Disciplined 60 / 30 / 10 palette with two primary architectural accents (vermilion & verdigris) and dark teal-cobalt reflective glass |
-| **Over-saturated electric-blue shadows** (shading white walls into bright cornflower blue) | Deeper, restrained slate-indigo shadow tint with subtle base/eave crevice darkening for grounding |
-| **Masking-tape hobby clutter or bare sticker-window cubes** | Clean folded-plane anime vehicle craft and articulated recessed architectural openings with compact mechanical details |
-| **Milky wash or optical defocus** | Selective WebGL bloom around emissives and the sun disc, with crisp ink and walls at all distances |
-| **Pixelated sawtooth shadows or comic screentone clichés** | `THREE.PCFShadowMap` re-sharpened in-shader (`fwidth` `smoothstep`) + clean flat cel bands |
-
----
-
-## 3. 3D Rendering, Ink, Lighting & Post-Processing Principles
-
-All 3D views share one rendering pipeline ([`src/render/graphicStyle.ts`](src/render/graphicStyle.ts)) and identical renderer configuration (`SRGBColorSpace`, `NoToneMapping`, `exposure = 1`, `PCFShadowMap`) across Look-Dev ([`lookdev.html`](lookdev.html)), City Builder ([`src/stage/cityStage.ts`](src/stage/cityStage.ts)), and Mode 2 ([`src/mode2/mountMode2.ts`](src/mode2/mountMode2.ts)).
-
-- **Two-weight ink discipline**:
-  - Outer silhouette contours (`THREE.BackSide` smooth-normal extrusion) in deep slate-indigo (`#1d233a`) attenuated smoothly with distance (`hero: 2.6 px`, `structure: 1.6 px`, `prop`/`foliage: 1.1 px`, `ground: 0 px`).
-  - Inner technical creases in softer slate-indigo (`#262f4d`, `0.58` opacity) explaining form without wireframe noise.
-  - Foliage canopies bake welded smooth normals and render outer silhouettes with **`0` interior facet creases**.
-  - Mechanical and architectural trim uses selective fine creases where it sharpens silhouette readability, plus subtle base/eave crevice contrast so objects sit firmly on the street.
-- **Lighting & atmosphere**:
-  - One low-angle warm sunset key (`DirectionalLight`, `22°` elevation, blending `#fff4e2` → `#ffc9a6`) paired with one twilight hemisphere fill (`#5265ab` sky / `#313454` ground).
-  - Procedural ray sky shader blending sunset horizon (`#ffd29e`) through rose-violet mid-sky to cobalt-twilight zenith, with sunset disc, horizon mist, sculptural 3-stop clouds, and *(planned)* 2–3 layered distant misty hill/pine-ridge silhouettes in the sky shader.
-  - Grounded warm dusk light pools outside lit shopfronts and lanterns without costly dynamic point lights.
-- **Shared WebGL finish**
-  - **Selective luminance-threshold bloom** gives emissive windows, headlamps, crimson tail-light bars, gantry lights, and the sun disc soft halos.
-  - **Atmospheric perspective** lowers the contrast and saturation of distant colours. Scenery and ink take on dusty mauve and smoky lavender in the middle distance, then fade toward rose grey in the far distance, cooler than the warm peach-apricot sky at the horizon. Distant ink lightens while silhouettes and fine lines stay crisp. Builder uses a subtle fade. Chase views use a stronger fade while preserving the contrast of the car and nearby route and keeping the HUD clear.
-  - Look-Dev tunes the shared finish with bloom controls and atmospheric fade start and strength. Each chase pane draws its own view. Software WebGL, including SwiftShader, draws the ordinary cel scene with both effects bypassed.
-
----
-
-## 4. Asset & Craft Guidelines
-
-- **Procedural Buildings** ([`src/render/proceduralBuilding.ts`](src/render/proceduralBuilding.ts), [`src/city/buildings.ts`](src/city/buildings.ts)):
-  - Read the silhouette first. From Builder, distinguish the sawtooth workshop roofs, water tank, hose tower and apartment stair core. From the car, use continuous bands of glazing, deep canopy shadows, striped awnings and compact signs to identify a street.
-  - Leave most of each wall quiet. Concentrate mechanical detail where equipment connects to the building, such as a vent with a short duct, a bank of return pipes or a meter box with conduit. Use warm ivory for concrete, slate for recesses and small areas of oxide red or verdigris for orientation.
-  - In Paper Harbor Commons, the workshop and terminal frame the pit straight. The market awnings mark the central junction, the fire station sits above the climb and the signal box marks the valley crossing. Keep trees and open verges between these groups so a driver can pick out the next landmark.
-- **Cars** ([`src/mode2/carModel.ts`](src/mode2/carModel.ts), Seed 2 in [`docs/backlog.md`](docs/backlog.md)):
-  - [1980s car design notes](docs/design-notes/mode-2-car-design.md): ordinary cars doing extraordinary things. A weekend rally coupé, a family saloon and a practical off-roader share the believable proportions and simple, broad planes of the Toyota in Northern Dusk. Judge detail at street-level chase distance.
-  - Three distinct rear and side silhouettes built from a few deliberate folds with sparing panel ink, distinct glazing, thin pillars and wheels tucked into cut arches, model-specific factory paints with subtle period stripes (reserve vermilion and cobalt for player UI), and distinct rear lamp shapes that read even without bloom — **no masking tape or hobby-craft clutter**.
-- **Roads, Props & Effects**:
-  - Use the [Kenney City Kit Roads 2.0 studies](src/lookdev/assets/README.md) as the visual reference for ordinary streets. On a 16 m tile, try 12.8 m of asphalt with 1.6 m on each side for pale pavement or a grass verge. Judge the proportions from chase height and above. Follow the centre line into the bend and check that the road looks equally wide across the join.
-  - CC0 Kenney Road Block Kit (flat roads, curbs, terrain), Nature Kit autumn trees, Road Block Kit pines/rocks, and Racing Kit props (barriers, pylons, start-light gantry, covered grandstand) styled via `createGraphicStyle()`.
-  - Upcoming polish: crisp graphic road markings (stop lines, lane arrows, curb polish) and cel-shaded anime puff-cloud drift smoke + dark tire marks.
-
----
+When the player can commit an edit, use action yellow on the anchor cell’s four solid corner triangles, inward edge tint and tool symbol. Size the solid yellow symbol to about two-thirds of the anchor cell, offset towards the lower left with no dark stroke. Show roads with their finished materials beneath the grid. Temporarily hide displaced scenery so the player can see the proposed street. Use a plus for placement and an X for erasing so shape alone distinguishes the actions. Keep the rest of the footprint neutral. Blocked, Incomplete and Unchanged use black and white, with feedback explaining why confirmation is unavailable. Check contrast at Builder distance. Chrome text colours and the world palette serve their own roles. Check candidates against pale paving, grass, cool asphalt and shadow, near buildings and at stacked roads. Keep terrain, existing roads and the proposed edit legible together. If the cue depends on a hue difference, check for a shape or value difference that also conveys its role.
 
 ## 5. UI Chrome, HUD & Typography System
 
-### Chrome North Star
+Use motorsport and broadcast graphics for compact, legible controls and telemetry. *Ridge Racer Type 4* informs the editorial layout, *Wipeout* the forward motion of graphic forms, *Art of Rally* the restraint over scenery, and *Gran Turismo* the hierarchy of Garage information. Keep the scene visible so the player can read the street, car or edit. Give the main action one clear anchor and bring supporting controls and details forward when they become useful.
 
-Modern high-design motorsport & broadcast telemetry (*Ridge Racer Type 4*, *Wipeout*, *Art of Rally*, *Gran Turismo*) floating cleanly over the cel-shaded 3D world. **Slick, minimalistic, borderless, and shadowless** — zero drop shadows (explicitly rejecting hard comic/neo-brutalist offset shadows), zero four-sided box borders, and zero bubbly `999px` rounded pills. Keeping 2D Chrome free of dark outlines and drop shadows creates effortless figure-ground separation from the `#1d233a`-inked 3D city.
+- **Shape and surface.** Use borderless, shadowless flat or translucent surfaces. Slanted plates (`4°`–`11°`) suit short action bars, tabs and timing strips. Upright panels with crisp corners suit tall drawers and lists. Skew the backing plate only and keep type upright except where the chosen face is italic. The [Rally Chrome decision](docs/design-notes/mode-2-rally-chrome.md) records the live Garage and HUD treatment.
+- **State and contrast.** Use a controlled backdrop, solid fill or a leading-edge accent to clarify control state. Keep foreground text and telemetry in normal blending and provide a clear keyboard focus state. Try the same overlay against the bright horizon and dark streets.
+- **Type.** Use Kanit (`700`–`900`, regular or italic) for display, JetBrains Mono (`600`–`800`, tabular numerals) for telemetry and keycaps, and Plus Jakarta Sans (`400`–`700`) for labels and controls.
+- **Screen hierarchy.** On the launch menu, keep the title and choices over the live world. In Garage, frame the car large, give its silhouette space and let stats support the car choice and start action. During a race, keep progress and time in compact corner readouts. In Builder, keep city controls and the piece dock compact around the full-bleed canvas.
 
-*(Legacy styles in [`src/styles.css`](src/styles.css) and [`src/mode2/mode2.css`](src/mode2/mode2.css) are migrating incrementally to this system through [#28](https://github.com/villetakanen/paper-cars-4/issues/28), [#29](https://github.com/villetakanen/paper-cars-4/issues/29), and the UI Chrome & HUD seeds in [`docs/backlog.md`](docs/backlog.md).)*
-
-### Shape Language (Skewed Parallelograms + Two-Tier Discipline)
-
-- **Horizontal top and bottom edges with forward-slanted left and right edges** (`~4°–11°`, calibrated toward `Kanit` italic's `~10°–11°` forward lean; exact slant angle finalized on dev specimens).
-- **Kinetic & HUD elements** — buttons, Launch Menu bars, HUD timer and checkpoint strips, segmented checkpoint pips, `P1`/`P2` tags, Garage `START STAGE` CTA, category tabs, and active indicators — render as **skewed parallelogram plates**.
-- **Tall structural containers** — Builder piece dock, saved-city sheet, Garage stats panes — use **orthogonal `0°` flat or translucent surfaces with crisp `0px–2px` corners** (still borderless and shadowless), hosting skewed parallelogram headers, tabs, and action bars inside so tall scrolling panels keep clean alignment.
-- **CSS implementation rule**: apply skew only to a visual background plate (`::before` with `transform: skewX(...)`) or `clip-path: polygon(...)` — **never skew-and-counter-skew text wrappers**, keeping monospace/UI glyphs razor-sharp and `:focus-visible` states clean.
-
-### Surfaces & Optical Effects
-
-- **Passive surfaces**: sleek translucent midnight-indigo (`rgba(15, 19, 32, 0.68)` with `backdrop-filter: blur(12px) saturate(1.25)`) or crisp flat `#111522` so the sunset sky and street lights softly warm the chrome from behind without muddying text.
-- **Active / primary surfaces**: crisp solid graphic fills — Rally Vermilion (`#e84535`) or Warm Bone (`#f4efe6`) with inverted ink text (`#111522`). Hover and active states snap cleanly into solid skewed fills or slide a thin slanted `3px–4px` leading-edge accent stripe (never glowing outlines).
-- **Subtle optical accents**: decorative backing plates and kinetic slashes may use subtle blend modes (`mix-blend-mode: hard-light`, `overlay`, or `screen`) or faint luminous edge sheen; keep foreground typography and telemetry numbers in normal blend mode over a controlled contrast scrim so readouts stay crisp over the bright sunset horizon.
-
-### World-Matched UI Colour Tokens
-
-Replacing legacy Tailwind blue (`#3b82f6`) and emerald (`#10b981`) with tokens drawn directly from the 3D palette:
-
-| Token Role | Value | Usage |
+| Token | Value | Role |
 | --- | --- | --- |
-| **Midnight Indigo Ink** | `#111522` / `rgba(15, 19, 32, 0.68)` | Backdrop, passive translucent surfaces, inverted active-button text |
-| **Warm Bone / Paper White** | `#f4efe6` (`#cbd5e1` secondary, `#8b96ad` muted) | Primary text, active solid plates, crisp telemetry |
-| **Rally Vermilion** | `#e84535` | Primary CTA, active stage stripe, Player 1 identity |
-| **CRT Mint / Verdigris** | `#4cd4b0` / `#368a84` | Telemetry readouts, race-ready LED, technical status |
-| **Sunset Amber** | `#f6b96b` | Personal bests, finish highlights, dusk accents |
-| **Signal Cobalt** | `#4f86f7` | Player 2 identity |
-| **Active Checkpoint Cue** | `#d7ff44` | High-visibility bearing chevron and active checkpoint target |
+| Brand | `#00D69B` | Brand identity |
+| Action | `#FCBA03` | Primary action controls and confirmable edit targets |
+| White | `#EFF2F1` | Selection outlines, symbols and light text |
+| Black | `#2F3132` | Selection captions and ink on bright controls |
+| Midnight Indigo Ink | `#111522` / `rgba(15, 19, 32, 0.68)` | Backdrop, passive surfaces, inverted text |
+| Warm Bone | `#f4efe6` | Text and active plates, with `#cbd5e1` secondary and `#8b96ad` muted |
+| Rally Vermilion | `#e84535` | Player 1 |
+| CRT Mint / Verdigris | `#4cd4b0` / `#368a84` | Telemetry and technical status |
+| Sunset Amber | `#f6b96b` | Personal-best and finish highlights |
+| Signal Cobalt | `#4f86f7` | Player 2 |
+| Active Checkpoint Cue | `#d7ff44` | Race bearing chevron and active checkpoint target |
 
-### Typography Pairing ([GitHub #29](https://github.com/villetakanen/paper-cars-4/issues/29))
+## 6. Anti-goals
 
-- **Display (`--font-display: 'Kanit', sans-serif`)** — weights `700` / `800` / `900`, regular & italic. Forward-leaning italic pairs directly with skewed parallelogram plates for titles, stage callouts, numbered menu indices, and bold HUD headers.
-- **HUD / Telemetry (`--font-hud: 'JetBrains Mono', monospace`)** — weights `600` / `700` / `800` with `font-variant-numeric: tabular-nums` for split clocks, checkpoint counters, hardware keycaps, and coordinates.
-- **UI (`--font-ui: 'Plus Jakarta Sans', sans-serif`)** — weights `400` / `500` / `600` / `700` for crisp UI labels, descriptions, and controls.
+Avoid kraft-board or sepia colour casts, toy-plastic gloss, candy palettes, electric-blue shadows and atmospheric wash that obscures the route. Skip sticker-window boxes and noisy wireframe seams. In the interface, avoid comic offset shadows, paper-like treatments, large empty panels, generic pill controls and decoration that competes with the target, car or route ahead.
 
-### Screen-by-Screen Chrome Grammar
+## 7. Review in context
 
-- **Mode 2 Race HUD**: 100% viewport height (no browser-style top bar during racing; quiet corner leave trigger). Floating motorsport corners with slanted `CP` counter + segmented LED pips + crisp bearing chevron, bold tabular split clock + quiet `BEST` anchored by a single slanted accent stripe, unobtrusive hardware keycaps, and vermilion `P1` / cobalt `P2` split-screen tags.
-- **Launch Menu**: Asymmetric editorial title lockup floating over the live 3D city backdrop (no centered SaaS modal card), with numbered skewed menu bars (`01 TIME TRIAL`, `02 SPLIT-SCREEN`, `03 CITY BUILDER`).
-- **Garage / Car Select**: Frame the selected car large against a straight paved road at dusk. Let warm light catch its rear and right edges. Float a compact, translucent `SPEED / DRIFT / GRIP` pane with segmented bars at top left and skewed car-name buttons along the bottom. Keep `START STAGE` distinct and leave the silhouette clear in each player’s view.
-- **City Builder**: Full-bleed 3D canvas with slim floating city badge + saved-city drawer trigger, compact slanted `RACE` / `MENU` triggers, and a crisp borderless/translucent piece dock with skewed category tabs and keycap-badged tools (`[R]`, `[X]`).
-
-### UI Chrome Anti-Drift Guardrails
-
-| Reject (Drift / Slop) | Require Instead |
-| --- | --- |
-| **Drop shadows / `--shadow-hard`** (comic offset blocks or soft elevation shadows) | Shadowless surfaces; figure-ground contrast comes from clean fill value, translucency, and crisp alignment |
-| **Four-sided box borders & `999px` rounded SaaS pills** | Borderless skewed parallelogram plates (`~4°–11°`) for kinetic/HUD items; crisp `0px–2px` orthogonal containers; single slanted `3px–4px` accent stripes where an anchor is needed |
-| **Generic Tailwind blue / emerald accents** | World-matched Midnight Indigo, Warm Bone, Rally Vermilion, CRT Mint, Sunset Amber, and Signal Cobalt |
-| **Browser header bar & boxed multi-line HUD cards during racing** | 100% street viewport with floating corner motorsport telemetry |
-| **Skewing text wrappers directly** | Skew only `::before` plates or `clip-path` geometry so `Kanit`, `JetBrains Mono`, and `Plus Jakarta Sans` stay razor-sharp |
-
----
-
-## 6. Look-Dev-First Visual Iteration Workflow
-
-Before starting visual work, name the primary visual target and what each supporting reference contributes. For example, the [Sports Car brief](docs/design-notes/mode-2-car-design.md) anchors proportions in the AE86 side photo, uses illustrations to simplify the forms and takes its lighting from Northern Dusk.
-
-1. **Prototype on dev specimen pages first.**
-   - **3D rendering, shaders, lighting, sky & post-processing**: prototype on [`lookdev.html`](lookdev.html) with live sliders and reference captures before touching production scenes.
-   - **Typography, Chrome & HUD**: prototype on the hidden `/typography.html` page and sibling dev-docs pages via the shared dev-docs side tray ([GitHub #29](https://github.com/villetakanen/paper-cars-4/issues/29)) over real dusk street captures before modifying live screens.
-2. **Ship in small, bounded increments.** Pull one focused visual or Chrome seed at a time from [`docs/backlog.md`](docs/backlog.md) rather than mixing large visual rewrites with gameplay or geometry overhauls.
-3. **Maintain renderer & token parity.** Never leave post-processing, colour grading, or typography tokens exclusive to dev pages; wire approved 3D parameters through [`src/render/graphicStyle.ts`](src/render/graphicStyle.ts) and UI tokens into the shared stylesheets.
+1. Name the visual question and the job of each reference. Compare lighting in [Look-Dev](lookdev.html), type in [Typography](typography.html), and controls and telemetry in the [Chrome specimen](chrome.html).
+2. Check the treatment in the actual renderer, lighting and camera where it will appear. Use Garage for car construction and low chase for moving silhouettes and road cues, including at split-screen size. For Builder, check at usable zooms and angles on level ground, grades and crossings. Pick examples that reveal the intended hierarchy and test the busiest plausible view.
+3. Carry approved treatments through the shared renderer and stylesheets. Follow the [project verification guidance](AGENTS.md#verification) for the surfaces changed.

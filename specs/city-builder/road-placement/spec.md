@@ -1,10 +1,8 @@
 ---
 generated:
-  by: openai-codex/gpt-6.3-astra
-  at: "2026-12-23T15:52:19Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-23T20:44:38Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-24T16:51:55Z"
+verified: []
 ---
 
 # Road placement
@@ -13,7 +11,7 @@ verified:
 
 Players choose where a street runs. Road placement adapts the pieces that meet it so players can extend a dead end or branch off a street without rebuilding it. The target distinguishes replacement from branching. Placing a straight across a street replaces the targeted section. Stopping one tile short and pointing into the street lets the neighbouring section become a junction.
 
-Matching openings form a continuous road. Separate decks let a second route cross above the first.
+Matching openings form a continuous road. Separate decks let a second route cross above the first. Road placement can clear scenery and fit the ground around a road so the player can lay a route without preparing every lot first.
 
 [City builder](../spec.md) · [Grid](../grid/spec.md) · [Elevation](../elevation/spec.md) · [Roads toolbar group](../road-tool/spec.md)
 
@@ -24,7 +22,7 @@ Road placement runs in the headless city model without DOM or Three.js dependenc
 | Placement | Data |
 | --- | --- |
 | Input | Current city, road shape, rotation, target cell and height choice (follow terrain or use an explicit deck) |
-| Success | One proposed edit containing the placed road and all changes to neighbouring pieces. Preview and commit use this same edit. |
+| Success | One proposed edit containing the placed road, displaced scenery, terrain changes and all changes to neighbouring pieces. Preview and commit use this same edit. |
 | Failure | A reason for rejection and no partial edit |
 
 Validate the resulting layout as a whole, including changes to neighbours.
@@ -92,18 +90,43 @@ Feature: Road placement
       | Large Sweeping Corner      |
       | Large Open Sweeping Corner |
 
-  Scenario Outline: Reject unsuitable ground for a road
-    Given the player is placing a road on uneven ground
-    When the proposed placement would create <conflict>
-    Then the placement is blocked with an explanation
-    And the city, markers and history stay unchanged
+  Rule: Roads can displace scenery and fit local terrain
 
-    Examples:
-      | conflict                                     |
-      | a road turned across a one-notch incline     |
-      | a direct connection across a cliff           |
-      | a hillside cut with exits four notches apart |
-      | a hillside cut over a dip below road level   |
+    Road placement checks the full rotated footprint for conflict. It can fit
+    terrain under and immediately around the road, clear its exits and grade
+    short adjoining approaches where the resulting layout preserves required
+    clearance and keeps connected roads joined. The terrain retains its paint.
+    The targeted road can still be
+    replaced according to the deck and shape rules below.
+
+    Scenario: Lay a sweeping corner through occupied lots
+      Given a Large Sweeping Corner fits the existing roads
+      And a building and an editable prop conflict with the bend on different tiles beyond its anchor
+      When the player places the bend
+      Then the bend is placed and both conflicting pieces are removed whole
+      And nearby scenery outside the conflict, including scenery in empty space inside the bend's bounding rectangle, stays in place
+
+    Scenario: Fit a road to local ground and an adjoining approach
+      Given a proposed road meets the line of an existing street
+      And a terrain obstruction and a height mismatch at the join can be resolved by fitting the nearby terrain and grading an adjoining approach
+      When the player places the road
+      Then the two roads form a continuous driving surface without a terrain obstruction
+      And the adjoining approach keeps its connection at the far end
+      And terrain outside the local fit keeps its stored heights
+
+    Scenario Outline: Reject unsuitable ground for a road when a safe fit is unavailable
+      Given the player is placing a road on uneven ground
+      And local terrain fitting and adjoining grades cannot provide a valid fit
+      When the proposed placement would create <conflict>
+      Then the placement is blocked with an explanation
+      And the city, markers and history stay unchanged
+
+      Examples:
+        | conflict                                     |
+        | a road turned across a one-notch incline     |
+        | a direct connection across a cliff           |
+        | a hillside cut with exits four notches apart |
+        | a hillside cut over a dip below road level   |
 
   Rule: Explicit road decks can be built one piece at a time
 
@@ -122,6 +145,7 @@ Feature: Road placement
 
     Scenario Outline: Check the height gap between opposing openings
       Given an unfinished level road at notch <notch> opens toward an empty neighbouring cell on level ground at notch 0
+      And neither exit can be graded to meet the other without violating a road constraint
       When the player places an otherwise valid level road at notch 0 in that cell with its opening facing the unfinished road, using either automatic ground placement or a selected deck
       Then the placement <result>
 
@@ -146,8 +170,8 @@ Feature: Road placement
         | a ramp with an endpoint above notch 20                                |
         | joining a notch 1 ramp exit to an aligned notch 2 road opening        |
         | an adjacent join whose openings are at the same height but misaligned |
-        | a road opening blocked by a cliff                                     |
-        | placing a road where the terrain would bury it                        |
+        | a road opening whose cliff obstruction cannot be cleared safely       |
+        | a road that local terrain fitting cannot keep clear of the ground      |
 
   Rule: Crossing road surfaces are at least four notches apart across their full overlap
 

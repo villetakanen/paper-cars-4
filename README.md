@@ -1,13 +1,13 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T09:14:11Z"
+  at: "2026-12-24T11:03:09Z"
 verified: []
 ---
 
 # Paper Cars 4
 
-Playful 3D arcade city-building and split-screen racing in a warm autumn miniature city with a dark translucent UI shell, built with TypeScript, Vite, and Three.js.
+Build tracks and race them in a warm autumn town with solo Time Trial and same-keyboard split-screen. Built with TypeScript, Vite, and Three.js.
 
 - Product vision: [vision.md](vision.md)
 - Living specifications: [specs/](specs/)
@@ -42,9 +42,9 @@ pnpm exec playwright install chromium
    ```
 
 2. Open the printed local URL (typically `http://localhost:5173/`) in a **new private/incognito window** (or clear site storage for the origin in DevTools → Application → Storage) so no prior browser storage exists.
-3. Confirm the dark translucent launch menu presents **1 Player**, **2 Player**, and **City Builder** stacked in order:
+3. Confirm the dark translucent launch menu presents **1 Player**, **2 Player**, and **Track Builder** stacked in order:
    - Choose **1 Player** to open the Time Trial garage, then return to the menu.
-   - Click **City Builder** to open the starter city for editing.
+   - Click **Track Builder** to open the starter city for editing.
 4. Verify that **Paper Harbor Commons** opens race-ready in Builder.
    - Look for the raised north boulevard and the loop west of downtown. At `(-9, 0)` the north–south bridge crosses Market Street. Both lanes should be clear of supports.
    - Check the **Start / Finish** gantry at `(-1, 3)`, checkpoints 1–4 at `(0, 1)`, `(3, -1)`, `(-8, -3)`, and `(-10, 0)` in order, and repair slots at `(2, 3)` and `(0, -1)`.
@@ -61,7 +61,7 @@ See [height in Builder and split-screen](docs/design-notes/terrain-at-racing-spe
    - Confirm each city opens its own independent street layout.
    - Select a road piece on **Paper Harbor Commons** and place a road block on an open perimeter cell, confirming the block count updates in place without creating a duplicate saved-city option and all starter markers (`S/F`, checkpoints `1`–`4`, and both `+ PIT` bays) remain intact.
 5. Select **Pavement** on the left toolbar and drag over several cells, including one with a road. Confirm pavement appears around the road. Undo and redo the stroke, then erase the road and confirm the pavement remains. Click the active tool again to open **Paint terrain**, then choose **Grass**. Paint an untouched square and confirm it loses its sepia tint.
-6. Reload the browser tab, click **City Builder**, and switch through **Saved cities** to confirm the layouts and ground paint persisted under `paper-cars-4.saved-cities`.
+6. Reload the browser tab, click **Track Builder**, and switch through **Saved cities** to confirm the layouts and ground paint persisted under `paper-cars-4.saved-cities`.
 
 Pre-alpha saves have no compatibility guarantee. The game opens compatible cities across releases and spec edits. An unsupported format starts with fresh **Paper Harbor Commons**. A retired block piece affects only the city that uses it. Opening the game leaves storage untouched. The next edit saves the playable cities. Corrupt storage and access errors still surface in Builder.
 
@@ -74,7 +74,7 @@ Pre-alpha saves have no compatibility guarantee. The game opens compatible citie
 
 ### 4. Race the Starter or a Saved City
 
-Choose **2 Player** from launch, or open a race-ready saved city in City Builder and choose **Race**. Player 1 uses **WASD**, and Player 2 uses the **arrow keys**. Clear the numbered checkpoints in order and return to **Start / Finish**. **Leave race** returns to where you started without changing saved data. Trying to race a draft shows why it is not ready instead of starting another city.
+Choose **2 Player** from launch, or open a race-ready saved city in Track Builder and choose **Race**. Player 1 uses **WASD**, and Player 2 uses the **arrow keys**. Clear the numbered checkpoints in order and return to **Start / Finish**. **Leave race** returns to where you started without changing saved data. Trying to race a draft shows why it is not ready instead of starting another city.
 
 For a full starter lap, turn left at the first junction after the start.
 Pass checkpoint 1, turn right on Market Street and then left for checkpoint 2.

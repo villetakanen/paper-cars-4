@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T17:09:04Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-23T20:44:38Z"
+  at: "2026-12-24T16:52:36Z"
+verified: []
 ---
 
 # Roads toolbar group
@@ -15,7 +13,9 @@ Roads adds a group of three tools to the City Builder toolbar. Straight, Corner 
 
 Elevation gives the same three tools control over the vertical path of the street. Following the terrain suits ordinary streets. Choosing a deck height lets a street cross above another, and a slope connects the raised section to its approaches. The player can build the entire route with the familiar road shapes.
 
-Because a placement can change roads beyond the selected shape, the white preview shows the whole edit before the player commits.
+Road placement can affect several pieces and the ground around them. Seeing
+the finished road and every substitution before confirmation lets the player
+assess the whole route at once.
 
 ## Blueprint
 
@@ -89,21 +89,24 @@ Feature: Roads toolbar group
       When the player sets an explicit height
       Then the deck is level and no rise adjustment is available
 
-  Rule: The white preview shows the entire edit, including every road end and junction that changes
+  Rule: The preview shows the finished road edit under the white selection grid
 
-    Every valid placement or replacement commits exactly the previewed changes
-    in one undoable edit. A violation of the grid or road placement rules
-    blocks the entire edit and its white preview.
+    The preview uses the finished road materials. It shows the new road,
+    changed road ends and junctions, local terrain changes and any displaced
+    scenery or markers as they would appear after confirmation. Leaving the
+    target without confirming removes its substitutions from view. A violation
+    of the grid or road placement rules blocks the entire edit and clears
+    the proposed result. The selection still identifies the target.
 
     Scenario: Preview the second tile of a street
       Given a single east–west straight on empty level ground
       When the player previews another Straight from Roads in line with it on the next tile
-      Then the white preview shows two road ends facing each other
+      Then the preview shows two road ends facing each other in their finished materials
 
     Scenario: Preview a crossing and undo it
       Given a level T-junction with its north arm missing
       When the player hovers a north–south Straight from Roads over the empty tile just north of it
-      Then the preview shows both the four-way crossing and the new road end in white
+      Then the preview shows both the four-way crossing and the new road end in their finished materials
       When the player moves away
       Then the city is unchanged
       When the player returns and clicks the same tile
@@ -111,9 +114,16 @@ Feature: Roads toolbar group
       When the player undoes once
       Then the T-junction returns and the northern tile is empty again
 
-    Scenario: Reject a bend that would overlap a building
-      Given a Large Sweeping Corner would overlap a building beyond the target tile
-      When the player hovers over the target and clicks
-      Then no white placement preview appears
-      And the city, markers and edit history stay unchanged
+    Scenario: Preview, confirm and undo the full fit of a road
+      Given a Large Sweeping Corner can join an existing street with a short adjoining grade
+      And the placement needs a local terrain adjustment and displaces a building beyond the anchor
+      When the player hovers over the target
+      Then the new bend, the graded approach and the changed ground appear under the white grid
+      And the displaced building is hidden while the preview is active
+      When the player moves away without confirming
+      Then the original roads, ground and building return to view and history is unchanged
+      When the player returns and confirms the same edit
+      Then the bend, approach, terrain adjustment and building removal take effect together
+      When the player undoes once
+      Then the previous roads, terrain and building are all restored
 ```

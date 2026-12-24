@@ -9,7 +9,7 @@ import {
 } from './grid.js';
 import { roadForMarker, type CityDefinition, type MarkerCoord } from './markers.js';
 
-/** A piece moves as a unit with the terrain and contents of every tile it occupies. */
+/** Roads move as a unit with their terrain. Scenery can come along when all of its tiles move. */
 export function wholeTileContents(city: CityDefinition, cell: GridCoord) {
   const tiles = new Map([[gridCoordKey(cell), cell]]);
   const contents = new Set<PlacedRoadBlock>();
@@ -38,7 +38,7 @@ export function wholeTileContents(city: CityDefinition, cell: GridCoord) {
   });
   for (const tile of tiles.values()) {
     for (const { block, cells } of footprints) {
-      if (contents.has(block) || !cells.some(occupied => sameGridCoord(occupied, tile))) continue;
+      if (!isDrivableBlock(block) || contents.has(block) || !cells.some(occupied => sameGridCoord(occupied, tile))) continue;
       contents.add(block);
       for (const occupied of cells) {
         const key = gridCoordKey(occupied);
@@ -46,13 +46,17 @@ export function wholeTileContents(city: CityDefinition, cell: GridCoord) {
       }
     }
   }
+  for (const { block, cells } of footprints) {
+    if (!isDrivableBlock(block) && cells.every(tile => tiles.has(gridCoordKey(tile)))) contents.add(block);
+  }
   return { tiles: [...tiles.values()], contents };
 }
 
 export function translatedContents(city: CityDefinition, contents: ReadonlySet<PlacedRoadBlock>, shift: number):
-  | { moved: Map<PlacedRoadBlock, PlacedRoadBlock>; reason?: never }
+  | { moved: Map<PlacedRoadBlock, PlacedRoadBlock>; removed: Set<PlacedRoadBlock>; reason?: never }
   | { reason: string } {
   const moved = new Map<PlacedRoadBlock, PlacedRoadBlock>();
+  const removed = new Set<PlacedRoadBlock>();
   for (const block of contents) {
     const { slope } = block;
     const base = slope?.automaticBaseElevation;
@@ -64,19 +68,23 @@ export function translatedContents(city: CityDefinition, contents: ReadonlySet<P
         ...(base === undefined ? {} : { automaticBaseElevation: base + shift }),
       } }),
     };
-    if (!isValidBlockHeight(translated, isDrivableBlock(block))) {
-      return { reason: 'Piece heights must stay between steps 0 and 20.' };
+    const road = isDrivableBlock(block);
+    if (!isValidBlockHeight(translated, road)) {
+      if (road) return { reason: 'Road heights must stay between steps 0 and 20.' };
+      removed.add(block);
+      continue;
     }
     moved.set(block, translated);
   }
   for (const translated of moved.values()) {
+    if (!isDrivableBlock(translated)) continue;
     for (const stationary of city.blocks) {
-      if (contents.has(stationary)) continue;
+      if (!isDrivableBlock(stationary) || contents.has(stationary)) continue;
       const reason = blockOverlapReason(translated, stationary);
       if (reason) return { reason };
     }
   }
-  return { moved };
+  return { moved, removed };
 }
 
 function openingElevation(block: PlacedRoadBlock, { from, to }: RoadOpening): number {

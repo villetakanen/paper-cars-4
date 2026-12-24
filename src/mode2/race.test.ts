@@ -173,9 +173,10 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
   const erasedCourse = prepareRaceCourse(erasedCity);
   expect(erasedCourse.obstacles.has('8,-1')).toBe(false);
 
-  // Replacing or erasing a required marker tile prevents prepareRaceCourse from launching the draft.
-  const invalidatedByReplace = placeCityBlock(baseCourseCity, 'tree-cone-fall', { x: 8, z: -2 }, 0)!;
-  expect(() => prepareRaceCourse(invalidatedByReplace)).toThrow(/route checkpoint/);
+  // Erasing a required marker tile prevents the draft from launching.
+  expect(placeCityBlock(baseCourseCity, 'tree-cone-fall', { x: 8, z: -2 }, 0)).toBeUndefined();
+  const missingCheckpoint = eraseCityBlock(baseCourseCity, { x: 8, z: -2 })!;
+  expect(() => prepareRaceCourse(missingCheckpoint)).toThrow(/route checkpoint/);
   const invalidatedByErase = eraseCityBlock(baseCourseCity, { x: 8, z: 0 })!;
   expect(() => prepareRaceCourse(invalidatedByErase)).toThrow(/Start \/ Finish/);
 });

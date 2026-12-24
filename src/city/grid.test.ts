@@ -52,19 +52,19 @@ describe('headless grid footprints', () => {
       .toEqual([curve, block('building-cottage', 0, 1, 90)]);
   });
 
-  it('replaces only the explicit target, rejects stale targets and checks every other footprint', () => {
+  it('protects the targeted road from scenery and lets its replacement displace overlapping scenery', () => {
     const neighbor = block('building-rowhouse', 0, 1);
     const blocks = Object.freeze([Object.freeze(curve), Object.freeze(neighbor)]);
     const overhang = { x: 1, z: 0 };
     const candidate = block('building-cottage', 1, 0, 270);
     const plan = planBlockPlacement(blocks, candidate.pieceId, overhang, candidate.rotation, { ...curve });
-    expect(plan).toEqual({ candidate, target: curve });
-    expect(plan?.target).toBe(curve);
+    expect(plan).toBeNull();
     expect(placeBlockAt(blocks, candidate.pieceId, overhang, candidate.rotation, curve))
-      .toEqual([candidate, neighbor]);
+      .toBeUndefined();
     expect(planBlockPlacement(blocks, candidate.pieceId, overhang, 0, { ...curve, rotation: 90 })).toBeNull();
     expect(planBlockPlacement(blocks, candidate.pieceId, overhang, 0)).toBeNull();
-    expect(placeBlockAt(blocks, 'pavement-road-corner-large', origin, 0, curve)).toBeUndefined();
+    expect(placeBlockAt(blocks, 'pavement-road-corner-large', origin, 0, curve))
+      .toEqual([block('pavement-road-corner-large')]);
     expect(blocks).toEqual([curve, neighbor]);
   });
 
@@ -73,8 +73,9 @@ describe('headless grid footprints', () => {
     const replacement = block('building-cottage', 0, 0, 90);
     const blocks = [road, neighbor];
     expect(planBlockPlacement(blocks, replacement.pieceId, origin, 90, null)).toBeNull();
-    expect(planBlockPlacement(blocks, replacement.pieceId, origin, 90)).toEqual({ candidate: replacement, target: road });
-    expect(placeBlockAt(blocks, replacement.pieceId, origin, 90)).toEqual([replacement, neighbor]);
+    expect(planBlockPlacement(blocks, replacement.pieceId, origin, 90)).toBeNull();
+    const updatedRoad = block('pavement-road-corner', 0, 0, 90);
+    expect(planBlockPlacement(blocks, updatedRoad.pieceId, origin, 90)).toEqual({ candidate: updatedRoad, target: road });
     expect(eraseBlockAt(blocks, origin)).toEqual([neighbor]);
     expect(getGroundBlockAt(blocks, { x: 0.5, z: 0 })).toBe(neighbor);
     expect(planBlockPlacement(blocks, road.pieceId, { x: 0.25, z: 0 }, 0)).toBeNull();
@@ -90,18 +91,18 @@ describe('headless grid footprints', () => {
     expect(eraseBlockAt([road, gantry], gantry)).toEqual([road]);
     expect(eraseBlockAt([road, gantry], origin)).toEqual([gantry]);
     expect(placeBlockAt([gantry, road], 'building-cottage', origin, 0, road))
-      .toEqual([gantry, block('building-cottage')]);
+      .toBeUndefined();
     expect(placeBlockAt([gantry, road], 'building-cottage', origin, 0, gantry)).toBeUndefined();
     expect(placeBlockAt([gantry], 'building-cottage', origin, 0, gantry)).toEqual([block('building-cottage')]);
     expect(planBlockPlacement([road, block('building-cottage', 1, 0)], gantry.pieceId, origin, 0, null)).toBeNull();
     expect(planBlockPlacement([road, block('pavement-road', 0, 1)], gantry.pieceId, origin, 90, null)).toBeNull();
   });
 
-  it('allows add-only roads in truly empty parts of a cell touched by a gantry post', () => {
+  it('displaces an overlapping gantry but keeps it beside a road that clears its posts', () => {
     const besidePost = { x: 1, z: 0 };
     expect(getGroundBlockAt([gantry], besidePost)).toBeUndefined();
-    expect(canPlaceRoadBlockAt([gantry], 'pavement-road', besidePost)).toBe(false);
-    expect(canPlaceRoadBlockAt([gantry], 'empty-road-small', besidePost)).toBe(false);
+    expect(canPlaceRoadBlockAt([gantry], 'pavement-road', besidePost)).toBe(true);
+    expect(placeRoadBlockAt([gantry], 'pavement-road', besidePost)).toEqual([block('pavement-road', 1, 0)]);
     expect(placeBlockAt([gantry], 'empty-road-small', besidePost, 90, null))
       .toEqual([gantry, block('empty-road-small', 1, 0, 90)]);
     expect(placeRoadBlockAt([gantry], road.pieceId, origin)).toEqual([gantry, road]);

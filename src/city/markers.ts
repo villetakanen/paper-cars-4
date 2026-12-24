@@ -9,21 +9,19 @@ import { isElevation, isValidBlockHeight, sameBlockHeight, type BlockHeight } fr
 import {
   applyBlockPlacementPlan,
   blockFootprintOverlapReason,
-  canPlaceBlockAt,
   eraseBlockAt,
   getGroundBlockAt,
   gridCoordKey,
   isIntegerGridCoord,
   isValidBlockRotation,
   normalizeGridCoord,
-  placeBlockAt,
   sameGridCoord,
   type BlockPlacementPlan,
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
-import { resolvePlacementHeight } from './placementHeight.js';
 import { createHeightProfile, type HeightProfile } from './profile.js';
+import { planCityBlockPlacement } from './roadPlacement.js';
 import { sameTerrain, type TerrainTile } from './terrain.js';
 import { createCourseGeometry, findMarkerRoads, findRoadsInCell, supportsEveryStart } from '../mode2/courseGeometry.js';
 
@@ -276,13 +274,23 @@ export function clearMarkerAt(markers: CityMarkers, coord: MarkerCoord): CityMar
   });
 }
 
-function applyBlockEdit(city: CityDefinition, blocks: readonly PlacedRoadBlock[]): CityDefinition {
+function applyBlockEdit(
+  city: CityDefinition, blocks: readonly PlacedRoadBlock[], terrain?: readonly TerrainTile[],
+  neighbours: BlockPlacementPlan['neighbours'] = [],
+): CityDefinition {
+  const next = { ...city, blocks, ...(terrain ? { terrain } : {}) };
   const before = markerGeometry(city);
-  const after = markerGeometry({ ...city, blocks });
+  const after = markerGeometry(next);
 
   function preserveMarker(coord: MarkerCoord, type: RaceMarkerType): MarkerCoord[] {
     const originalRoad = resolvedRoad(before, coord);
-    const bound = originalRoad && coord.elevation === undefined ? { ...coord, elevation: originalRoad.elevation ?? 0 } : coord;
+    const approach = originalRoad && neighbours.find(({ target }) => sameGridCoord(target, originalRoad)
+      && target.pieceId === originalRoad.pieceId && target.rotation === originalRoad.rotation
+      && sameBlockHeight(target, originalRoad));
+    const moved = approach && (approach.target.elevation ?? 0) !== (approach.candidate.elevation ?? 0);
+    const reference = moved ? { ...coord, elevation: approach.candidate.elevation ?? 0 } : coord;
+    const bound = originalRoad && reference.elevation === undefined
+      ? { ...reference, elevation: originalRoad.elevation ?? 0 } : reference;
     const retainedRoad = resolvedRoad(after, bound);
     // Compare the selected decks across the two snapshots. A second road must
     // neither steal an existing marker nor keep it alive after its deck is erased.
@@ -291,13 +299,11 @@ function applyBlockEdit(city: CityDefinition, blocks: readonly PlacedRoadBlock[]
     if (!retainedRoad && (originalRoad || lostLegacySupport)) return [];
     if (!isEligible(after, bound, type) && isEligible(before, coord, type)) return [];
     // Preserve legacy marker shape until a second road makes the old reference ambiguous.
-    const reference = retainedRoad && resolvedRoad(after, coord) !== retainedRoad ? bound : coord;
-    return [normalizeMarkerCoord(reference)];
+    return [normalizeMarkerCoord(retainedRoad && resolvedRoad(after, reference) !== retainedRoad ? bound : reference)];
   }
 
   return {
-    ...city,
-    blocks,
+    ...next,
     markers: {
       startFinish: city.markers.startFinish && (preserveMarker(city.markers.startFinish, 'start-finish')[0] ?? null),
       routeCheckpoints: city.markers.routeCheckpoints.flatMap((coord) => preserveMarker(coord, 'route-checkpoint')),
@@ -308,7 +314,7 @@ function applyBlockEdit(city: CityDefinition, blocks: readonly PlacedRoadBlock[]
 
 export function placeCityBlockPlan(city: CityDefinition, plan: BlockPlacementPlan): CityDefinition | undefined {
   const blocks = applyBlockPlacementPlan(city.blocks, plan);
-  return blocks && applyBlockEdit(city, blocks);
+  return blocks && applyBlockEdit(city, blocks, plan.terrain, plan.neighbours);
 }
 
 /** Commit the block edit and clear markers that lose eligibility or all local road support. */
@@ -320,15 +326,8 @@ export function placeCityBlock(
   replace?: PlacedRoadBlock | null,
   height?: BlockHeight,
 ): CityDefinition | undefined {
-  if (!canPlaceBlockAt(pieceId, coord, rotation)) return undefined;
-  const placement = resolvePlacementHeight(city, {
-    x: coord.x, z: coord.z, pieceId, rotation,
-    elevation: replace?.elevation,
-    slope: getRoadBlockPiece(pieceId)?.drivable ? replace?.slope : undefined,
-  }, undefined, height, replace);
-  if (!placement.height) return undefined;
-  const blocks = placeBlockAt(city.blocks, pieceId, coord, rotation, replace, placement.height);
-  return blocks && applyBlockEdit(city, blocks);
+  const { plan } = planCityBlockPlacement(city, { x: coord?.x, z: coord?.z, pieceId, rotation }, { replace, height });
+  return plan && placeCityBlockPlan(city, plan);
 }
 
 /** Remove the targeted piece and clear markers that lose eligibility or all local road support. */

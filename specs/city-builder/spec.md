@@ -1,19 +1,21 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T17:51:25Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-23T20:44:38Z"
+  at: "2026-12-24T16:51:55Z"
+verified: []
 ---
 
 # City builder
 
 ## Context
 
-Paper Cars pairs city construction with open-city racing: players build streets with intersections and shortcuts rather than a single fixed track corridor, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
+Track Builder lets players build racing courses in an open city. They arrange streets with intersections and shortcuts, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
 
-Undo and redo let players revise recent layout and course edits without rebuilding them.
+Players can lay a road through a developed lot or change the ground beneath
+scenery without clearing each piece first. Roads take precedence over terrain
+elevation, and both take precedence over buildings and props. The tool shows
+the resulting layout before confirmation. Undo and redo let players revise
+recent layout and course edits without rebuilding them.
 
 ## Blueprint
 
@@ -58,7 +60,7 @@ Feature: City builder
       And it shows the current package.json version alongside “Slicks & Stunts over three.js”
       And the summary reads “Build open-grid streets and race across the tracks.”
       And it uses the Paper Cars logo, display type for headings, and one primary UI accent harmonized with the Northern Dusk palette
-      And it clearly distinguishes the three primary actions, stacked as 1 Player, 2 Player, and City Builder in that order
+      And it clearly distinguishes the three primary actions, stacked as 1 Player, 2 Player, and Track Builder in that order
       And showing the launch menu does not write a city save
 
       Examples:
@@ -71,14 +73,14 @@ Feature: City builder
     1 Player targets the last city opened in City Builder during this app session,
     or the current starter city if none has been opened. 2 Player targets the
     current starter city. Both race shortcuts use the targeted city's current
-    saved snapshot, including saved edits. City Builder opens the current starter
+    saved snapshot, including saved edits. Track Builder opens the current starter
     city for editing, including any saved edits.
 
     Scenario: Choose starter racing or editing on a clean profile
       Given the launch menu is open and the game has no saved city data
       When the player chooses 2 Player and confirms both car choices
       Then a playable split-screen race starts on the preloaded starter city without creating a save
-      When the player leaves the race and chooses City Builder
+      When the player leaves the race and chooses Track Builder
       Then the same starter city opens for editing without creating a save
 
     Scenario: Open the edited starter through the starter shortcuts
@@ -86,7 +88,7 @@ Feature: City builder
       And a different city was last opened in Builder
       When the player chooses 2 Player and confirms both car choices
       Then split-screen uses the edited starter city's saved layout and markers
-      When the player leaves the race and chooses City Builder
+      When the player leaves the race and chooses Track Builder
       Then the edited starter city opens for editing
 
     Scenario: Start Time Trial on a fresh launch
@@ -111,6 +113,7 @@ Feature: City builder
       When the player opens it in City Builder
       Then the Stage fills the viewport edge to edge with no space reserved for a header or sidebar
       And compact dark translucent controls overlay the Stage and show the open city's name and race readiness
+      And the editor identity, when displayed, reads “Paper Cars · Track Builder”
       And the controls provide Race, access to the saved-city sheet, and a return to the launch menu
       And readiness text or legends, if shown, do not take space away from the Stage
       And activating the overlaid controls does not edit the city beneath them
@@ -138,9 +141,10 @@ Feature: City builder
 
   Rule: Edit history applies to the open city's layout, terrain heights and paint, and race markers
 
-    Successful placements, replacements, erasures, ground paint edits, and marker edits each form one
-    reversible edit, including any marker changes caused by the block edit. Tool selection and rotation of the placement preview
-    leave history untouched.
+    Successful placements, replacements, erasures, terrain edits, and marker edits
+    each form one reversible edit. Automatic changes to roads, terrain, scenery
+    and markers are part of the edit that caused them. Tool selection and rotation
+    of the placement preview leave history untouched.
 
     Scenario: Reverse several edits and reapply them in order
       Given the player placed a road at 90°, replaced it with a different road at 180°, and added a Repair slot
@@ -179,9 +183,9 @@ Feature: City builder
       When the player releases a valid terrain sculpting stroke that changes several tiles
       Then all new heights are auto-saved together under the same city identity
       When the player undoes once
-      Then all pre-stroke heights are restored and auto-saved together
+      Then all pre-stroke heights and any displaced scenery are restored and auto-saved together
       When the player redoes once
-      Then all post-stroke heights are restored and auto-saved together
+      Then all changes from the stroke are restored and auto-saved together
       And reopening the city shows the restored heights
 
     Scenario: Auto-save a restored snapshot in place

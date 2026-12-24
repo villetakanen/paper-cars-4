@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T17:51:25Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-23T20:44:38Z"
+  at: "2026-12-24T16:52:36Z"
+verified: []
 ---
 
 # Stage
@@ -13,7 +11,7 @@ verified:
 
 In [City builder](../spec.md), players need a readable view of the city to inspect streets and place pieces directly on the grid. [Pan, zoom and rotate](pan-and-zoom/spec.md) covers navigation. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
 
-[Selection](selection/spec.md) covers selecting grid cells with a mouse or by touch.
+[Selection](selection/spec.md) covers selecting grid cells with a mouse or by touch. [Roads toolbar group](../road-tool/spec.md) describes the finished road materials and substitutions shown in a road preview.
 
 Buildings help players recognise a street they built when they drive through it. A player can choose a building style repeatedly to fill a neighbourhood, then edit one lot without changing the appearance of its neighbours.
 
@@ -30,7 +28,6 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
   - Crisp pale architectural stone pavements (never brown/sepia) against deep slate asphalt and emerald parkland ground with a subtle warm dusk border fade and no kraft-board base.
   - Low-angle near-sunset directional sunlight casting anti-aliased cel shadows across streets, buildings, and foliage paired with twilight hemisphere fill and a sunset sky gradient.
 - Off-grid Kenney foliage is non-interactive scene dressing and does not alter grid state or placement targeting. Trees placed from the palette, by contrast, are editable catalog blocks.
-- For ordinary single-cell edits, hovering a targetable cell with a block selected shows a translucent 3D preview snapped to the cell with the active placement rotation. Clicking uses the same cell and orientation, including for ordinary single-cell replacement.
 
 ### Post-processing
 
@@ -137,7 +134,7 @@ Feature: Stage
     Given the player is editing the elevated starter using automatic ground placement
     When the player points at a raised road or an approach
     Then the preview and edit target agree with the visible surface
-    And a valid replacement follows the terrain at that location
+    And a valid replacement shows the road and the result of its fit to the terrain at that location
 
   Scenario: Reveal and inspect a lower road deck
     Given a road at step 7 crosses a road at step 3
@@ -201,7 +198,7 @@ Feature: Stage
   Scenario: Keep the city visible through placement guides
     Given the Builder displays a snapping grid
     When the player moves the pointer across the grid
-    Then fine lines trace the terrain or the selected road height
+    Then fine white lines trace the terrain or the selected road height
     And cells have no filled pads, inset frames or centre crosses
     And a highlighted outline marks the targeted cell without obscuring the preview
 
@@ -213,7 +210,7 @@ Feature: Stage
 
   Scenario: Target ordinary single-cell placement with an active selection
     Given the stage is presenting a city layout
-    And an ordinary single-cell road block is selected in the toolbar
+    And an ordinary single-cell scenery piece is selected in the toolbar
     When the player hovers an allowed cell for an ordinary single-cell edit
     Then a translucent 3D preview shows the selected piece and its active orientation at that location
     When the player clicks that location
@@ -229,7 +226,7 @@ Feature: Stage
   Scenario: Place at the validated preview transform after turning the piece
     Given the player is previewing a placement or replacement involving an expanded footprint
     When the player turns the selected piece to an orientation that fits
-    Then the translucent 3D preview shows the position and orientation validated by Grid
+    Then the 3D preview shows the position and orientation validated by Grid
     When the player confirms that preview without changing the target, rotation, or layout
     Then the edit commits at that same position and orientation
 
@@ -309,6 +306,7 @@ Feature: Stage
     Then fine grid lines follow the ground and leave the terrain visible between them
     When the player drags with the primary mouse button held
     Then the Stage previews the proposed heights across the stroke and the resulting surface on every affected neighbouring tile
+    And scenery that the stroke would displace is absent from the valid preview
     And the stroke is distinct from affected neighbours, with both ends of a Smooth approach marked
     And the player can tell when a proposal will be rejected
     And the city keeps its original heights throughout the drag

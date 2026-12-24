@@ -2,7 +2,7 @@ import { BRIDGE_VEHICLE_CLEARANCE, createBridgeSpans, type BridgeSpan } from './
 import { getRoadBlockPiece, type GroundPolygon } from './catalog.js';
 import { HEIGHT_STEP, isElevation } from './elevation.js';
 import { cellOverlaps, getPlacedGroundPolygons, getPlacedRoadSurface } from './footprints.js';
-import { blockOverlapReason, gridCoordKey, isDrivableBlock, isIntegerGridCoord, type GridCoord, type PlacedRoadBlock } from './grid.js';
+import { blockOverlapReason, gridCoordKey, isDrivableBlock, isIntegerGridCoord, sameGridCoord, type GridCoord, type PlacedRoadBlock } from './grid.js';
 import { preservesMarkerSupport, type CityDefinition } from './markers.js';
 import { cliffBlocksOpening, terrainAboveBlock } from './placementHeight.js';
 import { createHeightProfile, PAVEMENT_HEIGHT, type HeightProfile } from './profile.js';
@@ -196,10 +196,11 @@ function safetyReason(
   }
 
   const touched = blocks.filter((block) => {
+    if (!isDrivableBlock(block)) return false;
     const footprint = getPlacedGroundPolygons(block);
     return changed.some(cell => cellOverlaps(footprint, cell));
   });
-  const bridges = touched.some(isDrivableBlock) ? createBridgeSpans(blocks, cellSize, before) : [];
+  const bridges = touched.length ? createBridgeSpans(blocks, cellSize, before) : [];
   let refittedSpans: readonly BridgeSpan[] | undefined;
   for (const block of touched) {
     const updated = moved.get(block);
@@ -210,7 +211,7 @@ function safetyReason(
       const footprint = roadSurface ?? getPlacedGroundPolygons(updated);
       if (!after.cutRoads.has(updated) && terrainAboveBlock(updated, footprint, cellSize, after)
         && !terrainAboveBlock(block, footprint, cellSize, before)) {
-        return roadSurface ? 'This edit would bury a road.' : 'This edit would disturb a piece’s foundation.';
+        return 'This edit would bury a road.';
       }
       if (bridge) {
         refittedSpans ??= createBridgeSpans(proposal.blocks, cellSize, after);
@@ -225,16 +226,12 @@ function safetyReason(
       continue;
     }
     if (!bridge) {
-      // Loose scenery seats directly on the resolved ground on neighbouring tiles.
-      const role = getRoadBlockPiece(block.pieceId)?.graphicRole;
-      if (translated && block.elevation === undefined && (role === 'foliage' || role === 'prop')) continue;
-      if (translated && isDrivableBlock(block)) {
+      if (translated) {
         const footprint = getPlacedRoadSurface(block)?.polygons ?? getPlacedGroundPolygons(block);
         if (!terrainAboveBlock(block, footprint, cellSize, after)
           || terrainAboveBlock(block, footprint, cellSize, before)) continue;
       }
-      return isDrivableBlock(block) ? 'This stroke would change the ground beneath a road.'
-        : 'This stroke would disturb an existing piece’s foundation.';
+      return 'This stroke would change the ground beneath a road.';
     }
     const blocksClearance = changed.some(cell => obstructsBridgeClearance(bridge, cellSize, cell, before, after));
     if (blocksClearance) return 'This stroke would obstruct the space below a bridge.';
@@ -249,6 +246,21 @@ function safetyReason(
     return 'This stroke would block a road opening with a cliff.';
   }
   return undefined;
+}
+
+function sceneryConflicts(
+  block: PlacedRoadBlock, moved: ReadonlyMap<PlacedRoadBlock, PlacedRoadBlock>,
+  changed: readonly GridCoord[], cellSize: number, before: HeightProfile, after: HeightProfile,
+): boolean {
+  const updated = moved.get(block);
+  const footprint = getPlacedGroundPolygons(block);
+  if (!changed.some(cell => sameGridCoord(cell, block) || cellOverlaps(footprint, cell))) return false;
+  if (updated) {
+    return terrainAboveBlock(updated, footprint, cellSize, after) && !terrainAboveBlock(block, footprint, cellSize, before);
+  }
+  // Loose unpinned scenery can reseat on the resolved terrain.
+  const role = getRoadBlockPiece(block.pieceId)?.graphicRole;
+  return block.elevation !== undefined || (role !== 'foliage' && role !== 'prop');
 }
 
 export function planSculpt(city: CityDefinition, { tool, cells, height }: SculptStroke): SculptPlan {
@@ -309,20 +321,22 @@ export function planSculpt(city: CityDefinition, { tool, cells, height }: Sculpt
   }
   const content = whole
     ? translatedContents(city, whole.contents, step)
-    : { moved: new Map<PlacedRoadBlock, PlacedRoadBlock>() };
+    : { moved: new Map<PlacedRoadBlock, PlacedRoadBlock>(), removed: new Set<PlacedRoadBlock>() };
   if (content.reason !== undefined) return { ...current, affected: strip, reason: content.reason };
-  const { moved } = content;
+  const { moved, removed } = content;
+  const roads = city.blocks.filter(isDrivableBlock);
   const before = createHeightProfile(city);
   const resolveCity = () => ({
     ...city,
     terrain: proposed,
-    blocks: moved.size ? city.blocks.map(block => moved.get(block) ?? block) : city.blocks,
+    blocks: moved.size || removed.size
+      ? city.blocks.filter(block => !removed.has(block)).map(block => moved.get(block) ?? block) : city.blocks,
     markers: moved.size ? moveTileMarkers(city, moved) : city.markers,
   });
   const approaches = automaticApproaches(city, moved);
   for (const [original, { flat, ramp }] of approaches) {
     for (const candidate of [ramp, flat]) {
-      if (city.blocks.some(block => block !== original && blockOverlapReason(candidate, moved.get(block) ?? block))) continue;
+      if (roads.some(block => block !== original && blockOverlapReason(candidate, moved.get(block) ?? block))) continue;
       if (candidate === original) break;
       moved.set(original, candidate);
       if (candidate === flat) break;
@@ -337,7 +351,7 @@ export function planSculpt(city: CityDefinition, { tool, cells, height }: Sculpt
   let after = edits.size ? createHeightProfile(nextCity) : before;
   if (approaches.size && !preservesMarkerSupport(city, nextCity, before, after, moved)) {
     for (const [block, { flat }] of approaches) {
-      if (flat !== block && !city.blocks.some(other => other !== block && blockOverlapReason(flat, moved.get(other) ?? other))) {
+      if (flat !== block && !roads.some(other => other !== block && blockOverlapReason(flat, moved.get(other) ?? other))) {
         moved.set(block, flat);
       } else {
         moved.delete(block);
@@ -346,12 +360,14 @@ export function planSculpt(city: CityDefinition, { tool, cells, height }: Sculpt
     nextCity = resolveCity();
     after = createHeightProfile(nextCity);
   }
-  const { blocks, markers } = nextCity;
   const affected = new Map<string, GridCoord>();
   const changed = new Map<string, GridCoord>();
   for (const tile of edits.values()) {
     const { x, z } = tile;
     changed.set(gridCoordKey(tile), { x, z });
+  }
+  const nearby = [...edits.values(), ...[...approaches.keys()].filter(block => moved.has(block))];
+  for (const { x, z } of nearby) {
     for (let dz = -1; dz <= 1; dz += 1) {
       for (let dx = -1; dx <= 1; dx += 1) {
         const cell = { x: x + dx, z: z + dz };
@@ -382,9 +398,23 @@ export function planSculpt(city: CityDefinition, { tool, cells, height }: Sculpt
       return { ...current, terrain: proposed, affected: [...affected.values()], reason: 'Drag farther to smooth this approach without a cliff.' };
     }
   }
-  const reason = safetyReason(city, nextCity, before, after, [...changed.values()], cliffs, moved, whole?.contents, step)
+  const changedCells = [...changed.values()];
+  for (const block of city.blocks) {
+    if (!isDrivableBlock(block) && sceneryConflicts(block, moved, changedCells, city.cellSize, before, after)) {
+      removed.add(block);
+    }
+  }
+  if (removed.size) {
+    nextCity = resolveCity();
+    after = createHeightProfile(nextCity);
+  }
+  const reason = safetyReason(city, nextCity, before, after, changedCells, cliffs, moved, whole?.contents, step)
     ?? (wholeTile && !preservesMarkerSupport(city, nextCity, before, after, moved)
       ? 'This edit would leave a race marker without usable road support.' : undefined);
-  const result = wholeTile && reason ? current : { terrain: proposed, blocks, markers };
-  return { ...result, affected: [...affected.values()], ...(reason ? { reason } : {}) };
+  if (!reason) {
+    for (const { x, z } of removed) affected.set(gridCoordKey({ x, z }), { x, z });
+  }
+  if (reason) return { ...current, terrain: wholeTile ? terrain : proposed, affected: [...affected.values()], reason };
+  const { blocks, markers } = nextCity;
+  return { terrain: proposed, blocks, markers, affected: [...affected.values()] };
 }

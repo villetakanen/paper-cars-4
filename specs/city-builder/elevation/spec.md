@@ -1,17 +1,15 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T07:15:06Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-23T07:17:26Z"
+  at: "2026-12-24T16:52:36Z"
+verified: []
 ---
 
 # Elevation
 
 ## Context
 
-Moving a built tile changes how it meets the surrounding city. Elevation preserves the shape of the tile and the relative heights of its contents. Road exits can form approaches, while the sides of raised roads form cliffs.
+Moving a built tile changes how it meets the surrounding city. Elevation preserves the shape of the tile and the relative heights of contents that can move with it. Roads stay in the layout. Scenery can be removed when it cannot remain compatible after the move. Road exits can form approaches, while the sides of raised roads form cliffs.
 
 [City builder](../spec.md) · [Elevate terrain](../elevate-terrain/spec.md) · [Grid](../grid/spec.md)
 
@@ -33,10 +31,19 @@ The visible surface, placement targets and driving contact use the same [height 
 Feature: Elevation
 
   Scenario: Move the ground and contents together
-    Given a sloping tile and its contents can move up one notch
+    Given a sloping tile and all its contents can move up one notch
     When the tile rises
     Then all four terrain corners and every piece on the tile rise by one notch
     And the slope and the relative heights of the pieces are preserved
+
+  Scenario: Move a road tile when a prop cannot remain
+    Given a road tile can rise with its road and road marker
+    And a prop cannot remain compatible with the move
+    When the player raises the tile by one notch
+    Then the road and marker rise with the ground
+    And the prop is removed as part of the same edit
+    When the player undoes once
+    Then the tile, road, marker and prop return to their previous state
 
   Scenario Outline: Grade a large bend between its two exits
     Given a large bend has one exit at notch <first>
