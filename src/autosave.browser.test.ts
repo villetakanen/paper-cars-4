@@ -30,7 +30,9 @@ const sheetFor = (scope: Scope) => scope.getByRole('dialog', { name: 'Saved citi
 
 async function openSheet(scope: Scope = page): Promise<void> {
   if (sheetFor(scope).elements().length === 0) {
-    await scope.getByRole('button', { name: 'Saved cities', exact: true }).click();
+    await scope.getByRole('button', { name: 'Open Builder navigation', exact: true }).click();
+    await scope.getByRole('dialog', { name: 'Builder navigation', exact: true })
+      .getByRole('button', { name: 'Saved cities', exact: true }).click();
   }
 }
 
