@@ -34,7 +34,7 @@ import {
   type RaceMarkerType,
 } from './markers.js';
 import { createStarterCity, STARTER_CITY_ID } from './starterCity.js';
-import { planSculpt, type SculptStroke } from './sculpt.js';
+import { planSculpt, type SculptPlan, type SculptStroke } from './sculpt.js';
 import {
   copyTerrainTile, editTerrainTile, isTerrainCorners, isTerrainPaint, paintTerrainTile,
   type TerrainCorners, type TerrainPaint, type TerrainTile,
@@ -67,6 +67,7 @@ export type CityEditAction =
   | { readonly kind: 'place-plan'; readonly plan: BlockPlacementPlan; readonly expected: CityDefinition }
   | { readonly kind: 'terrain'; readonly coord: GridCoord; readonly corners: TerrainCorners }
   | { readonly kind: 'sculpt'; readonly stroke: SculptStroke }
+  | { readonly kind: 'sculpt-plan'; readonly plan: SculptPlan; readonly expected: CityDefinition }
   | { readonly kind: 'paint'; readonly coord: GridCoord; readonly paint: TerrainPaint }
   | { readonly kind: 'erase'; readonly target: GridCoord | PlacedRoadBlock }
   | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: MarkerCoord };
@@ -469,6 +470,10 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
 
   function applyEdit(id: string, action: CityEditAction): CityEdit | undefined {
     return editCity(id, (city) => {
+      function applySculptPlan({ terrain, blocks, markers, reason }: SculptPlan): CityDefinition | undefined {
+        return !reason && terrain.length > 0 ? { ...city, terrain, blocks, markers } : undefined;
+      }
+
       switch (action.kind) {
         case 'place':
           return placeCityBlock(city, action.pieceId, action.coord, action.rotation, action.replace, action.height);
@@ -478,10 +483,10 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
           const terrain = editTerrainTile(city.terrain ?? [], action.coord, action.corners);
           return terrain && { ...city, terrain };
         }
-        case 'sculpt': {
-          const { terrain, blocks, markers, reason } = planSculpt(city, action.stroke);
-          return !reason && terrain !== city.terrain && terrain.length > 0 ? { ...city, terrain, blocks, markers } : undefined;
-        }
+        case 'sculpt':
+          return applySculptPlan(planSculpt(city, action.stroke));
+        case 'sculpt-plan':
+          return areCityDefinitionsEqual(city, action.expected) ? applySculptPlan(action.plan) : undefined;
         case 'paint': {
           const terrain = paintTerrainTile(city.terrain ?? [], action.coord, action.paint);
           return terrain && { ...city, terrain };

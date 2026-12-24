@@ -23,7 +23,7 @@ import {
   type PlacedRoadBlock,
   type RoadBlockPieceId,
 } from './city/index.js';
-import { isTileElevationTool, type SculptStroke } from './city/sculpt.js';
+import { isTileElevationTool, type SculptPlan, type SculptStroke } from './city/sculpt.js';
 import { isLargeBend } from './city/elevation.js';
 import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
@@ -277,7 +277,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   const onePlayerButtonEl = createLaunchAction('01', 'Time Trial', 'launch-1-player', instanceId, '1 Player');
   const twoPlayerButtonEl = createLaunchAction('02', 'Split-screen', 'launch-2-player', instanceId, '2 Player');
   twoPlayerButtonEl.classList.add('entry-menu__action--primary');
-  const openButtonEl = createLaunchAction('03', 'City Builder', 'open-city-builder', instanceId);
+  const openButtonEl = createLaunchAction('03', 'Track Builder', 'open-city-builder', instanceId);
 
   const entryActionsEl = document.createElement('div');
   entryActionsEl.className = 'entry-menu__actions';
@@ -349,10 +349,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     handle.setPlacementMode(mode);
     const definition = piece ? getRoadBlockPiece(piece) : undefined;
     const largeBend = isLargeBend(definition);
-    handle.setSelectionModel(mode === 'roads' && largeBend ? '2×2' : 'single-cell');
+    handle.setSelectionModel(largeBend ? '2×2' : 'single-cell');
     const canGrade = definition?.roadShape === 'straight' || largeBend;
     handle.setRoadHeight(roadStep, canGrade ? roadRise : 0, uphillBendExit);
-    handle.setPlacementPreview(piece, selectedRotation);
+    handle.setPlacementPreview(piece, selectedRotation, piece ? toolLabel(piece) : undefined);
   }
   let stageHandle: CityStageHandle | null = null;
   let mode2Handle: Mode2Handle | null = null;
@@ -439,7 +439,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     const gameLabelEl = document.createElement('span');
     gameLabelEl.className = 'city-builder-header__game';
-    gameLabelEl.textContent = 'Paper Cars · City Builder';
+    gameLabelEl.textContent = 'Paper Cars · Track Builder';
 
     const titleRowEl = document.createElement('div');
     titleRowEl.className = 'city-builder-header__title-row';
@@ -1151,16 +1151,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         target = 'an unmarked road tile at the selected height';
       } else {
         if (edit?.kind !== 'place') return;
-        if (selectedRoadTool) {
-          action = { kind: 'place-plan', plan: edit.plan, expected: activeCity };
-        } else {
-          const { candidate, target: replacement } = edit.plan;
-          if (candidate.pieceId !== tool) return;
-          action = { kind: 'place', pieceId: tool, coord: candidate, rotation: candidate.rotation,
-            replace: replacement ?? null,
-            ...(roadStep !== null && getRoadBlockPiece(tool)?.drivable ? { height: candidate } : {}),
-          };
-        }
+        if (!selectedRoadTool && edit.plan.candidate.pieceId !== tool) return;
+        action = { kind: 'place-plan', plan: edit.plan, expected: activeCity };
         target = 'a grid cell';
       }
       saveStageEdit(action, {
@@ -1171,7 +1163,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       });
     }
 
-    function handleStageSculpt(stroke: SculptStroke, reason?: string): void {
+    function handleStageSculpt(stroke: SculptStroke, reason?: string, plan?: SculptPlan): void {
       if (!activeCity || !library || isStageUnavailableForPlacement()) return;
       const elevation = isTileElevationTool(stroke.tool);
       const target = elevation ? 'tile' : 'terrain';
@@ -1184,7 +1176,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const { name } = activeCity;
       const saved = stroke.tool === 'elevate' ? 'Raised tile' : stroke.tool === 'de-elevate' ? 'Lowered tile' : 'Sculpted terrain';
       const unchanged = elevation ? 'Tile is unchanged.' : 'Terrain is unchanged.';
-      saveStageEdit({ kind: 'sculpt', stroke }, {
+      saveStageEdit(plan ? { kind: 'sculpt-plan', plan, expected: activeCity } : { kind: 'sculpt', stroke }, {
         error: `Could not auto-save ${target} in "${name}"`,
         failed: `Save failed for "${name}" · ${unchanged}`,
         rejected: unchanged,
@@ -1265,9 +1257,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         onStrokeEnd: () => {
           if (mountedHandle !== null && mountedHandle === stageHandle) finishStroke();
         },
-        onSculpt: (stroke, reason) => {
+        onSculpt: (stroke, reason, plan) => {
           if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) return;
-          handleStageSculpt(stroke, reason);
+          handleStageSculpt(stroke, reason, plan);
           options.onSculpt?.(stroke, reason);
         },
         onTargetCell: (coord, edit) => {

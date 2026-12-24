@@ -5,6 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import {
   CURB_SURFACE_Y,
   GRID_CELL_SIZE,
+  ROAD_SURFACE_Y,
   STARTER_CITY,
   createStarterCity,
   type CityDefinition,
@@ -174,7 +175,9 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(reticle().children).toHaveLength(1);
     expect(outline()).toBeInstanceOf(THREE.LineSegments);
     expect(outline().geometry.getAttribute('position').count).toBe(8);
-    const validColor = outline().material.color.getHex();
+    expect(outline().visible).toBe(false);
+    const anchorMark = () => handle.element.querySelector('.selection-focus__mark')?.getAttribute('d');
+    await expect.poll(anchorMark).toBeTruthy();
     const terrainGrid = grid.getObjectByName('terrain-grid-lines');
     expect(terrainGrid).toBeInstanceOf(THREE.LineSegments);
     expect(grid.children).toHaveLength(2);
@@ -185,8 +188,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(handle.element.dataset.targetStatus).toBe('occupied');
     expect(handle.element.dataset.previewGhostVisible).toBe('false');
     expect(reticle().visible).toBe(true);
-    expect(outline().material.color.getHex()).not.toBe(validColor);
-    expect(outline().material.depthTest).toBe(true);
+    expect(anchorMark()).toBeTruthy();
+    expect(outline().visible).toBe(false);
     outline().geometry.computeBoundingBox();
     const edgeBounds = outline().geometry.boundingBox!;
     expect(edgeBounds.min.x).toBe(slope.x - 0.5);
@@ -218,7 +221,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await canvas.hover({ position: position(0, 4 * HEIGHT_STEP) });
     await expect.poll(() => handle.element.dataset.previewGhostVisible).toBe('true');
     expect(reticle().visible).toBe(true);
-    expect(outline().material.color.getHex()).toBe(validColor);
+    expect(outline().visible).toBe(false);
     handle.setPlacementMode('erase');
     expect(deckGrid.visible).toBe(false);
     expect(reticle().visible).toBe(false);
@@ -293,7 +296,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     dispatch('pointermove', origin);
     expect(commit).not.toHaveBeenCalled();
     dispatch('pointerup', origin);
-    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'lower', height: 0, cells: [origin, east] }, undefined);
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'lower', height: 0, cells: [origin, east] }, undefined, expect.objectContaining({ terrain: expect.any(Array) }));
     expect(actions).toEqual(['start', 'end', 'start', 'end', 'start', 'commit', 'end']);
     expect(readScene().getObjectByName('sculpt-preview')).toBeUndefined();
   });
@@ -331,6 +334,13 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(outline.geometry.boundingBox!.min.y).toBeCloseTo(HEIGHT_STEP + 0.014 * city.cellSize);
     expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(0);
     expect(handle.getSnapshot().markers[0]!.worldPosition.y).toBeCloseTo(markerHeight);
+    const preview = readScene().getObjectByName('placement-preview')!;
+    expect(preview.children[0]!.position.y).toBeCloseTo(HEIGHT_STEP);
+    expect(readScene().getObjectByName('preview-markers')!.children).toHaveLength(1);
+    expect(readScene().getObjectByName('city-markers')!.visible).toBe(false);
+    sendPaintPointer(handle, before, 'pointerleave', origin);
+    expect(preview.children).toHaveLength(0);
+    expect(readScene().getObjectByName('city-markers')!.visible).toBe(true);
 
     sendPaintPointer(handle, before, 'pointerdown', origin);
     expect(readScene().getObjectByName('sculpt-preview')).toBeUndefined();
@@ -355,7 +365,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(commit).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
     sendPaintPointer(handle, before, 'pointerup', origin);
-    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'elevate', height: 0, cells: [origin] }, undefined);
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'elevate', height: 0, cells: [origin] }, undefined, expect.objectContaining({ terrain: expect.any(Array) }));
     expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(HEIGHT_STEP);
     expect(handle.getSnapshot().markers[0]!.worldPosition.y).toBeCloseTo(markerHeight + HEIGHT_STEP);
 
@@ -363,7 +373,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await canvas.hover({ position: position(1) });
     await expect.element(pill).toHaveTextContent('Lower · Notch 1 → 0 (1.5 → 0 m) · Click to move tile and contents');
     await canvas.click({ position: position(1) });
-    expect(commit).toHaveBeenNthCalledWith(2, { tool: 'de-elevate', height: 0, cells: [origin] }, undefined);
+    expect(commit).toHaveBeenNthCalledWith(2, { tool: 'de-elevate', height: 0, cells: [origin] }, undefined, expect.objectContaining({ terrain: expect.any(Array) }));
     expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(0);
     expect(handle.getSnapshot().markers[0]!.worldPosition.y).toBeCloseTo(markerHeight);
 
@@ -393,12 +403,12 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await canvas.hover({ position: position(0.61, 0.61) });
     expect(handle.element.dataset.hoveredCell).toBe('1,1');
     await canvas.click({ position: position(0.61, 0.61) });
-    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'elevate', height: 0, cells: [{ x: 1, z: 1 }] }, undefined);
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'elevate', height: 0, cells: [{ x: 1, z: 1 }] }, undefined, expect.objectContaining({ terrain: expect.any(Array) }));
 
     await canvas.hover({ position: position(0.8, 0) });
     expect(handle.element.dataset.hoveredCell).toBe('1,0');
     await canvas.click({ position: position(0.8, 0) });
-    expect(commit).toHaveBeenNthCalledWith(2, { tool: 'elevate', height: 0, cells: [{ x: 1, z: 0 }] }, undefined);
+    expect(commit).toHaveBeenNthCalledWith(2, { tool: 'elevate', height: 0, cells: [{ x: 1, z: 0 }] }, undefined, expect.objectContaining({ terrain: expect.any(Array) }));
   });
 
   it('shows Smooth steps and snapped endpoints for changed, unchanged, and rejected strips', async () => {
@@ -440,7 +450,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(endpointCenter('end').z).toBeCloseTo(0);
     expect(commit).not.toHaveBeenCalled();
     dispatch('pointerup', pointer);
-    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'smooth', height: 0, cells: [origin, pointer] }, undefined);
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'smooth', height: 0, cells: [origin, pointer] }, undefined, expect.objectContaining({ terrain: expect.any(Array) }));
 
     const touch = { pointerType: 'touch' };
     dispatch('pointerdown', { x: 3, z: 0 }, touch);
@@ -456,12 +466,14 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
   });
 
   it('keeps the sweeping corner anchored while rotating and raising it at the tool controls', async () => {
+    const readScene = observeStageScene();
     const target = vi.fn();
     const controls = document.createElement('button');
     controls.textContent = 'Raise deck';
     const change = vi.fn();
     const confirm = vi.fn();
-    const handle = mountCityStage(hostEl, createEmptyCity(), {
+    const city = { ...createEmptyCity(), blocks: [{ x: 1, z: 1, pieceId: 'empty-road', rotation: 0 } as const] };
+    const handle = mountCityStage(hostEl, city, {
       onTargetCell: target, toolControls: controls, onSelectionChange: change, onSelectionConfirm: confirm,
     });
     Object.assign(controls.style, { position: 'fixed', top: '400px', left: '250px', zIndex: '50' });
@@ -475,11 +487,62 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const origin = { x: 0, z: 0 };
     const canvas = page.getByTestId('city-stage-canvas');
     const data = handle.element.dataset;
-    await canvas.hover({ position: projectGridCellToViewport(handle.getSnapshot(), origin) });
+    const visibleReticles = () => readScene().getObjectByName('placement-grid')!.children
+      .filter(({ name, visible }) => name === 'placement-hover-reticle' && visible);
+    const position = projectGridCellToViewport(handle.getSnapshot(), origin);
+    await canvas.hover({ position });
+    expect(data.selectionState).toBe('blocked');
     expect(data.selectedCells).toBe('0,0 1,0 0,1 1,1');
+    expect(data.previewGhostPieces).toBeUndefined();
+    const focus = handle.element.querySelector<HTMLElement>('.selection-focus')!;
+    expect(focus.hidden).toBe(false);
+    expect(focus.textContent).toContain('blocked');
+    expect(focus.querySelector('small')?.textContent).toMatch(/occupied/i);
+    const symbol = () => focus.querySelector('.selection-focus__mark')?.getAttribute('d');
+    const footprint = () => focus.querySelector('.selection-focus__outline')?.getAttribute('d');
+    const anchorCorners = () => focus.querySelector('.selection-focus__anchor-corners')?.getAttribute('d');
+    const interior = () => focus.querySelector('.selection-focus__interior')?.getAttribute('d');
+    await expect.poll(symbol).toBeTruthy();
+    const blockedSymbol = symbol();
+    const blockedFootprint = footprint();
+    const blockedAnchorCorners = anchorCorners();
+    const flag = focus.querySelector<HTMLElement>('.selection-focus__flag')!;
+    expect(blockedFootprint).toBeTruthy();
+    expect(blockedAnchorCorners).toBeTruthy();
+    expect(interior()).toBeTruthy();
+    expect(flag.checkVisibility()).toBe(true);
+    const blockedReticles = visibleReticles();
+    expect(blockedReticles).toHaveLength(4);
+    await canvas.click({ position });
+    expect(data.selectionState).toBe('blocked');
+    expect(data.selectedCells).toBe('0,0 1,0 0,1 1,1');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(target).not.toHaveBeenCalled();
     handle.setPlacementPreview(pieceId, 90);
+    expect(data.selectionState).toBe('ready');
     expect(data.selectedCells).toBe('-1,0 0,0 -1,1 0,1');
 
+    await expect.poll(footprint).not.toBe(blockedFootprint);
+    expect(footprint()).toBeTruthy();
+    expect(symbol()).not.toBe(blockedSymbol);
+    expect(anchorCorners()).toBe(blockedAnchorCorners);
+    expect(interior()).toBeTruthy();
+    expect(flag.checkVisibility()).toBe(false);
+    const readySymbol = symbol();
+    const readyFootprint = footprint();
+    handle.setPlacementPreview(pieceId, 270);
+    expect(data.selectedCells).toBe('0,-1 1,-1 0,0 1,0');
+    await expect.poll(footprint).not.toBe(readyFootprint);
+    expect(symbol()).toBe(readySymbol);
+    expect(anchorCorners()).toBe(blockedAnchorCorners);
+    const anchorBounds = focus.querySelector<SVGPathElement>('.selection-focus__anchor-corners')!.getBBox();
+    const symbolBounds = focus.querySelector<SVGPathElement>('.selection-focus__mark')!.getBBox();
+    expect(getComputedStyle(focus.querySelector('.selection-focus__mark')!).stroke).toBe('none');
+    expect(symbolBounds.width / anchorBounds.width).toBeGreaterThan(0.35);
+    expect(symbolBounds.x + symbolBounds.width / 2).toBeLessThan(anchorBounds.x + anchorBounds.width / 2);
+    expect(symbolBounds.y + symbolBounds.height / 2).toBeGreaterThan(anchorBounds.y + anchorBounds.height / 2);
+
+    handle.setPlacementPreview(pieceId, 90);
     const rotated = {
       anchor: origin, cells: [{ x: -1, z: 0 }, origin, { x: -1, z: 1 }, { x: 0, z: 1 }],
     };
@@ -501,26 +564,44 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     hostEl.append(outside);
     await page.getByRole('button', { name: 'Outside tool controls' }).hover();
     expect(change).toHaveBeenLastCalledWith(null);
+    expect(focus.hidden).toBe(true);
     expect(data.selectedCells).toBeUndefined();
+    expect(data.selectionState).toBeUndefined();
     expect(data.previewGhostPieces).toBeUndefined();
   });
 
   it('previews Sand on a slope, ignores a returning mouse drag and confirms only the clicked cell', async () => {
     const readScene = observeStageScene();
     const target = vi.fn();
+    const confirm = vi.fn();
     const origin = { x: 0, z: 0 };
     const corners = { northwest: 0, southwest: 0, northeast: 1, southeast: 1 };
     const city = { ...createEmptyCity(), terrain: [{ ...origin, corners, paint: 'grass' as const }] };
-    const handle = mountCityStage(hostEl, city, { onTargetCell: target });
+    const handle = mountCityStage(hostEl, city, { onTargetCell: target, onSelectionConfirm: confirm });
     stage = handle;
     await handle.waitForReady();
     handle.setPlacementMode('paint');
-    handle.setPaintTool('sand');
+    handle.setPaintTool('grass');
     const canvas = page.getByTestId('city-stage-canvas');
     const snapshot = handle.getSnapshot();
     const position = projectGridCellToViewport(snapshot, origin, GRID_CELL_SIZE, HEIGHT_STEP / 2);
+    const data = handle.element.dataset;
     await canvas.hover({ position });
-    expect(handle.element.dataset.selectedCells).toBe('0,0');
+    expect(data.selectionState).toBe('unchanged');
+    const flag = handle.element.querySelector<HTMLElement>('.selection-focus__flag')!;
+    expect(flag.checkVisibility()).toBe(true);
+    expect(flag.textContent).toContain('Already painted grass');
+    expect(readScene().getObjectByName('paint-preview')).toBeUndefined();
+    await canvas.click({ position });
+    expect(data.selectionState).toBe('unchanged');
+    expect(data.selectedCells).toBe('0,0');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(target).not.toHaveBeenCalled();
+
+    handle.setPaintTool('sand');
+    await canvas.hover({ position });
+    expect(data.selectionState).toBe('ready');
+    expect(data.selectedCells).toBe('0,0');
     const preview = readScene().getObjectByName('paint-preview')!;
     const profile = createHeightProfile(city);
     for (const x of [-0.25, 0.25]) {
@@ -534,6 +615,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await userEvent.pointer('[/MouseLeft]');
     expect(target).not.toHaveBeenCalled();
     await canvas.click({ position });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({ anchor: origin, cells: [origin] });
     expect(target).toHaveBeenCalledExactlyOnceWith(origin);
   });
 
@@ -892,6 +974,18 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const position = (step: number) => projectWorldPointToViewport(handle.getSnapshot(), {
       x: 0, y: step * HEIGHT_STEP, z: 0,
     });
+    const mark = handle.element.querySelector<SVGPathElement>('.selection-focus__mark')!;
+    const markContains = (alongX: number, alongZ: number) => {
+      const snapshot = handle.getSnapshot();
+      const center = projectGridCellToViewport(snapshot, coord);
+      const east = projectGridCellToViewport(snapshot, { x: coord.x + 1, z: coord.z });
+      const south = projectGridCellToViewport(snapshot, { x: coord.x, z: coord.z + 1 });
+      const bounds = mark.getBBox();
+      return mark.isPointInFill(new DOMPoint(
+        bounds.x + bounds.width / 2 + alongX * (east.x - center.x) + alongZ * (south.x - center.x),
+        bounds.y + bounds.height / 2 + alongX * (east.y - center.y) + alongZ * (south.y - center.y),
+      ));
+    };
     const span = getScene().getObjectByName('bridge-span')!;
     const fascia = span.getObjectByName('bridge-fascia') as THREE.Mesh;
     const opaque = fascia.material as THREE.Material;
@@ -904,9 +998,17 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(fascia.castShadow).toBe(false);
 
     handle.setPlacementMode('piece');
+    handle.setPlacementPreview(lower.pieceId, lower.rotation);
+    await canvas.click({ position: position(0) });
+    expect(handle.element.dataset.selectionState).toBe('unchanged');
+    expect(handle.element.dataset.previewGhostVisible).toBe('false');
+    expect(target).not.toHaveBeenCalled();
     handle.setPlacementPreview(lower.pieceId, 270);
     await canvas.hover({ position: position(0) });
     await expect.element(pill).toMatchTextContent(/Click to replace/);
+    // The placement mark reaches along a tile axis, with a gap on its diagonal.
+    await expect.poll(() => markContains(0.22, 0)).toBe(true);
+    expect(markContains(0.22, 0.22)).toBe(false);
     expect(handle.element.dataset.previewGhostPos).toBe('0,0,0');
     await canvas.click({ position: position(0) });
     expect(target).toHaveBeenLastCalledWith(coord, {
@@ -914,6 +1016,10 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
 
     handle.setPlacementMode('erase');
+    await canvas.hover({ position: position(0) });
+    // The erase mark crosses the tile diagonally and leaves the axis clear.
+    await expect.poll(() => markContains(0.22, 0.22)).toBe(true);
+    expect(markContains(0.22, 0)).toBe(false);
     await canvas.click({ position: position(0) });
     expect(target).toHaveBeenLastCalledWith(coord, { kind: 'erase', target: lower });
     await canvas.click({ position: position(0), button: 'right' });
@@ -922,6 +1028,47 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(fascia.material).toBe(opaque);
     await canvas.click({ position: position(4), button: 'right' });
     expect(erase).toHaveBeenLastCalledWith(coord, upper);
+  });
+
+  it('keeps a crossing selected until the marker tool has a road deck', async () => {
+    const origin = { x: 0, z: 0 };
+    const lower = { ...origin, pieceId: 'pavement-road', rotation: 90, elevation: 3 } as const;
+    const upper = { ...lower, rotation: 0, elevation: 7 } as const;
+    const target = vi.fn();
+    const confirm = vi.fn();
+    const city = { ...createEmptyCity(), blocks: [lower, upper] };
+    const handle = mountCityStage(hostEl, city, { onTargetCell: target, onSelectionConfirm: confirm });
+    stage = handle;
+    await handle.waitForReady();
+    handle.setPlacementMode('marker');
+    handle.setMarkerPlacementType('route-checkpoint');
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pill = page.getByTestId('stage-placement-pill');
+    const data = handle.element.dataset;
+    const position = (step: number) => projectWorldPointToViewport(handle.getSnapshot(), {
+      ...origin, y: step * HEIGHT_STEP + ROAD_SURFACE_Y,
+    });
+
+    await canvas.hover({ position: position(upper.elevation) });
+    expect(data.selectedCells).toBe('0,0');
+    expect(data.selectionState).toBe('incomplete');
+    await expect.element(pill).toMatchTextContent(/Choose a road height/);
+    const flag = handle.element.querySelector<HTMLElement>('.selection-focus__flag')!;
+    expect(flag.checkVisibility()).toBe(true);
+    expect(flag.textContent).toContain('Choose a road height');
+    await canvas.click({ position: position(upper.elevation) });
+    expect(data.selectedCells).toBe('0,0');
+    expect(data.selectionState).toBe('incomplete');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(target).not.toHaveBeenCalled();
+
+    handle.setRoadHeight(lower.elevation, 0);
+    expect(data.selectedCells).toBe('0,0');
+    expect(data.selectionState).toBe('ready');
+    expect(target).not.toHaveBeenCalled();
+    await canvas.click({ position: position(lower.elevation) });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({ anchor: origin, cells: [origin] });
+    expect(target).toHaveBeenCalledExactlyOnceWith({ ...origin, elevation: lower.elevation });
   });
 
   it('previews the rotated ramp at its deck height and explains blocked clearance', async () => {
@@ -956,7 +1103,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
   });
 
-  it('draws every planned road ghost in white on the selected deck and restores the replaced road on exit', async () => {
+  it('draws each proposed road with its finished materials and restores the replaced road on exit', async () => {
     const readScene = observeStageScene();
     const commit = vi.fn();
     const origin = { x: 0, z: 0 };
@@ -990,16 +1137,12 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
       expect.objectContaining({ ...origin, elevation, pieceId: 'empty-road-end' }),
     ]);
     expect(preview.children).toHaveLength(2);
+    await expect.element(page.getByTestId('stage-placement-pill')).toMatchTextContent(/Updates 1 adjoining road/);
     for (const ghost of preview.children) {
       expect(ghost.position.y).toBeCloseTo(elevation * HEIGHT_STEP);
-      let surfaces = 0;
-      ghost.traverse(part => {
-        if (!(part instanceof THREE.Mesh)) return;
-        surfaces += 1;
-        expect(part.material).toBeInstanceOf(THREE.MeshBasicMaterial);
-        expect(part.material.color.getHex()).toBe(0xffffff);
-      });
-      expect(surfaces).toBeGreaterThan(0);
+      const surfaces = celSurfaces(ghost);
+      expect(surfaces.length).toBeGreaterThan(0);
+      expect(surfaces.some(({ material }) => !material.transparent && material.opacity === 1)).toBe(true);
     }
 
     originalDraw.mockClear();
@@ -1020,7 +1163,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
   });
 
-  it('reveals a sweeping road ghost through its proposed hillside cut and restores the hill on exit', async () => {
+  it('shows a finished sweeping road through its proposed hillside cut and restores the hill on exit', async () => {
     const readScene = observeStageScene();
     const commit = vi.fn();
     const origin = { x: 0, z: 0 };
@@ -1063,18 +1206,27 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const city = { ...createEmptyCity(), blocks: [roundabout] };
     const target = vi.fn<(coord: GridCoord, edit?: CityStageBlockEdit) => void>();
     const erase = vi.fn<(coord: GridCoord, target: PlacedRoadBlock) => void>();
-    stage = mountCityStage(hostEl, city, { onTargetCell: target, onEraseCell: erase });
+    const confirm = vi.fn();
+    stage = mountCityStage(hostEl, city, { onTargetCell: target, onEraseCell: erase, onSelectionConfirm: confirm });
     await stage.waitForReady();
     const canvas = page.getByTestId('city-stage-canvas');
     const position = (x: number, y: number, z: number) => projectWorldPointToViewport(stage!.getSnapshot(), { x, y, z });
     const overhang = () => position(0.61, CURB_SURFACE_Y, 0.61);
     const empty = () => position(1, 0, 0);
+    const data = stage.element.dataset;
 
     stage.setPlacementMode('erase');
+    await canvas.hover({ position: empty() });
+    expect(data.selectionState).toBe('unchanged');
     await canvas.click({ position: empty() });
     await canvas.click({ position: empty(), button: 'right' });
+    expect(data.selectedCells).toBe('1,0');
+    expect(data.selectionState).toBe('unchanged');
     expect(target).not.toHaveBeenCalled();
     expect(erase).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    await canvas.hover({ position: overhang() });
+    expect(data.selectionState).toBe('ready');
     await canvas.click({ position: overhang() });
     await canvas.click({ position: overhang(), button: 'right' });
     expect(target).toHaveBeenLastCalledWith({ x: 0, z: 0 }, { kind: 'erase', target: roundabout });

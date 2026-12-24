@@ -1,10 +1,8 @@
 ---
 generated:
-  by: openai-codex/gpt-6.3-astra
-  at: "2026-12-23T16:56:36Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-23T20:44:38Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-24T16:52:36Z"
+verified: []
 ---
 
 # Elevate terrain
@@ -29,7 +27,7 @@ Feature: Elevate terrain
   Scenario: Preview a possible move
     Given Rise or Lower is active
     When the player hovers over a tile that can move in that direction
-    Then the tool highlights the tile and previews the resulting elevation
+    Then the tool highlights the tile and previews the resulting elevation, road changes and any scenery removals
     And the tile and its contents remain unchanged until the player clicks
 
   Scenario: Explain a blocked move
@@ -42,7 +40,7 @@ Feature: Elevate terrain
   Scenario Outline: Request one notch per click
     Given <tool> is active
     When the player clicks an eligible tile once
-    Then the tool requests one notch <direction> for the ground and everything on that tile
+    Then the tool requests one notch <direction> for the whole-tile edit defined by Elevation
 
     Examples:
       | tool  | direction |

@@ -1,5 +1,9 @@
 :root {
   color-scheme: dark;
+  --ui-brand: #00d69b;
+  --ui-action: #fcba03;
+  --ui-white: #eff2f1;
+  --ui-black: #2f3132;
   --ui-font-sans:
     Inter,
     'SF Pro Display',
@@ -527,15 +531,15 @@ body {
   border-color: var(--ui-border-strong);
 }
 
-.city-race-button {
-  color: var(--shell-accent-ink);
-  background: var(--shell-accent);
-  border-color: var(--shell-accent-edge);
+.city-race-button:not(:disabled) {
+  color: var(--ui-black);
+  background: var(--ui-action);
+  border-color: var(--ui-action);
 }
 
 .city-race-button:hover:not(:disabled) {
-  background: var(--shell-accent-hover);
-  border-color: var(--shell-accent-edge);
+  background: var(--ui-action);
+  border-color: var(--ui-white);
 }
 
 .city-builder-navigation {

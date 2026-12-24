@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { GRID_CELL_SIZE } from './catalog.js';
 import {
-  applyBlockPlacementPlan, getPlacedBlockConnections, planBlockPlacement, validateRoadNetworkConnectivity,
+  applyBlockPlacementPlan, getPlacedBlockConnections, validateRoadNetworkConnectivity,
   type PlacedRoadBlock,
 } from './grid.js';
-import { openCityLibrary } from './library.js';
+import { CITY_LIBRARY_FORMAT_VERSION, openCityLibrary } from './library.js';
 import type { CityDefinition } from './markers.js';
-import { resolvePlacementHeight } from './placementHeight.js';
 import { createHeightProfile } from './profile.js';
-import { planRoadPlacement } from './roadPlacement.js';
+import { applyCityBlockPlacementPlan, planCityBlockPlacement } from './roadPlacement.js';
 import { createStarterCity } from './starterCity.js';
 
 const straight = (x: number, z: number, rotation: PlacedRoadBlock['rotation'] = 0): PlacedRoadBlock =>
@@ -24,12 +23,9 @@ function cityWith(...blocks: PlacedRoadBlock[]): CityDefinition {
 }
 
 function place(city: CityDefinition, road: PlacedRoadBlock, target: PlacedRoadBlock | null = null) {
-  const profile = createHeightProfile(city);
-  const height = resolvePlacementHeight(city, road, profile, road.elevation === undefined ? undefined : road, target);
-  if (!height.height) return { reason: height.reason };
-  const plan = planBlockPlacement(city.blocks, road.pieceId, road, road.rotation, target, height.height);
-  expect(plan).not.toBeNull();
-  return planRoadPlacement(city, plan!, profile);
+  return planCityBlockPlacement(city, road, {
+    replace: target, height: road.elevation === undefined ? undefined : road, connectRoads: true,
+  });
 }
 
 describe('Roads tool placement plans', () => {
@@ -149,13 +145,83 @@ describe('Roads tool placement plans', () => {
     expect(profile.sampleGround(GRID_CELL_SIZE, 0).surface).toBe('rock');
   });
 
-  it('keeps an uphill deck graded and joins only the opposing opening at the same height', () => {
+  it('keeps an uphill deck graded, ignores the separate crossing, and grades a workable approach', () => {
     const lower = straight(0, 0);
     const unrelated = { ...lower, elevation: 4 };
     const ramp = { ...straight(1, 0), elevation: 0, slope: { uphill: 'east', highElevation: 1 } } as const;
     const { plan } = place(cityWith(lower, unrelated), ramp);
     expect(plan).toEqual({ candidate: ramp, neighbours: [{ target: lower, candidate: roadEnd(0, 0, 180) }] });
-    expect(place(cityWith({ ...lower, elevation: 3 }), ramp).reason).toMatch(/height/);
+    const raised = { ...lower, elevation: 3 };
+    const farther = { ...raised, x: -1 };
+    const graded = place(cityWith(farther, raised), ramp).plan!;
+    expect(graded.neighbours).toEqual([{ target: raised, candidate: {
+      ...raised, elevation: 0, slope: { uphill: 'west', highElevation: 3, automaticBaseElevation: 3 },
+    } }]);
+    expect(graded.candidate).toEqual(ramp);
+    expect(validateRoadNetworkConnectivity(applyBlockPlacementPlan([farther, raised], graded)!).componentCount).toBe(1);
+  });
+
+  it('displaces scenery throughout the rotated footprint and restores it with one undo', () => {
+    let save: string | null = null;
+    const storage = { getItem: () => save, setItem: (_: string, value: string) => { save = value; } };
+    const library = openCityLibrary(storage);
+    const { id } = library.create('roads', 'Roads');
+    library.placeBlock(id, 'building-cottage', { x: 0, z: 0 });
+    library.placeBlock(id, 'tree-oak-fall', { x: -1, z: 1 });
+    library.placeBlock(id, 'building-shopfront', { x: 2, z: 0 });
+    const city = library.get(id)!;
+    const bend = { ...straight(0, 0, 90), pieceId: 'pavement-road-corner-large' } as const;
+    const plan = place(city, bend).plan!;
+    expect(plan.removed).toEqual(city.blocks.slice(0, 2));
+    const preview = applyCityBlockPlacementPlan(city, plan);
+    const edit = library.applyEdit(id, { kind: 'place-plan', plan, expected: city })!;
+    expect(edit.after).toEqual(preview);
+    expect(edit.after.blocks).toEqual([city.blocks[2], bend]);
+    expect(library.restoreLayout(edit.after, edit.before)).toEqual(city);
+  });
+
+  it('locally grades an underpass and retains the upper route, markers and ground paint', () => {
+    const upper = { ...straight(0, 0), elevation: 4 };
+    const lower = { ...straight(0, 0, 90), elevation: 0 };
+    const corners = (step: number) => ({ northwest: step, northeast: step, southwest: step, southeast: step });
+    const streetTile = { x: 0, z: 0, corners: corners(4), paint: 'rock' as const };
+    const remoteHill = { x: 4, z: 4, corners: corners(6) };
+    const city = {
+      ...cityWith(upper), terrain: [streetTile, remoteHill],
+      markers: { startFinish: null, routeCheckpoints: [], repairSlots: [{ x: 0, z: 0, elevation: 4 }] },
+    };
+    const { plan } = place(city, lower);
+    expect(plan?.terrain).toEqual([{ ...streetTile, corners: corners(0) }, remoteHill]);
+    const crossed = applyCityBlockPlacementPlan(city, plan!)!;
+    expect(crossed.blocks).toEqual([upper, lower]);
+    expect(crossed.markers).toEqual(city.markers);
+    expect(city.terrain[0]).toEqual(streetTile);
+    expect(place(city, { ...lower, elevation: 1 }).reason).toMatch(/clearance/);
+  });
+
+  it('displaces a foundation just outside a road opening when it needs grading', () => {
+    const road = { ...straight(0, 0), elevation: 0 };
+    const shop = { x: 1, z: 0, pieceId: 'building-shopfront', rotation: 0, elevation: 4 } as const;
+    const tree = { x: 1, z: 1, pieceId: 'tree-oak-fall', rotation: 0 } as const;
+    const corners = { northwest: 4, northeast: 4, southwest: 4, southeast: 4 };
+    const approach = { x: 1, z: 0, corners, paint: 'rock' as const };
+    const verge = { x: 1, z: 1, corners };
+    const city = { ...cityWith(shop, tree), terrain: [approach, verge] };
+    const plan = place(city, road).plan!;
+    expect(plan.removed).toEqual([shop]);
+    expect(plan.terrain).toEqual([{ ...approach, corners: { ...corners, northwest: 0, southwest: 0 } }, verge]);
+    expect(planCityBlockPlacement(city, road, { height: road, replace: null }).plan).toEqual(plan);
+    const preview = applyCityBlockPlacementPlan(city, plan);
+    expect(preview).toEqual({ ...city, blocks: [tree, road], terrain: plan.terrain });
+
+    let save = JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [city] });
+    const library = openCityLibrary({ getItem: () => save, setItem: (_, value) => { save = value; } });
+    const edit = library.applyEdit(city.id, { kind: 'place-plan', plan, expected: city })!;
+    expect(edit.after).toEqual(preview);
+    expect(library.restoreLayout(edit.after, edit.before)).toEqual(city);
+
+    const existing = { ...straight(1, 0), elevation: 4 };
+    expect(place({ ...city, blocks: [existing, tree] }, road).plan).toBeUndefined();
   });
 
   it('commits and restores the whole plan with one save, preserving paint and rejecting stale edits', () => {

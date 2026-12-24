@@ -131,16 +131,12 @@ export function roadTerrainConflict(
   return undefined;
 }
 
-function resolveExplicitHeight(
-  city: CityDefinition, candidate: PlacedRoadBlock, height: BlockHeight, profile: HeightProfile,
-  replace?: PlacedRoadBlock | null,
-): PlacementHeight {
-  const drivable = isDrivableBlock(candidate);
-  if (!isValidBlockHeight(height, drivable)) return { reason: 'Choose road heights from step 0 through step 20.' };
-  const road = { ...candidate, elevation: height.elevation, slope: height.slope };
-  if (!drivable) return { reason: 'Use automatic ground placement for this piece.' };
+export function roadHeightConflict(road: PlacedRoadBlock): string | undefined {
+  const drivable = isDrivableBlock(road);
+  if (!isValidBlockHeight(road, drivable)) return 'Choose road heights from step 0 through step 20.';
+  if (!drivable) return 'Use automatic ground placement for this piece.';
   if (getRoadBlockPiece(road.pieceId)?.roadShape === 'jump' && (road.elevation ?? 0) !== 0) {
-    return { reason: 'Place the launch ramp at ground step 0.' };
+    return 'Place the launch ramp at ground step 0.';
   }
   if (road.slope) {
     const directions = getPlacedBlockConnections(road);
@@ -149,14 +145,24 @@ function resolveExplicitHeight(
       && directions.includes(oppositeCardinalDirection(road.slope.uphill));
     if ((!bend && !straight) || !directions.includes(road.slope.uphill)
       || road.slope.highElevation - (road.elevation ?? 0) > 3) {
-      return { reason: 'A ramp needs a straight road or large bend aligned with an uphill exit one to three steps higher.' };
+      return 'A ramp needs a straight road or large bend aligned with an uphill exit one to three steps higher.';
     }
   }
+  return undefined;
+}
+
+function resolveExplicitHeight(
+  city: CityDefinition, candidate: PlacedRoadBlock, height: BlockHeight, profile: HeightProfile,
+  replace?: PlacedRoadBlock | null,
+): PlacementHeight {
+  const road = { ...candidate, elevation: height.elevation, slope: height.slope };
+  const heightReason = roadHeightConflict(road);
+  if (heightReason) return { reason: heightReason };
   const target = placementTarget(city.blocks, road, replace);
-  if (replace && (!target || (target.elevation ?? 0) !== (road.elevation ?? 0))) {
+  if (replace && (!target || (isDrivableBlock(target) && (target.elevation ?? 0) !== (road.elevation ?? 0)))) {
     return { reason: 'Choose the occupied deck at the active step to replace it.' };
   }
-  const rest = city.blocks.filter(block => block !== target);
+  const rest = city.blocks.filter(block => block !== target && isDrivableBlock(block));
   for (const block of rest) {
     const reason = blockOverlapReason(road, block);
     if (reason) return { reason };
@@ -181,7 +187,7 @@ export function resolvePlacementHeight(
   const road = { ...candidate, elevation: placement.height.elevation, slope: placement.height.slope };
   const target = placementTarget(city.blocks, road, replace);
   for (const block of city.blocks) {
-    if (block === target) continue;
+    if (block === target || !isDrivableBlock(block)) continue;
     const reason = blockOverlapReason(road, block);
     if (reason) return { reason };
   }

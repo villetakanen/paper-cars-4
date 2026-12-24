@@ -8,9 +8,7 @@ import {
 import { PAVEMENT_HEIGHT, type HeightProfile } from '../city/profile.js';
 import { disableObjectRaycasting } from '../render/autumnScenery.js';
 
-export type PlacementReticleVariant = 'place' | 'erase' | 'invalid' | 'sculpt';
-
-function terrainCellEdges(
+export function terrainCellEdges(
   profile: HeightProfile,
   x: number,
   z: number,
@@ -89,6 +87,8 @@ export function createDeckGrid(bounds: GridBounds, cellSize: number): THREE.Line
   return createGridLines('deck-grid-lines', positions);
 }
 
+const SELECTION_WHITE = 0xeff2f1;
+
 export function createSculptOutline(
   profile: HeightProfile,
   cells: readonly GridCoord[],
@@ -100,8 +100,8 @@ export function createSculptOutline(
 ): THREE.LineSegments {
   const positions: number[] = [];
   const colors: number[] = [];
-  const authoredColor = new THREE.Color(rejected ? 0xff917a : 0xffdc87);
-  const neighbourColor = new THREE.Color(rejected ? 0xd27567 : 0x9bd6cc);
+  const authoredColor = new THREE.Color(SELECTION_WHITE);
+  const neighbourColor = authoredColor.clone().multiplyScalar(0.52);
   for (const cell of cells) {
     const key = gridCoordKey(cell);
     const changed = authored.has(key);
@@ -118,6 +118,7 @@ export function createSculptOutline(
   const outline = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
     vertexColors: true,
     transparent: true,
+    opacity: rejected ? 0.6 : 1,
     depthTest: !showThroughContents,
     depthWrite: false,
   }));
@@ -142,9 +143,9 @@ export function createSmoothEndpoint(
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   const marker = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-    color: endpoint === 'start' ? 0x7ceadf : 0xffdc87,
+    color: SELECTION_WHITE,
     transparent: true,
-    opacity: 0.28,
+    opacity: endpoint === 'start' ? 0.18 : 0.36,
     depthWrite: false,
   }));
   marker.name = `sculpt-smooth-${endpoint}`;
@@ -157,29 +158,24 @@ const HOVER_OUTLINE_NAME = 'placement-hover-reticle-outline';
 
 export function createPlacementHoverReticle(
   cellSize: number = GRID_CELL_SIZE,
-  variant: PlacementReticleVariant = 'place',
+  terrainEditing = false,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'placement-hover-reticle';
   group.visible = false;
-  if (variant === 'sculpt') return group;
+  if (terrainEditing) return group;
 
-  const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({
-    transparent: true,
-    depthWrite: false,
+  // Keep the draped geometry available for the screen-space selection overlay.
+  const outline = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({
+    color: SELECTION_WHITE, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
   }));
-  lines.name = HOVER_OUTLINE_NAME;
-  lines.renderOrder = 5;
-  group.add(lines);
+  outline.name = HOVER_OUTLINE_NAME;
+  outline.renderOrder = 6;
+  outline.visible = false;
+  disableObjectRaycasting(outline);
+  group.add(outline);
   setPlacementHoverReticleSurface(group, cellSize);
-  setPlacementHoverReticleVariant(group, variant);
-  disableObjectRaycasting(group);
   return group;
-}
-
-function getHoverOutline(group: THREE.Group): THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial> | undefined {
-  return group.getObjectByName(HOVER_OUTLINE_NAME) as
-    THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial> | undefined;
 }
 
 export function setPlacementHoverReticleSurface(
@@ -187,34 +183,23 @@ export function setPlacementHoverReticleSurface(
   cellSize: number,
   terrain?: { profile: HeightProfile; coord: GridCoord; paved: ReadonlySet<string> },
 ): void {
-  const outline = getHoverOutline(group);
+  const outline = group.getObjectByName(HOVER_OUTLINE_NAME) as THREE.LineSegments | undefined;
   if (!outline) return;
 
   const positions: number[] = [];
-  const y = 0.014 * cellSize;
-  if (terrain) {
-    const { profile, coord, paved } = terrain;
-    const lift = y + (paved.has(gridCoordKey(coord)) ? PAVEMENT_HEIGHT : 0);
-    for (const [a, b] of terrainCellEdges(profile, coord.x, coord.z, cellSize)) {
-      positions.push(a.x, a.y + lift, a.z, b.x, b.y + lift, b.z);
-    }
-  } else {
-    const half = cellSize / 2;
-    positions.push(
-      -half, y, -half, half, y, -half,
-      half, y, -half, half, y, half,
-      half, y, half, -half, y, half,
-      -half, y, half, -half, y, -half,
-    );
+  const half = cellSize / 2;
+  const lift = 0.014 * cellSize + (terrain?.paved.has(gridCoordKey(terrain.coord)) ? PAVEMENT_HEIGHT : 0);
+  const corners = [
+    { x: -half, y: 0, z: -half }, { x: half, y: 0, z: -half },
+    { x: half, y: 0, z: half }, { x: -half, y: 0, z: half },
+  ] as const;
+  const edges = terrain ? terrainCellEdges(terrain.profile, terrain.coord.x, terrain.coord.z, cellSize)
+    : [[corners[0], corners[1]], [corners[1], corners[2]],
+      [corners[2], corners[3]], [corners[3], corners[0]]] as const;
+  for (const [a, b] of edges) {
+    positions.push(a.x, a.y + lift, a.z, b.x, b.y + lift, b.z);
   }
   outline.geometry.dispose();
   outline.geometry = new THREE.BufferGeometry();
   outline.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-}
-
-export function setPlacementHoverReticleVariant(group: THREE.Group, variant: PlacementReticleVariant): void {
-  const outline = getHoverOutline(group);
-  if (!outline) return;
-  outline.visible = variant !== 'sculpt';
-  outline.material.color.setHex(variant === 'erase' || variant === 'invalid' ? 0xff6857 : 0xffdc87);
 }

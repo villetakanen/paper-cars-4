@@ -71,13 +71,16 @@ describe('Headless editable grid & saved-city library', () => {
     const coord = { x: 30, z: 30 };
     const another = { x: 31, z: 30 };
     library.applyEdit(STARTER_CITY_ID, { kind: 'paint', coord, paint: 'pavement' });
+    library.applyEdit(STARTER_CITY_ID, { kind: 'place', pieceId: 'building-cottage', coord, rotation: 0 });
     const before = library.get(STARTER_CITY_ID)!;
+    const building = getBlockAt(before.blocks, coord);
+    expect(building?.pieceId).toBe('building-cottage');
     const previousWrites = storage.setCalls;
     const stroke = { tool: 'raise', cells: [coord, another, coord], height: 0 } as const;
     const edit = library.applyEdit(STARTER_CITY_ID, { kind: 'sculpt', stroke })!;
     expect(storage.setCalls).toBe(previousWrites + 1);
     expect(edit.before).toEqual(before);
-    expect(edit.after.blocks).toEqual(before.blocks);
+    expect(edit.after.blocks).toEqual(before.blocks.filter(block => block !== building));
     expect(edit.after.markers).toEqual(before.markers);
     expect(edit.after.terrain?.slice(-2)).toEqual([
       { ...coord, paint: 'pavement', corners: { northwest: 1, northeast: 1, southeast: 1, southwest: 1 } },
@@ -625,11 +628,8 @@ describe('Headless editable grid & saved-city library', () => {
     );
     expect(library.placeRoadBlock('city-a', 'grass-road', { x: 0, z: 0 })).toBeUndefined();
 
-    // Occupied drivable road cell and occupied scenery cell in starter city (no replacement).
+    // Occupied drivable road cell in starter city (no replacement).
     expect(library.placeRoadBlock(STARTER_CITY_ID, 'pavement-road', { x: 0, z: 0 })).toBeUndefined();
-    expect(
-      library.placeRoadBlock(STARTER_CITY_ID, 'pavement-road', { x: -1, z: -1 }),
-    ).toBeUndefined();
 
     // Non-integer coordinates.
     for (const badCoord of [
@@ -1113,15 +1113,12 @@ describe('Headless editable grid & saved-city library', () => {
     ).toBeUndefined();
     expect(storage.setCalls).toBe(writesBeforeRejects);
 
-    // Legacy placeRoadBlock continues rejecting buildings, trees, and occupied cells.
+    // The road-only API rejects non-road catalogue entries.
     expect(
       writer.placeRoadBlock('full-catalog', 'building-shopfront', { x: 60, z: 60 }),
     ).toBeUndefined();
     expect(
       writer.placeRoadBlock('full-catalog', 'tree-oak-fall', { x: 61, z: 61 }),
-    ).toBeUndefined();
-    expect(
-      writer.placeRoadBlock('full-catalog', 'pavement-road', atDefault),
     ).toBeUndefined();
     expect(storage.setCalls).toBe(writesBeforeRejects);
 
@@ -1140,7 +1137,7 @@ describe('Headless editable grid & saved-city library', () => {
     ]);
   });
 
-  it('replaces occupied cells in place, preserves markers on drivable replacements, and clears markers while preserving checkpoint order on non-drivable replacements or eraseBlock', () => {
+  it('preserves markers when replacing roads and clears them in order when erasing roads', () => {
     const storage = createMemoryStorage();
     const library = openCityLibrary(storage);
     library.create('edit-course', 'Editable Autumn Course');
@@ -1204,7 +1201,11 @@ describe('Headless editable grid & saved-city library', () => {
     });
     expect(library.get('edit-course')!.blocks).toHaveLength(7);
 
-    // 3. Drivable -> non-drivable replacement on checkpoint #2 clears ONLY checkpoint #2 and renumbers remaining [cp1, cp3] -> orders [1, 2].
+    // 3. Scenery cannot displace checkpoint #2. Explicit erase renumbers the remaining checkpoints.
+    const beforeRejectedScenery = storage.setCalls;
+    expect(library.placeBlock('edit-course', 'tree-oak-fall', cp2Cell, 90)).toBeUndefined();
+    expect(storage.setCalls).toBe(beforeRejectedScenery);
+    library.eraseBlock('edit-course', cp2Cell);
     const afterTreeOnCp2 = library.placeBlock('edit-course', 'tree-oak-fall', cp2Cell, 90)!;
     expect(getBlockAt(afterTreeOnCp2.blocks, cp2Cell)).toEqual({
       ...cp2Cell,
@@ -1238,7 +1239,9 @@ describe('Headless editable grid & saved-city library', () => {
     expect(library.eraseBlock('missing-city', sfCell)).toBeUndefined();
     expect(storage.setCalls).toBe(writesBeforeEmptyErase);
 
-    // 6. Replacing pit1 with a building clears pit1 while pit2 keeps the city race-ready; erasing pit2 drops race-readiness.
+    // 6. Erasing pit1 clears it while pit2 keeps the city race-ready. Erasing pit2 drops race-readiness.
+    expect(library.placeBlock('edit-course', 'building-cottage', pit1Cell, 180)).toBeUndefined();
+    library.eraseBlock('edit-course', pit1Cell);
     const afterBuildingOnPit1 = library.placeBlock(
       'edit-course',
       'building-cottage',
@@ -1255,7 +1258,8 @@ describe('Headless editable grid & saved-city library', () => {
       'missing-repair-slot',
     ]);
 
-    // 7. Replacing Start/Finish with terrain clears startFinish; reopened storage preserves valid draft state.
+    // 7. Erasing Start/Finish clears startFinish. Reopened storage preserves the draft.
+    library.eraseBlock('edit-course', sfCell);
     const afterTerrainOnSf = library.placeBlock('edit-course', 'terrain-grass', sfCell, 0)!;
     expect(afterTerrainOnSf.markers.startFinish).toBeNull();
     expect(validateCityMarkerPrerequisites(afterTerrainOnSf).errors.map((e) => e.code)).toEqual([

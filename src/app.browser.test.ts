@@ -285,7 +285,8 @@ describe('City Builder browser integration', () => {
       assetBaseUrl: '/__missing_road_block_assets__/',
     });
 
-    await page.getByRole('button', { name: 'City Builder', exact: true }).click();
+    await page.getByRole('button', { name: 'Track Builder', exact: true }).click();
+    await expect.element(page.getByText('Paper Cars · Track Builder', { exact: true })).toBeVisible();
 
     const stage = app.getStage();
     expect(stage).not.toBeNull();
@@ -738,15 +739,16 @@ describe('City Builder browser integration', () => {
     await expect.element(undo).toBeDisabled();
   });
 
-  it('previews both Roads tool ends and saves them as one undoable edit', { timeout: 10_000 }, async () => {
+  it('previews both Roads tool ends and a displaced building as one undoable edit', { timeout: 10_000 }, async () => {
     await page.viewport(1024, 600);
     const origin = { x: 0, z: 0 };
     const adjacent = { x: 1, z: 0 };
     const corners = { northwest: 0, northeast: 0, southeast: 0, southwest: 0 };
+    const building = { ...adjacent, pieceId: 'building-shopfront', rotation: 0 } as const;
     const city: CityDefinition = {
       ...smallCity(),
       id: STARTER_CITY_ID,
-      blocks: [],
+      blocks: [building],
       terrain: [{ ...origin, corners, paint: 'dirt' }, { ...adjacent, corners, paint: 'sand' }],
     };
     const otherCity = { ...smallCity(), id: 'other-city', name: 'Other City' };
@@ -799,7 +801,7 @@ describe('City Builder browser integration', () => {
     await canvas.click(pointer(origin));
     await stage.waitForReady();
     const [started] = savedCities();
-    expect(started!.blocks).toEqual([{ ...origin, pieceId: 'road-straight', rotation: 0 }]);
+    expect(started!.blocks).toEqual([building, { ...origin, pieceId: 'road-straight', rotation: 0 }]);
     expect(started!.terrain).toEqual(city.terrain);
 
     const westEnd = { ...origin, pieceId: 'road-end', rotation: 180 };
@@ -807,8 +809,11 @@ describe('City Builder browser integration', () => {
     await canvas.hover(pointer(adjacent));
     const preview = () => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]');
     await expect.poll(preview, { timeout: 4000 }).toEqual([eastEnd, westEnd]);
+    expect(JSON.parse(stage.element.dataset.previewHiddenBlocks!)).toEqual([building, started!.blocks[1]]);
+    expect(savedCities()[0]).toEqual(started);
     await straight.hover();
     await expect.poll(() => stage.element.dataset.previewGhostVisible).toBe('false');
+    expect(stage.element.dataset.previewHiddenBlocks).toBeUndefined();
     expect(savedCities()[0]).toEqual(started);
     await canvas.hover(pointer(adjacent));
     await expect.poll(preview).toEqual([eastEnd, westEnd]);

@@ -10,7 +10,6 @@ import {
   createPlacementHoverReticle,
   createTerrainGrid,
   setPlacementHoverReticleSurface,
-  setPlacementHoverReticleVariant,
 } from '../stage/placementGrid3d.js';
 import { createCityTerrain } from './cityTerrain.js';
 
@@ -92,7 +91,7 @@ it('renders and guides placement along a mixed cliff even when its corners blend
   ]);
 });
 
-it('draws the selected deck and placement target at tile boundaries', () => {
+it('draws the deck grid and samples selection geometry at tile boundaries', () => {
   const bounds = { minX: -1, maxX: 0, minZ: 1, maxZ: 1, width: 2, depth: 1 };
   const deck = createDeckGrid(bounds, 2);
   deck.position.y = 4 * HEIGHT_STEP;
@@ -113,9 +112,7 @@ it('draws the selected deck and placement target at tile boundaries', () => {
   expect(Array.from({ length: positions.count }, (_, i) => [positions.getX(i), positions.getZ(i)])).toEqual([
     [-1, -1], [1, -1], [1, -1], [1, 1], [1, 1], [-1, 1], [-1, 1], [-1, -1],
   ]);
-  expect(outline!.material.color.getHex()).toBe(0xffdc87);
-  setPlacementHoverReticleVariant(reticle, 'invalid');
-  expect(outline!.material.color.getHex()).toBe(0xff6857);
+  expect(outline!.visible).toBe(false);
 });
 
 it('fits the target outline to the paved terrain edge', () => {

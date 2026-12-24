@@ -1,6 +1,7 @@
 import type { BlockRotation } from '../city/catalog.js';
 import type { GridCoord } from '../city/grid.js';
 
+export type SelectionState = 'ready' | 'blocked' | 'incomplete' | 'unchanged';
 export type SelectionModel = 'single-cell' | '2×2';
 
 export interface Selection {

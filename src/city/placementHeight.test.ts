@@ -21,7 +21,8 @@ describe('Builder edits on the starter hills', () => {
     const erased = library.eraseBlock(city.id, road)!;
     const lastGood = save;
     expect(library.placeBlock(city.id, 'building-shopfront', road)).toBeUndefined();
-    expect(library.placeBlock(city.id, 'road-straight', road, 0)).toBeUndefined();
+    expect(library.placeBlock(city.id, 'road-straight', road, 0, null,
+      { elevation: road.elevation, slope: road.slope })).toBeUndefined();
     expect(save).toBe(lastGood);
     const rebuilt = library.placeBlock(city.id, 'road-straight', road, 90)!;
     expect(rebuilt.blocks.at(-1)).toEqual(road);
@@ -186,7 +187,8 @@ describe('Explicit road elevations', () => {
       const placed = placeCityBlock(initial, cross.pieceId, cross, cross.rotation, null, height);
       if (elevation < 4) {
         expect(preview.reason).toMatch(/same height/);
-        expect(placed).toBeUndefined();
+        if (height) expect(placed).toBeUndefined();
+        else expect(placed?.blocks.at(-1)).toMatchObject(ramp(0, elevation, 'west'));
       } else {
         expect(preview.height).toBeDefined();
         expect(placed?.blocks).toHaveLength(2);
@@ -260,7 +262,7 @@ describe('Explicit road elevations', () => {
     expect(resolvePlacementHeight(city, cross, undefined, ramp(0, 2, 'east')).height).toEqual(ramp(0, 2, 'east'));
     const building = { ...road, pieceId: 'building-cottage' } as const;
     expect(resolvePlacementHeight({ ...city, blocks: [building] }, cross, undefined, { elevation: 4 })
-      .reason).toMatch(/occupied/);
+      .height).toEqual({ elevation: 4 });
   });
 
   it('extends one floor above two connected roads on a lower floor', () => {

@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T08:29:35Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-23T08:30:56Z" # Ground paint and map membership only
+  at: "2026-12-24T16:52:36Z"
+verified: []
 ---
 
 # Terrain editing
@@ -17,7 +15,7 @@ Players can paint a verge without rebuilding the road or grade an approach while
 
 ## Blueprint
 
-Each terrain tile stores its paint and four independent corner heights. Neighbouring tiles can record different heights at the same boundary. A sculpting stroke changes only terrain heights. It preserves paint, placed pieces, rotations, road shapes, deck heights, joins and markers.
+Each terrain tile stores its paint and four independent corner heights. Neighbouring tiles can record different heights at the same boundary. A sculpting stroke resolves its terrain changes and any scenery removals together.
 
 ## Scenarios
 
@@ -77,7 +75,7 @@ Feature: Terrain editing
       When the player erases the road
       Then the whole cell shows its existing pavement paint
 
-  Rule: Sculpting changes only the touched tiles
+  Rule: Sculpting stores height changes only in the touched tiles
 
     Scenario Outline: Change each touched tile by one notch
       Given each touched tile can safely move one notch in the intended direction
@@ -106,7 +104,22 @@ Feature: Terrain editing
       And the endpoint heights and all stored heights outside the strip are unchanged
       And the surrounding hills and cliffs still follow the shared-edge rules
 
-  Rule: A stroke preserves existing placements and routes
+  Rule: A stroke preserves roads and can remove incompatible scenery
+
+    Sculpting preserves paint, road shapes, road rotations, deck heights,
+    joins and road markers. It removes placed scenery that cannot remain
+    compatible with the new terrain.
+
+    Scenario: Shape a slope through an occupied lot
+      Given flattening a lot would leave its building's foundation incompatible with the new ground
+      And the change keeps nearby roads and their approaches usable
+      When the player previews the Flatten stroke
+      Then the new ground is shown with the incompatible building removed
+      When the player confirms the stroke
+      Then the ground changes and the building is removed in the same edit
+      And nearby compatible scenery and roads remain
+      When the player undoes once
+      Then the previous ground and building return together
 
     Scenario Outline: Reject the entire stroke when any part is unsafe
       Given a sculpting stroke includes otherwise safe terrain changes
@@ -117,10 +130,8 @@ Feature: Terrain editing
       Examples:
         | conflict                                      |
         | changes ground occupied by a ground road      |
-        | changes ground occupied by a building or prop |
         | would bury a road or obstruct a route         |
         | would break a road join                       |
-        | would invalidate a placed piece's foundation  |
         | would leave an existing bridge unsupported    |
 
     Scenario: Sculpt exposed terrain under an existing bridge

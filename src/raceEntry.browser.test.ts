@@ -38,7 +38,7 @@ afterEach(async () => {
   if (window.innerWidth !== 1280 || window.innerHeight !== 800) await page.viewport(1280, 800);
 });
 
-function menuButton(name: '1 Player' | '2 Player' | 'City Builder') {
+function menuButton(name: '1 Player' | '2 Player' | 'Track Builder') {
   return page.getByRole('button', { name, exact: true });
 }
 
@@ -84,7 +84,7 @@ test('1 Player starts a solo Time Trial on the clean starter and returns without
   await page.viewport(720, 440);
   app = mountApp(root);
   expect([...page.getByTestId('entry-actions').element().querySelectorAll('button')])
-    .toEqual((['1 Player', '2 Player', 'City Builder'] as const).map((name) => menuButton(name).element()));
+    .toEqual((['1 Player', '2 Player', 'Track Builder'] as const).map((name) => menuButton(name).element()));
   await pressEnter(menuButton('1 Player'));
   await expect.element(page.getByRole('heading', { name: STARTER_CITY.name })).toBeVisible();
   const jeep = page.getByRole('radio', { name: 'Jeep', exact: true });
@@ -134,7 +134,7 @@ test('locks Builder during handoff, rechecks the saved city and restores it on r
   await page.viewport(680, 420);
   save([editedStarter, customCity]);
   app = mountApp(root);
-  activate(menuButton('City Builder'));
+  activate(menuButton('Track Builder'));
   activate(page.getByRole('button', { name: 'Saved cities', exact: true }));
   activate(page.getByRole('dialog', { name: 'Saved cities' })
     .getByRole('button', { name: customCity.name, exact: true }));

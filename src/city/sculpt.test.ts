@@ -65,16 +65,35 @@ describe('terrain sculpting', () => {
     expect(plan.affected).toEqual(expect.arrayContaining([at(0), at(1), at(0, 1), at(-1), at(0, -1)]));
   });
 
-  it.each(['pavement-road', 'building-cottage', 'overhead-lights'] as const)(
-    'protects %s from changes to its occupied or resolved ground',
+  it('protects a road from changes to its resolved ground', () => {
+    const city: CityDefinition = { ...empty, blocks: [{ ...at(1), pieceId: 'pavement-road', rotation: 90 }] };
+    const affected = planSculpt(city, { tool: 'raise', cells: [at(0), at(-2)], height: 0 });
+    expect(affected.reason).toMatch(/road/);
+    expect(affected.affected).toEqual(expect.arrayContaining([at(1), at(-2)]));
+    expect(affected.terrain).toEqual([tile(0, 1), tile(-2, 1)]);
+  });
+
+  it.each(['building-cottage', 'overhead-lights'] as const)(
+    'clears %s when sculpting changes its resolved ground',
     (pieceId) => {
       const city: CityDefinition = { ...empty, blocks: [{ ...at(1), pieceId, rotation: 90 }] };
       const affected = planSculpt(city, { tool: 'raise', cells: [at(0), at(-2)], height: 0 });
-      expect(affected.reason).toMatch(/road|foundation/);
+      expect(affected.reason).toBeUndefined();
+      expect(affected.blocks).toEqual([]);
       expect(affected.affected).toEqual(expect.arrayContaining([at(1), at(-2)]));
       expect(affected.terrain).toEqual([tile(0, 1), tile(-2, 1)]);
     },
   );
+
+  it('keeps scenery when a road conflict blocks the same stroke', () => {
+    const city = { ...empty, blocks: [
+      { ...at(0), pieceId: 'building-cottage', rotation: 0 },
+      { ...at(5), pieceId: 'pavement-road', rotation: 0 },
+    ] } satisfies CityDefinition;
+    const plan = planSculpt(city, { tool: 'raise', cells: [at(0), at(5)], height: 0 });
+    expect(plan.reason).toMatch(/road/);
+    expect(plan.blocks).toBe(city.blocks);
+  });
 
   describe('around a hillside road cut', () => {
     const bend = { ...at(0), pieceId: 'empty-road-corner-large', rotation: 0, elevation: 4 } as const;
@@ -287,6 +306,23 @@ describe('whole-tile elevation', () => {
       expect(plan.blocks).toEqual([{ ...city.blocks[0], elevation: 1 }]);
       expect(plan.terrain).toEqual(expect.arrayContaining([tile(0, 1), tile(0, 1, 1)]));
     }
+  });
+
+  it('raises a road beneath a gantry without raising the unselected tiles under its feet', () => {
+    const road = { ...at(0), pieceId: 'pavement-road', rotation: 0 } as const;
+    const gantry = { ...at(0), pieceId: 'overhead-lights', rotation: 0 } as const;
+    const plan = planSculpt({ ...empty, blocks: [road, gantry] }, { tool: 'elevate', cells: [at(0)], height: 0 });
+    expect(plan.reason).toBeUndefined();
+    expect(plan.terrain).toEqual([tile(0, 1)]);
+    expect(plan.blocks).toEqual([{ ...road, elevation: 1 }]);
+  });
+
+  it('clears scenery when its own height limit would prevent moving the terrain', () => {
+    const building = { ...at(0), pieceId: 'building-cottage', rotation: 0, elevation: 20 } as const;
+    const plan = planSculpt({ ...empty, blocks: [building] }, { tool: 'elevate', cells: [at(0)], height: 0 });
+    expect(plan.reason).toBeUndefined();
+    expect(plan.terrain).toEqual([tile(0, 1)]);
+    expect(plan.blocks).toEqual([]);
   });
 
   it('grades both immediate approaches through three notches, leaves a gap at four and restores both', () => {

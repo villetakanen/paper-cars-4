@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T07:15:06Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-23T07:17:26Z"
+  at: "2026-12-24T16:51:55Z"
+verified: []
 ---
 
 # Grid
@@ -40,50 +38,66 @@ Feature: Grid
     Then the road snaps to the tile’s anchor at notch 4 with the selected rotation
     And the ground keeps its height and paint
 
-  Scenario: Replace and remove a single-cell piece
-    Given a ground road and a building occupy adjacent level tiles
-    When the player replaces the road with a building rotated 90 degrees
-    Then the new building occupies only the road’s tile at 90 degrees
-    When the player erases the replacement
-    Then that tile is empty and the neighbouring building keeps its position and rotation
+  Rule: A scenery placement needs compatible ground and preserves roads
 
-  Scenario: Reject a building on a slope
-    Given a sloping tile
-    When the player tries to place a building there
-    Then the placement is blocked with an explanation
-    And the city, markers and history stay unchanged
+    Buildings and editable props use their rotated footprints. A scenery
+    placement leaves terrain heights and paint as they were. Compatible
+    single-cell scenery can be replaced directly.
 
-  Scenario: Choose a deck before editing a shared anchor
-    Given roads at notches 3 and 7 share a tile
-    When the player tries to place, replace or erase a road there in automatic mode
-    Then the edit is blocked with a prompt to choose a deck
-    And both roads retain their heights and rotations
-    And the ground, markers and history stay unchanged
+    Scenario: Build on a lot after explicitly erasing a road
+      Given a ground road and a building occupy adjacent level tiles
+      When the player tries to place a building rotated 90 degrees over the road
+      Then the placement is blocked and the road and terrain stay as they were
+      When the player erases the road and places the building on the cleared lot
+      Then the new building occupies only that lot at 90 degrees
+      And the neighbouring building keeps its position and rotation
 
-  Scenario: Check an expanded footprint
-    Given a piece extends across several tiles outside any conflicting reservation
-    When the player places another piece beside it
-    Then touching edges and empty spaces inside the bounding rectangle are allowed
-    And any overlap of occupied ground blocks the placement
+    Scenario: Replace and remove a single-cell building
+      Given two buildings occupy adjacent level tiles
+      When the player replaces the first building with a different style rotated 90 degrees
+      Then the replacement occupies only the first lot at 90 degrees
+      When the player erases the replacement
+      Then the first lot is empty and the neighbouring building keeps its position and rotation
 
-  Scenario: Place a start-light gantry across a road
-    Given a road runs between the gantry posts
-    When both posts land on unoccupied ground
-    Then the gantry fits and the road remains in place
-    When either post would overlap a road or another piece
-    Then placement is blocked
+    Scenario: Reject a building on a slope
+      Given a sloping tile
+      When the player tries to place a building there
+      Then the placement is blocked with an explanation
+      And the city, markers and history stay unchanged
 
-  Scenario: Reserve a roundabout at one elevation
-    Given a roundabout at notch 4
-    When the player tries to add another road inside its reservation at notch 4
-    Then the placement is blocked even where the road surfaces would not touch
-    When the player places an otherwise valid road below it at notch 0
-    Then both roads remain in the layout
+  Rule: Road decks and expanded pieces use the occupied geometry of the placement
 
-  Scenario: Replace a roundabout as one piece
-    Given a replacement targets an assembled roundabout
-    When the replacement fits without overlapping another piece
-    Then it replaces the entire roundabout in one edit
-    When the player attempts a replacement that overlaps a remaining piece
-    Then all pieces and markers stay unchanged
+    Scenario: Choose a deck before editing a shared anchor
+      Given roads at notches 3 and 7 share a tile
+      When the player tries to place, replace or erase a road there in automatic mode
+      Then the edit is blocked with a prompt to choose a deck
+      And both roads retain their heights and rotations
+      And the ground, markers and history stay unchanged
+
+    Scenario: Check an expanded footprint
+      Given a piece extends across several tiles outside any conflicting reservation
+      When the player places another piece beside it
+      Then touching edges and empty spaces inside the bounding rectangle are allowed
+      And any overlap with a piece that must remain blocks the placement
+
+    Scenario: Place a start-light gantry across a road
+      Given a road runs between the gantry posts
+      When both posts land on unoccupied ground
+      Then the gantry fits and the road remains in place
+      When either post would overlap a road or another piece
+      Then placement is blocked
+
+    Scenario: Reserve a roundabout at one elevation
+      Given a roundabout at notch 4
+      When the player tries to add another road inside its reservation at notch 4
+      Then the placement is blocked even where the road surfaces would not touch
+      When the player places an otherwise valid road below it at notch 0
+      Then both roads remain in the layout
+
+    Scenario: Replace a roundabout as one piece
+      Given a replacement targets an assembled roundabout
+      When the player confirms a valid road replacement
+      Then it replaces the entire roundabout in one edit
+      When the player attempts a road replacement that conflicts with another road that must remain
+      Then all pieces and markers stay unchanged
 ```
