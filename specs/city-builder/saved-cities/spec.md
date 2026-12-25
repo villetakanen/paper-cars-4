@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T06:50:54Z"
+  at: "2026-12-25T07:33:02Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
@@ -70,6 +70,9 @@ Feature: Saved cities
     And reachable approaches connect two ordinary roads that cross at steps 3 and 7
     And the starter's race markers occupy eligible road cells outside the stacked crossing
     And the layout includes expanded flat roads, approved scenery and generated buildings
+    And painted Woodland follows the western valley hillsides and extends beyond the outer streets
+    And painted Industrial lots add warehouses and service yards near the pumping station and works
+    And the town centre keeps its shops and homes, with the workshop, terminal and grandstand framing the pit straight
 
   Rule: Use compatible saves as they are during pre-alpha
 

@@ -669,8 +669,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await stage.waitForReady();
     stage.setPlacementEnabled(true);
 
-    // The starter working grid includes a free border around the terrain and roads.
-    const { minX, maxX, minZ, maxZ } = computeWorkingGridBounds(starter.blocks, 1, starter.terrain);
+    // The starter working grid includes a free border around terrain, roads and painted scenery.
+    const { minX, maxX, minZ, maxZ } = computeWorkingGridBounds(starter.blocks, 1, [...(starter.terrain ?? []), ...(starter.scenery ?? [])]);
     expect(stage.element.dataset.gridBounds).toBe([minX, maxX, minZ, maxZ].join(','));
     const canvasLocator = page.getByTestId('city-stage-canvas');
     const snapBefore = stage.getSnapshot();
