@@ -87,6 +87,10 @@ try {
 
     for (const path of [colours, ...chapters.filter((chapter) => chapter !== colours)]) {
       if (path !== colours) await open(path);
+      // The district loads its renderer after the viewport becomes visible.
+      if (path === "/studio/world/industrial/") {
+        await page.locator("district-study[data-state=ready] canvas").waitFor();
+      }
       await openTopics();
       assert.deepEqual(await topicLinks(), topics, `Studio topics differ at ${path}`);
       assert.equal(await sidebar.locator('[aria-current="page"]').getAttribute('href'), path);
