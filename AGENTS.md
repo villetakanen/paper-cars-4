@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T09:05:20Z"
+  at: "2026-12-25T12:15:00Z"
 verified: []
 ---
 
@@ -12,15 +12,22 @@ verified: []
 ```yaml
 vision.md: Long-term game direction, not current requirements.
 DESIGN.md: Living art direction, visual guardrails, and UI design-system guidance; not requirements.
+apps/studio/:
+  content/: MDX design rationale, historical references and interactive examples.
+  components/: Astro components embedded in chapters.
+  layouts/: Studio layout, styles and topic tree.
+  routes/: Studio landing page, chapter pages and study assets.
 specs/:
+  studio/: Design diary behaviour, shared source and build isolation.
   city-builder/: City authoring and saved cities; race-markers/ owns marker rules shared with racing.
   mode-2/: Time Trial and split-screen driving, race progression, and race presentation; audio/ owns music and engine sound.
 docs/:
   backlog.md: Pointer to GitHub Issues and archived ideas.
   plans/: One plan per committed iteration, named by version (0-4.md, 0-4-1.md); not requirements.
-  design-notes/: Design rationale, reference material, and past decisions; not requirements.
   close-loop-reports/: Agent retrospectives for workflow improvement, not product decisions.
 src/:
+  pages/: Astro game and standalone study routes.
+  content.config.ts: Studio collection and frontmatter schema.
   app.ts: Launch menu and City Builder-to-race handoff.
   city/: Headless city data, placement and marker rules, starter layout, and saved-city library.
   stage/: Three.js City Builder viewport and placement targeting; also houses shared piece and marker rendering.
@@ -48,6 +55,13 @@ Identify what each reference contributes and resolve the overall visual
 hierarchy before refining details. Judge the result in representative game
 views at actual scale and lighting. Treat the current implementation as
 evidence of the starting point and the art direction as the target.
+
+Studio renders the root `DESIGN.md` directly. Use Studio chapters for detailed
+rationale, observations and examples, and keep expected behaviour and binding
+constraints in `specs/`. Describe which game views demonstrate the design and
+what each reference contributes. Use shared production code for live examples
+and identify experiments and historical references in the chapter text. See
+[Studio authoring](README.md#author-a-studio-chapter).
 
 **Pre-alpha bias** — Keep player journeys working. When a fundamental
 parameter changes, accept the resulting changes in proportions, timing and
@@ -112,6 +126,12 @@ player value.
   Exercise autosave, multiple cities, undo and developer tools when the change
   could affect them. Add `pnpm test:geometry` for road assets, catalog,
   placement or marker geometry and `pnpm build` for bundle or asset changes.
+- Run affected Chromium groups with `pnpm test:browser --tagsFilter=<tag>`.
+  Choose tags by what the tests prove and include downstream groups for shared
+  changes. Use a quoted OR expression for mixed coverage, for example
+  `pnpm test:browser --tagsFilter='design-industrial || gameplay-circuit'`.
+  Check discovery after moving tests with
+  `pnpm exec vitest list --project browser --static-parse`.
 - At integration add `pnpm test:smoke` for Builder targeting, solo launch
   and split-screen racing. Reuse passing results on unchanged inputs.
   Reviewers reproduce specific concerns. Rerun affected checks after fixes.

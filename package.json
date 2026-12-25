@@ -5,12 +5,13 @@
   "type": "module",
   "packageManager": "pnpm@10.33.0",
   "engines": {
-    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+    "node": "^22.23.4 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "dev": "PAPER_CARS_STUDIO=1 astro dev",
+    "build": "tsc --noEmit && astro build",
+    "build:studio": "tsc --noEmit && PAPER_CARS_STUDIO=1 astro build",
+    "preview": "astro preview",
     "typecheck": "tsc --noEmit",
     "check": "pnpm typecheck && pnpm test:fast",
     "test": "pnpm test:fast",
@@ -22,6 +23,8 @@
     "test:browser": "vitest run --project browser --reporter=verbose"
   },
   "dependencies": {
+    "@astrojs/mdx": "^8.2.1",
+    "astro": "^7.5.3",
     "three": "^0.187.0"
   },
   "devDependencies": {

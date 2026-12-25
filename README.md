@@ -1,13 +1,13 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T07:01:38Z"
+  at: "2026-12-25T12:15:00Z"
 verified: []
 ---
 
 # Paper Cars 4
 
-Build tracks and race them in a warm autumn town with solo Time Trial and same-keyboard split-screen. Built with TypeScript, Vite, and Three.js.
+Build tracks and race them in a warm autumn town with solo Time Trial and same-keyboard split-screen. The game uses TypeScript and Three.js. Astro and Vite serve the game and its companion design diary, Studio.
 
 - Product vision: [vision.md](vision.md)
 - Living specifications: [specs/](specs/)
@@ -19,7 +19,7 @@ Each push to `dev` triggers a build on the Netlify project `paper-cars-4-dev`. N
 
 ## Getting Started
 
-Requires **Node.js** `^22.12.0 || ^24.0.0 || >=26.0.0` (Node 22.12+, 24.x, or 26+; odd 23.x and 25.x releases are unsupported by Vitest 5) and **pnpm** (version pinned in `package.json`).
+Requires **Node.js** `^22.23.4 || ^24.0.0 || >=26.0.0` (22.23.4+ on the 22.x line, 24.x, or 26+) and **pnpm** (version pinned in `package.json`).
 
 ```bash
 pnpm install --frozen-lockfile
@@ -31,11 +31,30 @@ If Playwright's Chromium browser binary is not already installed on your machine
 pnpm exec playwright install chromium
 ```
 
+## Game and Studio
+
+Run `pnpm dev` and open `http://localhost:5173/` for the game. Open `/studio/` on the same origin to read the live design guide and browse the chapters. [DESIGN.md](DESIGN.md)
+
+- Colours at `/studio/art-direction/colours/`. [Chapter source](apps/studio/content/art-direction/colours.mdx)
+- Industrial streets at `/studio/world/industrial/`. [Chapter source](apps/studio/content/world/industrial.mdx)
+
+`pnpm build` writes the default game build to `dist/`. Studio is available in development and in opt-in builds. Run `pnpm build:studio` followed by `pnpm preview` to check the built Studio pages and direct chapter links locally. Both builds use `dist/`.
+
+With the server running, run `node scripts/check-studio.mjs http://localhost:5173` against its printed origin to check navigation, the interactive colours example and game isolation. Add `--public` when serving the default build to check that Studio is absent.
+
+### Author a Studio chapter
+
+1. Add an `.mdx` file to the content collection. Its relative path sets the URL. For example, `world/example.mdx` opens at `/studio/world/example/`. [Content directory](apps/studio/content/)
+2. Set `title`, `chapter` (a list of sidebar labels such as `[World]`), numeric `order`, `summary`, `generated` and `verified` in the frontmatter. Use `verified: []` until a human reviews the text. The collection validates these fields and generates the sidebar from the entries. [Collection schema](src/content.config.ts)
+3. Keep the rationale, expected observations and links to the relevant spec, implementation and tests in the MDX. Use dated stills when a past decision depends on how something looked at the time.
+4. For an interactive example, import an Astro component from `@studio/components/` and render it alongside the explanation. Use shared production code for live references. Load WebGL scenes on demand and release their resources when removed. Give readers steps to reproduce the example and a written explanation that works without WebGL. [Industrial study component](apps/studio/components/IndustrialStudy.astro)
+5. To make a linked TypeScript or CSS file readable directly in Studio before it lands on `dev`, add its repository path to the [preview source allowlist](apps/studio/lib/source-paths.mjs). Other source links open the repository on `dev`.
+
 ## Launch & Manual Verification
 
 ### 1. Clean Launch & Starter Checkpoint Verification
 
-1. Start the local Vite development server:
+1. Start the local Astro development server.
 
    ```bash
    pnpm run dev
@@ -50,7 +69,7 @@ pnpm exec playwright install chromium
    - Check the **Start / Finish** gantry at `(-1, 3)`, checkpoints 1–4 at `(0, 1)`, `(3, -1)`, `(-8, -3)`, and `(-10, 0)` in order, and repair slots at `(2, 3)` and `(0, -1)`.
    - Check DevTools → Application → Local Storage to confirm `localStorage` remains empty while simply inspecting the unmodified starter city.
 
-See [height in Builder and split-screen](docs/design-notes/terrain-at-racing-speed.md#height-in-paper-harbor-commons) for the crossing from above and from both roads.
+See [height in Builder and split-screen](apps/studio/content/world/terrain.mdx#height-in-paper-harbor-commons) for the crossing from above and from both roads.
 
 ### 2. Independent Saved Cities & In-Place Auto-Save
 
@@ -116,7 +135,8 @@ for handoff and release requirements.
 | `pnpm test:browser src/raceEntry.browser.test.ts -t 'held Enter'` | Example focused Chromium regression. Omit the name to run the file; omit both filters for all browser tests. |
 | `pnpm test:smoke` | Chromium checks Builder click targeting and marker preservation, solo launch and return, and split-screen driving through the finish. |
 | `pnpm test:full` | All headless and browser tests for iteration closure, release or an explicit full run. |
-| `pnpm build` | Typecheck and production bundle. Inspect with `pnpm preview`. |
+| `pnpm build` | Typecheck and produce the default game build. Inspect with `pnpm preview`. |
+| `pnpm build:studio` | Typecheck and produce an opt-in build with the game and Studio. Inspect with `pnpm preview`. |
 
 Aim for <3 s fast tests, <20 s ordinary focused verification and <60 s
 integration smoke. Keep the entire unfiltered `pnpm test:full` run under two
@@ -124,8 +144,36 @@ minutes of wall time, including startup. Measure
 before adding expensive work. Keep WebGL serial; don't run competing browser
 suites. Generated attachments under `.vitest/` are local, not visual baselines.
 
-Vitest tags in `vite.config.ts` select subsets without changing full coverage:
-`geometry` marks the entire matrix, `exhaustive` its non-sample cases, and
-`smoke` the integrated journeys. Untagged headless tests run in the fast lane.
-Review cost and unique regression protection at iteration closure with
-[test-konmari](.agents/skills/test-konmari/SKILL.md).
+Run the affected Chromium groups with `pnpm test:browser --tagsFilter=<tag>`.
+The tags are registered in [vite.config.ts](vite.config.ts) and describe what a
+test proves. For example, checkpoint visibility belongs to `design-markers`
+and checkpoint progression belongs to `gameplay-circuit`. A test can cover both.
+Use a `// @module-tag <tag>` comment for a group shared by the whole file, and
+`{ tags: ['<tag>'] }` on individual tests in files that cover multiple areas.
+
+| Tag | Coverage |
+| --- | --- |
+| `gameplay-builder` | City editing, navigation, undo and saves |
+| `gameplay-circuit` | Race entry, checkpoint progression, finish and return |
+| `gameplay-driving` | Driving controls, handling and road contact |
+| `design-camera` | Chase camera visibility |
+| `design-chrome` | Interface specimens |
+| `design-colours` | Production colour palette |
+| `design-industrial` | Interactive industrial study |
+| `design-lighting` | Lighting, graphic style and post-processing |
+| `design-lookdev` | Live look development studies |
+| `design-markers` | Marker presentation and checkpoint cues |
+| `design-scenery` | Painted scenery rendered in the game |
+
+- Run the industrial study checks with `pnpm test:browser --tagsFilter=design-industrial`.
+- Circuit coverage runs with `pnpm test:browser --tagsFilter=gameplay-circuit`.
+- For changes affecting both, run `pnpm test:browser --tagsFilter='design-industrial || gameplay-circuit'`.
+  Include every affected downstream group when shared code changes.
+
+Use `pnpm exec vitest list --project browser --static-parse` to inspect browser
+discovery. Add the same tag expression to inspect a selection. The unfiltered
+`pnpm test:full` includes every browser group and all headless tests. The
+`smoke` tag selects the core integration journeys. In headless tests,
+`geometry` marks the complete road and marker matrix, and `exhaustive` marks
+the cases omitted from fast checks. Review cost and unique regression
+protection at iteration closure with [test-konmari](.agents/skills/test-konmari/SKILL.md).

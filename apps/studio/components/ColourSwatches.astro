@@ -1,0 +1,66 @@
+---
+import colourTokens from '../../../src/design/colour-tokens.css?raw';
+
+interface Props {
+  tokens: { property: string; name: string; usage: string }[];
+}
+
+const { tokens } = Astro.props;
+const hexByProperty = new Map(
+  [...colourTokens.matchAll(/(--[\w-]+):\s*(#[\da-f]{6});/gi)].map(([, property, hex]) => [property, hex]),
+);
+
+function hexValue(property: string): string {
+  const hex = hexByProperty.get(property);
+  if (!hex) throw new Error(`Missing production colour token ${property}`);
+  return hex.toUpperCase();
+}
+---
+<dl class="colour-swatches">
+  {tokens.map(({ property, name, usage }) => (
+    <div class="colour-swatches__item">
+      <div class="colour-swatches__sample" style={`background-color: var(${property})`} aria-hidden="true"></div>
+      <dt>{name}</dt>
+      <dd><code>{hexValue(property)}</code></dd>
+      <dd>{usage}</dd>
+    </div>
+  ))}
+</dl>
+
+<style>
+  .colour-swatches {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: .8rem;
+    margin: 1.15rem 0 1.7rem;
+  }
+
+  .colour-swatches__item {
+    min-width: 0;
+    padding: .6rem .7rem .75rem;
+    border: 1px solid var(--studio-rule);
+    background: var(--studio-panel);
+  }
+
+  .colour-swatches__sample {
+    min-height: 3.8rem;
+    margin-block-end: .65rem;
+    border: 1px solid rgb(17 21 34 / 15%);
+  }
+
+  dt {
+    color: var(--studio-ink);
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--studio-muted);
+    font-size: .79rem;
+  }
+
+  dd + dd {
+    margin-block-start: .45rem;
+  }
+</style>

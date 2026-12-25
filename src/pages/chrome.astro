@@ -1,0 +1,11 @@
+---
+import LegacyStudy from '../layouts/LegacyStudy.astro';
+import source from '../dev-docs/pages/chrome.html?raw';
+import '../chrome/specimen.css';
+---
+
+<LegacyStudy source={source}>
+  <script>
+    import '../chrome/specimen';
+  </script>
+</LegacyStudy>

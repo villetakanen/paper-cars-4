@@ -1,3 +1,5 @@
+// @module-tag design-markers
+
 import * as THREE from 'three';
 import { expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';

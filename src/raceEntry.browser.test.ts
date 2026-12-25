@@ -85,7 +85,7 @@ async function startFromGarage(): Promise<void> {
     { timeout: 7500 }).toMatch(/^(prestart|playing)$/);
 }
 
-test('Builder shows only the navigation toggle at every width and dismisses without editing the city', async () => {
+test('Builder shows only the navigation toggle at every width and dismisses without editing the city', { tags: ['gameplay-builder'] }, async () => {
   const saved = save([editedStarter]);
   app = mountApp(root);
   const stage = app.openCityBuilder();
@@ -148,7 +148,7 @@ test('Builder shows only the navigation toggle at every width and dismisses with
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
 });
 
-test('opens Race, Saved cities and the launch menu from narrow Builder navigation', { timeout: 20_000 }, async () => {
+test('opens Race, Saved cities and the launch menu from narrow Builder navigation', { tags: ['gameplay-builder', 'gameplay-circuit'], timeout: 20_000 }, async () => {
   await page.viewport(375, 667);
   const draft = { ...customCity, markers: { ...customCity.markers, repairSlots: [] } };
   const saved = save([editedStarter, draft]);
@@ -204,7 +204,7 @@ test('opens Race, Saved cities and the launch menu from narrow Builder navigatio
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
 });
 
-test('1 Player starts a solo Time Trial on the clean starter and returns without creating a save', { tags: ['smoke'], timeout: 20_000 }, async () => {
+test('1 Player starts a solo Time Trial on the clean starter and returns without creating a save', { tags: ['smoke', 'gameplay-circuit'], timeout: 20_000 }, async () => {
   await page.viewport(720, 440);
   app = mountApp(root);
   expect([...page.getByTestId('entry-actions').element().querySelectorAll('button')])
@@ -225,7 +225,7 @@ test('1 Player starts a solo Time Trial on the clean starter and returns without
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
 });
 
-test.each(['1 Player', '2 Player'] as const)('held Enter on Leave race does not relaunch %s', async (name) => {
+test.each(['1 Player', '2 Player'] as const)('held Enter on Leave race does not relaunch %s', { tags: ['gameplay-circuit'] }, async (name) => {
   app = mountApp(root);
   const launch = menuButton(name);
   (launch.element() as HTMLButtonElement).focus();
@@ -242,7 +242,7 @@ test.each(['1 Player', '2 Player'] as const)('held Enter on Leave race does not 
   await expect.element(startButton()).toBeVisible();
 });
 
-test('1 Player reports unreadable storage without starting a race or writing data', async () => {
+test('1 Player reports unreadable storage without starting a race or writing data', { tags: ['gameplay-circuit'] }, async () => {
   const getItem = vi.fn(() => { throw new Error('Storage access blocked'); });
   const setItem = vi.fn();
   app = mountApp(root, { storage: { getItem, setItem } });
@@ -254,7 +254,7 @@ test('1 Player reports unreadable storage without starting a race or writing dat
   expect(setItem).not.toHaveBeenCalled();
 });
 
-test('locks Builder during handoff, rechecks the saved city and restores it on return', { timeout: 20_000 }, async () => {
+test('locks Builder during handoff, rechecks the saved city and restores it on return', { tags: ['gameplay-circuit'], timeout: 20_000 }, async () => {
   await page.viewport(680, 420);
   save([editedStarter, customCity]);
   app = mountApp(root);
@@ -319,7 +319,7 @@ test('locks Builder during handoff, rechecks the saved city and restores it on r
   expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(editedStarter);
 });
 
-test('decodes a palette thumbnail after moving it from edge contact into view', { timeout: 10_000 }, async () => {
+test('decodes a palette thumbnail after moving it from edge contact into view', { tags: ['gameplay-builder'], timeout: 10_000 }, async () => {
   const renderer = createShellThumbnailRenderer();
   const renderThumbnail = vi.fn(renderer.piece);
   const toolbar = createRoadPiecesToolbar({

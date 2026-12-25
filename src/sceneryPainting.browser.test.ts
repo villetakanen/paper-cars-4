@@ -1,3 +1,5 @@
+// @module-tag gameplay-builder
+
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';

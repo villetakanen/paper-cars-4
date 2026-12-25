@@ -1,26 +1,21 @@
 ---
+title: 0.4.0 Art Direction & Graphics Engineering Brief
+chapter: [Art Direction]
+order: 20
+summary: The 0.4.0 Northern Dusk preset and the visual studies that informed it.
 generated:
-  by: google/gemini-4-neon
-  at: "2026-12-18T06:35:00Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-25T11:28:27Z"
 verified: []
 ---
 
-# 0.4.0 Art Direction & Graphics Engineering Brief
-
-Non-normative art direction and graphics engineering brief for the 0.4.0 visual release ([GitHub #24](https://github.com/villetakanen/paper-cars-4/issues/24) through [#28](https://github.com/villetakanen/paper-cars-4/issues/28)). Expected behaviour is mirrored into `specs/` alongside implementation.
-
-> [!NOTE]
-> For the current living art direction, post-0.4.0 colour/craft updates, and UI design-system tokens, see [DESIGN.md](../../DESIGN.md). This document preserves the 0.4.0 Gate 0 preset, asset disposition record, and `#24`–`#28` contracts.
-
-This brief locks the **Gate 0 approved visual direction**, the exact `defaultGraphicPreset` JSON, the Three.js shader/ink/shadow/glow architecture, the recorded Gate 0 asset decisions, and the cross-epic contracts for `#24`–`#28`.
-
----
+The 0.4.0 visual release used Northern Dusk for lighting and a Shirow–Ghibli street study for architectural craft. The captures, preset, asset choices and issue boundaries below document the December 2026 approval. See the [current art direction](../../../../DESIGN.md) and [shared renderer](../../../../src/render/graphicStyle.ts) for the evolving treatment.
 
 ## 1. Visual North Star: Northern Dusk × Shirow-Ghibli Graphic Cel
 
 The approved look sits at the **midpoint between two visual reference anchors** — simplified into crisp, modern, low-poly stylized 3D:
 
-- **Mood & lighting anchor:** [northern-dusk-mood.jpeg](references/northern-dusk-mood.jpeg) — near-sunset Nordic summer night / autumn dusk atmosphere: glowing rose-peach-gold low sun, soft horizon mist, luminous cool twilight shadows, dark lush evergreen ground, crisp hero car contrast, and warm glowing headlights, tail lights, and street-level shop/vending lights.
+- **Mood & lighting anchor:** [northern-dusk-mood.jpeg](../../../../public/assets/design-references/northern-dusk-mood.jpeg) — near-sunset Nordic summer night / autumn dusk atmosphere: glowing rose-peach-gold low sun, soft horizon mist, luminous cool twilight shadows, dark lush evergreen ground, crisp hero car contrast, and warm glowing headlights, tail lights, and street-level shop/vending lights.
 - **Energy & town-craft anchor:** [shirow-ghibli-street.jpg](references/shirow-ghibli-street.jpg) — playful, cozy Masamune Shirow × Studio Ghibli miniature town energy: crisp sunlit ivory-white walls, **only two painterly accent hues** (vermilion-red & verdigris-teal pitched roofs and striped café awnings), clean low-poly rooftop mechanical charm, fiery autumn trees against deep pines, and alternating red/white racing curbs.
 
 ### Approved Gate 0 Live WebGL Baselines
@@ -30,9 +25,9 @@ The approved look sits at the **midpoint between two visual reference anchors** 
 | **05 · Prototype Façade + Street Canyon** | [lookdev-05-street-canyon.png](references/lookdev-05-street-canyon.png) |
 | **06 · Foliage A/B** | [lookdev-06-foliage-ab.png](references/lookdev-06-foliage-ab.png) |
 | **08 · Builder Overview** | [lookdev-08-builder-overview.png](references/lookdev-08-builder-overview.png) |
-| **09 · Low Chase Reference** | [lookdev-09-low-chase.png](references/lookdev-09-low-chase.png) |
+| **09 · Low Chase Reference** | [lookdev-09-low-chase.png](../../../../public/assets/design-references/lookdev-09-low-chase.png) |
 
-### Anti-Drift Guardrails (What This Look Is NOT)
+### Visual review criteria
 
 | Reject (Drift / Slop) | Require Instead |
 | --- | --- |
@@ -47,7 +42,7 @@ The approved look sits at the **midpoint between two visual reference anchors** 
 
 ## 2. Locked Gate 0 Preset (`defaultGraphicPreset`)
 
-Single source of truth in [src/render/graphicStyle.ts](../../src/render/graphicStyle.ts):
+The preset at the time of approval was recorded in [the shared renderer](../../../../src/render/graphicStyle.ts):
 
 ```json
 {
@@ -129,17 +124,17 @@ Recorded from live Look-Dev inspection of Tiles `01–07`:
 
 | Issue | Owns | Must Respect From `#24` | Explicitly Deferred / Out of Scope |
 | --- | --- | --- | --- |
-| **#24** | Gate 0 Look-Dev + locked preset + reference captures, asset disposition record, unified cel/ink/shadow/sky/glow pipeline wired into Builder (`cityStage.ts`) & Mode 2 (`mountMode2.ts`, `scene.ts`) with identical renderer config | — | Marker visual redesign (keep existing markers readable), dynamic race speed lines wiring, car remodels, procedural buildings |
-| **#25** | Low street-level chase camera, split layout comparison, per-pane building occlusion fade/cutaway, minimal chase HUD, optional speed-line overlay | Per-pane `uViewportSize` update; occlusion fade fades mesh + hull + creases together; crisp street-level shadow frustum | Marker visual redesign |
-| **#26** | Deterministic procedural buildings + saved-house migration | Match Look-Dev Tile `05`/`09` cozy Ghibli × Shirow blueprint: single-piece overhanging pitched roofs, ivory-white walls, vermilion/verdigris accents, striped awnings, recessed doorways & framed windows (`noHull` on trim), warm wall lanterns, minimal Shirow rooftop tech | Stacked multi-level cells (`0.5.0`) |
-| **#27** | Flat Road Block Kit expansion + dirt + terrain + approved foliage & Racing Kit props + rebuilt starter city | Follow Gate 0 asset disposition (Nature Kit autumn + Road Block Kit pines + all 4 Racing Kit props); route all new GLBs through `createGraphicStyle()` | Height pieces / bridges / tunnels / dirt grip physics (`0.5.0`) |
-| **#28** | Full-screen Builder canvas, slim translucent tray, saved-city sheet, dark translucent shell & live-city menu backdrop | Render tray piece thumbnails through `createGraphicStyle()`; align dark translucent shell accents with twilight-indigo + warm-amber palette | New 3D car models & 3D garage previews (`0.5.0`) |
+| [#24](https://github.com/villetakanen/paper-cars-4/issues/24) | Gate 0 Look-Dev + locked preset + reference captures, asset disposition record, unified cel/ink/shadow/sky/glow pipeline wired into Builder (`cityStage.ts`) & Mode 2 (`mountMode2.ts`, `scene.ts`) with identical renderer config | — | Marker visual redesign (keep existing markers readable), dynamic race speed lines wiring, car remodels, procedural buildings |
+| [#25](https://github.com/villetakanen/paper-cars-4/issues/25) | Low street-level chase camera, split layout comparison, per-pane building occlusion fade/cutaway, minimal chase HUD, optional speed-line overlay | Per-pane `uViewportSize` update; occlusion fade fades mesh + hull + creases together; crisp street-level shadow frustum | Marker visual redesign |
+| [#26](https://github.com/villetakanen/paper-cars-4/issues/26) | Deterministic procedural buildings + saved-house migration | Match Look-Dev Tile `05`/`09` cozy Ghibli × Shirow blueprint: single-piece overhanging pitched roofs, ivory-white walls, vermilion/verdigris accents, striped awnings, recessed doorways & framed windows (`noHull` on trim), warm wall lanterns, minimal Shirow rooftop tech | Stacked multi-level cells (`0.5.0`) |
+| [#27](https://github.com/villetakanen/paper-cars-4/issues/27) | Flat Road Block Kit expansion + dirt + terrain + approved foliage & Racing Kit props + rebuilt starter city | Follow Gate 0 asset disposition (Nature Kit autumn + Road Block Kit pines + all 4 Racing Kit props); route all new GLBs through `createGraphicStyle()` | Height pieces / bridges / tunnels / dirt grip physics (`0.5.0`) |
+| [#28](https://github.com/villetakanen/paper-cars-4/issues/28) | Full-screen Builder canvas, slim translucent tray, saved-city sheet, dark translucent shell & live-city menu backdrop | Render tray piece thumbnails through `createGraphicStyle()`; align dark translucent shell accents with twilight-indigo + warm-amber palette | New 3D car models & 3D garage previews (`0.5.0`) |
 
 ---
 
 ## 7. Post-0.4.0 Visual Direction Notes (Classic-Anime Cel Craft & Live Post-Processing)
 
-Follow-up visual review against the Northern Dusk, Shirow-Ghibli street, and classic 80s/90s anime industrial craft direction identified four targeted post-0.4.0 refinements to pursue in small Look-Dev-first iterations (tracked in [backlog.md](../backlog.md) and codified in [DESIGN.md](../../DESIGN.md)):
+Follow-up visual review against the Northern Dusk, Shirow-Ghibli street, and classic 80s/90s anime industrial craft direction identified these possible refinements. See [DESIGN.md](../../../../DESIGN.md) for the current direction:
 
 - **Live WebGL selective bloom & depth of field**: Move beyond Look-Dev's 2D-canvas `applyAnimePost` prototype (`src/lookdev/main.ts`) into a shared WebGL pass for Builder and Mode 2 — using luminance-threshold selective bloom so emissives (`glow` surfaces, car lamps, sun disc) halo softly without softening ivory walls or ink, paired with Builder tilt-shift DoF and subtle distant roll-off in Mode 2.
 - **Deeper slate-indigo dusk shadows & punchier accents**: Rein in over-saturated cornflower-blue drift on shaded ivory walls by shifting dusk shadows toward deeper, slightly desaturated slate-indigo, brighten muted procedural building accents (`src/city/buildings.ts`) toward crisp vermilion and verdigris, and add subtle base/eave crevice darkening.

@@ -42,7 +42,7 @@ The Sports Car and Truck are described in the driving scenarios below. The other
 
 The Rally Car is a privately built 1980s Group B-style hatchback with box flares, ivory wheels, four auxiliary lamps and a roof wing. Its solid paint is royal blue for solo and Player 1, mustard yellow for Player 2. The extra ground clearance is visual and does not change obstacle rules.
 
-Each archetype is visually distinct; see the [Mode 2 car design notes](../../docs/design-notes/mode-2-car-design.md) for art direction. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
+Each archetype is visually distinct; see the [Mode 2 car design notes](../../apps/studio/content/vehicles/car-design.mdx) for art direction. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
 
 All cars use body proportions based on period cars at the [city grid scale](../city-builder/grid/spec.md#constraints). Each archetype's [body dimensions](../../src/mode2/cars.ts) set the size of its race model and three-dimensional contact volume.
 
@@ -106,7 +106,7 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 - Race progression reads the accepted simulated pose and contact state. The simulation tests explicit marker entry against the selected deck's road surface within the marked cell.
 - The live `?tune` panel is available only in the development race. It adjusts handling and surface parameters without changing saved cities or shipped defaults.
 - Each split-screen pane processes and composites its own camera view within its viewport and scissor bounds. Bloom and atmospheric perspective use that pane's scene data and do not bleed across the divider or change the following pane's viewport or scissor.
-- `/chrome.html` is a standalone dev-docs entry registered in [Vite's multi-page build](../../vite.config.ts). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
+- `/chrome.html` is a standalone dev-docs entry served by [its own Astro route](../../src/pages/chrome.astro). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
 
 See [Launch ramps](jumps/spec.md) for the authored jump piece and [Vehicle physics](vehicle-physics/spec.md#scenarios) for loss of wheel support at ramps, bumps, and unguarded edges. The marked-deck rule below governs progress regardless of how the car took off.
 

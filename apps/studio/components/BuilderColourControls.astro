@@ -1,0 +1,112 @@
+---
+import { BUILDER_NAV_ICONS } from '../../../src/design/builderNav';
+import '../../../src/design/builder-nav.css';
+
+const backgrounds = [
+  { id: 'paving', label: 'Pale paving' },
+  { id: 'asphalt', label: 'Shaded asphalt' },
+] as const;
+
+const actions = [
+  { id: 'close', label: 'Close', response: 'Close activated in the preview.' },
+  { id: 'cities', label: 'Saved cities', response: 'Saved cities activated in the preview.' },
+  { id: 'race', label: 'Race', response: 'Race activated in the preview.' },
+] as const;
+---
+<studio-colour-controls class="colour-controls">
+  <div class="colour-controls__comparison">
+    {backgrounds.map(({ id, label }) => (
+      <div class="colour-controls__sample" data-background={id} role="group" aria-labelledby={`colour-controls-${id}`}>
+        <h3 id={`colour-controls-${id}`}>{label}</h3>
+        <div class="builder-navigation">
+          {actions.map(({ id: icon, label: action, response }) => (
+            <button type="button" class="builder-nav-button" data-icon={icon} data-response={response}
+              aria-label={icon === 'close' ? action : undefined}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={BUILDER_NAV_ICONS[icon]} /></svg>
+              {icon !== 'close' && action}
+            </button>
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>
+  <output class="colour-controls__feedback">Try hovering, tabbing to, or activating either set of controls.</output>
+</studio-colour-controls>
+
+<script>
+  class StudioColourControls extends HTMLElement {
+    connectedCallback() {
+      this.addEventListener('click', this.reportActivation);
+    }
+
+    disconnectedCallback() {
+      this.removeEventListener('click', this.reportActivation);
+    }
+
+    private reportActivation = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLButtonElement>('button[data-response]');
+      const feedback = this.querySelector('output');
+      if (button && feedback) feedback.value = button.dataset.response ?? '';
+    };
+  }
+
+  if (!customElements.get('studio-colour-controls')) {
+    customElements.define('studio-colour-controls', StudioColourControls);
+  }
+</script>
+
+<style>
+  .colour-controls {
+    display: block;
+    margin: 1.2rem 0 1.65rem;
+  }
+
+  .colour-controls__comparison {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));
+    gap: .8rem;
+  }
+
+  .colour-controls__sample {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+    padding: clamp(.85rem, 2.4vw, 1.35rem);
+    background: linear-gradient(130deg, #f7f4eb, #aaa7a0);
+  }
+
+  .colour-controls__sample[data-background='asphalt'] {
+    background: linear-gradient(130deg, #51596d, #242a38);
+  }
+
+  .colour-controls__sample h3 {
+    justify-self: start;
+    margin: 0;
+    padding: .3rem .55rem;
+    background: var(--studio-ink);
+    color: var(--ui-white);
+    font-size: .73rem;
+    font-family: var(--studio-mono);
+    font-weight: 700;
+    letter-spacing: .03em;
+  }
+
+  .builder-navigation {
+    --font-display: var(--studio-display);
+    display: grid;
+    gap: .45rem;
+    color: #f4efe6;
+  }
+
+  .builder-nav-button {
+    font-size: clamp(1.05rem, 2.5vw, 1.4rem);
+  }
+
+  .colour-controls__feedback {
+    display: block;
+    margin-block-start: .55rem;
+    color: var(--studio-muted);
+    font-size: .81rem;
+  }
+</style>

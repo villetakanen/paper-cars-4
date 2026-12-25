@@ -1,0 +1,26 @@
+---
+interface Props {
+  source: string;
+}
+
+const { source } = Astro.props;
+// The Vite browser tests serve the same source HTML directly. Astro bundles its own imports.
+const head = source.match(/<head>([\s\S]*?)<\/head>/)?.[1]?.replace(
+  /<link rel="stylesheet" href="\/src\/[^"\n]+"\s*\/>/g,
+  '',
+);
+const body = source.match(/<body>([\s\S]*?)<\/body>/)?.[1]?.replace(
+  /<script type="module" src="\/src\/[^"\n]+"><\/script>/g,
+  '',
+);
+if (!head || !body) throw new Error('Legacy study is missing its head or body.');
+---
+
+<!doctype html>
+<html lang="en">
+  <head><Fragment set:html={head} /></head>
+  <body>
+    <Fragment set:html={body} />
+    <slot />
+  </body>
+</html>

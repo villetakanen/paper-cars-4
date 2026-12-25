@@ -1,4 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Kanit:ital,wght@0,700;0,800;1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import '../design/colour-tokens.css';
 
 .mode2 {
   --font-display: 'Kanit', system-ui, sans-serif;
@@ -6,10 +7,8 @@
   --font-ui: 'Plus Jakarta Sans', system-ui, sans-serif;
   --rally-ink: #111522;
   --rally-bone: #f4efe6;
-  --rally-red: #e84535;
   --rally-mint: #4cd4b0;
   --rally-amber: #f6b96b;
-  --rally-cobalt: #4f86f7;
   --rally-lean: -11deg;
   display: flex;
   flex-direction: column;

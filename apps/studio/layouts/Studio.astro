@@ -1,0 +1,63 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import StudioTopics from './StudioTopics.astro';
+import { buildTopicTree, studioEntryPath } from './topicTree';
+import './studio.css';
+
+interface Props {
+  title: string;
+  entries: CollectionEntry<'studio'>[];
+}
+
+const { title, entries } = Astro.props;
+const currentPath = Astro.url.pathname.replace(/\/?$/, '/');
+const currentEntry = entries.find((entry) => studioEntryPath(entry) === currentPath);
+const topics = buildTopicTree(entries);
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {currentEntry && <meta name="description" content={currentEntry.data.summary} />}
+    <title>{title} · Paper Cars Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Kanit:ital,wght@0,700;1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
+  </head>
+  <body class="studio">
+    <a class="studio-skip" href="#studio-main">Skip to content</a>
+    <header class="studio-masthead">
+      <div class="studio-masthead__inner">
+        <a class="studio-wordmark" href="/studio/">
+          <span>Paper Cars</span>
+          <strong>Studio</strong>
+        </a>
+        <a class="studio-play" href="/">Play Paper Cars <span aria-hidden="true">↗</span></a>
+      </div>
+    </header>
+    <div class="studio-layout">
+      <aside class="studio-sidebar">
+        <details class="studio-sidebar__disclosure" open>
+          <summary>Contents</summary>
+          <nav aria-label="Studio topics">
+            <a href="/studio/" aria-current={currentPath === '/studio/' ? 'page' : undefined}>Design guide</a>
+            <StudioTopics topic={topics} currentPath={currentPath} />
+          </nav>
+        </details>
+      </aside>
+      <main class="studio-main" id="studio-main" tabindex="-1">
+        <article class="studio-article">
+          {currentEntry && (
+            <header class="studio-article__heading">
+              <p>{currentEntry.data.chapter.join(' / ')}</p>
+              <h1>{title}</h1>
+              <div>{currentEntry.data.summary}</div>
+            </header>
+          )}
+          <slot />
+        </article>
+      </main>
+    </div>
+  </body>
+</html>

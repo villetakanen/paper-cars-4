@@ -1,0 +1,47 @@
+---
+generated:
+  by: openai-codex/gpt-6
+  at: "2026-12-25T11:21:24Z"
+verified: []
+title: Colours
+chapter: [Art Direction]
+order: 10
+summary: How colour distinguishes Builder actions, edit cues and racing players.
+---
+
+import BuilderColourControls from '@studio/components/BuilderColourControls.astro';
+import ColourSwatches from '@studio/components/ColourSwatches.astro';
+
+## Builder palette
+
+Brand green anchors the labelled Race action. Action yellow marks a control in use or a placement the player can confirm. White describes the selected area and carries light text and icons. Black gives small captions and bright edit cues a dark ink.
+
+<ColourSwatches tokens={[
+  { property: '--ui-brand', name: 'Brand green', usage: 'Identity and the Race plate.' },
+  { property: '--ui-action', name: 'Action yellow', usage: 'Interaction and confirmable edits.' },
+  { property: '--ui-black', name: 'Black', usage: 'Caption backings and ink on bright edit cues.' },
+  { property: '--ui-white', name: 'White', usage: 'Light ink and neutral selection outlines.' },
+]} />
+
+## Controls against light and dark surfaces
+
+These examples use Builder’s navigation styles over simplified paving and asphalt backgrounds. Compare the bare Close icon, the dark Saved cities plate and the fading green Race plate. Hover or tab through each set to see where yellow appears. On Race, the leading edge changes and the green plate stays visible. Activating a sample reports the action here in Studio.
+
+<BuilderColourControls />
+
+Builder’s full navigation overlays a dark scrim. In the actual scene, check the Close icon against the horizon and look for the focus underline by moving through the rail with Tab. Check the yellow edit preview separately on pale paving, grass and roads in shadow. The plus denotes placement and the X denotes erasing, while the white perimeter shows the full selection.
+
+## Player identification
+
+Split-screen Garage and race HUD use Rally Vermilion for Player 1 and Signal Cobalt for Player 2. Player labels identify the same sides in words. Car paint can vary with the selected model, so read the HUD label to identify each player.
+
+<ColourSwatches tokens={[
+  { property: '--rally-red', name: 'Rally Vermilion', usage: 'Player 1 in Garage and racing.' },
+  { property: '--rally-cobalt', name: 'Signal Cobalt', usage: 'Player 2 in Garage and racing.' },
+]} />
+
+## Source and verification
+
+- [Design guide](../../../../DESIGN.md#5-ui-chrome-hud--typography-system), [Builder navigation spec](../../../../specs/city-builder/navigation/spec.md) and [Selection spec](../../../../specs/city-builder/stage/selection/spec.md).
+- [Shared palette](../../../../src/design/colour-tokens.css), [Builder controls](../../../../src/design/builder-nav.css) and [race UI](../../../../src/mode2/mode2.css).
+- [Focused Chromium check](../../../../src/design/colours.browser.test.ts) via `pnpm test:browser --tagsFilter=design-colours`.

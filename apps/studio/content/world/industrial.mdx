@@ -1,0 +1,32 @@
+---
+title: Industrial streets
+chapter: [World]
+order: 10
+summary: Compare one production workshop in Builder and from the street.
+generated:
+  by: openai-codex/gpt-6
+  at: '2026-12-25T11:30:00Z'
+verified: []
+---
+
+import IndustrialStudy from '@studio/components/IndustrialStudy.astro'
+
+## Develop from the street
+
+Industrial paint keeps an unserved lot sparse, with gravel, stacked materials and occasional fencing. A ground-level street gives the generator an edge to build along. Entrances face that edge, while larger works and service yards occupy deeper parcels. A bridge overhead provides no ground access. Buildings need level footprints, and nearby ground materials influence the lot dressing. See the [industrial scenery rules](../../../../specs/city-builder/paint-scenery/industrial/spec.md) and [district generation](../../../../src/city/scenery.ts).
+
+## Turn the workshop
+
+Load the workshop at seed **42**. In Builder view, enable **Footprint** and look for the slab around the two bays and glazed corner. Turn the frontage 90° east. The outline follows the slab, and the wide elevation with the corner glazing moves from the south street to the east street. Each turn rebuilds the workshop from the renderer’s world-axis footprint. Width and depth exchange axes while the slab keeps its proportions.
+
+<IndustrialStudy />
+
+Compare **12**, **42** and **87** with the same view and rotation. The [building descriptor](../../../../src/city/buildings.ts) seeds the paint and dimensions, while the [industrial renderer](../../../../src/render/paintedIndustrial.ts) fits the building to its assigned scenery footprint. The study fixes the building style and parcel so you can compare workshop variations independently of the district layout. Reset restores seed 42, south frontage and Builder view with the overlay off.
+
+## Read it from a passing car
+
+The workshop should register first as a low silhouette with a raised roof plant. At street height, the canopy, shutter bays and glazed corner explain where the building opens. Look for the glazing and canopy against the asphalt and shadow before trying to read the sign. Small vents and pipes can reward a closer look without carrying the building’s identity.
+
+The Chase view pauses the production race camera on an approach to the workshop. It lets you compare the same frontage before trying a moving pass in the game. Builder uses the game’s overview ground and shadow setup. Chase fits shadows to the demo street and workshop as the race fits them to its course. Both views use [the game’s Northern Dusk lighting and cel treatment](../../../../src/render/graphicStyle.ts). The [environment art direction](../../../../DESIGN.md#3-environment) explains the role of dusk lighting, quiet wall planes, warm glazing and recognizable roof profiles.
+
+The [workshop test](../../../../src/render/paintedIndustrial.test.ts) checks that the renderer fits the solid footprint and that a ray from either street hits glazing. Run `pnpm test:browser --tagsFilter=design-industrial` to exercise the study controls and WebGL fallback in Chromium.

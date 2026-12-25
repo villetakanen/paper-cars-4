@@ -1,3 +1,5 @@
+// @module-tag design-lighting
+
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createHeightProfile } from '../city/profile.js';

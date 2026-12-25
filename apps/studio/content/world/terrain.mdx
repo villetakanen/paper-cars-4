@@ -1,15 +1,17 @@
 ---
+title: Terrain at racing speed
+chapter: [World]
+order: 20
+summary: Read a bend from Builder height and from the driver’s camera.
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T16:31:18Z"
+  at: "2026-12-25T12:16:45Z"
 verified: []
 ---
 
-# Terrain at racing speed
-
 The driver comes over a crest. The road drops out of sight, but the tops of the chevrons already describe a left turn. On the right, a granite cutting catches the last strip of daylight. On the left, the guardrail posts flick by. A pair of tail lights disappears under a bridge. From the Builder camera the player can see where the other car went, and might spot a quicker way there.
 
-That is what elevation can do for [a game about building a city and racing any route](../../vision.md). It gives the player a way to compose a drive. This note records the visual direction and a way to try it in the game. The [Stage](../../specs/city-builder/stage/spec.md), [Grid](../../specs/city-builder/grid/spec.md) and [driving](../../specs/mode-2/spec.md) specs describe behaviour.
+That is what elevation can do for [a game about building a city and racing any route](../../../../vision.md). It gives the player a way to compose a drive. This note records the visual direction and a way to try it in the game. The [Stage](../../../../specs/city-builder/stage/spec.md), [Grid](../../../../specs/city-builder/grid/spec.md) and [driving](../../../../specs/mode-2/spec.md) specs describe behaviour.
 
 ## What went wrong on the first hill
 
@@ -29,9 +31,9 @@ The first concept paintings fixed the box and lost the game. Round trees dotted 
 
 ## Four references, four jobs
 
-![White rally car against a fractured rock cutting, with the guardrail and chevrons tracing a left turn](references/rock-cut-cel-study.png)
+![White rally car against a fractured rock cutting, with the guardrail and chevrons tracing a left turn](../../../../public/assets/design-references/rock-cut-cel-study.png)
 
-**Use the rock cutting for the rendering style.** Keep the broad cel bands, hard silhouettes, fine mechanical ink and deep, connected shadow shapes. Spend detail on a fracture that changes the silhouette, a panel joint that explains a structure, a road edge that leads the eye. Give the car and the next decision the strongest contrast. The white coupé follows the same principle as the [car design](mode-2-car-design.md). A few precise folds describe a familiar machine.
+**Use the rock cutting for the rendering style.** Keep the broad cel bands, hard silhouettes, fine mechanical ink and deep, connected shadow shapes. Spend detail on a fracture that changes the silhouette, a panel joint that explains a structure, a road edge that leads the eye. Give the car and the next decision the strongest contrast. The white coupé follows the same principle as the [car design](../vehicles/car-design.mdx). A few precise folds describe a familiar machine.
 
 | Mood study | What matters at speed |
 | --- | --- |
@@ -39,7 +41,7 @@ The first concept paintings fixed the box and lost the game. Round trees dotted 
 | [Rally descent](references/autumn-rally-descent.jpg) | The road appears twice in the same frame at different heights. Cuts, poles and rails let the eye follow it across the valley. Leaves and smoke record the car's passage. Dial back the cosy village and the golden wash. |
 | [Steel truss at blue hour](references/blue-hour-truss-bridge.jpg) | The repeating diagonals and alternating light pools give the straight a beat. Keep the distant pink horizon thin, the forest almost a single dark mass, the lamps warm and the brake lights bright. Water helps show how far below the deck the ground has fallen away. |
 
-The cutting is a generated concept. The other three images are supplied mood studies. They illustrate complementary qualities and have different finishes. Use the [Northern Dusk palette and lighting](../../DESIGN.md#terrain-at-racing-speed) across them. Borrow terrain from the Alps, the Nordics, Canada and Japan freely. The anime influence describes how we draw. It leaves the geography open.
+The cutting is a generated concept. The other three images are supplied mood studies. They illustrate complementary qualities and have different finishes. Use the [Northern Dusk palette and lighting](../../../../DESIGN.md#terrain-at-racing-speed) across them. Borrow terrain from the Alps, the Nordics, Canada and Japan freely. The anime influence describes how we draw. It leaves the geography open.
 
 ## Let the player see how the road was built
 
@@ -51,7 +53,7 @@ The same principle works in town. Imagine an upper boulevard crossing a service 
 
 ## Keep the editing and driving surfaces honest
 
-The grid gives the player precise control. Keep the authored corners, paint and independent road decks. The shared [height profile](../../src/city/profile.ts) determines where wheels, foundations, shadows, targets and markers sit. One to three steps blend into hills. Four or more can expose a cliff. Preserve those rules, including a cliff tapering to a shared corner.
+The grid gives the player precise control. Keep the authored corners, paint and independent road decks. The shared [height profile](../../../../src/city/profile.ts) determines where wheels, foundations, shadows, targets and markers sit. One to three steps blend into hills. Four or more can expose a cliff. Preserve those rules, including a cliff tapering to a shared corner.
 
 Try continuous lighting normals over connected grass and hard breaks at the rock edge. Concentrate extra shape on inaccessible faces. Do not let a decorative slab intrude into a lane, hide a usable shoulder or suggest a route across a blocking cliff. Rebuilding the same save should put every detail back in the same place. Keep visual dressing out of picking and collision.
 
@@ -59,7 +61,7 @@ While sculpting, use fine lines that follow the ground. Put the emphasis on the 
 
 ## How to judge the result
 
-1. **Start in [Look-Dev](../../lookdev.html).** Build one bend with the real car, road, terrain and dusk renderer. Include a graded approach, a rock cutting, a short engineered edge and a drop. Compare the same place at low chase, elevated chase and Builder height. Put the cutting reference alongside the live frame. Start with the camera the driver uses. Check that the turn reads even with the lights and foliage stripped back.
+1. **Start in [Look-Dev](../../../../src/dev-docs/pages/lookdev.html).** Build one bend with the real car, road, terrain and dusk renderer. Include a graded approach, a rock cutting, a short engineered edge and a drop. Compare the same place at low chase, elevated chase and Builder height. Put the cutting reference alongside the live frame. Start with the camera the driver uses. Check that the turn reads even with the lights and foliage stripped back.
 2. **Carry the treatment into ordinary edits.** Repeat the step-four plateau exercise. Inspect the transition from three to four, a mixed corner, the graded approach, grass beside a road and a paved terrace. Undo, redo and reopen. Look for tile seams, gaps, stray triangles, hovering trim and decoration that moves between views. Compare the original and revised views at the same camera position.
 3. **Drive a real city.** Combine a hillside bend, an industrial crossing and a choice of routes. Inspect from above, edit the bank, then drive both ways through the crossing in Time Trial and split-screen. Look for a crest that hides the route too early, a cliff that swallows the car, or an upper deck that obscures a lower exit. Check gameplay at speed as well as still frames. The smallest convincing result is one bend that survives the trip from an edit to a race.
 
@@ -85,8 +87,10 @@ These screenshots follow one city from Builder through a reload into split-scree
 | --- | --- |
 | ![The low chase camera looks into a left bend with chevrons and a folded guardrail](references/lookdev-10-cutbank-bend.png) | ![A blue car approaches a right turn between two sculpted rock walls](references/terrain-harbor-cut.png) |
 
-These are live Chromium captures using software WebGL. Run `pnpm dev`, open `/lookdev.html` and scroll to **10 Cutbank Bend**. Use **Camera** to switch between Low chase, Elevated chase and Builder height. The car, road pieces, height profile, terrain renderer and dusk preset come from the game. The rail, kerb, edge paint, chevrons and pine stand are staged for this comparison.
+These December 2026 captures preserve the comparison in Chromium using software WebGL. Run `pnpm dev`, open [Look-Dev](../../../../src/dev-docs/pages/lookdev.html) and scroll to **10 Cutbank Bend**. Use **Camera** to switch between Low chase, Elevated chase and Builder height. The car, road pieces, height profile, terrain renderer and dusk preset come from the game. The rail, kerb, edge paint, chevrons and pine stand are staged for this comparison.
 
 To try the cut in a race, open Paper Harbor Commons in Builder. Use **Scenery → Flatten**, choose step ten and drag from (−13, 0) to (−13, 4), then from (−11, −1) to (−10, −1). Start a Time Trial. Approach the western crossing on the upper deck heading south, turn west at the bottom, then drive north between the banks. The road turns right and returns under the same bridge. The second frame shows what an ordinary edit produces with the existing roadside assets.
 
 The steel and painted kerb describe the inside radius in the study. In the race, the driver has only the broad pavement edge and the opening between rock faces. That difference is the next question to test at speed. Which exposed edges need a rail, and where would it hide a useful shortcut?
+
+The [Cutbank Bend scene](../../../../src/lookdev/terrainBend.ts) stages the comparison with the [shared terrain renderer](../../../../src/render/cityTerrain.ts). Run `pnpm test:browser --tagsFilter=design-lookdev` for the [Look-Dev browser check](../../../../src/lookdev/lookdev.browser.test.ts), which exercises the live board and its shader-failure fallback.

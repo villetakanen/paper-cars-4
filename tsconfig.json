@@ -4,7 +4,13 @@
     "useDefineForClassFields": true,
     "module": "ESNext",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["vite/client"],
+    "types": ["astro/client", "vite/client"],
+    "paths": {
+      "@city/*": ["./src/city/*"],
+      "@rendering/*": ["./src/render/*"],
+      "@design/*": ["./src/design/*"],
+      "@studio/*": ["./apps/studio/*"]
+    },
     "skipLibCheck": true,
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": false,
@@ -17,5 +23,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "apps", ".astro/types.d.ts", "vite.config.ts"]
 }

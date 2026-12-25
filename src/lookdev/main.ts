@@ -7,7 +7,6 @@ import { createGraphicStyle, defaultGraphicPreset, legacyLookDevPreset, type Gra
 import {
   createPostProcessing, northernDuskPostProcessingPreset, type PostProcessingPreset,
 } from '../render/postProcessing.js';
-import bendReference from '../../docs/design-notes/references/rock-cut-cel-study.png?url';
 import { streetCameras } from './connectedStreet.js';
 import { bendCameraLabels, terrainBendId } from './terrainBend.js';
 import { buildSpecimens, type LookDevSpecimen, type LookDevView } from './specimens.js';
@@ -313,9 +312,9 @@ function createTile(specimen: LookDevSpecimen, index: number, signal: AbortSigna
     live.append(frame, liveCaption);
     const reference = document.createElement('figure');
     const link = document.createElement('a');
-    link.href = bendReference;
     const image = new Image();
-    image.src = bendReference;
+    image.src = '/assets/design-references/rock-cut-cel-study.png';
+    link.href = image.src;
     image.alt = 'Rock-cut cel study of a white rally car approaching a left bend between a guardrail and a fractured rock wall';
     image.width = 1672;
     image.height = 941;

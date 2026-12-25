@@ -1,3 +1,5 @@
+// @module-tag gameplay-builder
+
 import { expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { mountApp } from '../app.js';

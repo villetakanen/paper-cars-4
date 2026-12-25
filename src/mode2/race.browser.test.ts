@@ -1,3 +1,5 @@
+// @module-tag gameplay-circuit
+
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, test, vi } from 'vitest';
@@ -61,7 +63,7 @@ test('selects Truck after Sports Car by keyboard and starts both players in thei
   }
 }, 20_000);
 
-test('drives both split-screen cars with independent checkpoint cues, finishes, and leaves', { tags: ['smoke'], timeout: 20_000 }, async () => {
+test('drives both split-screen cars with independent checkpoint cues, finishes, and leaves', { tags: ['smoke', 'gameplay-circuit', 'design-markers'], timeout: 20_000 }, async () => {
   await page.viewport(720, 400);
   const pixelRatio = vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1.4);
   const now = performance.now.bind(performance);

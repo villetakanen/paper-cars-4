@@ -1,0 +1,124 @@
+<industrial-study>
+  <figure class="industrial-study">
+    <div class="industrial-study__viewport" data-viewport aria-busy="false">
+      <button type="button" class="industrial-study__launch" data-launch hidden>Load live workshop</button>
+      <noscript>Enable JavaScript to turn the workshop. The written comparison is available on this page.</noscript>
+    </div>
+    <figcaption class="industrial-study__caption">
+      <form>
+        <fieldset disabled>
+          <legend class="industrial-study__legend">Workshop controls</legend>
+          <label>Seed
+            <select name="seed">
+              <option value="12">12</option>
+              <option value="42" selected>42</option>
+              <option value="87">87</option>
+            </select>
+          </label>
+          <label>Frontage
+            <select name="rotation">
+              <option value="south">South · 0°</option>
+              <option value="east">East · 90°</option>
+            </select>
+          </label>
+          <label>View
+            <select name="view">
+              <option value="builder">Builder</option>
+              <option value="chase">Chase</option>
+            </select>
+          </label>
+          <label class="industrial-study__footprint"><input type="checkbox" name="footprint" /> Footprint</label>
+          <button type="reset">Reset</button>
+        </fieldset>
+      </form>
+      <p role="status">Load the workshop to compare its frontage and footprint.</p>
+    </figcaption>
+  </figure>
+</industrial-study>
+
+<script>
+  import { IndustrialStudyElement } from '../industrial/element.js';
+  customElements.define('industrial-study', IndustrialStudyElement);
+</script>
+
+<style>
+  .industrial-study {
+    margin: 1.75rem 0;
+    border: 1px solid currentColor;
+  }
+
+  .industrial-study__viewport {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    min-height: 14rem;
+    position: relative;
+    background: #111522;
+    color: #eff2f1;
+  }
+
+  .industrial-study__viewport :global(canvas) {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .industrial-study__launch {
+    position: relative;
+    z-index: 1;
+    font-weight: 700;
+  }
+
+  .industrial-study__viewport noscript {
+    max-width: 34ch;
+    text-align: center;
+    padding: 1rem;
+  }
+
+  .industrial-study__caption {
+    padding: 0.9rem 1rem;
+  }
+
+  .industrial-study__caption p {
+    margin: 0.75rem 0 0;
+    font-size: 0.86rem;
+    min-height: 1.5em;
+  }
+
+  .industrial-study fieldset {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem 0.9rem;
+    align-items: end;
+    padding: 0;
+    margin: 0;
+    border: 0;
+  }
+
+  .industrial-study__legend {
+    padding: 0;
+    margin-bottom: 0.45rem;
+    font-weight: 700;
+  }
+
+  .industrial-study label {
+    display: grid;
+    gap: 0.2rem;
+    font-size: 0.9rem;
+  }
+
+  .industrial-study .industrial-study__footprint {
+    display: flex;
+    min-height: 2.5rem;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .industrial-study :is(button, select) {
+    min-height: 2.5rem;
+    padding: 0.35rem 0.65rem;
+    font: inherit;
+  }
+</style>

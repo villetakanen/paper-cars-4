@@ -1,15 +1,17 @@
 ---
+title: Mode 2 car design
+chapter: [Vehicles]
+order: 10
+summary: Period rally-car proportions, body panels and paint in Garage and on the road.
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-21T17:21:07Z"
+  at: "2026-12-25T12:16:45Z"
 verified: []
 ---
 
-# Mode 2 car design
+The December 2026 car review recorded the direction for the original three designs in [issue #33](https://github.com/villetakanen/paper-cars-4/issues/33), alongside [DESIGN.md](../../../../DESIGN.md). **Ordinary cars doing extraordinary things.** Picture three cars friends could have bought second-hand in the 1980s, worked on over several weekends and taken out to rally together. The fun comes from throwing a familiar car sideways or taking it over a jump. Draw original designs with the precision of a paper scale model and the warmth of a period anime illustration.
 
-These non-normative notes record the human-approved art direction for [issue #33](https://github.com/villetakanen/paper-cars-4/issues/33), alongside [DESIGN.md](../../DESIGN.md). **Ordinary cars doing extraordinary things.** Picture three cars friends could have bought second-hand in the 1980s, worked on over several weekends and taken out to rally together. The fun comes from throwing a familiar car sideways or taking it over a jump. Draw original designs with the precision of a paper scale model and the warmth of a period anime illustration.
-
-**Reference roles.** The existing AE86 side photo is the starting point for the Sports Car’s proportions: wheelbase, overhangs and the line from bonnet to windscreen to roof to hatch. Use [Levin by GagoSahi](https://sketchfab.com/3d-models/levin-free-fc6e422844c343d7adf610ef6328a15a) as a 3D proportional guide to check how those volumes read from other angles. Look to the Hachiroku and Trueno illustrations for how to simplify the forms, and to [Northern Dusk](references/northern-dusk-mood.jpeg) for atmosphere and lighting. These are references only: build original geometry and artwork without importing or copying reference assets.
+**Reference roles.** The existing AE86 side photo is the starting point for the Sports Car’s proportions: wheelbase, overhangs and the line from bonnet to windscreen to roof to hatch. Use [Levin by GagoSahi](https://sketchfab.com/3d-models/levin-free-fc6e422844c343d7adf610ef6328a15a) as a 3D proportional guide to check how those volumes read from other angles. Look to the Hachiroku and Trueno illustrations for how to simplify the forms, and to [Northern Dusk](../../../../public/assets/design-references/northern-dusk-mood.jpeg) for atmosphere and lighting. These are references only: build original geometry and artwork without importing or copying reference assets.
 
 **How much detail?** A few broad planes and a dark beltline tell most of the story. Keep a fold if it changes the silhouette, explains how a panel fits or catches light where the real body would. Otherwise, try leaving it out.
 
@@ -37,7 +39,7 @@ These non-normative notes record the human-approved art direction for [issue #33
 
 ## Street scale
 
-A [16 m square](../../specs/city-builder/grid/spec.md#constraints) leaves 8 m of asphalt on an ordinary straight. Picture two 4 m lanes with another 4 m on each side for pavement or verge. The [four cars](../../src/mode2/cars.ts) use the same dimensions for the visible model and collision body. Check wheelbase, overhangs and cabin height against the kerb and the other cars.
+A [16 m square](../../../../specs/city-builder/grid/spec.md#constraints) leaves 8 m of asphalt on an ordinary straight. Picture two 4 m lanes with another 4 m on each side for pavement or verge. The [four cars](../../../../src/mode2/cars.ts) use the same dimensions for the visible model and collision body. Check wheelbase, overhangs and cabin height against the kerb and the other cars.
 
 The sports coupé takes its 4.20 m length and 1.625 m width from [Toyota’s 1983 Corolla Levin dimensions](https://www.toyota-global.com/company/history_of_toyota/75years/vehicle_lineage/car/id60003763/). The payoff is room to slide. At 30° to the street, its footprint spans 3.51 m across the road. The previous car spanned 5.12 m at the same angle.
 
@@ -47,4 +49,4 @@ These Time Trial captures show the same position and speed on the starter straig
 | --- | --- |
 | ![Original sports car passing the grandstand](references/car-scale-before.png) | ![Rescaled coupé with more room on each side at the same point](references/car-scale-16m.png) |
 
-**Review the intended appearance.** Compare all three cars with their intended panels, glazing, wheels, ink and liveries against the [Northern Dusk reference](references/northern-dusk-mood.jpeg). Look at how the illustrated car sits on the road: distinct panes and dark, tucked-in wheels hold up in cool shadows, while warm dusk light picks out the body planes. Use Garage front three-quarter to inspect the construction, then judge the cars on the actual Mode 2 street through the low chase camera, including at split-screen size. Check that they read as convincing cars in that light and that the rear details and factory paints still distinguish them in motion. Silhouettes are a secondary identity check, not a clay-first review gate.
+**Review the intended appearance.** The [car gallery](../../../../src/dev-docs/pages/cars.html) compares the original three designs with the [Northern Dusk reference](../../../../public/assets/design-references/northern-dusk-mood.jpeg). Look at how the illustrated car sits on the road: distinct panes and dark, tucked-in wheels hold up in cool shadows, while warm dusk light picks out the body planes. Use Garage front three-quarter to inspect the construction, then judge the cars on the actual Mode 2 street through the low chase camera, including at split-screen size. Check that they read as convincing cars in that light and that the rear details and factory paints still distinguish them in motion. Silhouettes are a secondary identity check, not a clay-first review gate.

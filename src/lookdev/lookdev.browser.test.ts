@@ -1,3 +1,5 @@
+// @module-tag design-lookdev
+
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
 

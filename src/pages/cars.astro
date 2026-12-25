@@ -1,0 +1,11 @@
+---
+import LegacyStudy from '../layouts/LegacyStudy.astro';
+import source from '../dev-docs/pages/cars.html?raw';
+import '../car-studio/studio.css';
+---
+
+<LegacyStudy source={source}>
+  <script>
+    import '../car-studio/studio';
+  </script>
+</LegacyStudy>

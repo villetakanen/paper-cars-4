@@ -1,3 +1,5 @@
+// @module-tag gameplay-builder
+
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { mountApp, type AppController } from '../app.js';

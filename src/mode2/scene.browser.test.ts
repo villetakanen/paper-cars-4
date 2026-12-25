@@ -29,7 +29,7 @@ const straight = (uphill: boolean): CityDefinition => ({
   markers: { startFinish: { x: 0, z: 0 }, routeCheckpoints: [{ x: 0, z: -7 }], repairSlots: [{ x: 0, z: 1 }] },
 });
 
-test.each(['time-trial', 'split-screen'] as const)('renders painted scenery in %s', { timeout: 20_000 }, async (mode) => {
+test.each(['time-trial', 'split-screen'] as const)('renders painted scenery in %s', { tags: ['design-scenery'], timeout: 20_000 }, async (mode) => {
   const city: CityDefinition = {
     ...straight(false),
     scenerySeed: 11,
@@ -66,7 +66,7 @@ test.each(['time-trial', 'split-screen'] as const)('renders painted scenery in %
   }
 });
 
-test.each(['tree', 'rock'] as const)('reports a missing solid painted %s model during race setup', { timeout: 20_000 }, async (kind) => {
+test.each(['tree', 'rock'] as const)('reports a missing solid painted %s model during race setup', { tags: ['gameplay-circuit'], timeout: 20_000 }, async (kind) => {
   const city: CityDefinition = {
     ...straight(false),
     scenerySeed: 12,
@@ -116,7 +116,7 @@ function tyreClearances(model: THREE.Group, roadY: (z: number) => number) {
   });
 }
 
-test('stages the Sports Car and Truck with every tyre on an uphill start', { timeout: 20_000 }, async () => {
+test('stages the Sports Car and Truck with every tyre on an uphill start', { tags: ['gameplay-driving'], timeout: 20_000 }, async () => {
   const root = document.createElement('div');
   document.body.append(root);
   const race = mountMode2(root, straight(true), { mode: 'split-screen', onLeave: () => {} });
@@ -151,7 +151,7 @@ test('stages the Sports Car and Truck with every tyre on an uphill start', { tim
   }
 });
 
-test('hard braking pitches the Sports Car without burying its tyres in level asphalt', { timeout: 20_000 }, async () => {
+test('hard braking pitches the Sports Car without burying its tyres in level asphalt', { tags: ['gameplay-driving'], timeout: 20_000 }, async () => {
   const root = document.createElement('div');
   document.body.append(root);
   const race = mountMode2(root, straight(false), { mode: 'time-trial', onLeave: () => {} });
@@ -190,7 +190,7 @@ test('hard braking pitches the Sports Car without burying its tyres in level asp
   }
 });
 
-test('refreshes the one street shadow map with each pane’s own visible casters', () => {
+test('refreshes the one street shadow map with each pane’s own visible casters', { tags: ['design-lighting'] }, () => {
   const renderer = new THREE.WebGLRenderer();
   const style = createGraphicStyle();
   const scene = new THREE.Scene();
@@ -236,7 +236,7 @@ test('refreshes the one street shadow map with each pane’s own visible casters
   }
 });
 
-test('an airborne Truck still casts a street shadow without a contact blob', () => {
+test('an airborne Truck still casts a street shadow without a contact blob', { tags: ['design-lighting'] }, () => {
   const renderer = new THREE.WebGLRenderer();
   const style = createGraphicStyle();
   const scene = new THREE.Scene();
@@ -275,7 +275,7 @@ test('an airborne Truck still casts a street shadow without a contact blob', () 
   }
 });
 
-test('keeps the car and route visible in both chase panes through a bridge crossing', async () => {
+test('keeps the car and route visible in both chase panes through a bridge crossing', { tags: ['design-camera'] }, async () => {
   const renderer = new THREE.WebGLRenderer();
   const style = createGraphicStyle();
   const scene = new THREE.Scene();

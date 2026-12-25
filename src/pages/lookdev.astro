@@ -1,0 +1,12 @@
+---
+import LegacyStudy from '../layouts/LegacyStudy.astro';
+import source from '../dev-docs/pages/lookdev.html?raw';
+import '../lookdev/lookdev.css';
+---
+
+<LegacyStudy source={source}>
+  <script>
+    import '../dev-docs/tray';
+    import '../lookdev/entry';
+  </script>
+</LegacyStudy>

@@ -1,0 +1,25 @@
+---
+import { studioEntryPath, type TopicGroup } from './topicTree';
+
+interface Props {
+  topic: TopicGroup;
+  currentPath: string;
+}
+
+const { topic, currentPath } = Astro.props;
+---
+<ul class="studio-topics">
+  {topic.entries.map((entry) => (
+    <li>
+      <a href={studioEntryPath(entry)} aria-current={currentPath === studioEntryPath(entry) ? 'page' : undefined}>
+        {entry.data.title}
+      </a>
+    </li>
+  ))}
+  {topic.groups.map((group) => (
+    <li>
+      <span class="studio-topics__group">{group.title}</span>
+      <Astro.self topic={group} currentPath={currentPath} />
+    </li>
+  ))}
+</ul>

@@ -1,14 +1,13 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T19:39:03Z"
+  at: "2026-12-25T12:16:45Z"
 verified: []
 ---
 
 # Paper Cars 4 — Art Direction & Design System
 
-> [!NOTE]
-> This is living art direction. Player-facing requirements live in [the specs](specs/), and the 0.4.0 rendering preset and engineering detail live in the [graphics engineering notes](docs/design-notes/04-art-direction-and-gfx-engineering.md).
+> This is living art direction. Player-facing requirements live in [the specs](specs/), and the 0.4.0 rendering preset and engineering detail live in the [graphics engineering notes](apps/studio/content/art-direction/graphics.mdx).
 
 ## 1. Design intent
 
@@ -25,7 +24,7 @@ Origami and Japanese designer collectibles inspired the reduction of the chassis
 
 Make the body read as painted metal. Glazing, lamps, tyres and trim retain their own materials and detail. Thin pillars, wheels tucked into cut arches, sparse panel seams, restrained factory paints and distinct rear lamp shapes hold up at chase distance. Keep Rally Vermilion and Signal Cobalt available for player identifiers when choosing liveries. The origami and collectible influence stops at the primary chassis geometry. Keep paper grain, cutout edges, folded tabs and hobby-craft detailing out of the cars, town, interface and edit cues. Avoid children's-toy proportions and toy-plastic finishes.
 
-Use the AE86 side photo for wheelbase, overhangs and the bonnet-to-hatch line of the sports coupé. The 3D proportional study checks those volumes from other angles. Period illustrations show how to simplify the forms, and Northern Dusk gives the lighting target. The [car design notes](docs/design-notes/mode-2-car-design.md) collect the references and model-specific choices.
+Use the AE86 side photo for wheelbase, overhangs and the bonnet-to-hatch line of the sports coupé. The 3D proportional study checks those volumes from other angles. Period illustrations show how to simplify the forms, and Northern Dusk gives the lighting target. The [car design notes](apps/studio/content/vehicles/car-design.mdx) collect the references and model-specific choices.
 
 ## 3. Environment
 
@@ -47,22 +46,22 @@ Use the [Kenney road kit studies](src/lookdev/assets/README.md) for ordinary str
 
 ### Terrain at racing speed
 
-Give bridges and road cuts believable structural weight. Let grass follow broad slopes and expose broken rock on steeper faces. Where a road cuts into a bank, show what holds it up. From above, the player should be able to trace the climb. From the car, the same bank should tell them where the road turns. The [terrain design note](docs/design-notes/terrain-at-racing-speed.md) follows the same bend across Look-Dev, Builder and a race.
+Give bridges and road cuts believable structural weight. Let grass follow broad slopes and expose broken rock on steeper faces. Where a road cuts into a bank, show what holds it up. From above, the player should be able to trace the climb. From the car, the same bank should tell them where the road turns. The [terrain design note](apps/studio/content/world/terrain.mdx) follows the same bend across Look-Dev, Builder and a race.
 
 | Reference | What to use |
 | --- | --- |
-| [Northern Dusk](docs/design-notes/references/northern-dusk-mood.jpeg) | Lighting and atmosphere. Low rose-gold sun, cool asphalt, warm light pools and distant hills softened by mist. |
-| [Shirow–Ghibli street](docs/design-notes/references/shirow-ghibli-street.jpg) | Architectural craft. Projecting slabs, recessed openings, quiet ivory walls and small areas of saturated colour. |
-| [Rock cutting](docs/design-notes/references/rock-cut-cel-study.png) | Shared cel rendering reference. Large planes, clean ink and deep silhouette breaks, with selective edge light and guardrail and chevrons carrying the bend. |
-| [Harbour jump](docs/design-notes/references/harbour-jump.jpg) | Scale and play. Heavy concrete decks frame the gap and cranes below show its height. |
-| [Autumn rally descent](docs/design-notes/references/autumn-rally-descent.jpg) | Road shape and anticipation. The descent reappears across the slope, with rock cuts, poles and rails tracing the next bends. |
-| [Blue-hour truss bridge](docs/design-notes/references/blue-hour-truss-bridge.jpg) | Rhythm and light. Steel diagonals and amber light pools signal speed, with tail lamps readable against the cool span. |
+| [Northern Dusk](public/assets/design-references/northern-dusk-mood.jpeg) | Lighting and atmosphere. Low rose-gold sun, cool asphalt, warm light pools and distant hills softened by mist. |
+| [Shirow–Ghibli street](apps/studio/content/art-direction/references/shirow-ghibli-street.jpg) | Architectural craft. Projecting slabs, recessed openings, quiet ivory walls and small areas of saturated colour. |
+| [Rock cutting](public/assets/design-references/rock-cut-cel-study.png) | Shared cel rendering reference. Large planes, clean ink and deep silhouette breaks, with selective edge light and guardrail and chevrons carrying the bend. |
+| [Harbour jump](apps/studio/content/world/references/harbour-jump.jpg) | Scale and play. Heavy concrete decks frame the gap and cranes below show its height. |
+| [Autumn rally descent](apps/studio/content/world/references/autumn-rally-descent.jpg) | Road shape and anticipation. The descent reappears across the slope, with rock cuts, poles and rails tracing the next bends. |
+| [Blue-hour truss bridge](apps/studio/content/world/references/blue-hour-truss-bridge.jpg) | Rhythm and light. Steel diagonals and amber light pools signal speed, with tail lamps readable against the cool span. |
 
 ## 4. World-space interaction
 
 Builder feedback should read as part of a racing tool laid over a real scene. Start with where the player is aimed. Make the primary tile and the extent of the selected cells easy to pick out. Then make the tool's assessment apparent. The edit preview shows the proposed change where it will occur, including any affected neighbour or elevated deck. Keep the distinction between the selection and the change readable even when the preview extends beyond the target. Reveal contextual detail where it helps a player interpret a state or complete a choice. See the [Selection spec](specs/city-builder/stage/selection/spec.md) for expected behaviour.
 
-Use the [Builder selection reference](docs/design-notes/builder-selection-reference.png) for the grid, contrast and corner treatment. A white perimeter encloses the selected cells. Let the grid lines continue beyond the perimeter and fade into the city. Darken the ground just outside the selection, fading back to normal over roughly one cell. Keep the edit itself visible.
+Use the [Builder selection reference](apps/studio/content/interface/references/builder-selection-reference.png) for the grid, contrast and corner treatment. A white perimeter encloses the selected cells. Let the grid lines continue beyond the perimeter and fade into the city. Darken the ground just outside the selection, fading back to normal over roughly one cell. Keep the edit itself visible. The [selection and road preview study](apps/studio/content/interface/selection.mdx) applies this hierarchy to an edit that reshapes nearby roads.
 
 When the player can commit an edit, use action yellow on the anchor cell’s four solid corner triangles, inward edge tint and tool symbol. Size the solid yellow symbol to about two-thirds of the anchor cell, offset towards the lower left with no dark stroke. Show roads with their finished materials beneath the grid. Temporarily hide displaced scenery so the player can see the proposed street. Use a plus for placement and an X for erasing so shape alone distinguishes the actions. Keep the rest of the footprint neutral. Blocked, Incomplete and Unchanged use black and white, with feedback explaining why confirmation is unavailable. Check contrast at Builder distance. Chrome text colours and the world palette serve their own roles. Check candidates against pale paving, grass, cool asphalt and shadow, near buildings and at stacked roads. Keep terrain, existing roads and the proposed edit legible together. If the cue depends on a hue difference, check for a shape or value difference that also conveys its role.
 
@@ -72,7 +71,7 @@ Use motorsport and broadcast graphics for compact, legible controls and telemetr
 
 Use the Paper Cars title screen as the reference for menu composition, typography and slanted plates on labelled actions. Use Garage as the reference for how in-game overlays frame the scene and give the current selection priority. For Builder navigation, apply Material 3 only to interaction and responsive behaviour. See [Builder navigation](specs/city-builder/navigation/spec.md).
 
-- **Shape and surface.** Use borderless, shadowless flat or translucent surfaces. Slanted plates (`4°`–`11°`) suit short action bars, tabs and timing strips. Upright panels with crisp corners suit tall drawers and lists. Skew the backing plate only and keep type upright except where the chosen face is italic. The [Rally Chrome decision](docs/design-notes/mode-2-rally-chrome.md) records the live Garage and HUD treatment.
+- **Shape and surface.** Use borderless, shadowless flat or translucent surfaces. Slanted plates (`4°`–`11°`) suit short action bars, tabs and timing strips. Upright panels with crisp corners suit tall drawers and lists. Skew the backing plate only and keep type upright except where the chosen face is italic. The [Rally Chrome decision](apps/studio/content/interface/rally-chrome.mdx) records the live Garage and HUD treatment.
 - **State and contrast.** Use a controlled backdrop, solid fill or a leading-edge accent to clarify control state. Keep foreground text and telemetry in normal blending and provide a clear keyboard focus state. Try the same overlay against the bright horizon and dark streets.
 - **Type.** Use Kanit (`700`–`900`, regular or italic) for display, JetBrains Mono (`600`–`800`, tabular numerals) for telemetry and keycaps, and Plus Jakarta Sans (`400`–`700`) for labels and controls.
 - **Screen hierarchy.** On the launch menu, keep the title and choices over the live world. In Garage, frame the car large, give its silhouette space and let stats support the car choice and start action. During a race, keep progress and time in compact corner readouts. In Builder, keep city controls and the piece dock compact around the full-bleed canvas.
@@ -98,6 +97,6 @@ Avoid kraft-board or sepia colour casts, toy-plastic gloss, candy palettes, elec
 
 ## 7. Review in context
 
-1. Name the visual question and the job of each reference. Compare lighting in [Look-Dev](lookdev.html), type in [Typography](typography.html), and controls and telemetry in the [Chrome specimen](chrome.html).
+1. Name the visual question and the job of each reference. Compare lighting in [Look-Dev](src/dev-docs/pages/lookdev.html), type in [Typography](src/dev-docs/pages/typography.html), and controls and telemetry in the [Chrome specimen](src/dev-docs/pages/chrome.html).
 2. Check the treatment in the actual renderer, lighting and camera where it will appear. Use Garage for car construction and low chase for moving silhouettes and road cues, including at split-screen size. For Builder, check at usable zooms and angles on level ground, grades and crossings. Pick examples that reveal the intended hierarchy and test the busiest plausible view.
 3. Carry approved treatments through the shared renderer and stylesheets. Follow the [project verification guidance](AGENTS.md#verification) for the surfaces changed.

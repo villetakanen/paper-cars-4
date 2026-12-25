@@ -1,0 +1,11 @@
+---
+import LegacyStudy from '../layouts/LegacyStudy.astro';
+import source from '../dev-docs/pages/typography.html?raw';
+import '../typography/specimen.css';
+---
+
+<LegacyStudy source={source}>
+  <script>
+    import '../dev-docs/tray';
+  </script>
+</LegacyStudy>

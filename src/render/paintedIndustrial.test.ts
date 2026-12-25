@@ -1,23 +1,14 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import type { CityDefinition } from '../city/index.js';
 import type { SceneryObject } from '../city/scenery.js';
+import { industrialWorkshop, industrialWorkshopCity as city } from './fixtures/industrialWorkshop.js';
 import { createGraphicStyle } from './graphicStyle.js';
 import { createPaintedScenery, disposePaintedScenery, stylePaintedScenery } from './paintedScenery.js';
 
-const city: CityDefinition = {
-  id: 'industrial-layout', name: 'Industrial layout', cellSize: 1, blocks: [],
-  markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
-};
-
-const frontage: SceneryObject = {
-  kind: 'workshop', buildingStyle: 'building-workshop',
-  x: 2, y: .04, z: 7, width: 1.8, depth: .54, height: .42, yaw: 0, solid: true, variant: 42,
-};
-
 describe('painted industrial visuals', () => {
   it('fits a two-cell workshop to its solid footprint and turns its glazing towards the street', () => {
-    const east = { ...frontage, width: frontage.depth, depth: frontage.width, yaw: Math.PI / 2 };
+    const frontage = industrialWorkshop();
+    const east = industrialWorkshop(undefined, true);
     const group = createPaintedScenery(city, [frontage, east]);
     const first = group.children[0]!;
     const turned = group.children[1]!;
@@ -43,7 +34,7 @@ describe('painted industrial visuals', () => {
   });
 
   it('retains the procedural paint and glazing for cutaways and disposes their resources', () => {
-    const terminal: SceneryObject = { ...frontage, buildingStyle: 'building-terminal' };
+    const terminal: SceneryObject = { ...industrialWorkshop(), buildingStyle: 'building-terminal' };
     const group = createPaintedScenery(city, [terminal]);
     const root = group.children[0]!;
     const walls = root.getObjectByName('building-walls') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;

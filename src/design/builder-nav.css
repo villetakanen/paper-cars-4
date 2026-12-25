@@ -1,0 +1,121 @@
+.builder-nav-button {
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.builder-nav-button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.builder-nav-button[aria-label] {
+  position: relative;
+  width: 44px;
+  justify-content: center;
+  color: var(--ui-white);
+}
+
+.builder-nav-button[aria-label]:not(:disabled):is(:hover, :active),
+.builder-nav-button[data-icon='close']:focus-visible {
+  color: var(--ui-action);
+}
+
+.builder-nav-button[aria-label] svg {
+  filter: drop-shadow(0 1px 1px #111522) drop-shadow(0 0 2px #111522);
+}
+
+.builder-nav-button:focus-visible {
+  outline: 2px solid var(--ui-action);
+  outline-offset: 2px;
+}
+
+.builder-nav-button[aria-label]:focus-visible {
+  outline: none;
+}
+
+.builder-nav-button[aria-label]:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset-inline: 13px;
+  inset-block-end: 6px;
+  border-block-end: 3px solid currentColor;
+  box-shadow: 0 1px 2px #111522;
+  pointer-events: none;
+}
+
+.builder-nav-button:not([aria-label]) {
+  --plate-fill: rgb(15 19 32 / 82%);
+  position: relative;
+  isolation: isolate;
+  gap: clamp(10px, 2vw, 16px);
+  min-height: clamp(48px, 9.3dvh, 56px);
+  padding: 8px clamp(14px, 2vw, 20px);
+  font: italic 800 clamp(1.2rem, 3.8vw, 1.65rem) / 1.05 var(--font-display);
+  text-transform: uppercase;
+}
+
+.builder-nav-button:not([aria-label])::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 5px;
+  pointer-events: none;
+  background: var(--plate-fill);
+  transform: skewX(-10deg);
+}
+
+.builder-nav-button:not([aria-label], [data-icon='race'], :disabled):is(:hover, :focus-visible, :active) {
+  --plate-fill: var(--ui-action);
+  color: #111522;
+}
+
+.builder-nav-button svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.builder-nav-button[data-icon='menu'] svg {
+  width: 30px;
+  height: 30px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.builder-nav-button[data-icon='menu']:focus-visible::after {
+  inset: 10px auto 10px 0;
+  border-block-end: 0;
+  border-inline-start: 3px solid currentColor;
+}
+
+.builder-navigation > .builder-nav-button[data-icon='race'] {
+  --plate-fill: linear-gradient(90deg, var(--ui-brand) 36%, color-mix(in srgb, var(--ui-brand) 38%, transparent));
+  color: #111522;
+}
+
+.builder-navigation > .builder-nav-button[data-icon='race']:not(:disabled):is(:hover, :focus-visible, :active)::before {
+  border-inline-start: 4px solid var(--ui-action);
+}
+
+@media (forced-colors: active) {
+  .builder-nav-button[aria-label]:focus-visible::after {
+    border-block-end-color: ButtonText;
+  }
+
+  .builder-nav-button:not([aria-label])::before {
+    border-block-end: 1px solid ButtonText;
+  }
+}

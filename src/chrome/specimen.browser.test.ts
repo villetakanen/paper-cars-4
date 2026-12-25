@@ -1,3 +1,5 @@
+// @module-tag design-chrome
+
 import { expect, it } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 

@@ -268,7 +268,7 @@ body {
   place-items: center;
   aspect-ratio: 16 / 9;
   min-block-size: 6rem;
-  background: #646483 url('../../docs/design-notes/references/lookdev-09-low-chase.png') center 53% / cover no-repeat;
+  background: #646483 url('/assets/design-references/lookdev-09-low-chase.png') center 53% / cover no-repeat;
 }
 
 .type-treatment, .type-angle {

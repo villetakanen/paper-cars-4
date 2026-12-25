@@ -1,0 +1,22 @@
+---
+title: Selection and road previews
+chapter: [Interface]
+order: 10
+summary: How Builder makes a proposed edit and its affected neighbours legible.
+generated:
+  by: openai-codex/gpt-6
+  at: "2026-12-25T11:28:27Z"
+verified: []
+---
+
+## Selection in the scene
+
+![Builder selection reference showing a white perimeter and an action-yellow anchor](references/builder-selection-reference.png)
+
+The white perimeter defines the selected area. A fading grid and a darkened band beyond the perimeter keep the edit location readable against the city. Action yellow belongs to the anchor of a confirmable edit, and the proposed change can extend past that anchor. Check the treatment in Builder on light paving, shaded grass and stacked roads. See the [selection spec](../../../../specs/city-builder/stage/selection/spec.md) and [selection rendering](../../../../src/stage/selection.ts).
+
+## Road tool walkthrough
+
+With an isolated east–west straight on flat ground, select Straight and preview the next tile in line. The preview shows two road ends facing each other. After placing that tile, preview a third in line and watch the middle tile open into a straight. Confirm the preview.
+
+Next, target a tile immediately south of the middle straight and rotate the preview north–south. The preview shows the new approach and the middle straight opening into a T. Confirm, then add a north–south approach from the north side. The preview now shows the four-way junction and the new approach together. Undo the confirmed edit once to see the T restored. See the [road tool spec](../../../../specs/city-builder/road-tool/spec.md) and [road placement rules](../../../../specs/city-builder/road-placement/spec.md) for eligible edits.
