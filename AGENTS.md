@@ -43,6 +43,12 @@ Specs in `specs/` describe expected behaviour; implementation and observation
 establish actual behaviour. Discrepancies require a human decision about which
 to revise.
 
+For visual work, consult the relevant guidance in [DESIGN.md](DESIGN.md).
+Identify what each reference contributes and resolve the overall visual
+hierarchy before refining details. Judge the result in representative game
+views at actual scale and lighting. Treat the current implementation as
+evidence of the starting point and the art direction as the target.
+
 **Pre-alpha bias** — Keep player journeys working. When a fundamental
 parameter changes, accept the resulting changes in proportions, timing and
 feel. Only compensate when an explicit requirement calls for it or playtesting
