@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T20:26:32Z"
+  at: "2026-12-25T09:05:20Z"
 verified: []
 ---
 
@@ -16,7 +16,7 @@ specs/:
   city-builder/: City authoring and saved cities; race-markers/ owns marker rules shared with racing.
   mode-2/: Time Trial and split-screen driving, race progression, and race presentation; audio/ owns music and engine sound.
 docs/:
-  backlog.md: All unscheduled work, as issue seeds and a wishlist; not requirements.
+  backlog.md: Pointer to GitHub Issues and archived ideas.
   plans/: One plan per committed iteration, named by version (0-4.md, 0-4-1.md); not requirements.
   design-notes/: Design rationale, reference material, and past decisions; not requirements.
   close-loop-reports/: Agent retrospectives for workflow improvement, not product decisions.
@@ -69,15 +69,15 @@ If delivery is blocked, report what remains and where the work is saved.
 
 ## Planning
 
-A piece of work lives in one place at a time: `docs/backlog.md`, then an
-iteration plan in `docs/plans/`, then a GitHub issue, then specs and code.
+[GitHub Issues](https://github.com/villetakanen/paper-cars-4/issues) is the authoritative backlog.
+Open issues without a milestone are unscheduled. Assign a milestone when
+a human commits to the iteration. Keep proposals distinct from decisions.
+Archived ideas and design studies do not authorise work.
 
-- A plan exists only for an iteration a human has committed to. It holds the
-  goal, the issue table, the delivery order, and decisions needing a human.
-- Issues are seeded from a plan and carry that iteration's GitHub milestone,
-  not a version in the title. An issue without a milestone is backlog.
-- Pulling an item into a plan deletes it from the backlog. Closing an
-  iteration marks its plan closed and returns unshipped items to the backlog.
+- Keep the goal, links to issues, delivery order and pending decisions in
+  the iteration plan. Keep ticket scope and acceptance scenarios on GitHub.
+- Use milestones for versions. At closure mark the plan closed and remove
+  the milestone from unshipped issues unless explicitly rescheduled.
 - Close an issue as completed when its work lands on `dev`. When consolidating
   tickets, link each retired issue to its successor and close it as superseded
   outside the milestone. Keep the work open on the successor.
@@ -146,8 +146,7 @@ See [verification commands and budgets](README.md#verification--build-commands).
 **ALWAYS**
 
 - Keep spec changes in the same commit as the behaviour they describe.
-- Move an item between the backlog and a plan in one commit, so it is never
-  in both or neither.
+- Link plans to GitHub issues. Keep unscheduled work on GitHub only.
 - Use OKF v0.3 `generated` and `verified` frontmatter on maintained Markdown,
   with `verified: []` until a human reviews the text.
   Each spec has at most one entry in `verified`. A new human verification
