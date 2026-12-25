@@ -1,0 +1,217 @@
+---
+import '../../../src/design/builder-nav.css';
+import MenuGlyph from './MenuGlyph.astro';
+
+interface Props {
+  id: string;
+  label: string;
+  open?: boolean;
+  compact?: boolean;
+}
+
+const { id, label, open = false, compact = false } = Astro.props;
+const backdropSrc = '/studio/_assets/apps/studio/content/ux/harbor.png';
+---
+<builder-menu-example
+  id={id}
+  class:list={['builder-menu', { 'builder-menu--compact': compact }]}
+  data-open={open ? 'true' : 'false'}
+>
+  <div class="builder-menu__frame" role="group" aria-label={label}>
+    <img
+      class="builder-menu__backdrop"
+      src={backdropSrc}
+      width="1280"
+      height="800"
+      alt="Paper Harbor Commons still from Track Builder showing checkpoint 3 on the top-left bend by the autumn trees."
+      decoding="async"
+    />
+    <MenuGlyph />
+  </div>
+  <output class="builder-menu__feedback" aria-live="polite"></output>
+</builder-menu-example>
+
+<script>
+  import { createBuilderNavigation, type BuilderNavigationElements } from '../../../src/design/builderNav';
+
+  class BuilderMenuExample extends HTMLElement {
+    private nav: BuilderNavigationElements | null = null;
+    private isOpen = false;
+    private cleanup: Array<() => void> = [];
+
+    connectedCallback() {
+      this.teardown();
+      const frame = this.querySelector<HTMLElement>('.builder-menu__frame');
+      if (!frame || !this.id) return;
+
+      const initiallyOpen = this.dataset.open === 'true';
+      const nav = createBuilderNavigation({
+        id: `builder-navigation-${this.id}`,
+        modal: false,
+        open: initiallyOpen,
+        cityHeadingTag: 'p',
+        cityName: 'Paper Harbor Commons',
+        readinessText: 'Race-ready · 110 blocks',
+        readiness: 'race-ready',
+      });
+      this.nav = nav;
+      this.isOpen = initiallyOpen;
+      nav.rail.inert = initiallyOpen;
+      frame.append(nav.rail, nav.scrim, nav.panel);
+
+      const bind = (target: EventTarget, event: string, handler: EventListener) => {
+        target.addEventListener(event, handler);
+        this.cleanup.push(() => target.removeEventListener(event, handler));
+      };
+
+      bind(nav.toggle, 'click', () => this.setOpen(true, 'Menu opened.'));
+      bind(nav.close, 'click', () => this.setOpen(false, 'Menu closed.'));
+      bind(nav.scrim, 'click', () => this.setOpen(false, 'Dismissed. No piece placed.'));
+      bind(nav.savedCities, 'click', () => this.report('Saved cities opens the saved-city sheet in Track Builder.'));
+      bind(nav.back, 'click', () => this.report('Back to menu returns to the launch screen in Track Builder.'));
+      bind(nav.race, 'click', () => this.report('Race opens the mode chooser in Track Builder.'));
+      bind(this, 'keydown', this.onKeyDown as EventListener);
+    }
+
+    disconnectedCallback() {
+      this.teardown();
+    }
+
+    private teardown() {
+      for (const remove of this.cleanup) remove();
+      this.cleanup.length = 0;
+      if (this.nav) {
+        this.nav.rail.remove();
+        this.nav.scrim.remove();
+        this.nav.panel.remove();
+        this.nav = null;
+      }
+      this.isOpen = false;
+    }
+
+    private onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat || !this.isOpen) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.setOpen(false, 'Menu closed.');
+    };
+
+    private setOpen(open: boolean, message: string) {
+      const nav = this.nav;
+      if (!nav || this.isOpen === open) return;
+      this.isOpen = open;
+      this.dataset.open = String(open);
+      nav.panel.hidden = !open;
+      nav.scrim.hidden = !open;
+      nav.rail.inert = open;
+      nav.toggle.setAttribute('aria-expanded', String(open));
+      this.report(message);
+      (open ? nav.close : nav.toggle).focus();
+    }
+
+    private report(message: string) {
+      const feedback = this.querySelector<HTMLOutputElement>('output');
+      if (feedback) feedback.value = message;
+    }
+  }
+
+  if (!customElements.get('builder-menu-example')) {
+    customElements.define('builder-menu-example', BuilderMenuExample);
+  }
+</script>
+
+<style>
+  .builder-menu {
+    display: block;
+    margin: 1.25rem 0 1.5rem;
+  }
+
+  .builder-menu__frame {
+    --builder-top: 8px;
+    --builder-right: 8px;
+    --builder-bottom: 8px;
+    --builder-left: 8px;
+    --builder-menu-button-inset: 12px;
+    position: relative;
+    isolation: isolate;
+    container-type: size;
+    --builder-nav-inline-unit: 1cqi;
+    --builder-nav-block-unit: 1cqb;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    min-height: 29rem;
+    overflow: hidden;
+    background: #111522;
+  }
+
+  .builder-menu--compact .builder-menu__frame {
+    max-width: 25rem;
+  }
+
+  .builder-menu__backdrop {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    object-fit: cover;
+    object-position: 40% 21%;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .builder-menu__frame > :global(.builder-navigation-rail) {
+    position: absolute;
+    z-index: 2;
+    inset: calc(var(--builder-menu-button-inset) - 3px) auto auto calc(var(--builder-menu-button-inset) - 3px);
+    color: var(--ui-white);
+  }
+
+  .builder-menu__frame:has(> :global(.builder-navigation:not([hidden]))) > :global(.builder-navigation-rail) {
+    visibility: hidden;
+  }
+
+  .builder-menu__frame > :global(.builder-navigation) {
+    --font-display: var(--studio-display);
+    --font-hud: var(--studio-mono);
+    --ui-text-secondary: var(--studio-secondary);
+  }
+
+  .builder-menu__frame :global(.builder-nav-button[data-icon='close']) {
+    inset-inline-start: calc(var(--builder-menu-button-inset) - max(var(--gutter), var(--builder-left)));
+  }
+
+  .builder-menu__frame :global(.builder-nav-button:is([data-icon='menu'], [data-icon='close']) svg) {
+    display: none;
+  }
+
+  .builder-menu__frame :global(.builder-nav-button:is([data-icon='menu'], [data-icon='close']):focus-visible) {
+    outline: 2px solid var(--ui-action);
+    outline-offset: 2px;
+  }
+
+  .builder-menu__frame :global(.builder-nav-button:is([data-icon='menu'], [data-icon='close']):focus-visible::after) {
+    content: none;
+  }
+
+  .builder-menu__frame > :global(.menu-glyph) {
+    position: absolute;
+    z-index: 5;
+    inset: var(--builder-menu-button-inset) auto auto var(--builder-menu-button-inset);
+  }
+
+  .builder-menu__frame:has(:global(.builder-nav-button:is([data-icon='menu'], [data-icon='close']):is(:hover, :active))) > :global(.menu-glyph) {
+    --menu-glyph-hover: var(--glyph-yellow);
+    --menu-glyph-hover-transition: clip-path var(--glyph-duration) ease-in-out,
+      transform var(--glyph-duration) ease-in-out;
+  }
+
+  .builder-menu__feedback {
+    display: block;
+    min-height: 1.4em;
+    margin-block-start: 0.45rem;
+    color: var(--studio-muted);
+    font-size: 0.81rem;
+    line-height: 1.4;
+  }
+</style>

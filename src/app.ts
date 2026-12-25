@@ -1,5 +1,5 @@
 import './styles.css';
-import { createBuilderNavButton } from './design/builderNav.js';
+import { createBuilderNavigation } from './design/builderNav.js';
 import { version } from '../package.json';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
@@ -533,47 +533,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       button.setAttribute('aria-expanded', 'false');
     }
 
-    const navigationScrimEl = document.createElement('div');
-    navigationScrimEl.className = 'builder-navigation-scrim';
-    navigationScrimEl.dataset.testid = 'builder-navigation-scrim';
-    navigationScrimEl.hidden = true;
-    navigationScrimEl.setAttribute('aria-hidden', 'true');
-
-    const navigationPanel = document.createElement('section');
-    navigationPanel.className = 'builder-navigation';
-    navigationPanel.id = `builder-navigation-${instanceId}`;
-    navigationPanel.dataset.testid = 'builder-navigation';
-    navigationPanel.hidden = true;
-    navigationPanel.setAttribute('role', 'dialog');
-    navigationPanel.setAttribute('aria-modal', 'true');
-    navigationPanel.setAttribute('aria-label', 'Builder navigation');
-
-    const navigationClose = createBuilderNavButton('Close Builder navigation', 'close', 'builder-navigation-close');
+    const navigation = createBuilderNavigation({
+      id: `builder-navigation-${instanceId}`,
+    });
+    const navigationScrimEl = navigation.scrim;
+    const navigationPanel = navigation.panel;
+    const navigationClose = navigation.close;
     const navigationOverlay = { panel: navigationPanel, initialFocus: navigationClose };
-    const identityEl = document.createElement('div');
-    identityEl.className = 'builder-navigation__identity';
-    identityEl.id = `${navigationPanel.id}-city`;
-    navigationPanel.setAttribute('aria-describedby', identityEl.id);
-    const cityTitleEl = document.createElement('h1');
-    cityTitleEl.className = 'builder-navigation__city';
-    cityTitleEl.dataset.testid = 'city-name';
-    const summaryBadgeEl = document.createElement('p');
-    summaryBadgeEl.className = 'builder-navigation__readiness';
-    summaryBadgeEl.dataset.testid = 'city-summary-badge';
-    identityEl.append(cityTitleEl, summaryBadgeEl);
-    const expandedRace = createBuilderNavButton('Race', 'race', 'builder-navigation-race', true);
-    const expandedSavedCities = createBuilderNavButton('Saved cities', 'cities', 'builder-navigation-saved-cities', true);
-    const expandedBack = createBuilderNavButton('Back to menu', 'back', 'builder-navigation-back', true);
-    navigationPanel.append(navigationClose, identityEl, expandedSavedCities, expandedBack, expandedRace);
-
-    const railEl = document.createElement('nav');
-    railEl.className = 'builder-navigation-rail';
-    railEl.dataset.testid = 'builder-navigation-rail';
-    railEl.setAttribute('aria-label', 'Builder navigation');
-    const navigationToggle = createBuilderNavButton('Open Builder navigation', 'menu', 'builder-navigation-toggle');
-    railEl.append(navigationToggle);
-    const navigationButtons = [navigationToggle, expandedRace, expandedSavedCities, expandedBack];
-    connectOverlay(navigationToggle, navigationPanel);
+    const cityTitleEl = navigation.cityTitle;
+    const summaryBadgeEl = navigation.summaryBadge;
+    const expandedRace = navigation.race;
+    const expandedSavedCities = navigation.savedCities;
+    const expandedBack = navigation.back;
+    const railEl = navigation.rail;
+    const navigationToggle = navigation.toggle;
+    const navigationButtons = navigation.buttons;
     connectOverlay(expandedRace, raceChooser.panel);
     connectOverlay(expandedSavedCities, savedSheet.panel);
 

@@ -580,9 +580,7 @@ body {
 
 .builder-navigation-rail {
   z-index: 2;
-  padding: 3px;
   color: var(--ui-text);
-  pointer-events: auto;
 }
 
 .city-builder-view:has(> .builder-navigation:not([hidden])) :is(
@@ -594,74 +592,6 @@ body {
   .city-stage__placement-overlay
 ) {
   visibility: hidden;
-}
-
-.builder-navigation-scrim {
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  background: linear-gradient(90deg,
-    #111522 0,
-    rgb(17 21 34 / 94%) 9rem,
-    rgb(17 21 34 / 70%) min(23rem, 78vw),
-    rgb(17 21 34 / 20%) min(45rem, 100vw));
-  touch-action: none;
-}
-
-.builder-navigation {
-  --font-display: 'Kanit', 'Arial Black', var(--ui-font-sans);
-  --font-hud: 'JetBrains Mono', ui-monospace, monospace;
-  --gutter: clamp(16px, 2.8vw, 42px);
-  position: absolute;
-  z-index: 4;
-  inset: 0 auto 0 0;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  width: min(26rem, calc(100% - var(--builder-right) - 36px));
-  padding: max(12px, var(--builder-top)) var(--gutter) max(16px, var(--builder-bottom))
-    max(var(--gutter), var(--builder-left));
-  overflow: auto;
-  overscroll-behavior: contain;
-  color: #f4efe6;
-}
-
-.builder-navigation > .builder-nav-button {
-  flex: none;
-}
-
-.builder-navigation > .builder-nav-button[data-icon='race'] {
-  margin-block-start: auto;
-}
-
-.builder-navigation__identity {
-  padding-block: clamp(8px, 2.4dvh, 20px) clamp(10px, 3dvh, 24px);
-}
-
-.builder-navigation__city {
-  margin: 0;
-  font: italic 900 clamp(2.1rem, 5vw, 3.55rem) / 0.94 var(--font-display);
-  letter-spacing: -0.035em;
-  text-transform: uppercase;
-  overflow-wrap: anywhere;
-}
-
-.builder-navigation__readiness {
-  margin: 10px 0 0;
-  color: var(--ui-text-secondary);
-  font: 700 0.75rem / 1.35 var(--font-hud);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.builder-navigation__readiness[data-readiness='race-ready'] {
-  color: #4cd4b0;
-}
-
-.builder-navigation__readiness[data-readiness='unavailable'] {
-  color: #fecaca;
 }
 
 .builder-tool-strip {
@@ -1833,10 +1763,6 @@ body {
 }
 
 @media (forced-colors: active) {
-  .builder-navigation {
-    background: Canvas;
-  }
-
   .entry-menu__action::before {
     border-block-end: 1px solid ButtonText;
   }

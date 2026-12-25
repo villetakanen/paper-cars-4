@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T13:06:18Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-25T13:08:05Z"
+  at: "2026-12-25T18:21:14Z"
+verified: []
 ---
 
 # Studio
@@ -19,7 +17,7 @@ Studio combines purpose-built interactive applications with MDX explanations in 
 
 An article can combine three kinds of content.
 
-- **Design writing** explains design principles, how we apply them and why we make particular choices.
+- **Design writing** explains what we chose, why we chose it and where it shows up in the game.
 - **Live references** let readers try the current design using the game’s own code.
 - **Experiments** let readers compare alternatives while a design question is open.
 
@@ -38,7 +36,7 @@ Astro pre-renders Studio under `/studio/` using a dedicated layout, styles and b
 | `/studio/` | Direct Markdown import of the repository’s [DESIGN.md](../../DESIGN.md) |
 | `/studio/[...slug]/` | One entry from the validated MDX collection, keyed by its relative path |
 
-The same collection supplies the topic tree on both routes. Frontmatter sets titles, labels and order.
+The same collection supplies the topic tree on both routes. Frontmatter sets titles, labels and order. Studio uses the shared [application drawer](../menu/spec.md) for navigation.
 
 ```mermaid
 flowchart TD
@@ -77,10 +75,24 @@ Feature: Studio
     When a reader opens /studio/art-direction/colours/
     Then the page displays the article and the reader can use its interactive components
 
-  Scenario: Every Studio page has the same sidebar
-    Given the Studio collection contains several published entries
-    When a reader opens the landing page or any article
-    Then the sidebar shows the same topic tree with links to the landing page and every published entry
+  Rule: Readers can navigate Studio from the application drawer
+
+    Scenario: Find pages and headings from the current page
+      Given a reader opens the design guide or a published article
+      And the index is hidden until the reader opens the menu
+      When the reader opens the drawer
+      Then it links to the design guide and every published article grouped by topic
+      And it marks the current page and lists that page's headings
+
+    Scenario: Resume reading after dismissing the drawer
+      Given a reader has scrolled down an article and changed a live study input
+      When the reader opens the drawer and dismisses it without choosing a destination
+      Then the article is at the same reading position and the study retains the input
+
+    Scenario: Jump to a heading within the current page
+      Given a reader has changed a live study input and opened the drawer
+      When the reader follows a heading link
+      Then Studio scrolls to the heading on the current page and the study retains the input
 
   Rule: Readers and browser tests can use the same reproducible example
 

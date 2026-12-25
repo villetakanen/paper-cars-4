@@ -1,0 +1,46 @@
+---
+title: Menu
+chapter: [UX]
+order: 20
+summary: The menu is an application-level drawer for contextual navigation and actions.
+generated:
+  by: openai-codex/gpt-6
+  at: '2026-12-25T18:18:46Z'
+verified: []
+---
+
+import BuilderMenu from '@studio/components/BuilderMenu.astro';
+
+The front page, Track Builder and Studio each have their own destinations and actions. The drawer gives them a common home. In Track Builder, closing it leaves just one button over the city.
+
+## The menu button
+
+Open the hamburger menu and watch the middle stroke.
+
+<BuilderMenu id="wide" label="Wide Builder menu example" open={false} />
+
+The hamburger turns into an **X**. The same button that opened the drawer now closes it. Two strokes make the X. What happens to the third is our game studio’s signature.
+
+Across our games, that stroke becomes a small triangle or dot beside the X. In **Paper Cars**, it folds into a left-pointing triangle and turns **brand green**. The shape and motion tell you which studio made the game. The green tells you which game you’re playing.
+
+Hover over the button and the whole mark turns action yellow. Move the pointer away while the drawer is open to see the green triangle again.
+
+## What goes inside the drawer?
+
+The menu provides a navigation area below the **X**, over the dimmed backdrop (the scrim). The application that opens the drawer owns that space. It chooses the content, the layout and the styling.
+
+A single button could fill the space. Several actions could wrap into rows, or a film could play there. The slanted buttons you see below are Track Builder’s choice. Other applications can use the same drawer without a single button below the **X**.
+
+## The drawer in Track Builder
+
+Find checkpoint 2 on the right, then close and reopen the drawer. The bend stays put. The left side darkens behind the menu, while the street remains visible on the right. In Track Builder, editing pauses. A tap on the dimmed street closes the drawer without placing a piece.
+
+<BuilderMenu id="compact" label="Compact Builder menu example" open={true} compact={true} />
+
+Sometimes you open the menu just to check whether you can drive. The city name comes first in large italic type, with **Race-ready · 110 blocks** just below it. **Saved cities** and **Back to menu** sit together on dark slanted plates. **Race** gets the bottom edge and a green plate that fades into the street.
+
+Both examples use the Builder menu over a still of Paper Harbor Commons from 25 December 2026. Each drawer and its dimming layer stay inside their own frame. Open both drawers. Press Escape with focus in one and the other stays open. The buttons here describe where they lead. To try the actions, open [the game](/) and choose **Track Builder**.
+
+If a saved edit removes the last Repair slot, **Draft layout** replaces **Race-ready** in Builder. Would you know what to put back?
+
+[Menu spec](../../../../specs/menu/spec.md) · [Builder navigation spec](../../../../specs/city-builder/navigation/spec.md)

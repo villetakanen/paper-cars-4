@@ -1,0 +1,28 @@
+---
+import type { MarkdownHeading } from 'astro';
+
+interface Props {
+  href: string;
+  title: string;
+  currentPath: string;
+  headings: MarkdownHeading[];
+}
+
+const { href, title, currentPath, headings } = Astro.props;
+const current = href === currentPath;
+---
+
+<li>
+  <a class="studio-menu-topic" href={href} aria-current={current ? 'page' : undefined}>
+    {title}
+  </a>
+  {current && headings.length > 0 && (
+    <ul class="studio-menu-sections">
+      {headings.map(({ depth, slug, text }) => (
+        <li class:list={[{ 'studio-menu-section--subheading': depth === 3 }]}>
+          <a href={`#${encodeURIComponent(slug)}`}>{text}</a>
+        </li>
+      ))}
+    </ul>
+  )}
+</li>

@@ -1,0 +1,106 @@
+---
+import type { MarkdownHeading } from 'astro';
+import MenuGlyph from '../components/MenuGlyph.astro';
+import StudioTopicItem from './StudioTopicItem.astro';
+import StudioTopics from './StudioTopics.astro';
+import type { TopicGroup } from './topicTree';
+import './studio-menu.css';
+
+interface Props {
+  topics: TopicGroup;
+  currentPath: string;
+  headings: MarkdownHeading[];
+}
+
+const { topics, currentPath } = Astro.props;
+const headings = Astro.props.headings.filter(({ depth }) => depth === 2 || depth === 3);
+---
+
+<button
+  type="button"
+  class="studio-menu-button studio-menu-trigger"
+  aria-label="Open Studio menu"
+  aria-haspopup="dialog"
+  aria-controls="studio-menu"
+  aria-expanded="false"
+>
+  <MenuGlyph />
+</button>
+<dialog id="studio-menu" class="studio-menu-dialog" aria-label="Studio menu">
+  <div class="studio-menu-panel">
+    <div class="studio-menu-control">
+      <button
+        type="button"
+        class="studio-menu-button studio-menu-dismiss"
+        aria-label="Close Studio menu"
+        data-open="true"
+        autofocus
+      >
+        <MenuGlyph />
+      </button>
+    </div>
+    <nav class="studio-menu-index" aria-label="Studio index">
+      <p class="studio-menu-brand">Paper Cars <span>Studio</span></p>
+      <ul class="studio-menu-topics">
+        <StudioTopicItem href="/studio/" title="Design guide" {currentPath} {headings} />
+        <StudioTopics topic={topics} {currentPath} {headings} />
+      </ul>
+    </nav>
+  </div>
+</dialog>
+
+<script>
+  const trigger = document.querySelector<HTMLButtonElement>('.studio-menu-trigger');
+  const dialog = document.querySelector<HTMLDialogElement>('#studio-menu');
+  const dismiss = dialog?.querySelector<HTMLButtonElement>('.studio-menu-dismiss');
+
+  if (trigger && dialog && dismiss) {
+    const closeDrawer = () => {
+      dialog.close();
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.dataset.open = 'false';
+      trigger.focus({ preventScroll: true });
+    };
+
+    trigger.addEventListener('click', () => {
+      dialog.showModal();
+      trigger.setAttribute('aria-expanded', 'true');
+      trigger.dataset.open = 'true';
+    });
+    dismiss.addEventListener('click', closeDrawer);
+
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeDrawer();
+    });
+
+    let pointerStartedOnScrim = false;
+    dialog.addEventListener('pointerdown', (event) => {
+      pointerStartedOnScrim = event.target === dialog;
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog && pointerStartedOnScrim) {
+        closeDrawer();
+        return;
+      }
+
+      // Let the browser follow the fragment using the current path and query.
+      if (
+        event.target instanceof Element && event.target.closest('a[href^="#"]') &&
+        !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      ) {
+        closeDrawer();
+      }
+    });
+
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      const lastLink = Array.from(dialog.querySelectorAll('a[href]')).at(-1);
+      const boundary = event.shiftKey ? dismiss : lastLink;
+      if (document.activeElement !== boundary) return;
+
+      event.preventDefault();
+      (event.shiftKey ? lastLink : dismiss)?.focus();
+    });
+  }
+</script>

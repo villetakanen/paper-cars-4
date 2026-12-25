@@ -1,15 +1,17 @@
 ---
+import type { MarkdownHeading } from 'astro';
 import type { CollectionEntry } from 'astro:content';
-import StudioTopics from './StudioTopics.astro';
+import StudioMenu from './StudioMenu.astro';
 import { buildTopicTree, studioEntryPath } from './topicTree';
 import './studio.css';
 
 interface Props {
   title: string;
   entries: CollectionEntry<'studio'>[];
+  headings: MarkdownHeading[];
 }
 
-const { title, entries } = Astro.props;
+const { title, entries, headings } = Astro.props;
 const currentPath = Astro.url.pathname.replace(/\/?$/, '/');
 const currentEntry = entries.find((entry) => studioEntryPath(entry) === currentPath);
 const topics = buildTopicTree(entries);
@@ -30,39 +32,30 @@ const isDistrict = currentPath === '/studio/world/industrial/';
     <a class="studio-skip" href="#studio-main">Skip to content</a>
     <header class="studio-masthead">
       <div class="studio-masthead__inner">
-        <a class="studio-wordmark" href="/studio/">
-          <span>Paper Cars</span>
-          <strong>Studio</strong>
+        <div class="studio-masthead__brand">
+          <StudioMenu {topics} {currentPath} {headings} />
+          <a class="studio-wordmark" href="/studio/">
+            <span>Paper Cars</span>
+            <strong>Studio</strong>
+          </a>
+        </div>
+        <a class="studio-play" href="/" aria-label="Play Paper Cars">
+          <span>Play<span class="studio-play__title"> Paper Cars</span></span>
+          <span class="studio-play__arrow" aria-hidden="true">↗</span>
         </a>
-        <a class="studio-play" href="/">Play Paper Cars <span aria-hidden="true">↗</span></a>
       </div>
     </header>
-    <div class="studio-layout">
-      <aside class="studio-sidebar">
-        <nav class="studio-sidebar__desktop" aria-label="Studio topics">
-          <a href="/studio/" aria-current={currentPath === '/studio/' ? 'page' : undefined}>Design guide</a>
-          <StudioTopics topic={topics} currentPath={currentPath} />
-        </nav>
-        <details class="studio-sidebar__mobile">
-          <summary>Studio contents</summary>
-          <nav aria-label="Studio topics">
-            <a href="/studio/" aria-current={currentPath === '/studio/' ? 'page' : undefined}>Design guide</a>
-            <StudioTopics topic={topics} currentPath={currentPath} />
-          </nav>
-        </details>
-      </aside>
-      <main class="studio-main" id="studio-main" tabindex="-1">
-        <article class:list={["studio-article", { "studio-article--district": isDistrict }]}>
-          {currentEntry && (
-            <header class="studio-article__heading">
-              <p>{currentEntry.data.chapter.join(' / ')}</p>
-              <h1>{title}</h1>
-              <div>{currentEntry.data.summary}</div>
-            </header>
-          )}
-          <slot />
-        </article>
-      </main>
-    </div>
+    <main class="studio-main" id="studio-main" tabindex="-1">
+      <article class:list={["studio-article", { "studio-article--district": isDistrict }]}>
+        {currentEntry && (
+          <header class="studio-article__heading">
+            <p>{currentEntry.data.chapter.join(' / ')}</p>
+            <h1>{title}</h1>
+            <div>{currentEntry.data.summary}</div>
+          </header>
+        )}
+        <slot />
+      </article>
+    </main>
   </body>
 </html>

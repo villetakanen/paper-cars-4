@@ -16,6 +16,7 @@
   --studio-mono: 'JetBrains Mono', ui-monospace, monospace;
   --studio-gutter: clamp(1rem, 2.6vw, 2.8rem);
   --studio-masthead-height: 3.6rem;
+  --studio-masthead-padding: .35rem;
   margin: 0;
   background: var(--studio-paper);
   color: var(--studio-secondary);
@@ -64,19 +65,19 @@
   border-block-end: 1px solid var(--studio-rule);
 }
 
-.studio-masthead__inner,
-.studio-layout {
-  width: min(100%, 112rem);
-  margin-inline: auto;
-}
-
 .studio-masthead__inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: .75rem 1rem;
   min-height: var(--studio-masthead-height);
-  padding: .35rem var(--studio-gutter);
+  padding: var(--studio-masthead-padding) var(--studio-gutter);
+}
+
+.studio-masthead__brand {
+  display: flex;
+  align-items: center;
+  gap: clamp(.55rem, 1.3vw, 1rem);
 }
 
 .studio-wordmark {
@@ -87,6 +88,7 @@
   font: italic 900 clamp(1.05rem, 2.7vw, 1.55rem)/1 var(--studio-display);
   text-decoration: none;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .studio-wordmark strong {
@@ -105,101 +107,26 @@
   font-size: .76rem;
   font-weight: 700;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .studio-play:hover {
   text-decoration: underline;
 }
 
-.studio-play span {
+.studio-play__arrow {
   color: var(--ui-brand);
 }
 
-.studio-layout {
-  display: grid;
-  grid-template-columns: clamp(10.5rem, 15vw, 13rem) minmax(0, 1fr);
-  min-height: calc(100dvh - var(--studio-masthead-height));
-}
-
-.studio-sidebar {
-  background: var(--studio-ink);
-  border-inline-end: 1px solid var(--studio-rule);
-}
-
-.studio-sidebar__desktop {
-  position: sticky;
-  inset-block-start: var(--studio-masthead-height);
-  overflow: auto;
-  max-height: calc(100dvh - var(--studio-masthead-height));
-  padding: 1.45rem .7rem 1rem clamp(.68rem, 1.65vw, 1.65rem);
-}
-
-.studio-sidebar__mobile {
-  display: none;
-}
-
-.studio-sidebar nav a,
-.studio-topics__group {
-  display: block;
-  padding: .55rem .65rem;
-  overflow-wrap: anywhere;
-}
-
-.studio-sidebar nav a {
-  color: var(--studio-secondary);
-  border-inline-start: 2px solid transparent;
-  font-size: .83rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.studio-sidebar nav a:hover {
-  color: var(--studio-text);
-  text-decoration: underline;
-}
-
-.studio-sidebar nav a[aria-current='page'] {
-  background: #193132;
-  border-inline-start-color: var(--ui-brand);
-  color: var(--studio-link);
-  font-weight: 700;
-}
-
-.studio-topics {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.studio-topics .studio-topics__group {
-  margin-block-start: .72rem;
-  padding-block-end: .25rem;
-  color: var(--studio-muted);
-  font: 700 .69rem/1.45 var(--studio-mono);
-  letter-spacing: .06em;
-  text-transform: uppercase;
-}
-
-.studio-topics .studio-topics .studio-topics {
-  padding-inline-start: .4rem;
-}
-
 .studio-main {
-  min-width: 0;
+  width: min(100%, 112rem);
+  margin-inline: auto;
   padding: clamp(1.3rem, 3vw, 3rem) var(--studio-gutter) clamp(3rem, 7vw, 7rem);
   scroll-margin-top: var(--studio-masthead-height);
 }
 
 .studio-main:focus {
   outline: none;
-}
-
-.studio-article {
-  max-width: 62rem;
-}
-
-.studio-article--district {
-  max-width: none;
 }
 
 .studio-article > :first-child {
@@ -224,6 +151,7 @@
 }
 
 .studio-article :is(h1, h2, h3, h4) {
+  max-width: 48ch;
   color: var(--studio-text);
   font-family: var(--studio-display);
   line-height: 1.12;
@@ -318,6 +246,7 @@
 
 .studio-article table {
   width: 100%;
+  max-width: 62rem;
   margin-block: 1.4rem;
   border-collapse: collapse;
   font-size: .9rem;
@@ -362,41 +291,21 @@
 
 @media (max-width: 47rem) {
   .studio {
-    --studio-masthead-height: 3.2rem;
-  }
-
-  .studio-layout {
-    display: block;
-  }
-
-  .studio-sidebar {
-    border-inline-end: 0;
-    border-block-end: 1px solid var(--studio-rule);
-  }
-
-  .studio-sidebar__desktop {
-    display: none;
-  }
-
-  .studio-sidebar__mobile {
-    display: block;
-    padding-inline: var(--studio-gutter);
-  }
-
-  .studio-sidebar__mobile summary {
-    padding-block: .7rem;
-    color: var(--studio-secondary);
-    cursor: pointer;
-    font: 700 .72rem/1.3 var(--studio-mono);
-    letter-spacing: .06em;
-    text-transform: uppercase;
-  }
-
-  .studio-sidebar__mobile nav {
-    padding-block-end: .65rem;
+    --studio-masthead-height: 3.3rem;
+    --studio-masthead-padding: .25rem;
   }
 
   .studio-article :is(th, td) {
     padding-inline: .4rem;
+  }
+}
+
+@media (max-width: 26rem) {
+  .studio-masthead__inner {
+    gap: .45rem;
+  }
+
+  .studio-play__title {
+    display: none;
   }
 }

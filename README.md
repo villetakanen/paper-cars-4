@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T12:15:00Z"
+  at: "2026-12-25T18:21:58Z"
 verified: []
 ---
 
@@ -37,15 +37,16 @@ Run `pnpm dev` and open `http://localhost:5173/` for the game. Open `/studio/` o
 
 - Colours at `/studio/art-direction/colours/`. [Chapter source](apps/studio/content/art-direction/colours.mdx)
 - Industrial streets at `/studio/world/industrial/`. [Chapter source](apps/studio/content/world/industrial.mdx)
+- Menu at `/studio/ux/menu/`. [Chapter source](apps/studio/content/ux/menu.mdx)
 
 `pnpm build` writes the default game build to `dist/`. Studio is available in development and in opt-in builds. Run `pnpm build:studio` followed by `pnpm preview` to check the built Studio pages and direct chapter links locally. Both builds use `dist/`.
 
-With the server running, run `node scripts/check-studio.mjs http://localhost:5173` against its printed origin to check navigation, the interactive colours example and game isolation. Add `--public` when serving the default build to check that Studio is absent.
+With the server running, run `node scripts/check-studio.mjs http://localhost:5173` against its printed origin to check navigation, the interactive colours example and game isolation. Add `--public` when serving the default build to check that Studio is absent. Run `node scripts/check-menu.mjs http://localhost:5173` to exercise the two independent Builder examples in the Menu article.
 
 ### Author a Studio chapter
 
 1. Add an `.mdx` file to the content collection. Its relative path sets the URL. For example, `world/example.mdx` opens at `/studio/world/example/`. [Content directory](apps/studio/content/)
-2. Set `title`, `chapter` (a list of sidebar labels such as `[World]`), numeric `order`, `summary`, `generated` and `verified` in the frontmatter. Use `verified: []` until a human reviews the text. The collection validates these fields and generates the sidebar from the entries. [Collection schema](src/content.config.ts)
+2. Set `title`, `chapter` (a list of topic labels such as `[World]`), numeric `order`, `summary`, `generated` and `verified` in the frontmatter. Use `verified: []` until a human reviews the text. The collection validates these fields and groups the articles in the Studio menu. The current page’s headings appear beneath its title. [Collection schema](src/content.config.ts)
 3. Keep the rationale, expected observations and links to the relevant spec, implementation and tests in the MDX. Use dated stills when a past decision depends on how something looked at the time.
 4. For an interactive example, import an Astro component from `@studio/components/` and render it alongside the explanation. Use shared production code for live references. Load WebGL scenes on demand and release their resources when removed. Give readers steps to reproduce the example and a written explanation that works without WebGL. [Industrial study component](apps/studio/components/IndustrialStudy.astro)
 5. To make a linked TypeScript or CSS file readable directly in Studio before it lands on `dev`, add its repository path to the [preview source allowlist](apps/studio/lib/source-paths.mjs). Other source links open the repository on `dev`.

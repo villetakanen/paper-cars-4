@@ -1,0 +1,175 @@
+.studio-menu-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.studio-menu-button:is(:hover, :active) .menu-glyph {
+  --menu-glyph-hover: var(--glyph-yellow);
+  --menu-glyph-hover-transition: clip-path var(--glyph-duration) ease-in-out,
+    transform var(--glyph-duration) ease-in-out;
+}
+
+.studio-menu-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--studio-secondary);
+}
+
+.studio-menu-dialog::backdrop {
+  background: rgb(9 12 20 / 72%);
+}
+
+html:has(> .studio) {
+  scrollbar-gutter: stable;
+}
+
+html:has(.studio-menu-dialog[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.studio-menu-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(28rem, calc(100% - 3rem));
+  height: 100%;
+  background: var(--studio-ink);
+}
+
+.studio-menu-control {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: var(--studio-masthead-height);
+  padding: var(--studio-masthead-padding) var(--studio-gutter);
+}
+
+.studio-menu-index {
+  padding: 1.15rem var(--studio-gutter) 2rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.studio-menu-brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem .85rem;
+  margin: 0;
+  padding-block-end: 1.25rem;
+  border-block-end: 1px solid var(--studio-rule);
+  color: var(--studio-text);
+  font: italic 900 clamp(1.9rem, 6vw, 3.2rem)/1 var(--studio-display);
+  letter-spacing: -.025em;
+  text-transform: uppercase;
+}
+
+.studio-menu-brand span {
+  color: var(--ui-brand);
+  font: 700 .75rem/1.4 var(--studio-mono);
+  letter-spacing: .09em;
+}
+
+.studio-menu-topics,
+.studio-menu-topics ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-menu-topics {
+  padding-block-start: .7rem;
+}
+
+.studio-menu-group {
+  margin-block-start: .95rem;
+}
+
+.studio-menu-group .studio-menu-group {
+  margin-inline-start: .9rem;
+}
+
+.studio-menu-chapter {
+  margin: 0;
+  color: var(--studio-muted);
+  font: 700 .68rem/1.4 var(--studio-mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.studio-menu-topic,
+.studio-menu-sections a {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.studio-menu-topic {
+  position: relative;
+  padding-block: .2rem;
+  color: var(--studio-text);
+  font: 700 1.35rem/1.35 var(--studio-display);
+}
+
+.studio-menu-topic[aria-current='page'] {
+  padding-inline-end: 1.05rem;
+}
+
+.studio-menu-topic[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 50%;
+  width: .43rem;
+  height: .86rem;
+  transform: translateY(-50%);
+  background: var(--ui-brand);
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+
+.studio-menu-topics .studio-menu-sections {
+  margin-block: .3rem .6rem;
+  padding-inline-start: .75rem;
+  border-inline-start: 1px solid var(--studio-rule);
+}
+
+.studio-menu-section--subheading {
+  padding-inline-start: .75rem;
+}
+
+.studio-menu-sections a {
+  padding-block: .3rem;
+  color: var(--studio-secondary);
+  font-size: .9rem;
+  line-height: 1.4;
+}
+
+.studio-menu-index a:hover {
+  color: var(--ui-action);
+  text-decoration: underline;
+}
+
+@media (forced-colors: active) {
+  .studio-menu-topic[aria-current='page']::after {
+    background: LinkText;
+    forced-color-adjust: none;
+  }
+}

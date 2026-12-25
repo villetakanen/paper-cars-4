@@ -1,0 +1,96 @@
+<span class="menu-glyph" aria-hidden="true">
+  <span class="menu-glyph__stroke menu-glyph__stroke--top"></span>
+  <span class="menu-glyph__stroke menu-glyph__stroke--middle"></span>
+  <span class="menu-glyph__stroke menu-glyph__stroke--bottom"></span>
+</span>
+
+<style is:global>
+  .menu-glyph {
+    --glyph-white: var(--ui-white);
+    --glyph-green: var(--ui-brand);
+    --glyph-yellow: var(--ui-action);
+    --glyph-duration: 220ms;
+    position: relative;
+    display: block;
+    width: 44px;
+    height: 44px;
+    color: var(--menu-glyph-hover, var(--glyph-white));
+    filter: drop-shadow(0 1px 1px var(--studio-ink)) drop-shadow(0 0 2px var(--studio-ink));
+    pointer-events: none;
+  }
+
+  .menu-glyph__stroke {
+    position: absolute;
+    background: currentColor;
+  }
+
+  .menu-glyph__stroke--top,
+  .menu-glyph__stroke--bottom {
+    inset-inline: 0;
+    height: 12px;
+    transform: translateY(0) rotate(0deg);
+    transition: transform var(--glyph-duration) ease-in-out;
+  }
+
+  .menu-glyph__stroke--top {
+    inset-block-start: 1px;
+  }
+
+  .menu-glyph__stroke--bottom {
+    inset-block-start: 31px;
+  }
+
+  .menu-glyph__stroke--middle {
+    inset: 0;
+    background: var(--menu-glyph-hover, currentColor);
+    clip-path: polygon(0 16px, 44px 16px, 44px 28px, 0 28px);
+    transition: var(--menu-glyph-hover-transition, clip-path var(--glyph-duration) ease-in-out,
+      transform var(--glyph-duration) ease-in-out, background-color var(--glyph-duration) ease-in-out);
+  }
+
+  :is(builder-menu-example[data-open='true'] > .builder-menu__frame, .studio-menu-button[data-open='true']) > .menu-glyph {
+    > .menu-glyph__stroke--top {
+      transform: translateY(15px) rotate(45deg);
+    }
+
+    > .menu-glyph__stroke--bottom {
+      transform: translateY(-15px) rotate(-45deg);
+    }
+
+    > .menu-glyph__stroke--middle {
+      background: var(--menu-glyph-hover, var(--glyph-green));
+      /* Keep the triangle inside its clip box and move it right of the X. */
+      clip-path: polygon(34.8px 22px, 43.8px 13px, 43.8px 31px, 34.8px 22px);
+      transform: translateX(2px);
+    }
+  }
+
+  /* Only the Studio dialog starts hidden. An open Builder example starts as an X. */
+  @starting-style {
+    dialog .studio-menu-dismiss[data-open='true'] > .menu-glyph > :is(.menu-glyph__stroke--top, .menu-glyph__stroke--bottom) {
+      transform: translateY(0) rotate(0deg);
+    }
+
+    dialog .studio-menu-dismiss[data-open='true'] > .menu-glyph > .menu-glyph__stroke--middle {
+      background: currentColor;
+      clip-path: polygon(0 16px, 44px 16px, 44px 28px, 0 28px);
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .menu-glyph {
+      --glyph-duration: 0ms;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .menu-glyph {
+      --glyph-white: ButtonText;
+      --glyph-green: ButtonText;
+      --glyph-yellow: Highlight;
+      filter: none;
+      forced-color-adjust: none;
+    }
+  }
+</style>
