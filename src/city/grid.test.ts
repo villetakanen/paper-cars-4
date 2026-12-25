@@ -21,11 +21,9 @@ const origin = { x: 0, z: 0 };
 const block = (pieceId: RoadBlockPieceId, x = 0, z = 0, rotation: BlockRotation = 0): PlacedRoadBlock =>
   ({ pieceId, x, z, rotation });
 
-const curve = block('pavement-road-corner-large-open');
-const road = block('pavement-road');
+const curve = block('road-curve');
+const road = block('road-straight');
 const gantry = block('overhead-lights');
-const fourExitCircle = 'pavement-road-roundabout-assembled-grid';
-const threeExitCircle = 'pavement-road-roundabout-assembled-grid-three';
 
 describe('headless grid footprints', () => {
   it('distinguishes overlapping polygons from touching edges, corners and bounding boxes', () => {
@@ -39,17 +37,17 @@ describe('headless grid footprints', () => {
     expect(groundPolygonsOverlap([triangle], [triangle])).toBe(true);
   });
 
-  it('looks up occupied overhangs, not the bounding rectangle, and can build in the notch', () => {
+  it('selects the whole sweeping corner from any occupied cell and leaves adjacent cells free', () => {
     const overhang = { x: 1, z: 0 };
-    const notch = { x: 0, z: 1 };
+    const adjacent = { x: 0, z: 2 };
     expect(getBlockAt([curve], overhang)).toBeUndefined();
     expect(getGroundBlockAt([curve], overhang)).toBe(curve);
-    expect(getGroundBlockAt([curve], notch)).toBeUndefined();
-    expect(eraseBlockAt([curve], notch)).toBeUndefined();
+    expect(getGroundBlockAt([curve], adjacent)).toBeUndefined();
+    expect(eraseBlockAt([curve], adjacent)).toBeUndefined();
     expect(eraseBlockAt([curve], overhang)).toEqual([]);
     expect(placeBlockAt([curve], 'building-cottage', overhang, 0, null)).toBeUndefined();
-    expect(placeBlockAt([curve], 'building-cottage', notch, 90, null))
-      .toEqual([curve, block('building-cottage', 0, 1, 90)]);
+    expect(placeBlockAt([curve], 'building-cottage', adjacent, 90, null))
+      .toEqual([curve, block('building-cottage', 0, 2, 90)]);
   });
 
   it('protects the targeted road from scenery and lets its replacement displace overlapping scenery', () => {
@@ -63,8 +61,8 @@ describe('headless grid footprints', () => {
       .toBeUndefined();
     expect(planBlockPlacement(blocks, candidate.pieceId, overhang, 0, { ...curve, rotation: 90 })).toBeNull();
     expect(planBlockPlacement(blocks, candidate.pieceId, overhang, 0)).toBeNull();
-    expect(placeBlockAt(blocks, 'pavement-road-corner-large', origin, 0, curve))
-      .toEqual([block('pavement-road-corner-large')]);
+    expect(placeBlockAt(blocks, 'road-curve', origin, 0, curve))
+      .toEqual([block('road-curve')]);
     expect(blocks).toEqual([curve, neighbor]);
   });
 
@@ -74,7 +72,7 @@ describe('headless grid footprints', () => {
     const blocks = [road, neighbor];
     expect(planBlockPlacement(blocks, replacement.pieceId, origin, 90, null)).toBeNull();
     expect(planBlockPlacement(blocks, replacement.pieceId, origin, 90)).toBeNull();
-    const updatedRoad = block('pavement-road-corner', 0, 0, 90);
+    const updatedRoad = block('road-bend', 0, 0, 90);
     expect(planBlockPlacement(blocks, updatedRoad.pieceId, origin, 90)).toEqual({ candidate: updatedRoad, target: road });
     expect(eraseBlockAt(blocks, origin)).toEqual([neighbor]);
     expect(getGroundBlockAt(blocks, { x: 0.5, z: 0 })).toBe(neighbor);
@@ -95,33 +93,33 @@ describe('headless grid footprints', () => {
     expect(placeBlockAt([gantry, road], 'building-cottage', origin, 0, gantry)).toBeUndefined();
     expect(placeBlockAt([gantry], 'building-cottage', origin, 0, gantry)).toEqual([block('building-cottage')]);
     expect(planBlockPlacement([road, block('building-cottage', 1, 0)], gantry.pieceId, origin, 0, null)).toBeNull();
-    expect(planBlockPlacement([road, block('pavement-road', 0, 1)], gantry.pieceId, origin, 90, null)).toBeNull();
+    expect(planBlockPlacement([road, block('road-straight', 0, 1)], gantry.pieceId, origin, 90, null)).toBeNull();
   });
 
   it('displaces an overlapping gantry but keeps it beside a road that clears its posts', () => {
     const besidePost = { x: 1, z: 0 };
     expect(getGroundBlockAt([gantry], besidePost)).toBeUndefined();
-    expect(canPlaceRoadBlockAt([gantry], 'pavement-road', besidePost)).toBe(true);
-    expect(placeRoadBlockAt([gantry], 'pavement-road', besidePost)).toEqual([block('pavement-road', 1, 0)]);
-    expect(placeBlockAt([gantry], 'empty-road-small', besidePost, 90, null))
-      .toEqual([gantry, block('empty-road-small', 1, 0, 90)]);
+    expect(canPlaceRoadBlockAt([gantry], 'road-straight', besidePost)).toBe(true);
+    expect(placeRoadBlockAt([gantry], 'road-straight', besidePost)).toEqual([block('road-straight', 1, 0)]);
+    expect(placeBlockAt([gantry], 'road-straight', { x: 2, z: 0 }, 90, null))
+      .toEqual([gantry, block('road-straight', 2, 0, 90)]);
     expect(placeRoadBlockAt([gantry], road.pieceId, origin)).toEqual([gantry, road]);
     expect(getBlockAt([gantry, road], origin)).toBe(road);
   });
 
   it('rotates surface, ground and openings about the anchor without applying the GLB offset again', () => {
-    const placed = block('pavement-road-corner-large', 5, -2, 90);
+    const placed = block('road-curve', 5, -2, 90);
     expect(getPlacedGroundPolygons(placed)).toEqual([[
       [5.5, -2.5], [3.5, -2.5], [3.5, -0.5], [5.5, -0.5],
     ]]);
     const surface = getPlacedRoadSurface(placed)!;
-    expect(surface.y).toBe(0.2);
-    expect(surface.polygons[0]?.[0]).toEqual([5.25, -2.5]);
+    expect(surface.y).toBe(0.01);
+    expect(surface.polygons[0]?.[0]).toEqual([4.6, -2.5]);
     expect(groundContainsPoint(surface.polygons, { x: 3.5, z: -1 })).toBe(true);
     expect(groundContainsPoint(surface.polygons, { x: 3.6, z: -2.4 })).toBe(false);
     expect(getPlacedRoadOpenings(placed)).toEqual([
-      { direction: 'west', from: [3.5, -1.25], to: [3.5, -0.75] },
-      { direction: 'north', from: [5.25, -2.5], to: [4.75, -2.5] },
+      { direction: 'north', from: [5.4, -2.5], to: [4.6, -2.5] },
+      { direction: 'west', from: [3.5, -1.4], to: [3.5, expect.closeTo(-0.6)] },
     ]);
     expect(getPlacedRoadSurface(gantry)).toBeUndefined();
     expect(getBlockWorldTransform(placed)).toEqual({
@@ -130,72 +128,24 @@ describe('headless grid footprints', () => {
   });
 
   it.each([
-    [0, block('pavement-road-end', -1, 0, 90), block('pavement-road-end', 1, 2, 0)],
-    [90, block('pavement-road-end', 0, -1, 180), block('pavement-road-end', -2, 1, 90)],
-    [180, block('pavement-road-end', 1, 0, 270), block('pavement-road-end', -1, -2, 180)],
-    [270, block('pavement-road-end', 0, 1, 0), block('pavement-road-end', 2, -1, 270)],
+    [0, block('road-end', -1, 0, 180), block('road-end', 1, 2, 90)],
+    [90, block('road-end', 0, -1, 270), block('road-end', -2, 1, 180)],
+    [180, block('road-end', 1, 0, 0), block('road-end', -1, -2, 270)],
+    [270, block('road-end', 0, 1, 90), block('road-end', 2, -1, 0)],
   ] as const)('joins both ordinary approaches to the expanded corner at %d°', (rotation, a, b) => {
-    const placed = placeBlockAt([a, b], 'pavement-road-corner-large', origin, rotation, null);
-    expect(placed).toEqual([a, b, block('pavement-road-corner-large', 0, 0, rotation)]);
+    const placed = placeBlockAt([a, b], 'road-curve', origin, rotation, null);
+    expect(placed).toEqual([a, b, block('road-curve', 0, 0, rotation)]);
     expect(validateRoadNetworkConnectivity(placed!)).toEqual({
       valid: true, drivableCellCount: 3, componentCount: 1, disconnectedOpenings: [],
     });
   });
 
-  it('does not count opposing directions as a join when their segments have different widths', () => {
-    const narrow = block('pavement-road-small', 0, 1);
-    const placed = placeBlockAt([road], narrow.pieceId, narrow, narrow.rotation, null);
-    expect(placed).toEqual([road, narrow]);
-    expect(validateRoadNetworkConnectivity(placed!)).toMatchObject({ valid: false, componentCount: 2 });
-  });
-
-  it('reserves the centered 9 × 9 square independently of the physical footprint in both placement orders', () => {
-    const roundabout = { ...block(fourExitCircle, 5, -2, 270), elevation: 4 };
-    const corner = { ...block('empty-road', 9, 2), elevation: 4 };
-    const outside = { ...corner, x: 10 };
-    const overlappingEdge = { ...block('pavement-road-corner-large', 10, 2, 180), elevation: 4 };
-    const add = (blocks: readonly PlacedRoadBlock[], next: PlacedRoadBlock) =>
-      placeBlockAt(blocks, next.pieceId, next, next.rotation, null, next);
-    expect(getGroundBlockAt([roundabout], corner, 4)).toBeUndefined();
-    expect(add([roundabout], corner)).toBeUndefined();
-    expect(add([corner], roundabout)).toBeUndefined();
-    expect(add([roundabout], outside)).toEqual([roundabout, outside]);
-    expect(add([roundabout], overlappingEdge)).toBeUndefined();
-    const lower = { ...block('empty-road', roundabout.x, roundabout.z), elevation: 0 };
-    expect(add([roundabout], lower)).toEqual([roundabout, lower]);
-    expect(add([lower], roundabout)).toEqual([lower, roundabout]);
-    expect(add([roundabout], { ...lower, elevation: 1 })).toBeUndefined();
-    const building = block('building-rowhouse', corner.x, corner.z);
-    expect(add([roundabout], building)).toEqual([roundabout, building]);
-  });
-
-  it('allows radial approaches to extend beyond the reservation and checks the real exits on replacement', () => {
-    const roundabout = block(fourExitCircle);
-    const north = [-1, -2, -3, -4, -5].map(z => block('empty-road', 0, z, 90));
-    const south = [1, 2, 3, 4, 5].map(z => block('empty-road', 0, z, 90));
-    let layout: readonly PlacedRoadBlock[] = [roundabout];
-    for (const approach of [...north, ...south]) {
-      layout = placeBlockAt(layout, approach.pieceId, approach, approach.rotation, null)!;
-      expect(layout.at(-1)).toEqual(approach);
-    }
-    expect(placeBlockAt([...north, ...south], fourExitCircle, origin, 0, null)).toEqual([...north, ...south, roundabout]);
-    expect(placeBlockAt(layout, threeExitCircle, origin, 0, roundabout)).toBeUndefined();
-    const replacement = block('empty-road');
-    expect(placeBlockAt(layout, replacement.pieceId, origin, 0, roundabout)).toEqual([replacement, ...north, ...south]);
-
-    const threeExits = block(threeExitCircle);
-    expect(placeBlockAt(south, threeExitCircle, origin, 0, null)).toEqual([...south, threeExits]);
-    expect(placeBlockAt([threeExits], north[2]!.pieceId, north[2]!, 90, null)).toBeUndefined();
-    expect(placeBlockAt([threeExits], south[0]!.pieceId, south[0]!, 0, null)).toBeUndefined();
-    expect(placeBlockAt([roundabout], 'empty-road-small', { x: 1, z: 0 }, 0, null)).toBeUndefined();
-  });
-
   it('checks clearance between overlap vertices when a graded bend crosses a straight ramp', () => {
     const bend: PlacedRoadBlock = {
-      ...block('pavement-road-corner-large'), elevation: 0, slope: { highElevation: 2, uphill: 'west' },
+      ...block('road-curve'), elevation: 0, slope: { highElevation: 2, uphill: 'west' },
     };
     const ramp: PlacedRoadBlock = {
-      ...block('empty-road', 1, 1, 90), elevation: 4, slope: { highElevation: 5, uphill: 'north' },
+      ...block('road-straight', 1, 1, 90), elevation: 4, slope: { highElevation: 5, uphill: 'north' },
     };
     // At level 4, the required clearance holds at every polygon intersection vertex,
     // but angular grade brings the bend too close to the ramp between two vertices.

@@ -3,8 +3,12 @@ import * as THREE from 'three';
 import { expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { CityDefinition } from '../city/index.js';
+import { generateScenery } from '../city/scenery.js';
+import { woodlandAsset } from '../city/woodland.js';
+import { clearAutumnFoliageBinaryCache } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createCarContactShadow, createGraphicStyle } from '../render/graphicStyle.js';
+import { NATURE_KIT_CATALOG } from '../stage/kenneyKits.js';
 import { createFollowCameraState, getRaceCameraPose, stepFollowCamera } from './camera.js';
 import { createCarGrounding } from './carGrounding.js';
 import { createCarModel } from './carModel.js';
@@ -23,6 +27,78 @@ const straight = (uphill: boolean): CityDefinition => ({
       ...(uphill && z === 0 ? { slope: { highElevation: 4, uphill: 'north' } } : {}) };
   }),
   markers: { startFinish: { x: 0, z: 0 }, routeCheckpoints: [{ x: 0, z: -7 }], repairSlots: [{ x: 0, z: 1 }] },
+});
+
+test.each(['time-trial', 'split-screen'] as const)('renders painted scenery in %s', { timeout: 20_000 }, async (mode) => {
+  const city: CityDefinition = {
+    ...straight(false),
+    scenerySeed: 11,
+    scenery: [{ x: -1, z: -2, use: 'woodland' }, { x: 1, z: -2, use: 'industrial' }],
+  };
+  const expected = generateScenery(city).map(({ kind, x, y, z, yaw }) => ({
+    name: `painted-${kind}`, position: [x, y, z], yaw,
+  }));
+  expect(expected.map(({ name }) => name)).toEqual(expect.arrayContaining(['painted-tree', 'painted-workshop']));
+  const root = document.createElement('div');
+  document.body.append(root);
+  const race = mountMode2(root, city, { mode, onLeave: () => {} });
+  const views = new Set<THREE.Camera>();
+  const errors = vi.spyOn(console, 'error');
+  let paintedGroup: THREE.Object3D | undefined;
+  const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene, camera) => {
+    if (!renderer.domElement.matches('.mode2__canvas')) return;
+    paintedGroup = scene.getObjectByName('painted-scenery');
+    if (paintedGroup) views.add(camera);
+  });
+  try {
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    expect(await race.ready).toBe(true);
+    await expect.poll(() => views.size).toBe(mode === 'split-screen' ? 2 : 1);
+    expect(paintedGroup?.children.map(({ name, position, rotation }) => ({
+      name, position: position.toArray(), yaw: rotation.y,
+    }))).toEqual(expected);
+    expect(errors).not.toHaveBeenCalled();
+  } finally {
+    draw.mockRestore();
+    errors.mockRestore();
+    race.dispose();
+    root.remove();
+  }
+});
+
+test.each(['tree', 'rock'] as const)('reports a missing solid painted %s model during race setup', { timeout: 20_000 }, async (kind) => {
+  const city: CityDefinition = {
+    ...straight(false),
+    scenerySeed: 12,
+    scenery: Array.from({ length: 64 }, (_, i) =>
+      ({ x: 2 + i % 8, z: Math.floor(i / 8), use: 'woodland' })),
+  };
+  const object = generateScenery(city).find(item => item.kind === kind && item.solid);
+  expect(object).toBeDefined();
+  const missing = woodlandAsset(kind, object!.variant);
+  const { modelUrl } = NATURE_KIT_CATALOG[missing];
+  clearAutumnFoliageBinaryCache();
+  const fetchAsset = globalThis.fetch.bind(globalThis);
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.endsWith(modelUrl)) {
+      return Promise.resolve(new Response('Missing model', { status: 404 }));
+    }
+    return fetchAsset(input, init);
+  });
+  const root = document.createElement('div');
+  document.body.append(root);
+  const race = mountMode2(root, city, { mode: 'time-trial', onLeave: () => {} });
+  try {
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    expect(await race.ready).toBe(false);
+    await expect.element(page.getByRole('alert')).toHaveTextContent(`Could not load painted woodland model ${missing}.`);
+  } finally {
+    race.dispose();
+    root.remove();
+    fetchSpy.mockRestore();
+    clearAutumnFoliageBinaryCache();
+  }
 });
 
 // Inspect every tyre's closest vertex to the rendered asphalt plane, not its hub.
@@ -207,8 +283,8 @@ test('keeps the car and route visible in both chase panes through a bridge cross
   const city: CityDefinition = {
     id: 'bridge-camera', name: 'Bridge camera', cellSize: 1,
     blocks: [
-      ...[-2, -1, 0, 1, 2].map((x) => ({ x, z: 0, pieceId: 'pavement-road' as const, rotation: 90 as const, elevation: 3 })),
-      ...[-1, 0, 1].map((z) => ({ x: 0, z, pieceId: 'pavement-road' as const, rotation: 0 as const, elevation: 7 })),
+      ...[-2, -1, 0, 1, 2].map((x) => ({ x, z: 0, pieceId: 'road-straight' as const, rotation: 180 as const, elevation: 3 })),
+      ...[-1, 0, 1].map((z) => ({ x: 0, z, pieceId: 'road-straight' as const, rotation: 90 as const, elevation: 7 })),
     ],
     terrain: [-2, -1, 0, 1, 2].flatMap((z) => [-3, -2, -1, 0, 1, 2, 3].map((x) => {
       const step = x === 0 && Math.abs(z) === 1 ? 7 : 3;
@@ -229,7 +305,8 @@ test('keeps the car and route visible in both chase panes through a bridge cross
     const bridge = scene.getObjectByName('bridge-structure')!;
     const supports = bridge.getObjectsByProperty('name', 'bridge-support');
     const rails = bridge.getObjectsByProperty('name', 'bridge-guardrail');
-    expect(supports).toHaveLength(4);
+    // The wide lower street occupies all four potential pillar sites.
+    expect(supports).toHaveLength(0);
     expect(rails).toHaveLength(2);
     expect(new Set(occluders.map(({ root }) => root))).toEqual(new Set([...supports, ...rails]));
     const grounding = cars.map((car, index) => {

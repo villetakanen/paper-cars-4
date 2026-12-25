@@ -15,6 +15,7 @@ import {
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { createBridgeSpans } from '../city/bridge.js';
 import { HEIGHT_STEP } from '../city/profile.js';
+import { generateScenery, sceneryTreeTrunkRadius, type SceneryCell } from '../city/scenery.js';
 import { carCorners, isCarPoseClear, resolveContacts } from './collision.js';
 import { carVolume, vertices } from './contactGeometry.js';
 import { createCourseGeometry } from './courseGeometry.js';
@@ -32,7 +33,7 @@ const city: CityDefinition = {
   id: 'authored-course',
   name: 'Authored Course',
   cellSize: 1,
-  blocks: [-2, -1, 0, 1].map((z) => ({ x: 8, z, pieceId: 'pavement-road', rotation: 0 })),
+  blocks: [-2, -1, 0, 1].map((z) => ({ x: 8, z, pieceId: 'road-straight', rotation: 90 })),
   markers: {
     startFinish: { x: 8, z: 0 },
     routeCheckpoints: [{ x: 8, z: -2 }, { x: 8, z: -1 }],
@@ -50,6 +51,60 @@ test('takes an independent snapshot of the supplied city and refuses drafts', ()
   expect(createRaceState(course).cars.map(({ z }) => z)).toEqual([0, 0]);
   expect(() => prepareRaceCourse({ ...city, markers: { ...city.markers, repairSlots: [] } })).toThrow(/Repair slot/);
   expect(prepareRaceCourse(STARTER_CITY).checkpoints).toEqual(STARTER_CITY.markers.routeCheckpoints);
+});
+
+test('the prepared race keeps the painted layout and contacts only its solid objects', () => {
+  const scenery: SceneryCell[] = [
+    { x: 7, z: 0, use: 'industrial' },
+    { x: 9, z: 0, use: 'woodland' },
+    { x: 12, z: -2, use: 'industrial' },
+    { x: 12, z: 0, use: 'industrial' },
+    { x: 12, z: 2, use: 'industrial' },
+  ];
+  const source = { ...city, scenery, scenerySeed: 12 };
+  const expected = generateScenery(source);
+  const course = prepareRaceCourse(source);
+  scenery.splice(0);
+  expect(course.city.scenery).toHaveLength(5);
+  expect(course.city.scenerySeed).toBe(12);
+  expect(course.paintedScenery).toEqual(expected);
+  expect(course.board.maxX).toBe(12.5);
+
+  const atGround = (x: number, y: number, z: number) => ({
+    archetype: 'sports' as const, heading: Math.PI / 2, x, y, z, grounded: true,
+  });
+  const workshop = expected.find(({ kind }) => kind === 'workshop')!;
+  const tree = expected.find(({ kind }) => kind === 'tree')!;
+  expect(workshop).toBeDefined();
+  expect(tree).toBeDefined();
+  for (const { x, y, z, height } of [workshop, tree]) {
+    expect(isCarPoseClear(course, atGround(x, y, z))).toBe(false);
+    expect(isCarPoseClear(course, { ...atGround(x, y + height + 0.1, z), grounded: false })).toBe(true);
+  }
+  // The car overlaps the crown's plan but fits underneath and beside the trunk.
+  const clearUnderCrown = expected.filter(object => object.kind === 'tree').some(object => {
+    const gap = (sceneryTreeTrunkRadius(object) + object.width / 2) / 2;
+    return [-1, 1].some(side => {
+      const x = object.x + side * (gap + CAR_ARCHETYPES.sports.width / 2);
+      return isCarPoseClear(course, { ...atGround(x, object.y, object.z), heading: 0 });
+    });
+  });
+  expect(clearUnderCrown).toBe(true);
+
+  const motion = { velocityX: -1, velocityZ: 0, angularVelocity: 0, impact: 0 };
+  const doorstep = workshop.x + workshop.width / 2 + CAR_ARCHETYPES.sports.length / 2;
+  const before = { ...atGround(doorstep + 0.015, workshop.y, workshop.z), ...motion };
+  const proposed = { ...before, x: doorstep - 0.015 };
+  resolveContacts(course, [proposed], [before], () => ({ ...proposed }));
+  expect(proposed.velocityX).toBeGreaterThan(motion.velocityX);
+
+  const decorative = expected.find(({ x, y, z, kind }) =>
+    x > 11 && kind === 'gravel' && isCarPoseClear(course, atGround(x, y, z)))!;
+  expect(decorative).toBeDefined();
+  const acrossGravel = { ...atGround(decorative.x, decorative.y, decorative.z), ...motion };
+  resolveContacts(course, [acrossGravel], [{ ...acrossGravel, x: decorative.x + 0.015 }], () => ({ ...acrossGravel }));
+  expect(acrossGravel.velocityX).toBe(motion.velocityX);
+  expect(acrossGravel.impact).toBe(0);
 });
 
 test('scores entries per player in course order and only finishes on re-entering Start / Finish', () => {
@@ -80,7 +135,7 @@ test('cars can cross gaps between road tiles without adding a readiness restrict
   const gap = { x: 8, z: -3 };
   const course = prepareRaceCourse({
     ...city,
-    blocks: [...city.blocks.filter(({ z }) => z >= 0), { ...gap, pieceId: 'pavement-road', rotation: 0 }],
+    blocks: [...city.blocks.filter(({ z }) => z >= 0), { ...gap, pieceId: 'road-straight', rotation: 90 }],
     markers: { ...city.markers, routeCheckpoints: [gap] },
   });
   let race: RaceState = atGo(createRaceState(course));
@@ -91,7 +146,7 @@ test('cars can cross gaps between road tiles without adding a readiness restrict
   expect(race.winner).toBeNull();
 });
 
-test('classifies buildings, autumn trees, and raised terrain as obstacles while keeping roads, tunnels, and lawn passable', () => {
+test('classifies buildings, autumn trees, and raised terrain as obstacles while keeping roads and lawn passable', () => {
   const placedCatalogBlocks = ROAD_BLOCK_PIECES.map((piece, index) => ({
     x: 20 + 4 * index,
     z: 0,
@@ -131,9 +186,9 @@ test('classifies buildings, autumn trees, and raised terrain as obstacles while 
     name: 'Obstacle Test',
     cellSize: 1,
     blocks: [
-      { x: 8, z: 1, pieceId: 'pavement-road', rotation: 0 },
-      { x: 8, z: 0, pieceId: 'pavement-road', rotation: 0 },
-      { x: 8, z: -2, pieceId: 'pavement-road', rotation: 0 },
+      { x: 8, z: 1, pieceId: 'road-straight', rotation: 90 },
+      { x: 8, z: 0, pieceId: 'road-straight', rotation: 90 },
+      { x: 8, z: -2, pieceId: 'road-straight', rotation: 90 },
     ],
     markers: {
       startFinish: { x: 8, z: 0 },
@@ -354,8 +409,8 @@ test('drives off the upper starter cliff edge and falls onto the lower surface',
 const crossingCity: CityDefinition = {
   ...city,
   blocks: [...city.blocks,
-    ...[-1, 0, 1].map((x) => ({ x, z: 0, pieceId: 'pavement-road' as const, rotation: 90 as const, elevation: 3 })),
-    ...[-1, 0, 1].map((z) => ({ x: 0, z, pieceId: 'pavement-road' as const, rotation: 0 as const, elevation: 7 })),
+    ...[-1, 0, 1].map((x) => ({ x, z: 0, pieceId: 'road-straight' as const, rotation: 180 as const, elevation: 3 })),
+    ...[-1, 0, 1].map((z) => ({ x: 0, z, pieceId: 'road-straight' as const, rotation: 90 as const, elevation: 7 })),
   ],
   terrain: [
     { x: 0, z: -1, step: 7 }, { x: 0, z: 1, step: 7 },
@@ -410,24 +465,6 @@ test.each([3, 7])('spawns every solo and split-screen car choice on the selected
   }
 });
 
-test('a narrow upper road cannot borrow start clearance from a wider deck beneath it', () => {
-  const narrow = crossingCity.blocks.map((block) => block.x === 0 && block.z === 0 && block.elevation === 7
-    ? { ...block, pieceId: 'grass-road-small' as const } : block);
-  const course = prepareRaceCourse({
-    ...crossingCity,
-    blocks: narrow,
-    markers: { ...crossingCity.markers, startFinish: { x: 0, z: 0, elevation: 3 } },
-  });
-  expect(createRaceState(course, ['jeep', 'jeep']).cars.every(({ y }) => y === 3 * HEIGHT_STEP)).toBe(true);
-  const upper = createCourseGeometry(narrow, course.city.cellSize, course.city.id, course.heightProfile)
-    .startResolver({ x: 0, z: 0, elevation: 7 });
-  expect(upper(['sports'])?.[0].y).toBe(7 * HEIGHT_STEP);
-  expect(upper(['jeep', 'jeep'])).toBeUndefined();
-  expect(() => prepareRaceCourse({ ...course.city, markers: { ...course.city.markers,
-    startFinish: { x: 0, z: 0, elevation: 7 },
-  } })).toThrow(/requires safe starting poses/);
-});
-
 test('legacy cell entry accepts level lawn while an explicitly marked road needs road contact', () => {
   const checkpoint = city.markers.routeCheckpoints[0]!;
   for (const elevation of [undefined, 0]) {
@@ -435,7 +472,7 @@ test('legacy cell entry accepts level lawn while an explicitly marked road needs
       ...city.markers, routeCheckpoints: [{ ...checkpoint, elevation }],
     } });
     const start = atGo(createRaceState(course, ['sports']));
-    const car = moving(start.cars[0], checkpoint.x + 0.37, checkpoint.z + 0.56, 0, 1.5);
+    const car = moving(start.cars[0], checkpoint.x + 0.48, checkpoint.z + 0.56, 0, 1.5);
     const crossed = run(course, { ...start, cars: [car] }, [forward], 10).cars[0];
     expect(crossed.z).toBeLessThan(checkpoint.z + 0.5);
     expect(crossed.surface).toBe('grass');
@@ -559,18 +596,18 @@ test('a five-level spiral keeps aligned checkpoints distinct and carries cars ov
   const markers = floors.map((elevation) => ({ x: 1, z: 0, elevation }));
   const blocks = floors.flatMap((elevation): PlacedRoadBlock[] => {
     const level: PlacedRoadBlock[] = [
-      { pieceId: 'pavement-road-corner', rotation: 0, x: 0, z: 0, elevation },
-      { pieceId: 'pavement-road', rotation: 90, x: 1, z: 0, elevation },
+      { pieceId: 'road-bend', rotation: 270, x: 0, z: 0, elevation },
+      { pieceId: 'road-straight', rotation: 180, x: 1, z: 0, elevation },
     ];
     if (elevation === 16) return level;
     return [...level,
-      { pieceId: 'pavement-road-corner', rotation: 90, x: 2, z: 0, elevation },
-      { pieceId: 'pavement-road', rotation: 180, x: 2, z: 1, elevation,
+      { pieceId: 'road-bend', rotation: 0, x: 2, z: 0, elevation },
+      { pieceId: 'road-straight', rotation: 270, x: 2, z: 1, elevation,
         slope: { highElevation: elevation + 2, uphill: 'south' } },
-      { pieceId: 'pavement-road-corner', rotation: 180, x: 2, z: 2, elevation: elevation + 2 },
-      { pieceId: 'pavement-road', rotation: 90, x: 1, z: 2, elevation: elevation + 2 },
-      { pieceId: 'pavement-road-corner', rotation: 270, x: 0, z: 2, elevation: elevation + 2 },
-      { pieceId: 'pavement-road', rotation: 0, x: 0, z: 1, elevation: elevation + 2,
+      { pieceId: 'road-bend', rotation: 90, x: 2, z: 2, elevation: elevation + 2 },
+      { pieceId: 'road-straight', rotation: 180, x: 1, z: 2, elevation: elevation + 2 },
+      { pieceId: 'road-bend', rotation: 180, x: 0, z: 2, elevation: elevation + 2 },
+      { pieceId: 'road-straight', rotation: 90, x: 0, z: 1, elevation: elevation + 2,
         slope: { highElevation: elevation + 4, uphill: 'north' } },
     ];
   });
@@ -661,7 +698,8 @@ test('bridge contacts protect the exposed edges, respect vertical separation, an
   expect(spans.map(({ block }) => block.elevation)).toEqual([7]);
   const [span] = spans;
   expect(span?.guardrails).toHaveLength(3);
-  expect(span?.pillars).toHaveLength(4);
+  // All four pillar footprints overlap the lower street at this crossing.
+  expect(span?.pillars).toHaveLength(0);
   const start = atGo(createRaceState(course, ['sports', 'sports']));
   const upper = { ...moving(start.cars[0], 0, 0, Math.PI, 2), y: 7 * HEIGHT_STEP };
   const lower = { ...moving(start.cars[1], 0, 0, Math.PI / 2, 2), y: 3 * HEIGHT_STEP };
@@ -685,16 +723,21 @@ test('bridge contacts protect the exposed edges, respect vertical separation, an
   expect(sameDeck.cars[0].impact).toBeGreaterThan(0);
   expect(sameDeck.cars[1]!.impact).toBeGreaterThan(0);
 
-  const supportApproach = { ...moving(lower, 0.3, 0, 0, 2), y: 3 * HEIGHT_STEP };
+  const withoutLowerStreet = blocks.filter(({ x, z, elevation }) => x !== 0 || z !== 0 || elevation !== 3);
+  const supported = prepareRaceCourse({ ...course.city, blocks: withoutLowerStreet });
+  const [supportedSpan] = createBridgeSpans(withoutLowerStreet, supported.city.cellSize, supported.heightProfile);
+  expect(supportedSpan?.pillars).toHaveLength(4);
+  const post = supportedSpan!.pillars.find(({ minX, maxZ }) => minX > 0 && maxZ < 0)!;
+  const supportApproach = moving(lower, (post.minX + post.maxX) / 2, 0, 0, 2);
   let under: RaceState = { ...start, cars: [supportApproach] };
   let postImpact = 0;
   for (let tick = 0; tick < 22; tick += 1) {
-    under = stepRace(course, under, [forward], 1 / 120);
+    under = stepRace(supported, under, [forward], 1 / 120);
     postImpact = Math.max(postImpact, under.cars[0].impact);
     expect(under.cars[0].y).toBeCloseTo(3 * HEIGHT_STEP);
   }
   expect(postImpact).toBeGreaterThan(0);
-  expect(under.cars[0].z).toBeGreaterThan(-0.385);
+  expect(under.cars[0].z - extent(under.cars[0], 'z')).toBeGreaterThanOrEqual(post.maxZ - 1e-8);
 });
 
 test('two cars pinned against a bridge end rail roll back and back out along the upper deck', () => {
@@ -702,7 +745,7 @@ test('two cars pinned against a bridge end rail roll back and back out along the
   const course = prepareRaceCourse({ ...crossingCity, blocks });
   const start = atGo(createRaceState(course, ['jeep', 'sports']));
   const span = createBridgeSpans(blocks, course.city.cellSize, course.heightProfile)
-    .find(({ block }) => block.x === 0 && block.z === 0 && block.rotation === 0);
+    .find(({ block }) => block.x === 0 && block.z === 0 && block.elevation === 7);
   const endRail = span!.guardrails.find(({ minZ }) => minZ > 0)!;
   const height = span!.slab.maxY;
   // The Jeep presses the lighter Sports Car into the end rail. The two
@@ -847,12 +890,12 @@ test('preserves established starts for every archetype pairing at the new body s
 
 test('newly supported starts launch with the same deterministic poses used for validation', () => {
   const start = { x: 1, z: 1 };
-  const sweeping = { x: 0, z: 0, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const sweeping = { x: 0, z: 0, pieceId: 'road-curve', rotation: 0 } as const;
   const source: CityDefinition = {
     ...city,
     blocks: [sweeping,
-      { x: -1, z: 0, pieceId: 'empty-road', rotation: 0 },
-      { x: 1, z: 2, pieceId: 'pavement-road', rotation: 0 },
+      { x: -1, z: 0, pieceId: 'road-straight', rotation: 0 },
+      { x: 1, z: 2, pieceId: 'road-straight', rotation: 90 },
     ],
     markers: { startFinish: start, routeCheckpoints: [{ x: -1, z: 0 }], repairSlots: [{ x: 1, z: 2 }] },
   };
@@ -879,7 +922,7 @@ test('newly supported starts launch with the same deterministic poses used for v
 });
 
 test('keeps exact legacy start positions and heading on a quarter-turned road', () => {
-  const turned = placeCityBlock(city, 'pavement-road', city.markers.startFinish!, 90)!;
+  const turned = placeCityBlock(city, 'road-straight', city.markers.startFinish!, 0)!;
   const course = prepareRaceCourse(turned);
   const heading = Math.PI / 2;
   expect(createRaceState(course, ['jeep']).cars[0]).toMatchObject({ x: 8, z: 0, heading });
@@ -890,7 +933,7 @@ test('keeps exact legacy start positions and heading on a quarter-turned road', 
 test.each([0, 90] as const)('drives through a gantry and contacts either isolated post at %s degrees', (rotation) => {
   const turned = rotation === 90;
   const transform = (x: number, z: number) => turned ? { x: -z, z: x } : { x, z };
-  const blocks = [-1, 0, 1, 2].map((z) => ({ ...transform(0, z), pieceId: 'empty-road' as const,
+  const blocks = [-1, 0, 1, 2].map((z) => ({ ...transform(0, z), pieceId: 'road-straight' as const,
     rotation: (turned ? 0 : 90) as 0 | 90 }));
   const source: CityDefinition = {
     ...city,
@@ -1333,13 +1376,6 @@ test('generated wall footprint rotates exactly and blocks only the turned drivin
   expect(stopped.checkpointsCleared).toBe(0);
 });
 
-test('the covered underpass does not block travel through its cell', () => {
-  const course = prepareRaceCourse({ ...city, blocks: city.blocks.map((block) =>
-    block.z === -1 ? { ...block, pieceId: 'tunnel-open', rotation: 90 } : block) });
-  const result = run(course, atGo(createRaceState(course, ['jeep'])), [forward], 160);
-  expect(result.cars[0].checkpointsCleared).toBe(1);
-});
-
 test('glancing contact slides along a building and does not pin the car to its face', () => {
   const course = prepareRaceCourse({ ...openCity, blocks: [...openCity.blocks,
     { x: 9, z: 0, pieceId: 'building-shopfront', rotation: 0 }] });
@@ -1440,7 +1476,7 @@ test('a Jeep pinched between two trees can retry driving without stopping an uni
     ...city,
     blocks: [
       ...[startFinish, checkpoint, repair].map((coord) => ({
-        ...coord, pieceId: 'pavement-road' as const, rotation: 0 as const,
+        ...coord, pieceId: 'road-straight' as const, rotation: 90 as const,
       })),
       ...[0, 1].map((x) => ({ x, z: 1, pieceId: 'tree-detailed-fall' as const, rotation: 0 as const })),
     ],

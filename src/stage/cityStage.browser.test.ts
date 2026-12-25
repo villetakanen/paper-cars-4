@@ -211,7 +211,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(reticle().children.map(child => child.name)).toEqual(['sculpt-hover-outline']);
 
     handle.setPlacementMode('road');
-    handle.setPlacementPreview('pavement-road', 90);
+    handle.setPlacementPreview('road-straight', 90);
     handle.setRoadHeight(4, 0);
     const deckGrid = grid.getObjectByName('deck-grid-lines')!;
     expect(deckGrid).toBeInstanceOf(THREE.LineSegments);
@@ -306,7 +306,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const origin = { x: 0, z: 0 };
     let city: CityDefinition = {
       ...createEmptyCity(),
-      blocks: [{ ...origin, pieceId: 'pavement-road', rotation: 0 }],
+      blocks: [{ ...origin, pieceId: 'road-straight', rotation: 90 }],
       markers: { startFinish: origin, routeCheckpoints: [], repairSlots: [] },
     };
     const commit = vi.fn((stroke: Parameters<typeof planSculpt>[1]) => {
@@ -387,30 +387,6 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(handle.getSnapshot().blocks[0]!.position.y).toBeCloseTo(0);
   });
 
-  it('targets the roundabout overhang and its adjacent exit road as separate elevation tiles', async () => {
-    const roundabout = { x: 0, z: 0, pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90 } as const;
-    const approach = { x: 1, z: 0, pieceId: 'empty-road', rotation: 0 } as const;
-    const city = { ...createEmptyCity(), blocks: [roundabout, approach] };
-    const commit = vi.fn();
-    const handle = mountCityStage(hostEl, city, { onSculpt: commit });
-    stage = handle;
-    await handle.waitForReady();
-    handle.setPlacementMode('sculpt');
-    handle.setSculptTool('elevate', 0);
-    const canvas = page.getByTestId('city-stage-canvas');
-    const position = (x: number, z: number) => projectWorldPointToViewport(handle.getSnapshot(), { x, y: CURB_SURFACE_Y, z });
-
-    await canvas.hover({ position: position(0.61, 0.61) });
-    expect(handle.element.dataset.hoveredCell).toBe('1,1');
-    await canvas.click({ position: position(0.61, 0.61) });
-    expect(commit).toHaveBeenCalledExactlyOnceWith({ tool: 'elevate', height: 0, cells: [{ x: 1, z: 1 }] }, undefined, expect.objectContaining({ terrain: expect.any(Array) }));
-
-    await canvas.hover({ position: position(0.8, 0) });
-    expect(handle.element.dataset.hoveredCell).toBe('1,0');
-    await canvas.click({ position: position(0.8, 0) });
-    expect(commit).toHaveBeenNthCalledWith(2, { tool: 'elevate', height: 0, cells: [{ x: 1, z: 0 }] }, undefined, expect.objectContaining({ terrain: expect.any(Array) }));
-  });
-
   it('shows Smooth steps and snapped endpoints for changed, unchanged, and rejected strips', async () => {
     const readScene = observeStageScene();
     const commit = vi.fn();
@@ -472,7 +448,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     controls.textContent = 'Raise deck';
     const change = vi.fn();
     const confirm = vi.fn();
-    const city = { ...createEmptyCity(), blocks: [{ x: 1, z: 1, pieceId: 'empty-road', rotation: 0 } as const] };
+    const city = { ...createEmptyCity(), blocks: [{ x: 1, z: 1, pieceId: 'road-straight', rotation: 0 } as const] };
     const handle = mountCityStage(hostEl, city, {
       onTargetCell: target, toolControls: controls, onSelectionChange: change, onSelectionConfirm: confirm,
     });
@@ -482,7 +458,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     hostEl.append(controls);
     handle.setPlacementMode('roads');
     handle.setSelectionModel('2×2');
-    const pieceId = 'empty-road-corner-large';
+    const pieceId = 'road-curve';
     handle.setPlacementPreview(pieceId, 0);
     const origin = { x: 0, z: 0 };
     const canvas = page.getByTestId('city-stage-canvas');
@@ -620,7 +596,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
   });
 
   it.each(['pointercancel', 'lostpointercapture'])('cancels Erase on %s without deleting a piece', async (interruption) => {
-    const blocks = [-1, 0, 1].map((x) => ({ x, z: 0, pieceId: 'pavement-road', rotation: 0 }) as const);
+    const blocks = [-1, 0, 1].map((x) => ({ x, z: 0, pieceId: 'road-straight', rotation: 90 }) as const);
     const target = vi.fn();
     const handle = mountCityStage(hostEl, { ...createEmptyCity(), blocks }, { onTargetCell: target });
     stage = handle;
@@ -658,11 +634,11 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     let release!: () => void;
     const assetGate = new Promise<void>((resolve) => { release = resolve; });
     vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(async function (this: GLTFLoader, url) {
-      if (url.endsWith('/pavement-road.glb')) await assetGate;
+      if (url.endsWith('/road-straight.glb')) await assetGate;
       return originalLoadAsync.call(this, url);
     });
     handle.setPlacementMode('piece');
-    handle.setPlacementPreview('pavement-road', 90);
+    handle.setPlacementPreview('road-straight', 90);
     const snapshot = handle.getSnapshot();
     sendPaintPointer(handle, snapshot, 'pointerdown', { x: -2, z: 0 });
     sendPaintPointer(handle, snapshot, 'pointerup', { x: -2, z: 0 });
@@ -693,8 +669,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await stage.waitForReady();
     stage.setPlacementEnabled(true);
 
-    // The starter working grid includes a free border around the terrain and roads.
-    const { minX, maxX, minZ, maxZ } = computeWorkingGridBounds(starter.blocks, 1, starter.terrain);
+    // The starter working grid includes a free border around terrain, roads and painted scenery.
+    const { minX, maxX, minZ, maxZ } = computeWorkingGridBounds(starter.blocks, 1, [...(starter.terrain ?? []), ...(starter.scenery ?? [])]);
     expect(stage.element.dataset.gridBounds).toBe([minX, maxX, minZ, maxZ].join(','));
     const canvasLocator = page.getByTestId('city-stage-canvas');
     const snapBefore = stage.getSnapshot();
@@ -811,19 +787,19 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     };
 
     for (const pieceId of [
-      'pavement-road',
-      'pavement-road-junction',
-      'pavement-road-crossing',
-      'pavement-road-pedestrian',
+      'road-straight',
+      'road-intersection',
+      'road-crossroad',
+      'road-crossing',
     ]) {
       prepareGate(pieceId);
     }
 
     const interceptedPieces = new Set([
-      'pavement-road',
-      'pavement-road-junction',
-      'pavement-road-crossing',
-      'pavement-road-pedestrian',
+      'road-straight',
+      'road-intersection',
+      'road-crossroad',
+      'road-crossing',
     ]);
 
     vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(function (
@@ -846,17 +822,17 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
     const slowCity1: CityDefinition = {
       ...baseEmpty,
-      blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 }],
+      blocks: [{ x: 0, z: 0, pieceId: 'road-straight', rotation: 90 }],
     };
     const failingCity2: CityDefinition = {
       ...baseEmpty,
-      blocks: [{ x: 1, z: 0, pieceId: 'pavement-road-junction', rotation: 90 }],
+      blocks: [{ x: 1, z: 0, pieceId: 'road-intersection', rotation: 270 }],
     };
     const newerSlowCity3: CityDefinition = {
       ...baseEmpty,
       blocks: [
-        { x: -1, z: 0, pieceId: 'pavement-road-crossing', rotation: 0 },
-        { x: 2, z: 0, pieceId: 'pavement-road-corner', rotation: 180 },
+        { x: -1, z: 0, pieceId: 'road-crossroad', rotation: 0 },
+        { x: 2, z: 0, pieceId: 'road-bend', rotation: 90 },
       ],
     };
 
@@ -866,15 +842,15 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(stage.element.dataset.stageBusy).toBe('true');
 
     await Promise.all([
-      startedByPiece.get('pavement-road'),
-      startedByPiece.get('pavement-road-junction'),
+      startedByPiece.get('road-straight'),
+      startedByPiece.get('road-intersection'),
     ]);
 
     // p2 fails while p1 is still in-flight: p2 rejects, Stage stays 'ready' without competing error banner.
     controlledByPiece
-      .get('pavement-road-junction')!
-      .reject(new Error('Simulated 503 on road-junction.glb'));
-    await expect(p2).rejects.toThrow(/Simulated 503 on road-junction\.glb/);
+      .get('road-intersection')!
+      .reject(new Error('Simulated 503 on road-intersection.glb'));
+    await expect(p2).rejects.toThrow(/Simulated 503 on road-intersection\.glb/);
 
     const stageErrorEl = page.getByTestId('stage-error').element() as HTMLElement;
     expect(stage.getState()).toBe('ready');
@@ -882,14 +858,13 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(stage.element.dataset.stageBusy).toBe('false');
     expect(stage.getSnapshot().renderedBlockCount).toBe(0);
 
-    // 2. Immediately request p3 (rev 3, uncached pavement-road-crossing) before p1 finishes.
+    // 2. Immediately request p3 (rev 3, uncached road-crossroad) before p1 finishes.
     const p3 = stage.updateCity(newerSlowCity3);
     expect(stage.element.dataset.stageBusy).toBe('true');
-    await startedByPiece.get('pavement-road-crossing');
+    await startedByPiece.get('road-crossroad');
 
-    // 3. Release older p1 FIRST while p3's pavement-road-crossing GLB is still uncached!
-    // Must NOT reuse rev 1 or throw TypeError attempting to clone uncached pavement-road-crossing.
-    controlledByPiece.get('pavement-road')!.release();
+    // 3. Release older p1 while p3's road-crossroad GLB is still uncached.
+    controlledByPiece.get('road-straight')!.release();
     await expect(p1).resolves.toBeUndefined();
 
     // p3 is still pending so Stage must remain busy, keep rendered blocks untouched, and block clicks.
@@ -902,44 +877,44 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(targeted).toEqual([]);
 
     // 4. Release p3's GLB: p3 applies newerSlowCity3 cleanly and restores idle targeting.
-    controlledByPiece.get('pavement-road-crossing')!.release();
+    controlledByPiece.get('road-crossroad')!.release();
     await p3;
 
     expect(stage.element.dataset.stageBusy).toBe('false');
     expect(stage.getSnapshot().blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId }))).toEqual([
-      { x: -1, z: 0, pieceId: 'pavement-road-crossing' },
-      { x: 2, z: 0, pieceId: 'pavement-road-corner' },
+      { x: -1, z: 0, pieceId: 'road-crossroad' },
+      { x: 2, z: 0, pieceId: 'road-bend' },
     ]);
 
     // 5. Also verify an older slow FAILING update superseded by a newer succeeding update does not clobber Stage,
-    // and that retrying the previously failed piece ('pavement-road-junction') succeeds once network recovers.
-    interceptedPieces.delete('pavement-road-junction');
+    // and that retrying the previously failed piece ('road-intersection') succeeds once network recovers.
+    interceptedPieces.delete('road-intersection');
 
     const slowFailingCity4: CityDefinition = {
       ...baseEmpty,
-      blocks: [{ x: 0, z: 1, pieceId: 'pavement-road-pedestrian', rotation: 0 }],
+      blocks: [{ x: 0, z: 1, pieceId: 'road-crossing', rotation: 90 }],
     };
     const recoveredCity5: CityDefinition = {
       ...baseEmpty,
       blocks: [
-        { x: -1, z: 0, pieceId: 'pavement-road-crossing', rotation: 0 },
-        { x: 1, z: 0, pieceId: 'pavement-road-junction', rotation: 90 },
+        { x: -1, z: 0, pieceId: 'road-crossroad', rotation: 0 },
+        { x: 1, z: 0, pieceId: 'road-intersection', rotation: 270 },
       ],
     };
 
     const p4 = stage.updateCity(slowFailingCity4);
-    await startedByPiece.get('pavement-road-pedestrian');
+    await startedByPiece.get('road-crossing');
     const p5 = stage.updateCity(recoveredCity5);
 
     await p5;
     expect(stage.element.dataset.stageBusy).toBe('false');
     expect(stage.getSnapshot().blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId }))).toEqual([
-      { x: -1, z: 0, pieceId: 'pavement-road-crossing' },
-      { x: 1, z: 0, pieceId: 'pavement-road-junction' },
+      { x: -1, z: 0, pieceId: 'road-crossroad' },
+      { x: 1, z: 0, pieceId: 'road-intersection' },
     ]);
 
     controlledByPiece
-      .get('pavement-road-pedestrian')!
+      .get('road-crossing')!
       .reject(new Error('Late failure on superseded pedestrian.glb'));
     await expect(p4).rejects.toThrow(/Late failure on superseded pedestrian\.glb/);
 
@@ -948,8 +923,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     expect(stageErrorEl.hidden).toBe(true);
     expect(stage.element.dataset.stageBusy).toBe('false');
     expect(stage.getSnapshot().blocks.map((b) => ({ x: b.x, z: b.z, pieceId: b.pieceId }))).toEqual([
-      { x: -1, z: 0, pieceId: 'pavement-road-crossing' },
-      { x: 1, z: 0, pieceId: 'pavement-road-junction' },
+      { x: -1, z: 0, pieceId: 'road-crossroad' },
+      { x: 1, z: 0, pieceId: 'road-intersection' },
     ]);
 
     await canvasLocator.click({
@@ -960,7 +935,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
   it('inspects, replaces and erases just the selected road deck beneath a faded bridge', async () => {
     const coord = { x: 0, z: 0 };
-    const lower = { ...coord, pieceId: 'pavement-road', rotation: 90, elevation: 0 } as const;
+    const lower = { ...coord, pieceId: 'road-straight', rotation: 180, elevation: 0 } as const;
     const upper = { ...lower, rotation: 0, elevation: 4 } as const;
     const city = { ...createEmptyCity(), blocks: [lower, upper] };
     const getScene = observeStageScene();
@@ -993,7 +968,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
     handle.setRoadHeight(0, 0);
     await canvas.hover({ position: position(0) });
-    await expect.element(pill).toHaveTextContent('Road Step 0 (0 m) · Urban Straight Road');
+    await expect.element(pill).toHaveTextContent('Road Step 0 (0 m) · Wide Straight Road');
     expect((fascia.material as THREE.Material).opacity).toBeLessThan(0.3);
     expect(fascia.castShadow).toBe(false);
 
@@ -1032,7 +1007,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
   it('keeps a crossing selected until the marker tool has a road deck', async () => {
     const origin = { x: 0, z: 0 };
-    const lower = { ...origin, pieceId: 'pavement-road', rotation: 90, elevation: 3 } as const;
+    const lower = { ...origin, pieceId: 'road-straight', rotation: 180, elevation: 3 } as const;
     const upper = { ...lower, rotation: 0, elevation: 7 } as const;
     const target = vi.fn();
     const confirm = vi.fn();
@@ -1073,7 +1048,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
   it('previews the rotated ramp at its deck height and explains blocked clearance', async () => {
     const coord = { x: 0, z: 0 };
-    const upper = { ...coord, pieceId: 'pavement-road', rotation: 0, elevation: 7 } as const;
+    const upper = { ...coord, pieceId: 'road-straight', rotation: 0, elevation: 7 } as const;
     const target = vi.fn<(coord: GridCoord, edit?: CityStageBlockEdit) => void>();
     const handle = mountCityStage(hostEl, { ...createEmptyCity(), blocks: [upper] }, { onTargetCell: target });
     stage = handle;
@@ -1093,12 +1068,12 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
 
     handle.setRoadHeight(2, 1);
     await canvas.hover({ position: position(2) });
-    await expect.element(pill).toMatchTextContent(/east exit Step 3 [(]4[.]5 m[)]/);
+    await expect.element(pill).toMatchTextContent(/south exit Step 3 [(]4[.]5 m[)]/);
     expect(Number(handle.element.dataset.previewGhostPos?.split(',')[1])).toBeCloseTo(2.5 * HEIGHT_STEP);
     await canvas.click({ position: position(2) });
     expect(target).toHaveBeenCalledExactlyOnceWith(coord, {
       kind: 'place', plan: { candidate: {
-        ...coord, pieceId: upper.pieceId, rotation: 90, elevation: 2, slope: { uphill: 'east', highElevation: 3 },
+        ...coord, pieceId: upper.pieceId, rotation: 90, elevation: 2, slope: { uphill: 'south', highElevation: 3 },
       } },
     });
   });
@@ -1111,16 +1086,16 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const elevation = 4;
     stage = mountCityStage(hostEl, {
       ...createEmptyCity(),
-      blocks: [{ ...origin, elevation, pieceId: 'empty-road', rotation: 0 }],
+      blocks: [{ ...origin, elevation, pieceId: 'road-straight', rotation: 0 }],
     }, { onTargetCell: commit });
     await stage.waitForReady();
     stage.setPlacementMode('roads');
-    stage.setPlacementPreview('empty-road', 0);
+    stage.setPlacementPreview('road-straight', 0);
     stage.setRoadHeight(elevation, 0);
 
     const scene = readScene();
     const preview = scene.getObjectByName('placement-preview')!;
-    const originalRoad = scene.getObjectByName('block-empty-road-0-0')!;
+    const originalRoad = scene.getObjectByName('block-road-straight-0-0')!;
     const originalDraw = vi.fn();
     originalRoad.traverse(part => {
       if (part instanceof THREE.Mesh) part.onBeforeRender = originalDraw;
@@ -1133,8 +1108,8 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     await expect.poll(() => stage?.element.dataset.previewGhostVisible, { timeout: 5000 }).toBe('true');
     const ghosts = JSON.parse(stage.element.dataset.previewGhostPieces!) as PlacedRoadBlock[];
     expect(ghosts).toEqual([
-      expect.objectContaining({ ...extension, elevation, pieceId: 'empty-road-end' }),
-      expect.objectContaining({ ...origin, elevation, pieceId: 'empty-road-end' }),
+      expect.objectContaining({ ...extension, elevation, pieceId: 'road-end' }),
+      expect.objectContaining({ ...origin, elevation, pieceId: 'road-end' }),
     ]);
     expect(preview.children).toHaveLength(2);
     await expect.element(page.getByTestId('stage-placement-pill')).toMatchTextContent(/Updates 1 adjoining road/);
@@ -1167,7 +1142,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     const readScene = observeStageScene();
     const commit = vi.fn();
     const origin = { x: 0, z: 0 };
-    const corner = { ...origin, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+    const corner = { ...origin, pieceId: 'road-curve', rotation: 0 } as const;
     stage = mountCityStage(hostEl, {
       ...createEmptyCity(),
       terrain: [{
@@ -1196,61 +1171,6 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     stage.canvas.dispatchEvent(new PointerEvent('pointerleave'));
     expect(scene.getObjectByName('road-placement-terrain-preview')).toBeUndefined();
     expect(hill.every(part => part.visible)).toBe(true);
-  });
-
-  it.each([
-    { pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90 },
-    { pieceId: 'pavement-road-roundabout-assembled-grid-three', rotation: 180 },
-  ] as const)('picks the roundabout overhang owner and reserves empty tiles for $pieceId', async (piece) => {
-    const roundabout = { x: 0, z: 0, ...piece };
-    const city = { ...createEmptyCity(), blocks: [roundabout] };
-    const target = vi.fn<(coord: GridCoord, edit?: CityStageBlockEdit) => void>();
-    const erase = vi.fn<(coord: GridCoord, target: PlacedRoadBlock) => void>();
-    const confirm = vi.fn();
-    stage = mountCityStage(hostEl, city, { onTargetCell: target, onEraseCell: erase, onSelectionConfirm: confirm });
-    await stage.waitForReady();
-    const canvas = page.getByTestId('city-stage-canvas');
-    const position = (x: number, y: number, z: number) => projectWorldPointToViewport(stage!.getSnapshot(), { x, y, z });
-    const overhang = () => position(0.61, CURB_SURFACE_Y, 0.61);
-    const empty = () => position(1, 0, 0);
-    const data = stage.element.dataset;
-
-    stage.setPlacementMode('erase');
-    await canvas.hover({ position: empty() });
-    expect(data.selectionState).toBe('unchanged');
-    await canvas.click({ position: empty() });
-    await canvas.click({ position: empty(), button: 'right' });
-    expect(data.selectedCells).toBe('1,0');
-    expect(data.selectionState).toBe('unchanged');
-    expect(target).not.toHaveBeenCalled();
-    expect(erase).not.toHaveBeenCalled();
-    expect(confirm).not.toHaveBeenCalled();
-    await canvas.hover({ position: overhang() });
-    expect(data.selectionState).toBe('ready');
-    await canvas.click({ position: overhang() });
-    await canvas.click({ position: overhang(), button: 'right' });
-    expect(target).toHaveBeenLastCalledWith({ x: 0, z: 0 }, { kind: 'erase', target: roundabout });
-    expect(erase).toHaveBeenCalledExactlyOnceWith({ x: 0, z: 0 }, roundabout);
-
-    stage.setPlacementMode('piece');
-    stage.setPlacementPreview('empty-road-small', 0);
-    target.mockClear();
-    await canvas.hover({ position: empty() });
-    await canvas.click({ position: empty() });
-    expect(target).not.toHaveBeenCalled();
-
-    stage.setPlacementPreview('empty-road-end', 0);
-    await canvas.hover({ position: empty() });
-    await expect.poll(() => stage?.element.dataset.previewGhostVisible).toBe('true');
-    await canvas.click({ position: empty() });
-    expect(target).toHaveBeenLastCalledWith({ x: 1, z: 0 }, {
-      kind: 'place', plan: { candidate: { x: 1, z: 0, pieceId: 'empty-road-end', rotation: 0 } },
-    });
-    stage.setPlacementPreview('empty-road-small', 0);
-    await canvas.click({ position: overhang() });
-    expect(target).toHaveBeenLastCalledWith({ x: 0, z: 0 }, {
-      kind: 'place', plan: { candidate: { x: 0, z: 0, pieceId: 'empty-road-small', rotation: 0 }, target: roundabout },
-    });
   });
 
   it('draws a translucent GLB ghost, survives preview load failure, and disposes loaded textures', async () => {
@@ -1343,7 +1263,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
       this: GLTFLoader,
       url: string,
     ): Promise<GLTF> {
-      if (url.endsWith('/pavement-road-junction.glb')) {
+      if (url.endsWith('/road-intersection.glb')) {
         return Promise.reject(new Error('Simulated 503 loading preview junction'));
       }
       return originalLoadAsync.call(this, url).then(async (gltf) => {
@@ -1360,7 +1280,7 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
             }
           }
         });
-        if (url.endsWith('/pavement-road-crossing.glb')) {
+        if (url.endsWith('/road-crossroad.glb')) {
           slowRoad = gltf.scene;
           await slowRoadGate;
         }
@@ -1369,25 +1289,25 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
 
     // Hold the crossing after decode, then supersede its preview with a different GLB.
-    stage.setPlacementPreview('pavement-road-crossing', 0);
+    stage.setPlacementPreview('road-crossroad', 0);
     try {
       await expect.poll(() => slowRoad, { timeout: 4000 }).toBeDefined();
-      stage.setPlacementPreview('pavement-road', 90);
+      stage.setPlacementPreview('road-straight', 90);
       await expect
         .poll(() => stage?.element.dataset.previewGhostPiece, { timeout: 4000 })
-        .toBe('pavement-road');
+        .toBe('road-straight');
       expect(stage.element.dataset.previewGhostVisible).toBe('true');
-      const roadGhost = getScene().getObjectByName('placement-ghost-pavement-road')!;
-      stage.setPlacementPreview('pavement-road', 180);
+      const roadGhost = getScene().getObjectByName('placement-ghost-road-straight')!;
+      stage.setPlacementPreview('road-straight', 180);
       expect(roadGhost.rotation.y).toBeCloseTo(-Math.PI);
     } finally {
       releaseSlowRoad();
     }
     await expect.poll(() => celSurfaces(slowRoad!).length).toBeGreaterThan(0);
-    expect(stage.element.dataset.previewGhostPiece).toBe('pavement-road');
+    expect(stage.element.dataset.previewGhostPiece).toBe('road-straight');
 
     // A failed preview request must leave Stage ready and the hovered cell targetable.
-    stage.setPlacementPreview('pavement-road-junction', 0);
+    stage.setPlacementPreview('road-intersection', 0);
     await Promise.resolve();
     expect(stage.getState()).toBe('ready');
     expect((page.getByTestId('stage-error').element() as HTMLElement).hidden).toBe(true);

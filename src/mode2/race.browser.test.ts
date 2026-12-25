@@ -10,8 +10,8 @@ const city: CityDefinition = {
   name: 'Saved Race',
   cellSize: 1,
   blocks: [-2, -1, 0, 1].map((z) => z === -2
-    ? { x: 8, z, pieceId: 'tunnel-open', rotation: 90 }
-    : { x: 8, z, pieceId: 'pavement-road', rotation: 0 }),
+    ? { x: 8, z, pieceId: 'road-crossing', rotation: 90 }
+    : { x: 8, z, pieceId: 'road-straight', rotation: 90 }),
   markers: {
     startFinish: { x: 8, z: 0 },
     routeCheckpoints: [{ x: 8, z: -1 }, { x: 8, z: -2 }],

@@ -9,7 +9,6 @@ import {
   type BlockRotation,
   type BuildingBlockPieceId,
   type BoundingBox3D,
-  type RoadBlockPieceId,
 } from '../city/catalog.js';
 import { generateBuildingDescriptor } from '../city/buildings.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
@@ -44,14 +43,14 @@ import rocksGreyUrl from './assets/rocks-grey.glb?url';
 import treePineUrl from './assets/tree-pine.glb?url';
 import treeUrl from './assets/tree.glb?url';
 
-// The City Kit straight and Road Block Kit references use separate palettes.
+// City Kit Roads models for the three road edge comparisons.
 const cityRoads = {
   'single-road': 'assets/kenney/city-kit-roads/road-straight.glb',
   'road-bend': 'assets/kenney/city-kit-roads/road-bend.glb',
   'road-curve': 'assets/kenney/city-kit-roads/road-curve.glb',
 } as const;
-const ROAD_SURFACE_Y = ROAD_BLOCK_CATALOG['pavement-road'].roadSurface!.y;
-const CURB_SURFACE_Y = ROAD_BLOCK_CATALOG['pavement-road'].bounds.max[1];
+const ROAD_SURFACE_Y = ROAD_BLOCK_CATALOG['road-straight'].roadSurface!.y;
+const CURB_SURFACE_Y = ROAD_BLOCK_CATALOG['road-straight'].bounds.max[1];
 
 export interface LookDevView {
   camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
@@ -73,12 +72,9 @@ type Point = [x: number, y: number, z: number];
 type Style = ReturnType<typeof createGraphicStyle>;
 type Role = GraphicRole;
 type Asset = { modelUrl: string; bounds?: BoundingBox3D };
-type RoadTile = Extract<RoadBlockPieceId, `pavement-${string}` | 'terrain-grass'>;
-
 const GROUND_TILES = [
-  'pavement-road', 'pavement-road-corner', 'pavement-road-crossing',
-  'pavement-road-pedestrian', 'pavement-road-junction', 'terrain-grass',
-] as const satisfies readonly RoadTile[];
+  'road-straight', 'road-bend', 'road-crossroad', 'road-crossing', 'road-intersection', 'terrain-grass',
+] as const;
 const NATURE_MODELS = ['tree-oak-fall', 'tree-detailed-fall', 'tree-fat-fall', 'stone-large-a'] as const;
 const RACING_MODELS = ['barrier-red', 'barrier-white', 'pylon', 'overhead-lights', 'grand-stand-covered'] as const;
 // Official Road Block Kit 2.0 comparison assets (see assets/README.md).
@@ -336,22 +332,6 @@ function createGlowTexture(inner: string, mid: string): THREE.CanvasTexture {
 }
 
 /** Crisp technical road dashes painted directly onto straight road stretches. */
-function createRoadDashes(zStart: number, zEnd: number): THREE.Mesh {
-  const dashes: THREE.BoxGeometry[] = [];
-  for (let z = zStart; z <= zEnd; z += 0.36) {
-    dashes.push(new THREE.BoxGeometry(0.022, 0.002, 0.16).translate(0, ROAD_SURFACE_Y + 0.0015, z));
-  }
-  const material = new THREE.MeshLambertMaterial({
-    color: 0xd8deec,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const mesh = new THREE.Mesh(mergeGeometries(dashes), material);
-  mesh.name = 'road-dashes';
-  return mesh;
-}
-
 /** Crisp red-and-white arcade racing curbs along straight chase roads for joyful track energy. */
 function createRacingCurbs(zStart: number, zEnd: number): THREE.Group {
   const group = new THREE.Group();
@@ -362,7 +342,7 @@ function createRacingCurbs(zStart: number, zEnd: number): THREE.Group {
   for (let z = zStart; z < zEnd; z += 0.24) {
     const target = idx % 2 === 0 ? redBoxes : whiteBoxes;
     for (const side of [-1, 1]) {
-      target.push(new THREE.BoxGeometry(0.042, 0.004, 0.236).translate(side * 0.285, CURB_SURFACE_Y + 0.002, z + 0.12));
+      target.push(new THREE.BoxGeometry(0.042, 0.004, 0.236).translate(side * 0.42, CURB_SURFACE_Y + 0.002, z + 0.12));
     }
     idx++;
   }
@@ -377,7 +357,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
   const styleOf = (scene: THREE.Scene) =>
     [...Object.keys(cityRoads), 'connected-street', 'market-corner', 'mountain-road', 'pass-furniture', 'builder-overview', 'low-chase', terrainBendId].includes(scene.name) ? duskStyle : referenceStyle;
   const loader = new GLTFLoader();
-  // The unmodified comparison GLBs reference the same colormap as the vendored roads.
+  // The unmodified comparison GLBs reference the same colormap as the vendored Road Block Kit scenery.
   const foliageLoader = new GLTFLoader().setResourcePath(resolveAssetUrl(`${ROAD_BLOCK_ASSET_BASE_URL}/`));
   const templates = new Map<string, THREE.Object3D>();
   const facades = new Map<number, THREE.Group>();
@@ -388,7 +368,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
   const assets = [
     ...Object.values({ ...cityRoads, ...streetAssets, ...furnitureAssets, slopeAsset }).map(modelUrl => ({ modelUrl })),
     ...GROUND_TILES.map((id) => ROAD_BLOCK_CATALOG[id]),
-    ROAD_BLOCK_CATALOG['pavement-road-corner-large'],
+    ROAD_BLOCK_CATALOG['road-curve'],
     ...NATURE_MODELS.map((id) => NATURE_KIT_CATALOG[id]),
     ...RACING_MODELS.map((id) => RACING_KIT_CATALOG[id]),
   ];
@@ -410,7 +390,6 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
 
   function tile(scene: THREE.Scene, id: typeof GROUND_TILES[number], x: number, z: number, rotation: BlockRotation = 0) {
     const root = templates.get(ROAD_BLOCK_CATALOG[id].modelUrl)!.clone(true);
-    // Road Block Kit uses a centered one-unit cell; never recenter rotated road geometry.
     root.position.set(x, 0, z);
     root.rotation.y = -rotation * Math.PI / 180;
     add(scene, root, 'ground');
@@ -514,7 +493,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
       let template = deckTemplates.get(piece.modelUrl);
       if (!template) {
         template = templates.get(piece.modelUrl)!.clone(true);
-        // Surface extraction disposes the source geometries, which the legacy tiles still use.
+        // Surface extraction disposes the source geometry, which other studies still use.
         template.traverse(object => {
           if (object instanceof THREE.Mesh) object.geometry = object.geometry.clone();
         });
@@ -686,12 +665,12 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     const cluster = specimen('road-cluster', 'Road Corner + Intersection',
       'Follow the connected turn through the four-way intersection, checking joins and shadows across the curb and crosswalk.',
       2.8, orthographic(3.05, [2.4, 3.8, 3.9], [0, 0.26, 0]));
-    tile(cluster, 'pavement-road-crossing', 0, 0);
-    tile(cluster, 'pavement-road-corner', -1, 0);
-    tile(cluster, 'pavement-road', -1, 1);
-    tile(cluster, 'pavement-road', 0, -1);
-    tile(cluster, 'pavement-road', 1, 0, 90);
-    tile(cluster, 'pavement-road-pedestrian', 0, 1);
+    tile(cluster, 'road-crossroad', 0, 0);
+    tile(cluster, 'road-bend', -1, 0, 270);
+    tile(cluster, 'road-straight', -1, 1, 90);
+    tile(cluster, 'road-straight', 0, -1, 90);
+    tile(cluster, 'road-straight', 1, 0);
+    tile(cluster, 'road-crossing', 0, 1, 90);
     const lawn = ROAD_BLOCK_CATALOG['terrain-grass'].bounds.max[1];
     tile(cluster, 'terrain-grass', 1, -1);
     tile(cluster, 'terrain-grass', 1, 1);
@@ -711,8 +690,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     const contrast = specimen('car-on-road', 'Cars on Road: Scale & Contrast',
       `Sports Cars in ${CAR_PAINTS.sports[0].name.toLowerCase()} and ${CAR_PAINTS.sports[1].name.toLowerCase()} on indigo-slate pavement. The cars, lane and curbs are all at native game scale.`,
       1.8, orthographic(1.32, [0.87, 0.97, 1.41], [0, 0.21, 0]));
-    for (let z = -1; z <= 1; z++) tile(contrast, 'pavement-road', 0, z);
-    add(contrast, createRoadDashes(-1.3, 1.3), 'ground');
+    for (let z = -1; z <= 1; z++) tile(contrast, 'road-straight', 0, z, 90);
     car(contrast, 0, [0.125, ROAD_SURFACE_Y, 0.24]);
     car(contrast, 1, [-0.125, ROAD_SURFACE_Y, -0.25]);
 
@@ -723,15 +701,13 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
       perspective(57, [0.055, 0.56, 1.58], [0.035, 0.56, -2.6]));
     building(canyon, -3.25, 0, -0.2, 0);
     for (let z = -3; z <= 2; z++) {
-      tile(canyon, z === -1 ? 'pavement-road-pedestrian' : 'pavement-road', 0, z);
+      tile(canyon, z === -1 ? 'road-crossing' : 'road-straight', 0, z, 90);
       if (z > 0) continue;
       for (const side of [-1, 1]) {
         tile(canyon, 'terrain-grass', side, z);
         building(canyon, side * 0.86, z, -side * Math.PI / 2, (z + 4 + side + 1) % 4, lawn);
       }
     }
-    add(canyon, createRoadDashes(-0.35, 2.2), 'ground');
-    add(canyon, createRoadDashes(-3.2, -1.65), 'ground');
 
     const foliage = specimen('foliage-ab', 'Foliage A/B',
       'Left: Nature Kit autumn oak, broadleaf and boulder. Right: Road Block Kit 2.0 broadleaf (tree), pine (tree-pine) and grey rock cluster (rocks-grey). Both sit on Road Block Kit turf.',
@@ -747,11 +723,11 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
     const track = specimen('racing-props', 'Racing Kit Candidates',
       'Racing Kit barriers and pylons alongside its start-light gantry and covered grandstand. Compare prop and structure ink at track scale.',
       2.1, orthographic(2.26, [1.38, 1.48, 2.34], [0.13, 0.35, 0]));
-    for (let z = -1; z <= 1; z++) tile(track, 'pavement-road', 0, z);
+    for (let z = -1; z <= 1; z++) tile(track, 'road-straight', 0, z, 90);
     racing(track, 'overhead-lights', [0, CURB_SURFACE_Y, -0.57], 0.6);
     racing(track, 'grand-stand-covered', [-0.89, 0, -0.32], 0.72, Math.PI / 2);
     for (let i = 0; i < 4; i++) {
-      racing(track, i % 2 === 0 ? 'barrier-red' : 'barrier-white', [-0.29, CURB_SURFACE_Y, 0.17 + i * 0.156], 0.59, Math.PI / 2);
+      racing(track, i % 2 === 0 ? 'barrier-red' : 'barrier-white', [-0.44, CURB_SURFACE_Y, 0.17 + i * 0.156], 0.59, Math.PI / 2);
     }
     for (let i = 0; i < 3; i++) racing(track, 'pylon', [0.21 - i * 0.065, ROAD_SURFACE_Y, 0.39 + i * 0.18], 0.55);
 
@@ -759,13 +735,13 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
       'Dusk calibration: generated roofs and façades around a continuous road loop on the one-unit grid.',
       5.2, perspective(31, [4.25, 6.65, 7.65], [0.12, 0.12, 0.25]));
     for (const z of [-2, 2]) {
-      tile(overview, 'pavement-road-corner', -2, z, z < 0 ? 0 : 270);
-      tile(overview, 'pavement-road-corner', 2, z, z < 0 ? 90 : 180);
-      tile(overview, 'pavement-road-junction', 0, z, z < 0 ? 180 : 0);
-      for (const x of [-1, 1]) tile(overview, 'pavement-road', x, z, 90);
+      tile(overview, 'road-bend', -2, z, z < 0 ? 270 : 180);
+      tile(overview, 'road-bend', 2, z, z < 0 ? 0 : 90);
+      tile(overview, 'road-intersection', 0, z, z < 0 ? 0 : 180);
+      for (const x of [-1, 1]) tile(overview, 'road-straight', x, z);
     }
     for (let z = -1; z <= 1; z++) {
-      for (const x of [-2, 0, 2]) tile(overview, z === 0 && x === 0 ? 'pavement-road-pedestrian' : 'pavement-road', x, z);
+      for (const x of [-2, 0, 2]) tile(overview, z === 0 && x === 0 ? 'road-crossing' : 'road-straight', x, z, 90);
       for (const x of [-1, 1]) {
         tile(overview, 'terrain-grass', x, z);
         if ((x === -1 && z < 1) || (x === 1 && z === 1)) {
@@ -783,7 +759,7 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
       7.4, perspective(47, [0.04, 0.405, 1.48], [0, 0.475, -6], chaseCar));
     const chaseBuildings = ['building-shopfront', 'building-corner-house', 'building-cottage', 'building-rowhouse'] as const;
     for (let z = -9; z <= 2; z++) {
-      tile(chase, z === -2 || z === -6 ? 'pavement-road-pedestrian' : 'pavement-road', 0, z);
+      tile(chase, z === -2 || z === -6 ? 'road-crossing' : 'road-straight', 0, z, 90);
       if (z > 0 || z < -7) continue;
       for (const side of [-1, 1]) {
         tile(chase, 'terrain-grass', side, z);
@@ -794,9 +770,6 @@ export async function buildSpecimens(referenceStyle: Style, duskStyle: Style) {
         }
       }
     }
-    add(chase, createRoadDashes(-1.35, 1.8), 'ground');
-    add(chase, createRoadDashes(-5.35, -2.65), 'ground');
-    add(chase, createRoadDashes(-8.8, -6.65), 'ground');
     add(chase, createRacingCurbs(-8.8, 1.8), 'ground');
     car(chase, 0, chaseCar, 0.09);
     racing(chase, 'overhead-lights', [0, CURB_SURFACE_Y, -4.5], 0.6);

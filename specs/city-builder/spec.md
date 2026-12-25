@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T17:29:15Z"
-verified: []
+  at: "2026-12-24T21:44:17Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
 
 # City builder
@@ -32,6 +34,7 @@ The [Toolbar](toolbar/spec.md) reports a tool ID to City Builder. City Builder s
 - [Rotate selection](rotate-selection/spec.md)
 - [Elevate terrain](elevate-terrain/spec.md)
 - [Paint terrain](paint-terrain/spec.md)
+- [Paint scenery](paint-scenery/spec.md)
 - [Roads toolbar group](road-tool/spec.md)
 - [Elevation](elevation/spec.md)
 - [Grid](grid/spec.md)
@@ -108,12 +111,12 @@ Feature: City builder
       Then Time Trial uses city B's current saved layout and markers, including the added checkpoint in its saved order
       And it uses neither the earlier version of city B, city A, nor the starter city shown behind the menu
 
-  Rule: Edit history applies to the open city's layout, terrain heights and paint, and race markers
+  Rule: Edit history applies to the open city's layout, terrain heights and paint, scenery paint, and race markers
 
-    Successful placements, replacements, erasures, terrain edits, and marker edits
-    each form one reversible edit. Automatic changes to roads, terrain, scenery
-    and markers are part of the edit that caused them. Tool selection and rotation
-    of the placement preview leave history untouched.
+    Successful placements, replacements, erasures, terrain edits, scenery paint
+    edits, and marker edits each form one reversible edit. Automatic changes to
+    roads, terrain, scenery and markers are part of the edit that caused them.
+    Tool selection and rotation of the placement preview leave history untouched.
 
     Scenario: Reverse several edits and reapply them in order
       Given the player placed a road at 90°, replaced it with a different road at 180°, and added a Repair slot
@@ -160,8 +163,8 @@ Feature: City builder
     Scenario: Auto-save a restored snapshot in place
       Given the city library contains the open city and at least one other city
       When the player undoes or redoes an edit
-      Then the restored layout, ground paint, and ordered markers are auto-saved under the open city's existing identity
-      And reopening the saved city shows that restored layout and the same marker order
+      Then the restored layout, ground paint, scenery paint, and ordered markers are auto-saved under the open city's existing identity
+      And reopening the saved city shows the restored layout and scenery with the same marker order
       And the library contains each city exactly once and the other cities keep their saved contents
 
     Scenario: Clear redo only after a new successful edit

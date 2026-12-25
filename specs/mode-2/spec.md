@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T08:22:01Z"
+  at: "2026-12-25T06:50:54Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-23T08:30:56Z" # World surface identification at tyre contacts only
+    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
 
 # Mode 2 racing
@@ -73,7 +73,9 @@ On the ground at speed, lifting off the accelerator without braking helps the ca
 
 Decorative roof overhangs do not enlarge a building’s collision footprint. The [Start / Finish marker](../city-builder/race-markers/spec.md) has no collision volume.
 
-Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
+Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
+
+[Paint scenery](../city-builder/paint-scenery/spec.md) defines which generated scenery takes part in vehicle contact.
 
 At each tyre contact, use [World surfaces](../world/surfaces/spec.md) to identify the material on the supporting road deck or exposed terrain.
 
@@ -98,7 +100,7 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 
 ### Architecture
 
-- The receiver accepts a race-ready snapshot of the existing [city definition](../../src/city/markers.ts): city identity, cell size, terrain corners and paint, placed pieces with coordinates, rotations and road heights, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
+- The receiver accepts a race-ready city snapshot: city identity, cell size, terrain corners and paint, scenery paint and its seed, placed pieces with coordinates, rotations and road heights, Start / Finish, ordered route checkpoints, and repair slots. The supplied snapshot is the source for both rendering and race progress. Mode 2 does not reorder its checkpoints, substitute another city, or write to the saved-city library.
 - The receiver uses the existing [grid and marker prerequisites](../city-builder/race-markers/spec.md), without adding a connectivity requirement. An unready snapshot does not start a race.
 - Driving, countdown, race timing, and progression are headless. Browser input and Three.js presentation consume their state without owning the course or deciding checkpoint order. Leaving a race returns control to its caller without changing the saved city.
 - Race progression reads the accepted simulated pose and contact state. The simulation tests explicit marker entry against the selected deck's road surface within the marked cell.
@@ -319,7 +321,7 @@ Feature: Mode 2 racing
     Then they collide instead of driving through one another
 
   Scenario: Drive through aligned openings in the expanded flat roads
-    Given a race-ready city has compatible approaches to rotated flat road pieces, including an assembled roundabout
+    Given a race-ready city has compatible approaches to rotated flat road pieces, including a sweeping corner
     When a car follows a clear driving line across the joined road surfaces
     Then the car can pass between the approaches and those pieces without contact from a tile seam or from the pieces' placement footprints alone
 

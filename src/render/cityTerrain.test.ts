@@ -140,7 +140,7 @@ it('fits the target outline to the paved terrain edge', () => {
 it('cuts paving around a rotated street on a slope and restores the paint when the road is erased', () => {
   const city: CityDefinition = {
     id: 'paved-hill', name: 'Paved Hill', cellSize: 1,
-    blocks: [{ x: 0, z: 0, rotation: 90, pieceId: 'pavement-road', elevation: 0,
+    blocks: [{ x: 0, z: 0, rotation: 180, pieceId: 'road-straight', elevation: 0,
       slope: { uphill: 'east', highElevation: 1 } }],
     markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
     terrain: [-1, 0, 1].flatMap((z) => [-1, 0, 1].map((x) => ({
@@ -157,14 +157,14 @@ it('cuts paving around a rotated street on a slope and restores the paint when t
   const downAt = (x: number, z: number) =>
     new THREE.Raycaster(new THREE.Vector3(x, 2, z), new THREE.Vector3(0, -1, 0));
   expect(downAt(0.1, 0).intersectObject(paved)).toHaveLength(0);
-  expect(downAt(0.1, 0.4).intersectObject(paved)[0]?.point.y)
-    .toBeCloseTo(profile.terrainOffset(0.1, 0.4) + PAVEMENT_HEIGHT, 6);
+  expect(downAt(0.1, 0.45).intersectObject(paved)[0]?.point.y)
+    .toBeCloseTo(profile.terrainOffset(0.1, 0.45) + PAVEMENT_HEIGHT, 6);
   const curb = terrain.getObjectByName('terrain-pavement-curbs')!;
   const across = new THREE.Raycaster(
     new THREE.Vector3(0.1, profile.terrainOffset(0.1, 0) + PAVEMENT_HEIGHT / 2, 0),
     new THREE.Vector3(0, 0, 1),
   );
-  expect(across.intersectObject(curb)[0]?.point.z).toBeCloseTo(0.25, 6);
+  expect(across.intersectObject(curb)[0]?.point.z).toBeCloseTo(0.4, 6);
 
   const erased = { ...city, blocks: [] };
   const erasedProfile = createHeightProfile(erased);
@@ -175,7 +175,7 @@ it('cuts paving around a rotated street on a slope and restores the paint when t
 
 it('retains the upper terrace beneath a large corner road beyond its anchor cell', () => {
   const terraceHeight = 4;
-  const road = { x: 0, z: 0, rotation: 0, pieceId: 'pavement-road-corner-large', elevation: terraceHeight } as const;
+  const road = { x: 0, z: 0, rotation: 0, pieceId: 'road-curve', elevation: terraceHeight } as const;
   const city = {
     blocks: [road],
     cellSize: 1,
@@ -196,7 +196,7 @@ it('retains the upper terrace beneath a large corner road beyond its anchor cell
 it.each(['grass', 'pavement'] as const)('joins a %s bank to a cut bend without terrain above the lane', (paint) => {
   const hill = { x: 1, z: 0, paint,
     corners: { northwest: 4, northeast: 4, southeast: 4, southwest: 4 } } as const;
-  const road = { x: 0, z: 0, rotation: 0, pieceId: 'pavement-road-corner-large', elevation: 0 } as const;
+  const road = { x: 0, z: 0, rotation: 0, pieceId: 'road-curve', elevation: 0 } as const;
   const city = { blocks: [road], cellSize: 1, terrain: [hill] };
   const profile = createHeightProfile(city);
   const cutTerrain = createCityTerrain(city, profile);
@@ -244,7 +244,7 @@ it('matches the starter bend and checkpoint approach to the terrain at their roa
 
 it('keeps the grass shoulder at the same grade when a sloped road cuts through the facets', () => {
   const city = {
-    blocks: [{ x: 0, z: 0, rotation: 90, pieceId: 'pavement-road', elevation: 0,
+    blocks: [{ x: 0, z: 0, rotation: 180, pieceId: 'road-straight', elevation: 0,
       slope: { uphill: 'east', highElevation: 1 } }],
     cellSize: 1,
     terrain: [-1, 0, 1].flatMap((z) => [-1, 0, 1].map((x) => ({
@@ -263,9 +263,9 @@ it('keeps the grass shoulder at the same grade when a sloped road cuts through t
   const downAt = (x: number, z: number) =>
     new THREE.Raycaster(new THREE.Vector3(x, 2, z), new THREE.Vector3(0, -1, 0));
   expect(downAt(0.1, 0).intersectObject(clipped)).toHaveLength(0);
-  const shoulder = downAt(0.1, 0.4).intersectObject(clipped)[0]!;
-  const before = downAt(0.1, 0.4).intersectObject(whole)[0]!;
-  expect(shoulder.point.y).toBeCloseTo(profile.terrainOffset(0.1, 0.4), 6);
+  const shoulder = downAt(0.1, 0.45).intersectObject(clipped)[0]!;
+  const before = downAt(0.1, 0.45).intersectObject(whole)[0]!;
+  expect(shoulder.point.y).toBeCloseTo(profile.terrainOffset(0.1, 0.45), 6);
   expect(shoulder.normal!.normalize().dot(before.normal!.normalize())).toBeCloseTo(1, 6);
 });
 

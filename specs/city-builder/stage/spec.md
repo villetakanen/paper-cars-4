@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T16:52:36Z"
-verified: []
+  at: "2026-12-25T06:50:54Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
 
 # Stage
@@ -13,7 +15,7 @@ In [City builder](../spec.md), players need a readable view of the city to inspe
 
 [Selection](selection/spec.md) covers selecting grid cells with a mouse or by touch. [Roads toolbar group](../road-tool/spec.md) describes the finished road materials and substitutions shown in a road preview.
 
-Buildings help players recognise a street they built when they drive through it. A player can choose a building style repeatedly to fill a neighbourhood, then edit one lot without changing the appearance of its neighbours.
+Buildings help players recognise a street they built when they drive through it. A player can place buildings of the same style to fill a neighbourhood, then edit one of those lots while the other placed buildings keep their appearance. [Paint scenery](../paint-scenery/spec.md) describes scenery that adapts across lots.
 
 Readable banks and cuts let players trace the grade from above and anticipate the bend from the car. The [terrain art direction](../../../DESIGN.md#terrain-at-racing-speed) guides their treatment.
 
@@ -50,7 +52,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 
 - Vendored CC0 Kenney asset kits (Road Block Kit plus Nature, city, and racing kits) retain each kit's `License.txt`, code provenance metadata (such as [src/city/catalog.ts](../../../src/city/catalog.ts)), and credit in [README.md](../../../README.md).
 - Placed vendored blocks render with the model defined by the grid catalog. Expanded flat roads and scenery use the shared `createGraphicStyle` pipeline in Builder and Mode 2, using the original Kenney sRGB colours as inputs. The approved pale-stone pavement grade is applied in the shared pipeline, not baked into the assets, and applies to pavement paint.
-- Builder and Mode 2 use the same [building generator](../../../src/city/buildings.ts) and shared rendering pipeline. City identity, cell and selected style determine the geometry and base materials. The [Grid](../grid/spec.md) placement supplies the orientation and ground footprint. Lighting and camera occlusion are specific to each view.
+- Builder and Mode 2 use the same [building generator](../../../src/city/buildings.ts) and shared rendering pipeline for individually placed buildings. City identity, cell and selected style determine the geometry and base materials. The [Grid](../grid/spec.md) placement supplies the orientation and ground footprint. Lighting and camera occlusion are specific to each view.
 
 ## Scenarios
 
@@ -266,22 +268,6 @@ Feature: Stage
       | clicks with Erase selected |
       | right-clicks               |
 
-  Scenario Outline: Edit the whole roundabout from its occupied overhang
-    Given an assembled roundabout extends into a cell beyond its grid anchor on an editable stage
-    When the player <action>
-    Then the stage requests <edit> of the whole roundabout, not an edit of the underlying cell
-
-    Examples:
-      | action                                                | edit        |
-      | clicks the occupied overhang with a valid replacement | replacement |
-      | clicks the occupied overhang with Erase selected      | removal     |
-      | right-clicks the occupied overhang                    | removal     |
-
-  Scenario: Do not erase a roundabout from empty ground
-    Given genuinely empty ground lies in a cell touched by an assembled roundabout
-    When the player clicks that ground with Erase selected or right-clicks it on an editable stage
-    Then no piece is removed
-
   Scenario Outline: Keep otherwise valid empty-ground placements targetable around an expanded piece
     Given Grid validates a placement on empty ground without removing the placed expanded piece
     And the target is <location>
@@ -365,7 +351,7 @@ Feature: Stage
     Then the buildings share the selected style but vary in shape or base colour
 
   Scenario: Keep a neighbouring building recognisable after an edit
-    Given two adjacent cells contain generated buildings
+    Given two adjacent cells contain individually placed buildings
     When the player replaces one of them with a different style
     Then the other building retains its shape, base colours and orientation
 

@@ -9,14 +9,14 @@ export const bendCameraLabels = ['Low chase', 'Elevated chase', 'Builder height'
 
 export function makeTerrainBend() {
   const corner: PlacedRoadBlock = {
-    pieceId: 'pavement-road-corner-large', x: 0, z: 0, rotation: 0, elevation: 6,
+    pieceId: 'road-curve', x: 0, z: 0, rotation: 0, elevation: 6,
   };
   const entry: PlacedRoadBlock[] = [2, 3, 4].map(z => ({
-    pieceId: 'pavement-road', x: 1, z, rotation: 0, elevation: z + 4,
+    pieceId: 'road-straight', x: 1, z, rotation: 90, elevation: z + 4,
     slope: { uphill: 'south', highElevation: z + 5 },
   }));
   const exit: PlacedRoadBlock[] = [-1, -2, -3, -4, -5, -6].map(x => ({
-    pieceId: 'pavement-road', x, z: 0, rotation: 90, elevation: x + 6,
+    pieceId: 'road-straight', x, z: 0, rotation: 0, elevation: x + 6,
     slope: { uphill: 'east', highElevation: x + 7 },
   }));
   const terrain: TerrainTile[] = [...entry, ...exit].map(({ x, z, elevation = 0 }) => ({
@@ -114,7 +114,7 @@ export function createBendMarkings({ profile }: TerrainBend): THREE.Group {
       ...straight(5.95, f => [-0.5 - 5.95 * f, 1.5 - radius]),
     ];
   }
-  for (const radius of [1.32, 1.72]) {
+  for (const radius of [1.16, 1.84]) {
     const halfWidth = worldUnits(0.11);
     const inner = linePath(radius - halfWidth);
     const outer = linePath(radius + halfWidth);
@@ -124,8 +124,8 @@ export function createBendMarkings({ profile }: TerrainBend): THREE.Group {
   // Narrow, alternating kerb paint follows the inside of the arc beside the edge line.
   const kerbPath = (radius: number) =>
     Array.from({ length: steps + 1 }, (_, i) => bendPoint(radius, Math.PI * i / (steps * 2)));
-  const inner = kerbPath(1.251);
-  const outer = kerbPath(1.307);
+  const inner = kerbPath(1.115);
+  const outer = kerbPath(1.148);
   for (let i = 1; i <= steps; i++) {
     strip(inner, outer, i, Math.floor((i - 1) / 3) % 2 === 0 ? redVertices : whiteVertices);
   }
@@ -191,13 +191,13 @@ export function createBendDressing({ profile }: TerrainBend): THREE.Group {
     }
   }
 
-  const rail: RunPoint[] = [[0.68, 3.45], [0.68, 3.15], [0.68, 2.85], [0.68, 2.55], [0.68, 2.25], [0.68, 1.95], [0.68, 1.65]];
+  const rail: RunPoint[] = [[0.56, 3.45], [0.56, 3.15], [0.56, 2.85], [0.56, 2.55], [0.56, 2.25], [0.56, 1.95], [0.56, 1.65]];
   for (let i = 0; i <= 7; i++) {
     // The catalog corner's inner arc is centred just diagonally inside the drop.
     const angle = Math.PI * i / 14;
-    rail.push([-0.5 + 1.18 * Math.cos(angle), 1.5 - 1.18 * Math.sin(angle)]);
+    rail.push([-0.5 + 1.06 * Math.cos(angle), 1.5 - 1.06 * Math.sin(angle)]);
   }
-  rail.push([-0.8, 0.33], [-1.1, 0.33], [-1.4, 0.33], [-1.7, 0.33], [-2, 0.33]);
+  rail.push([-0.8, 0.45], [-1.1, 0.45], [-1.4, 0.45], [-1.7, 0.45], [-2, 0.45]);
   buildRail(rail);
 
   const board = new THREE.BoxGeometry(worldUnits(1.65), worldUnits(1.05), worldUnits(0.1));

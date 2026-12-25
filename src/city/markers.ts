@@ -8,7 +8,7 @@ import {
 import { isElevation, isValidBlockHeight, sameBlockHeight, type BlockHeight } from './elevation.js';
 import {
   applyBlockPlacementPlan,
-  blockFootprintOverlapReason,
+  blockOverlapReason,
   eraseBlockAt,
   getGroundBlockAt,
   gridCoordKey,
@@ -22,6 +22,7 @@ import {
 } from './grid.js';
 import { createHeightProfile, type HeightProfile } from './profile.js';
 import { planCityBlockPlacement } from './roadPlacement.js';
+import { sameScenery, type SceneryCell } from './scenery.js';
 import { sameTerrain, type TerrainTile } from './terrain.js';
 import { createCourseGeometry, findMarkerRoads, findRoadsInCell, supportsEveryStart } from '../mode2/courseGeometry.js';
 
@@ -56,6 +57,8 @@ export interface CityDefinition {
   readonly markers: CityMarkers;
   /** Tiles absent from this list have four corners at height zero. */
   readonly terrain?: readonly TerrainTile[];
+  readonly scenery?: readonly SceneryCell[];
+  readonly scenerySeed?: number;
 }
 
 export type CityValidationErrorCode =
@@ -400,7 +403,7 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
       continue;
     }
 
-    const overlap = footprints.find((other) => blockFootprintOverlapReason(block, other));
+    const overlap = footprints.find((other) => blockOverlapReason(block, other));
     if (overlap) {
       const sameAnchor = sameGridCoord(block, overlap);
       errors.push({
@@ -545,6 +548,8 @@ export function areCityLayoutsEqual(a: CityDefinition, b: CityDefinition): boole
   }
   return (
     sameTerrain(a.terrain, b.terrain) &&
+    a.scenerySeed === b.scenerySeed &&
+    sameScenery(a.scenery, b.scenery) &&
     sameOptionalCoord(a.markers.startFinish, b.markers.startFinish) &&
     sameCoordList(a.markers.routeCheckpoints, b.markers.routeCheckpoints) &&
     sameCoordList(a.markers.repairSlots, b.markers.repairSlots)

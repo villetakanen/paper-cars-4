@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T16:52:36Z"
+  at: "2026-12-25T06:50:54Z"
 verified: []
 ---
 
@@ -20,8 +20,6 @@ Measure elevation in whole notches from 0 through 20 inclusive. Convert to in-ga
 Resolve a move and its immediate neighbours as one edit. Compare the absolute height difference at each border. For a piece spanning multiple tiles, evaluate each border at the tile where it occurs. Only an exit can lead to a road ramp. Distinguish automatic ramps from manually authored slopes so that changing an approach can remove an automatic ramp without flattening a manual one.
 
 A large bend has two exit nodes. Use their elevations to grade the deck along the curve. At each position along the curve, the full width of the road has the same elevation. Recalculate the cut wherever the surrounding terrain intersects the resulting deck.
-
-A roundabout has one exit node per opening, for a total of three or four. Each node records the elevation at its own opening.
 
 The visible surface, placement targets and driving contact use the same [height profile](../../../src/city/profile.ts). Neighbouring terrain meets without gaps, including where a rounded hill meets a cliff.
 
@@ -136,30 +134,6 @@ Feature: Elevation
     Given a road border has no exit
     When the ground across that border differs by one notch or more
     Then a cliff forms along the border and no ramp appears
-
-  Scenario Outline: Match approaches to the actual roundabout exits
-    Given a roundabout with <count> exits has an approach at each opening
-    When the approaches are graded
-    Then each approach uses the height of the exit node it meets
-    And no other point along the perimeter acts as an exit
-
-    Examples:
-      | count |
-      | 3     |
-      | 4     |
-
-  Scenario Outline: Adjust connecting roads only at roundabout exits
-    Given a roundabout is level with the surrounding ground and its connecting roads
-    And each exit has room for a ramp
-    When the roundabout road is one notch <position> the surrounding ground
-    Then the connecting roads slope <direction> toward the roundabout at its exits
-    And at non-exit tiles the road sits <position> the ground with a cliff at the border
-    And no approach ramp forms at a non-exit tile
-
-    Examples:
-      | position | direction |
-      | above    | up        |
-      | below    | down      |
 
   Scenario: Adjust only immediate approaches and restore them when level
     Given a level street at notch 0 runs across five straight road tiles

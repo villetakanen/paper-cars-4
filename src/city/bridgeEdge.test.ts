@@ -12,7 +12,7 @@ function plateauTile(x: number, z: number) {
 }
 
 test('a level deck on the side of a plateau protects its exposed edge and keeps its mouths open', () => {
-  const block: PlacedRoadBlock = { pieceId: 'empty-road', x: 0, z: 0, rotation: 90, elevation: 3 };
+  const block: PlacedRoadBlock = { pieceId: 'road-straight', x: 0, z: 0, rotation: 90, elevation: 3 };
   const blocks = [-1, 0, 1].map(z => ({ ...block, z }));
   const terrain = [0, 1].flatMap(x => [-2, -1, 0, 1, 2].map(z => plateauTile(x, z)));
   const profile = createHeightProfile({ blocks, cellSize: 1, terrain });

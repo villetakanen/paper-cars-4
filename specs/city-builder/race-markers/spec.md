@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: "2026-12-22T19:58:00Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-25T06:50:54Z"
 verified: []
 ---
 
@@ -39,7 +39,7 @@ Three marker types can be placed at [Grid](../grid/spec.md) locations:
 - Route checkpoints appear as road-integrated markers, not floating labels, and are scaled to the local road width.
 - Repair slots read as trackside service bays, with painted pit-box markings on the asphalt and trackside props or signage that leave the driving lane clear.
 
-In City Builder, players can identify marker types and inspect checkpoint numbers at every valid placement without clutter that obscures the layout or interferes with targeting cells. In Mode 2, every physical marker type remains readable from the chase camera without floating text pills when it is in view and unobstructed. At a covered underpass, every marker type remains readable on a valid close driving approach, even if the roof hides its road paint. [Mode 2 racing](../../mode-2/spec.md#race-progress-and-presentation) owns active-target guidance, including for hidden or off-screen targets.
+In City Builder, players can identify marker types and inspect checkpoint numbers at every valid placement without clutter that obscures the layout or interferes with targeting cells. In Mode 2, every physical marker type remains readable from the chase camera without floating text pills when it is in view and unobstructed. Beneath a bridge, every marker type remains readable on a valid close driving approach, even if the upper deck hides its road paint. [Mode 2 racing](../../mode-2/spec.md#race-progress-and-presentation) owns active-target guidance, including for hidden or off-screen targets.
 
 ### Constraints
 
@@ -112,13 +112,13 @@ Feature: Race markers
     When the player races the updated city
     Then the same checkered gantry and painted line are visible at that cell without a floating marker pill
 
-  Scenario: Keep Start / Finish readable when its road is replaced by a covered underpass
+  Scenario: Keep Start / Finish readable beneath a bridge
     Given a race-ready city has its Start / Finish on an uncovered road
-    When the player replaces that road with a covered underpass that keeps the cell eligible for Start / Finish
+    When the player builds a bridge over the road and keeps the cell eligible for Start / Finish
     Then the city stays race-ready and Start / Finish remains identifiable at the same cell in City Builder
-    When the player drives a valid close approach to the underpass in a race
-    Then the checkered marker remains recognizable from the chase camera, with its painted line aligned to the underpass road
-    And cars can drive through the underpass without being obstructed by the marker
+    When the player drives a valid close approach beneath the bridge in a race
+    Then the checkered marker remains recognizable from the chase camera, with its painted line aligned to the lower road
+    And cars can drive beneath the bridge without being obstructed by the marker
 
   Rule: Each marker identifies a road deck within its cell, and each deck in a cell holds at most one marker
 
@@ -172,9 +172,9 @@ Feature: Race markers
       Then placement is rejected and existing markers are unchanged
 
     Scenario: Place a checkpoint on a drivable crossing away from the piece anchor
-      Given an unmarked cell has usable drivable ground for car-centre entry on a roundabout arc anchored in another cell
+      Given an unmarked cell has usable drivable ground for car-centre entry on a sweeping corner anchored in another cell
       When the player places a route checkpoint in that cell
-      Then the checkpoint is recorded in that cell, not at the roundabout's anchor
+      Then the checkpoint is recorded in that cell, not at the sweeping corner’s anchor
 
     Scenario: Place a checkpoint on an isolated straight
       Given an unmarked straight road cell can be entered on usable drivable ground from level lawn
@@ -203,7 +203,7 @@ Feature: Race markers
       And the upper checkpoint stays on the upper deck and is now numbered 1
 
     Scenario: Clear only the marker that loses road support in an edit
-      Given two route checkpoints occupy different cells served by one roundabout
+      Given two route checkpoints occupy different cells served by one sweeping corner
       When the player makes a valid replacement that leaves usable drivable ground for car-centre entry in checkpoint 2's cell but not in checkpoint 1's cell
       Then the replacement commits together with removal of checkpoint 1
       And checkpoint 2 remains in its original cell and is now numbered 1

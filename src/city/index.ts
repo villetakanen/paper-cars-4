@@ -31,6 +31,7 @@ export {
   type RoadBlockPieceId,
   type SceneryBlockPieceId,
   type TerrainBlockPieceId,
+  type RoadShape,
 } from './catalog.js';
 
 export {
@@ -42,6 +43,9 @@ export {
 export type { BlockHeight, RoadSlope } from './elevation.js';
 export { TERRAIN_PAINTS, type TerrainCorners, type TerrainPaint, type TerrainTile } from './terrain.js';
 export { isTileElevationTool, planSculpt, type SculptTool, type SculptStroke, type SculptPlan } from './sculpt.js';
+export {
+  generateScenery, paintScenery, sceneryBlocked, type SceneryCell, type SceneryObject, type SceneryTool, type SceneryUse,
+} from './scenery.js';
 
 export {
   canPlaceBlockAt,

@@ -28,7 +28,7 @@ const startFinish = { x: -4, z: 0 };
 const routeCheckpoints = [{ x: -4, z: -1 }, { x: -4, z: -3 }];
 const repairSlot = { x: -4, z: 1 };
 const flatRoads: PlacedRoadBlock[] = [startFinish, ...routeCheckpoints, repairSlot]
-  .map((coord) => ({ ...coord, pieceId: 'pavement-road', rotation: 0 }));
+  .map((coord) => ({ ...coord, pieceId: 'road-straight', rotation: 90 }));
 
 const plateau = { northwest: 7, northeast: 7, southeast: 7, southwest: 7 };
 const terrain = [
@@ -40,15 +40,15 @@ const terrain = [
   { x: 0, z: 1, corners: { northwest: 0, northeast: 0, southeast: 0, southwest: 0 } },
   { x: 1, z: 1, corners: { northwest: 4, northeast: 4, southeast: 4, southwest: 4 } },
 ];
-const lowerRoad: PlacedRoadBlock = { x: 1, z: 0, pieceId: 'grass-road', rotation: 0, elevation: 3 };
+const lowerRoad: PlacedRoadBlock = { x: 1, z: 0, pieceId: 'road-straight', rotation: 90, elevation: 3 };
 const bridge: PlacedRoadBlock[] = [0, 1, 2].map((x) => ({
-  x, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: 7,
+  x, z: 0, pieceId: 'road-straight', rotation: 180, elevation: 7,
 }));
 const slope = {
-  x: 3, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: 19,
+  x: 3, z: 0, pieceId: 'road-straight', rotation: 90, elevation: 19,
   slope: { highElevation: 20, uphill: 'north' },
 } satisfies PlacedRoadBlock;
-const summit: PlacedRoadBlock = { x: 3, z: -1, pieceId: 'pavement-road', rotation: 0, elevation: 20 };
+const summit: PlacedRoadBlock = { x: 3, z: -1, pieceId: 'road-straight', rotation: 90, elevation: 20 };
 
 function raisedCity(base: CityDefinition): CityDefinition {
   return {
@@ -122,7 +122,7 @@ describe('Saved city elevation', () => {
     const storage = createStorage();
     const library = openLibrary(storage);
     const base = library.create('stacked-roads', 'Stacked Roads');
-    const lower = { x: 1, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: 3 } as const;
+    const lower = { x: 1, z: 0, pieceId: 'road-straight', rotation: 180, elevation: 3 } as const;
     const upper = { ...lower, elevation: 7 };
 
     for (const deck of [lower, upper]) {

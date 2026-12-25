@@ -6,6 +6,7 @@ import {
   type RaceMarkerType,
   type RoadBlockPieceDefinition,
   type RoadBlockPieceId,
+  type RoadShape,
   type TerrainPaint,
 } from './city/index.js';
 import { isElevation, isLargeBend } from './city/elevation.js';
@@ -14,8 +15,10 @@ import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
 import type { SculptTool } from './city/sculpt.js';
 import { isTerrainPaint } from './city/terrain.js';
+import type { SceneryTool } from './city/scenery.js';
+import { isSceneryTool } from './toolbar/registry.js';
 
-export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SculptTool | 'erase';
+export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SceneryTool | SculptTool | 'erase';
 export type PaletteCategoryId = 'all' | 'road' | 'building' | 'scenery' | 'marker';
 
 export const MARKER_TOOL_LABELS = {
@@ -38,13 +41,10 @@ const CATEGORIES = [
 ] as const;
 
 const ROAD_SHAPES = [
-  ['straight', 'Straights'], ['corner', 'Corners'], ['junction', 'Junctions'],
-  ['crossing', 'Crossings'], ['pedestrian', 'Pedestrian crossings'], ['parking', 'Parking'],
-  ['narrow', 'Narrow roads'], ['transition', 'Transitions'], ['end', 'Ends'],
-  ['open', 'Open edges'], ['roundabout', 'Roundabouts'], ['underpass', 'Underpass'],
-  ['jump', 'Jumps'], ['dirt', 'Dirt roads'], ['other', 'Other roads'],
-] as const;
-type RoadShape = (typeof ROAD_SHAPES)[number][0];
+  ['straight', 'Straights'], ['corner', 'Corners'],
+  ['junction', 'Junctions'], ['crossing', 'Crossings'], ['pedestrian', 'Pedestrian crossings'],
+  ['end', 'Ends'], ['jump', 'Jumps'],
+] as const satisfies readonly (readonly [RoadShape, string])[];
 
 const TERRAIN_SCULPT_TOOL_LABELS = {
   raise: 'Raise',
@@ -68,33 +68,6 @@ const SCULPT_TOOL_PATHS = {
   smooth: 'M2 14h3c4 0 6-8 10-8h3',
 } as const satisfies Record<TerrainSculptTool, string>;
 
-export function palettePieceLabel(piece: RoadBlockPieceDefinition): string {
-  return piece.category === 'road' && !isVergeFreeApproach(piece)
-    ? piece.label.replace(/^(Urban|Parkside|Verge-Free) /, '') : piece.label;
-}
-
-function isVergeFreeApproach(piece: RoadBlockPieceDefinition): boolean {
-  return piece.id === 'empty-road' || piece.id === 'empty-road-end';
-}
-
-function roadPalettePieces(pieces: readonly RoadBlockPieceDefinition[]): RoadBlockPieceDefinition[] {
-  const byShape = new Map<string, RoadBlockPieceDefinition>();
-  for (const piece of pieces) {
-    const key = !piece.id.startsWith('road-') && piece.roadShape && !piece.roadReservationSize && !isVergeFreeApproach(piece)
-      ? `${piece.surface}:${piece.roadShape}` : piece.id;
-    const previous = byShape.get(key);
-    if (!previous || (previous.verge !== 'pavement' && piece.verge === 'pavement')) byShape.set(key, piece);
-  }
-  return [...byShape.values()];
-}
-
-function roadShape(piece: RoadBlockPieceDefinition): RoadShape {
-  if (piece.surface === 'dirt') return 'dirt';
-  const family = piece.roadShape?.split('-')[0];
-  if (family === 'parkings') return 'parking';
-  return ROAD_SHAPES.find(([shape]) => shape === family)?.[0] ?? 'other';
-}
-
 export function isMarkerTool(tool: PlacementTool): tool is RaceMarkerType {
   return Object.hasOwn(MARKER_TOOL_LABELS, tool);
 }
@@ -116,7 +89,7 @@ function isTerrainSculptTool(tool: PlacementTool): tool is TerrainSculptTool {
 }
 
 export function isPieceTool(tool: PlacementTool): tool is RoadBlockPieceId {
-  return !isMarkerTool(tool) && !isEraseTool(tool) && !isPaintTool(tool) && !isSculptTool(tool);
+  return !isMarkerTool(tool) && !isEraseTool(tool) && !isPaintTool(tool) && !isSceneryTool(tool) && !isSculptTool(tool);
 }
 
 export interface RoadPiecesToolbarOptions {
@@ -509,7 +482,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     const categoryPieces = pieces.filter((piece) => piece.category === id && piece.id !== 'terrain-grass');
     const addPieces = (host: HTMLElement, variants: readonly RoadBlockPieceDefinition[]): void => {
       const list = element('div', 'road-toolbar__list');
-      for (const piece of variants) addChoice(list, choices, piece.id, palettePieceLabel(piece), id);
+      for (const piece of variants) addChoice(list, choices, piece.id, piece.label, id);
       host.append(list);
     };
     if (id === 'marker') {
@@ -537,7 +510,8 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       addShape('all', 'All shapes');
       sectionHeader.insertBefore(shapeField, count);
       for (const [family, label] of ROAD_SHAPES) {
-        const variants = roadPalettePieces(categoryPieces.filter((piece) => roadShape(piece) === family));
+        const variants = categoryPieces.filter((piece) =>
+          (piece.roadShape === 'corner-large' ? 'corner' : piece.roadShape) === family);
         if (!variants.length) continue;
         addShape(family, label);
         const group = addRoadGroup(node, label);
@@ -598,7 +572,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       node.disabled = disabled;
     }
     const sculpting = selectedTool !== null && isTerrainSculptTool(selectedTool);
-    const terrainTool = selectedTool !== null && (isSculptTool(selectedTool) || isPaintTool(selectedTool));
+    const terrainTool = selectedTool !== null && (isSculptTool(selectedTool) || isPaintTool(selectedTool) || isSceneryTool(selectedTool));
     rotate.disabled = disabled || terrainTool;
     readout.hidden = terrainTool;
     sculptControls.hidden = !sculpting;

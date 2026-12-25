@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T11:03:09Z"
+  at: "2026-12-25T07:01:38Z"
 verified: []
 ---
 
@@ -95,13 +95,11 @@ at step 7 clears Market Street at step 3.
 | Kit | Version | Source | Local Assets & License | Role |
 | --- | --- | --- | --- | --- |
 | **City Kit Roads** | `2.0` | [Kenney](https://kenney.nl/assets/city-kit-roads), [archive and asset notes](src/lookdev/assets/README.md) | `public/assets/kenney/city-kit-roads/` | Starter streets, sweeping bends, junctions and pedestrian crossings |
-| **Road Block Kit** | `2.0` | [kenney.nl/assets/road-block-kit](https://kenney.nl/assets/road-block-kit), [Kenney’s OpenGameArt archive](https://opengameart.org/content/road-block-kit) | `public/assets/kenney/road-block-kit/` (`License.txt`, original `Textures/colormap.png`) | Road geometry, dirt roads, underpass, raised terrain, native trees and rocks |
-| **Nature Kit** | `2.1` | [kenney.nl/assets/nature-kit](https://kenney.nl/assets/nature-kit) | `public/assets/kenney/nature-kit/` (`License.txt`, 15 GLBs) | Autumn trees and boulder for placement, plus trees, bushes, boulder and logs for off-grid scene dressing |
+| **Road Block Kit** | `2.0` | [kenney.nl/assets/road-block-kit](https://kenney.nl/assets/road-block-kit), [Kenney’s OpenGameArt archive](https://opengameart.org/content/road-block-kit) | `public/assets/kenney/road-block-kit/` (`License.txt`, original `Textures/colormap.png`) | Raised terrain, native trees and rocks |
+| **Nature Kit** | `2.1` | [kenney.nl/assets/nature-kit](https://kenney.nl/assets/nature-kit) | `public/assets/kenney/nature-kit/` (`License.txt`, 15 GLBs) | Trees, bushes and rocks for Woodland, individual placements and background scenery |
 | **City Kit (Suburban)** | `2.0` | [kenney.nl/assets/city-kit-suburban](https://kenney.nl/assets/city-kit-suburban) | `public/assets/kenney/city-kit-suburban/` (`License.txt`, `Textures/colormap.png`, 4 GLBs) | Staged suburban props: two fences, a planter, and a sidewalk tree |
 | **Racing Kit** | `2.0` | [kenney.nl/assets/racing-kit](https://kenney.nl/assets/racing-kit) | `public/assets/kenney/racing-kit/` (`License.txt`, 10 GLBs) | Barriers, pylon, start-light gantry and covered grandstand for placement; other trackside props and reference race cars |
 | **Toy Car Kit** | `1.2` | [Kenney](https://kenney.nl/assets/toy-car-kit) | `public/assets/kenney/toy-car-kit/` (`License.txt`, `Textures/colormap.png`, 1 GLB) | Road Wide launch ramp, with its root transform scaled and seated to fit the grid |
-
-The `*-road-roundabout-assembled.glb` files are unmodified upstream references, not placeable catalog entries: their native plan dimensions are 3 × 3, with opposite 0.50-wide openings on planes ±1.50 from the model origin.
 
 ## Verification & Build Commands
 
@@ -112,7 +110,7 @@ for handoff and release requirements.
 | Command | Scope |
 | --- | --- |
 | `pnpm check` | Typecheck, then `pnpm test:fast`. |
-| `pnpm test` or `pnpm test:fast` | Headless tests except the exhaustive catalog tail. Includes a tunnel, junction and multi-cell curve in all rotations. |
+| `pnpm test` or `pnpm test:fast` | Headless tests except the exhaustive catalog tail. Includes a crosswalk, junction and multi-cell curve in all rotations. |
 | `pnpm test:geometry` | Complete road × marker matrix, including the fast sample. |
 | `pnpm test:headless` | All Node tests, including the matrix. |
 | `pnpm test:browser src/raceEntry.browser.test.ts -t 'held Enter'` | Example focused Chromium regression. Omit the name to run the file; omit both filters for all browser tests. |

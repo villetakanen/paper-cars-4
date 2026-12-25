@@ -1,8 +1,5 @@
-import { FLAT_ROADS as BLOCK_ROADS, type FlatRoadData } from './catalogRoadData.js';
-import { CITY_ROADS, CITY_ROADS_URL } from './cityKitRoads.js';
+import { CITY_ROADS, CITY_ROADS_URL, type FlatRoadData } from './cityKitRoads.js';
 import { LAUNCH_RAMP_END, LAUNCH_RAMP_ENTRY, LAUNCH_RAMP_HALF_WIDTH, LAUNCH_RAMP_ID, LAUNCH_RAMP_LIP } from './launchRamp.js';
-
-const FLAT_ROADS = { ...BLOCK_ROADS, ...CITY_ROADS };
 
 /**
  * Placeable pieces from Kenney's CC0 City Kit Roads (2.0), Road Block (2.0), Nature (2.1), and Racing (2.0)
@@ -58,11 +55,9 @@ export const ROAD_BLOCK_CATEGORIES: readonly RoadBlockCategory[] = Object.freeze
   'scenery',
 ]);
 
-type FlatRoadPieceId = keyof typeof FLAT_ROADS;
+type FlatRoadPieceId = keyof typeof CITY_ROADS;
 export type DrivableRoadBlockPieceId = FlatRoadPieceId | typeof LAUNCH_RAMP_ID;
-export type RoadShape = (typeof FLAT_ROADS)[FlatRoadPieceId]['roadShape'] | 'jump';
-export type RoadVerge = 'pavement' | 'grass' | 'none';
-export type RoadSurface = 'asphalt' | 'dirt';
+export type RoadShape = (typeof CITY_ROADS)[FlatRoadPieceId]['roadShape'] | 'jump';
 export type PieceGraphicRole = 'ground' | 'foliage' | 'prop' | 'structure';
 
 export type GroundPoint = readonly [x: number, z: number];
@@ -135,13 +130,8 @@ export interface RoadBlockPieceDefinition {
   /** Coarse unrotated directions; use roadOpenings for exact segment matching. */
   readonly connections: readonly CardinalDirection[];
   readonly roadShape?: RoadShape;
-  readonly verge?: RoadVerge;
-  /** Palette surface classification, not a grip multiplier. */
-  readonly surface?: RoadSurface;
   /** Union of occupied ground polygons; absent means the ordinary 1 × 1 placement cell. */
   readonly footprint?: readonly GroundPolygon[];
-  /** Side length in tiles of the road reservation centered on the anchor, independent of geometry. */
-  readonly roadReservationSize?: number;
   /** Height of the drivable top above seated ground, and its XZ polygon union. */
   readonly roadSurface?: { readonly y: number; readonly polygons: readonly GroundPolygon[] };
   /** Unrotated mouth segments, possibly wider than or off-centre from a normal road. */
@@ -195,17 +185,16 @@ function freezePolygons(polygons: readonly GroundPolygon[]): readonly GroundPoly
 }
 
 function defineRoadKitRoad(id: FlatRoadPieceId): RoadBlockPieceDefinition {
-  const { bounds, geometry, ...metadata }: FlatRoadData & { roadShape: RoadShape } = FLAT_ROADS[id];
-  const base = Object.hasOwn(CITY_ROADS, id) ? CITY_ROADS_URL : ROAD_BLOCK_ASSET_BASE_URL;
+  const { bounds, geometry, ...metadata }: FlatRoadData & { roadShape: RoadShape } = CITY_ROADS[id];
   const { footprint, roadOpenings, roadSurface } = geometry;
   return Object.freeze({
     ...metadata,
     id,
     category: 'road',
     drivable: true,
-    modelUrl: `${base}/${id}.glb`,
-    textureUrl: `${base}/Textures/colormap.png`,
-    graphicRole: id === 'tunnel-open' ? 'structure' : 'ground',
+    modelUrl: `${CITY_ROADS_URL}/${id}.glb`,
+    textureUrl: `${CITY_ROADS_URL}/Textures/colormap.png`,
+    graphicRole: 'ground',
     connections: Object.freeze(CARDINAL_DIRECTIONS.filter((direction) =>
       roadOpenings.some((opening) => opening.direction === direction),
     )),
@@ -236,8 +225,8 @@ function defineTerrainPiece(id: TerrainBlockPieceId, label: string, maxY: number
 }
 
 const FLAT_ROAD_CATALOG = Object.fromEntries(
-  (Object.keys(FLAT_ROADS) as FlatRoadPieceId[]).map((id) => [id, defineRoadKitRoad(id)]),
-) as Record<DrivableRoadBlockPieceId, RoadBlockPieceDefinition>;
+  (Object.keys(CITY_ROADS) as FlatRoadPieceId[]).map((id) => [id, defineRoadKitRoad(id)]),
+) as Record<FlatRoadPieceId, RoadBlockPieceDefinition>;
 
 function defineBuildingPiece(
   id: BuildingBlockPieceId,
@@ -282,13 +271,13 @@ function defineGateZeroScenery(
   id: GateZeroSceneryPieceId,
   label: string,
   fileName: string,
-  kit: 'road' | 'nature' | 'racing',
+  kit: 'road-block' | 'nature' | 'racing',
   graphicRole: PieceGraphicRole,
   min: BoundingBox3D['min'],
   max: BoundingBox3D['max'],
   metadata: Pick<RoadBlockPieceDefinition, 'modelOffsetXZ' | 'footprint' | 'glowMaterial'> = {},
 ): RoadBlockPieceDefinition {
-  const baseUrl = kit === 'road' ? ROAD_BLOCK_ASSET_BASE_URL
+  const baseUrl = kit === 'road-block' ? ROAD_BLOCK_ASSET_BASE_URL
     : kit === 'nature' ? NATURE_KIT_ASSET_BASE_URL : RACING_KIT_ASSET_BASE_URL;
   return Object.freeze({
     id,
@@ -296,7 +285,7 @@ function defineGateZeroScenery(
     category: 'scenery',
     drivable: false,
     modelUrl: `${baseUrl}/${fileName}`,
-    textureUrl: kit === 'road' ? KENNEY_ROAD_BLOCK_KIT_PROVENANCE.sharedTextureUrl : null,
+    textureUrl: kit === 'road-block' ? KENNEY_ROAD_BLOCK_KIT_PROVENANCE.sharedTextureUrl : null,
     groundOffsetY: kit === 'nature' ? NATURE_KIT_GROUND_OFFSET_Y
       : kit === 'racing' ? RACING_KIT_GROUND_OFFSET_Y : undefined,
     graphicRole,
@@ -313,7 +302,7 @@ export const ROAD_BLOCK_CATALOG: Readonly<Record<RoadBlockPieceId, RoadBlockPiec
     ...FLAT_ROAD_CATALOG,
     [LAUNCH_RAMP_ID]: Object.freeze<RoadBlockPieceDefinition>({
       id: LAUNCH_RAMP_ID, label: 'Launch Ramp', category: 'road', drivable: true,
-      roadShape: 'jump', surface: 'asphalt', verge: 'none', graphicRole: 'ground',
+      roadShape: 'jump', graphicRole: 'ground',
       modelUrl: '/assets/kenney/toy-car-kit/track-road-wide-straight-hill-beginning.glb',
       textureUrl: '/assets/kenney/toy-car-kit/Textures/colormap.png',
       bounds: freezeBounds([-0.500045, -0.05, -0.1], [0.5, 0.556066, 2.070711]),
@@ -346,15 +335,15 @@ export const ROAD_BLOCK_CATALOG: Readonly<Record<RoadBlockPieceId, RoadBlockPiec
     'terrain-grass-block': defineTerrainPiece('terrain-grass-block', 'Raised Park Terrace Block', 0.55),
     'terrain-sand-block': defineTerrainPiece('terrain-sand-block', 'Miniature Urban Building Block', 0.55),
     'tree-pine': defineGateZeroScenery(
-      'tree-pine', 'Native Pine Tree', 'tree-pine.glb', 'road', 'foliage',
+      'tree-pine', 'Native Pine Tree', 'tree-pine.glb', 'road-block', 'foliage',
       [-0.22, 0, -0.22], [0.22, 0.889, 0.22],
     ),
     tree: defineGateZeroScenery(
-      'tree', 'Native Broadleaf Tree', 'tree.glb', 'road', 'foliage',
+      'tree', 'Native Broadleaf Tree', 'tree.glb', 'road-block', 'foliage',
       [-0.2, 0, -0.2], [0.2, 0.7, 0.2],
     ),
     'rocks-grey': defineGateZeroScenery(
-      'rocks-grey', 'Grey Rock Cluster', 'rocks-grey.glb', 'road', 'prop',
+      'rocks-grey', 'Grey Rock Cluster', 'rocks-grey.glb', 'road-block', 'prop',
       [-0.43432, 0, -0.42439], [0.47334, 0.51608, 0.45713],
     ),
     'stone-large-a': defineGateZeroScenery(

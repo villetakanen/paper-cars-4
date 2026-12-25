@@ -6,7 +6,7 @@ import { getPlacedRoadSurface, rotateLocalPointXZ } from '../city/footprints.js'
 import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from '../city/profile.js';
 import { worldUnits } from '../city/scale.js';
 import { createCourseGeometry, supportsEveryStart } from '../mode2/courseGeometry.js';
-import { getPiecePlacementTransform, getPieceSeatedTopY } from './pieceRendering.js';
+import { getPiecePlacementTransform } from './pieceRendering.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
 import { createMarkerRoadQuery, createRaceMarker3D, isStartUnderBridge, type RaceMarker3DEntry } from './markers3d.js';
@@ -109,20 +109,15 @@ function expectGroundedFeet(solid: THREE.Object3D, road: THREE.Object3D, surface
   }
 }
 
-function expectMarkerGeometry(entry: RaceMarker3DEntry, road: THREE.Object3D, paintName: string, roofName: string, roofY: number | null) {
+function expectMarkerGeometry(entry: RaceMarker3DEntry, road: THREE.Object3D, paintName: string, roofName: string) {
   const { object, marker, worldPosition } = entry;
   const marking = object.getObjectByName(paintName)!;
   expectPaintOnSurface(marking, road, worldPosition.y);
   const coverMark = object.getObjectByName(roofName);
   const gantry = object.getObjectByName('start-finish-gantry');
   const prop = object.getObjectByName('pit-service-prop');
-  if (roofY !== null) {
-    expect(bounds(coverMark!).min.y).toBeGreaterThanOrEqual(roofY);
-    if (marker.type !== 'start-finish') expectPaintOnSurface(coverMark!, road, roofY);
-  } else {
-    expect(coverMark).toBeUndefined();
-    if (gantry ?? prop) expectGroundedFeet((gantry ?? prop)!, road, worldPosition.y);
-  }
+  expect(coverMark).toBeUndefined();
+  if (gantry ?? prop) expectGroundedFeet((gantry ?? prop)!, road, worldPosition.y);
   const box = bounds(marking);
   expect(box.min.x).toBeGreaterThanOrEqual(marker.x - 0.50001);
   expect(box.max.x).toBeLessThanOrEqual(marker.x + 0.50001);
@@ -141,8 +136,8 @@ function expectMarkerGeometry(entry: RaceMarker3DEntry, road: THREE.Object3D, pa
 }
 
 describe('shared race marker geometry', () => {
-  // Keep a covered road, a junction and a multi-cell curve in the edit loop.
-  const sample = new Set(['tunnel-open', 'grass-road-junction', 'empty-road-corner-large']);
+  // Keep a crosswalk, a junction and a multi-cell curve in the edit loop.
+  const sample = new Set(['road-crossing', 'road-intersection', 'road-curve']);
   for (const piece of DRIVABLE_ROAD_BLOCK_PIECES) {
     const tags = sample.has(piece.id) ? ['geometry'] : ['geometry', 'exhaustive'];
     it(`grounds eligible markers on ${piece.id} in every quarter turn`, { tags, timeout: 20_000 }, async () => {
@@ -154,7 +149,6 @@ describe('shared race marker geometry', () => {
     const road = await loadRoadGeometry(piece.modelUrl);
     extractRoadSurface(road, piece);
     road.name = piece.id;
-    const covered = piece.id === 'tunnel-open';
     try {
       for (const rotation of BLOCK_ROTATIONS) {
         const block = { ...coord, pieceId: piece.id, rotation };
@@ -183,7 +177,7 @@ describe('shared race marker geometry', () => {
             try {
               entry.seatStructures([road]);
               expect(entry.worldPosition).toEqual({ x, z, y: ROAD_SURFACE_Y });
-              expectMarkerGeometry(entry, road, paintName, roofName, covered ? getPieceSeatedTopY(piece) : null);
+              expectMarkerGeometry(entry, road, paintName, roofName);
             } finally {
               disposeObject3DResources([entry.object]);
             }
@@ -250,28 +244,17 @@ describe('shared race marker geometry', () => {
     }
   });
 
-  it('keeps the start line perpendicular to the wide straight in both orientations', () => {
-    const [marker] = cases[0]!;
-    for (const rotation of [0, 90] as const) {
-      const entry = createRaceMarker3D(marker, { ...coord, pieceId: 'road-straight', rotation }, 1.5);
-      const size = bounds(entry.object.getObjectByName('start-finish-line')!).getSize(new THREE.Vector3());
-      expect(size.x).toBeCloseTo(rotation === 0 ? 0.112 : 0.455);
-      expect(size.z).toBeCloseTo(rotation === 0 ? 0.455 : 0.112);
-      disposeObject3DResources([entry.object]);
-    }
-  });
-
   it('turns the painted start line and gantry across the road, preserving cell and clearance', () => {
     const [marker] = cases[0]!;
     for (const rotation of [0, 90] as const) {
-      const entry = createRaceMarker3D(marker, { ...coord, pieceId: 'pavement-road', rotation }, 1.5);
+      const entry = createRaceMarker3D(marker, { ...coord, pieceId: 'road-straight', rotation }, 1.5);
       expect(entry.worldPosition).toEqual({ x: 3, z: -4.5, y: ROAD_SURFACE_Y });
       const lineSize = bounds(entry.object.getObjectByName('start-finish-line')!).getSize(new THREE.Vector3());
-      expect(lineSize.x).toBeCloseTo(rotation === 0 ? 0.455 : 0.112);
-      expect(lineSize.z).toBeCloseTo(rotation === 0 ? 0.112 : 0.455);
+      expect(lineSize.x).toBeCloseTo(rotation === 0 ? 0.112 : 0.455);
+      expect(lineSize.z).toBeCloseTo(rotation === 0 ? 0.455 : 0.112);
       const gantry = entry.object.getObjectByName('start-finish-gantry')!;
       expect(gantry.children.filter((child) => child.name === 'header-face')).toHaveLength(2);
-      const clearance = rotation === 0 ? 'x' : 'z';
+      const clearance = rotation === 0 ? 'z' : 'x';
       for (const member of gantry.children.slice(0, 4)) {
         const box = bounds(member);
         const center = entry.worldPosition[clearance];
@@ -282,7 +265,7 @@ describe('shared race marker geometry', () => {
   });
 
   it('aligns a lower start and upper checkpoint to their decks at minimum clearance', () => {
-    const lower = { ...coord, pieceId: 'pavement-road', rotation: 90, elevation: 3 } as const;
+    const lower = { ...coord, pieceId: 'road-straight', rotation: 180, elevation: 3 } as const;
     const upper = { ...lower, rotation: 0, elevation: 7 } as const;
     const blocks = [upper, lower];
     const roadAt = createMarkerRoadQuery(blocks);
@@ -307,7 +290,7 @@ describe('shared race marker geometry', () => {
   });
 
   it('keeps each checkpoint tint independent and disposes every attached resource exactly once', () => {
-    const entries = cases.map(([marker]) => createRaceMarker3D(marker, { ...coord, pieceId: 'tunnel-open', rotation: 90 }));
+    const entries = cases.map(([marker]) => createRaceMarker3D(marker, { ...coord, pieceId: 'road-crossing', rotation: 90 }));
     const checkpoint = entries[1]!;
     const otherCheckpoint = createRaceMarker3D({ ...coord, type: 'route-checkpoint', order: 3 }, undefined);
     expect(checkpoint.checkpointAccent).not.toBeNull();
@@ -324,7 +307,7 @@ describe('shared race marker geometry', () => {
         }
       });
     }
-    expect(accentUsers).toBe(2);
+    expect(accentUsers).toBe(1);
     const disposals = [...resources].map((resource) => vi.spyOn(resource, 'dispose'));
     disposeObject3DResources([...entries, otherCheckpoint].map(({ object }) => object));
     for (const dispose of disposals) expect(dispose).toHaveBeenCalledTimes(1);

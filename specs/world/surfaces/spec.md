@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-23T08:22:01Z"
+  at: "2026-12-25T07:01:20Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-23T08:30:56Z"
@@ -30,7 +30,7 @@ The material catalogue is ordered from highest to lowest priority for competing 
 
 Anchor each terrain material at the cell centre using the paint recorded by [Terrain editing](../../city-builder/terrain-editing/spec.md). Derive contours procedurally from the local arrangement of materials. All six use the same geometric rules. The arrangement of straight segments creates the impression of irregularity without random offsets or noise.
 
-Use the same contours to draw exposed terrain and identify its material at a point. Resolve a road on its own deck within its rotated driving footprint. Its material there is Asphalt or Dirt. The terrain beneath it retains its own material.
+Use the same contours to draw exposed terrain and identify its material at a point. Resolve a road on its own deck within its rotated driving footprint. Its material there is Asphalt. The terrain beneath it retains its own material.
 
 ## Scenarios
 
@@ -51,9 +51,9 @@ Feature: Surfaces
       Then the deck is Asphalt and the bank below is Sand at the same horizontal position
 
     Scenario: Follow the edge of a rotated road
-      Given a rotated dirt road crosses Pavement
+      Given a rotated asphalt road crosses Pavement
       When the player follows the ground from the road centre onto the exposed verge
-      Then the material changes from Dirt to Pavement at the road footprint
+      Then the material changes from Asphalt to Pavement at the road footprint
 
   Rule: Exposed ground has crisp, continuous boundaries
 

@@ -1,8 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.3-astra
-  at: "2026-12-22T19:17:44Z"
-verified: []
+  by: openai-codex/gpt-6
+  at: "2026-12-25T07:33:02Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
 
 # Saved cities
@@ -17,6 +19,7 @@ Players should be able to race or start editing immediately on launch without bu
 - On first launch, the library includes a race-ready preloaded starter city containing placed road blocks from [Grid](../grid/spec.md) and a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot from [Race markers](../race-markers/spec.md), so players can jump straight into racing or start editing right away.
 - Edits to an open city auto-save in place to that city, replacing its previous saved state rather than creating a copy.
 - Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations, terrain heights and paint, and all [Race markers](../race-markers/spec.md) with their recorded road steps and route-checkpoint order across sessions. A block replacement or erase and its marker changes are saved together.
+- The saved city snapshot includes [scenery paint](../paint-scenery/spec.md) and the seed used to generate that city's painted scenery.
 - Persistence logic is headless and decoupled from Three.js rendering and browser UI.
 
 ## Scenarios
@@ -67,6 +70,9 @@ Feature: Saved cities
     And reachable approaches connect two ordinary roads that cross at steps 3 and 7
     And the starter's race markers occupy eligible road cells outside the stacked crossing
     And the layout includes expanded flat roads, approved scenery and generated buildings
+    And painted Woodland follows the western valley hillsides and extends beyond the outer streets
+    And painted Industrial lots add warehouses and service yards near the pumping station and works
+    And the town centre keeps its shops and homes, with the workshop, terminal and grandstand framing the pit straight
 
   Rule: Use compatible saves as they are during pre-alpha
 
@@ -108,12 +114,6 @@ Feature: Saved cities
       When the player makes a valid single-cell replacement with another expanded-kit piece at a different rotation and later reopens the city
       Then the replacement returns at the saved placement and rotation with its corresponding ground footprint
       And the former piece does not return
-
-    Scenario: Reload a rotated assembled roundabout with its joins intact
-      Given a saved city has road approaches that line up with the assembled roundabout at a non-zero rotation
-      When the player places the assembled roundabout at that rotation so it joins those approaches and later reopens the city
-      Then the roundabout returns at the same position and orientation as committed
-      And its footprint covers the same ground and the same road openings still join the same approaches
 
     Scenario: Persist a newly created city across sessions
       Given a player creates a new city in the library and places road blocks, a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot

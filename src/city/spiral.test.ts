@@ -11,21 +11,21 @@ const alignedMarkers = floors.map(elevation => ({ x: 1, z: 0, elevation }));
 function spiralBlocks(): PlacedRoadBlock[] {
   return floors.flatMap((elevation): PlacedRoadBlock[] => {
     const level: PlacedRoadBlock[] = [
-      { pieceId: elevation === 0 ? 'pavement-road' : 'pavement-road-corner',
-        rotation: elevation === 0 ? 90 : 0, x: 0, z: 0, elevation },
-      { pieceId: 'pavement-road', rotation: 90, x: 1, z: 0, elevation },
+      { pieceId: elevation === 0 ? 'road-straight' : 'road-bend',
+        rotation: elevation === 0 ? 0 : 270, x: 0, z: 0, elevation },
+      { pieceId: 'road-straight', rotation: 180, x: 1, z: 0, elevation },
     ];
     if (elevation === 16) return [...level,
-      { pieceId: 'pavement-road', rotation: 90, x: 2, z: 0, elevation },
+      { pieceId: 'road-straight', rotation: 180, x: 2, z: 0, elevation },
     ];
     return [...level,
-      { pieceId: 'pavement-road-corner', rotation: 90, x: 2, z: 0, elevation },
-      { pieceId: 'pavement-road', rotation: 180, x: 2, z: 1, elevation,
+      { pieceId: 'road-bend', rotation: 0, x: 2, z: 0, elevation },
+      { pieceId: 'road-straight', rotation: 270, x: 2, z: 1, elevation,
         slope: { highElevation: elevation + 2, uphill: 'south' } },
-      { pieceId: 'pavement-road-corner', rotation: 180, x: 2, z: 2, elevation: elevation + 2 },
-      { pieceId: 'pavement-road', rotation: 90, x: 1, z: 2, elevation: elevation + 2 },
-      { pieceId: 'pavement-road-corner', rotation: 270, x: 0, z: 2, elevation: elevation + 2 },
-      { pieceId: 'pavement-road', rotation: 0, x: 0, z: 1, elevation: elevation + 2,
+      { pieceId: 'road-bend', rotation: 90, x: 2, z: 2, elevation: elevation + 2 },
+      { pieceId: 'road-straight', rotation: 180, x: 1, z: 2, elevation: elevation + 2 },
+      { pieceId: 'road-bend', rotation: 180, x: 0, z: 2, elevation: elevation + 2 },
+      { pieceId: 'road-straight', rotation: 90, x: 0, z: 1, elevation: elevation + 2,
         slope: { highElevation: elevation + 4, uphill: 'north' } },
     ];
   });

@@ -199,11 +199,9 @@ function fittingVariant(
   road: RoadMouths, shape: RoadShape, fits: (variant: RoadMouths) => boolean,
 ): RoadMouths | undefined {
   const { block } = road;
-  const currentPiece = getRoadBlockPiece(block.pieceId);
-  if (!currentPiece) return undefined;
   const rotations = [block.rotation, ...BLOCK_ROTATIONS.filter(rotation => rotation !== block.rotation)];
   for (const piece of DRIVABLE_ROAD_BLOCK_PIECES) {
-    if (piece.roadShape !== shape || piece.verge !== currentPiece.verge || piece.surface !== currentPiece.surface) continue;
+    if (piece.roadShape !== shape) continue;
     for (const rotation of rotations) {
       const variant = roadMouths({ ...block, pieceId: piece.id, rotation });
       if (fits(variant)) return variant;

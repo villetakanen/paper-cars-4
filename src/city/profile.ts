@@ -1,4 +1,4 @@
-import { CURB_SURFACE_Y, getRoadBlockPiece, type GroundPolygon } from './catalog.js';
+import { CURB_SURFACE_Y, type GroundPolygon } from './catalog.js';
 import { HEIGHT_STEP, roadHeightOffset } from './elevation.js';
 import { getPlacedRoadSurface, groundContainsPoint } from './footprints.js';
 import { gridCoordKey, type GridCoord, type PlacedRoadBlock } from './grid.js';
@@ -437,7 +437,6 @@ export function createHeightProfile({
     const y = heightAt(x, z) + (paint === 'pavement' ? PAVEMENT_HEIGHT : 0);
     return { surface: paint === 'asphalt' ? 'road' : paint, y };
   }
-  const roadSurface = (block: PlacedRoadBlock) => getRoadBlockPiece(block.pieceId)?.surface === 'dirt' ? 'dirt' : 'road';
   const sampleGround: HeightProfile['sampleGround'] = (x, z, referenceY) => {
     const grid = { x: x / cellSize, z: z / cellSize };
     const key = gridCoordKey({ x: Math.floor(grid.x + 0.5), z: Math.floor(grid.z + 0.5) });
@@ -464,7 +463,7 @@ export function createHeightProfile({
         !groundContainsPoint(polygons, grid)
         || (suspended && roadHeightOffset(block, cellSize, x, z) - below.y > PAVEMENT_HEIGHT))) return below;
     }
-    if (deck) return { surface: roadSurface(deck), y };
+    if (deck) return { surface: 'road', y };
     return groundAt(x, z, grid, key);
   };
   const sampleLanding: HeightProfile['sampleLanding'] = (x, z, previousY, nextY) => {
@@ -478,7 +477,7 @@ export function createHeightProfile({
       const y = roadHeightOffset(block, cellSize, x, z);
       if (!suspended || y - terrain.y <= PAVEMENT_HEIGHT) exposedGround = false;
       if (nextY <= y && y <= previousY + HEIGHT_EPSILON && (!landing || y >= landing.y)) {
-        landing = { surface: roadSurface(block), y };
+        landing = { surface: 'road', y };
       }
     }
     return exposedGround && nextY <= terrain.y && (!landing || terrain.y > landing.y) ? terrain : landing;

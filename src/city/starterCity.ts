@@ -1,6 +1,7 @@
 import { GRID_CELL_SIZE, type BlockRotation, type CardinalDirection, type RoadBlockPieceId } from './catalog.js';
 import { copyNormalizedBlock, type PlacedRoadBlock } from './grid.js';
 import { cloneNormalizedMarkers, type CityDefinition, type CityMarkers } from './markers.js';
+import type { SceneryCell } from './scenery.js';
 import { copyTerrainTile, type TerrainTile } from './terrain.js';
 
 export const STARTER_CITY_ID = 'starter-city';
@@ -165,46 +166,53 @@ const WEST_LOOP: readonly PlacedRoadBlock[] = Object.freeze([
   westRamp(-9, 4, 3, 5, 'north'),
 ]);
 
-// Frontages on the flat valley floor, with a wooded ridge above the rooftops.
+// Landmarks and frontages on the valley floor, with a rocky bank at the cut.
 const WEST_SCENERY: readonly PlacedRoadBlock[] = Object.freeze([
   block(-4, -1, 'building-works', 180),
-  block(-5, -1, 'tree-small-fall'),
   block(-4, 1, 'building-cottage'),
-  block(-5, 1, 'tree-fat-fall'),
   block(-4, 2, 'building-cottage', 180),
   block(-5, 2, 'building-shopfront', 180),
   block(-5, 4, 'building-corner-house'),
   block(-4, 4, 'building-rowhouse'),
   block(-3, 4, 'tree-detailed-fall'),
-  block(-5, 5, 'tree-pine'),
-  block(-6, -1, 'tree-cone-fall'),
   block(-7, -1, 'building-signal', 180),
-  block(-8, -1, 'tree-pine'),
   block(-7, 1, 'building-pump'),
-  block(-8, 1, 'tree-small-fall'),
-  block(-7, 2, 'tree-oak-fall'),
-  block(-8, 3, 'tree-pine'),
-  block(-7, 4, 'tree-default-fall'),
-  block(-8, 4, 'tree-small-fall'),
-
-  // The cut has a high wooded lip and a low rocky inside bank.
-  block(-12, -2, 'tree-oak-fall'),
-  block(-13, -1, 'tree-pine'),
   block(-13, 0, 'rocks-grey'),
-  block(-13, 1, 'tree-cone-fall'),
-  block(-13, 2, 'tree-pine'),
-  block(-11, 2, 'tree-small-fall'),
   block(-11, 3, 'stone-large-a', 90),
-  block(-10, 3, 'tree-pine'),
-  block(-10, 4, 'tree-detailed-fall'),
-  block(-8, -2, 'tree-pine'),
-  block(-6, -2, 'tree-fat-fall'),
-  block(-5, -2, 'tree-pine'),
   block(-2, -2, 'tree-default-fall'),
   block(4, 2, 'building-water', 270),
   block(5, 2, 'tree-detailed-fall'),
   block(5, 3, 'rocks-grey'),
 ]);
+
+// Northwest to southeast, from (−17, −8). W is Woodland, I is Industrial.
+// The woodland follows the ridge into the meadow and onto the inside bank.
+// Industrial land follows the works and pumping station, with room for
+// warehouses and service yards on the level ground south of Orchard Road.
+const STARTER_SCENERY: readonly SceneryCell[] = Object.freeze([
+  '..WWWW........', // −8
+  '.WWWWWWW......',
+  'WWWWWWWWW.....',
+  '.WWWWWWWWWW...',
+  'WWWWWWWWWWW...',
+  'WWWWWWWW......',
+  '.WWWWWWW.IIIII',
+  'WWWWWWW..IIIII',
+  'WWWWW.........', // 0
+  '.WWWW....III..',
+  '.WWWW.WW.III..',
+  'WWWWW.WW.II...',
+  '.WWWW..W.II...',
+  '..WWW.........',
+  '..WWWWW.IIII..',
+  '...WWWW.IIII..',
+  '....WW...III..', // 8
+].flatMap((row, dz) => [...row].flatMap((mark, dx): SceneryCell[] =>
+  mark === '.' ? [] : [Object.freeze({
+    x: dx - 17, z: dz - 8, use: mark === 'W' ? 'woodland' : 'industrial',
+  })],
+)));
+const STARTER_SCENERY_SEED = 37;
 
 const STARTER_MARKERS: CityMarkers = Object.freeze({
   startFinish: Object.freeze({ x: -1, z: 3 }),
@@ -323,6 +331,8 @@ export const STARTER_CITY: CityDefinition = Object.freeze({
   blocks: starterBlocks,
   markers: STARTER_MARKERS,
   terrain: STARTER_TERRAIN,
+  scenery: STARTER_SCENERY,
+  scenerySeed: STARTER_SCENERY_SEED,
 });
 
 /**
@@ -336,6 +346,8 @@ export function createStarterCity(): CityDefinition {
     cellSize: STARTER_CITY.cellSize,
     blocks: STARTER_CITY.blocks.map(copyNormalizedBlock),
     terrain: STARTER_TERRAIN.map((tile) => copyTerrainTile(tile, tile.corners, tile.paint)),
+    scenery: STARTER_SCENERY.map((cell) => ({ ...cell })),
+    scenerySeed: STARTER_SCENERY_SEED,
     markers: cloneNormalizedMarkers(STARTER_CITY.markers),
   };
 }

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   GRID_CELL_SIZE,
+  gridCoordKey,
+  type CityDefinition,
   type GridBounds,
 } from '../city/index.js';
 import { resolveAssetUrl } from '../stage/assets.js';
@@ -10,6 +12,7 @@ import {
   NATURE_AUTUMN_TREE_ASSETS,
   NATURE_KIT_CATALOG,
   normalizeNatureKitMaterials,
+  type NatureAssetId,
   type NatureAutumnTreeAssetId,
 } from '../stage/kenneyKits.js';
 import { disposeObject3DResources } from './dispose.js';
@@ -886,6 +889,15 @@ export interface AutumnFoliagePlacement {
   readonly scale: number;
 }
 
+/** Keep the perimeter tree arrangement stable as the player paints and clears individual cells. */
+export function autumnFoliageOutsidePaint(city: CityDefinition): (x: number, z: number) => boolean {
+  const painted = new Set((city.scenery ?? []).map(gridCoordKey));
+  return (x, z) => !painted.has(gridCoordKey({
+    x: Math.floor(x / city.cellSize + 0.5),
+    z: Math.floor(z / city.cellSize + 0.5),
+  }));
+}
+
 /**
  * Deterministically plans bounded, strictly off-grid decorative autumn tree placements
  * around all 4 sides and 4 corners of `bounds`.
@@ -1162,8 +1174,8 @@ function loadCachedNatureTreePrototype(
   return guarded;
 }
 
-function instantiateTreeTemplateFromPrototype(
-  assetId: NatureAutumnTreeAssetId,
+function instantiateNatureTemplateFromPrototype(
+  assetId: NatureAssetId,
   prototypes: readonly CachedTreeMeshPrototype[],
   edgeMaterial: THREE.LineBasicMaterial | null | undefined,
   castShadow: boolean,
@@ -1171,7 +1183,7 @@ function instantiateTreeTemplateFromPrototype(
 ): THREE.Group {
   const root = new THREE.Group();
   root.name = `template-${assetId}`;
-  const canopyHex = AUTUMN_CANOPY_SRGB_BY_ASSET[assetId];
+  const canopyHex = AUTUMN_CANOPY_SRGB_BY_ASSET[assetId as NatureAutumnTreeAssetId];
 
   let totalCreaseFloats = 0;
   if (edgeMaterial) {
@@ -1195,7 +1207,8 @@ function instantiateTreeTemplateFromPrototype(
     }
 
     const isCanopy = proto.materialName === 'leafsFall';
-    const materialKey = isCanopy
+    const recolor = isCanopy && canopyHex !== undefined;
+    const materialKey = recolor
       ? `canopy:${canopyHex}:${proto.roughness}`
       : `${proto.materialName}:${proto.linearColorR.toFixed(5)},${proto.linearColorG.toFixed(5)},${proto.linearColorB.toFixed(5)}:${proto.roughness}`;
     let material = sharedMaterials.get(materialKey);
@@ -1208,7 +1221,7 @@ function instantiateTreeTemplateFromPrototype(
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
       });
-      if (isCanopy) {
+      if (recolor) {
         material.color.setHex(canopyHex, THREE.SRGBColorSpace);
       } else {
         material.color.setRGB(proto.linearColorR, proto.linearColorG, proto.linearColorB);
@@ -1264,8 +1277,8 @@ export interface LoadAutumnFoliageTemplatesOptions {
   readonly isAbandoned?: () => boolean;
 }
 
-export interface LoadedAutumnFoliageTemplates {
-  readonly templates: ReadonlyMap<NatureAutumnTreeAssetId, THREE.Object3D>;
+export interface LoadedNatureKitTemplates<Id extends NatureAssetId> {
+  readonly templates: ReadonlyMap<Id, THREE.Object3D>;
   readonly templateRoots: readonly THREE.Object3D[];
 }
 
@@ -1277,13 +1290,17 @@ export interface LoadedAutumnFoliageTemplates {
  * without failing city editing or racing, and late completions after `isAbandoned()` dispose
  * their parsed Three.js geometries and materials immediately.
  */
-export async function loadAutumnFoliageTemplates(
+export function loadAutumnFoliageTemplates(
   options: LoadAutumnFoliageTemplatesOptions,
-): Promise<LoadedAutumnFoliageTemplates> {
+): Promise<LoadedNatureKitTemplates<NatureAutumnTreeAssetId>> {
+  return loadNatureKitTemplates({ ...options, assetIds: options.assetIds ?? ALL_AUTUMN_TREE_IDS });
+}
+
+export async function loadNatureKitTemplates<Id extends NatureAssetId>(
+  options: Omit<LoadAutumnFoliageTemplatesOptions, 'assetIds'> & { readonly assetIds: Iterable<Id> },
+): Promise<LoadedNatureKitTemplates<Id>> {
   const assetBaseUrl = options.assetBaseUrl ?? import.meta.env.BASE_URL;
-  const requestedIds = options.assetIds
-    ? [...new Set(options.assetIds)]
-    : [...ALL_AUTUMN_TREE_IDS];
+  const requestedIds = [...new Set(options.assetIds)];
   const castShadow = options.castShadow ?? false;
   const isAbandoned = options.isAbandoned ?? (() => false);
 
@@ -1291,7 +1308,7 @@ export async function loadAutumnFoliageTemplates(
     return { templates: new Map(), templateRoots: [] };
   }
 
-  const templates = new Map<NatureAutumnTreeAssetId, THREE.Object3D>();
+  const templates = new Map<Id, THREE.Object3D>();
   const templateRoots: THREE.Object3D[] = [];
   const sharedMaterials = new Map<string, THREE.MeshStandardMaterial>();
 
@@ -1315,7 +1332,7 @@ export async function loadAutumnFoliageTemplates(
         return;
       }
 
-      const templateRoot = instantiateTreeTemplateFromPrototype(
+      const templateRoot = instantiateNatureTemplateFromPrototype(
         assetId,
         prototypes,
         options.edgeMaterial,

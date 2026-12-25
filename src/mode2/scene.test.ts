@@ -91,9 +91,9 @@ const multiPieceCity: CityDefinition = {
   cellSize: 1,
   blocks: [
     { x: -1, z: 0, pieceId: 'terrain-grass', rotation: 0 },
-    { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 },
-    { x: 0, z: -1, pieceId: 'pavement-road', rotation: 0 },
-    { x: 0, z: 1, pieceId: 'pavement-road', rotation: 0 },
+    { x: 0, z: 0, pieceId: 'road-straight', rotation: 90 },
+    { x: 0, z: -1, pieceId: 'road-straight', rotation: 90 },
+    { x: 0, z: 1, pieceId: 'road-straight', rotation: 90 },
     { x: 1, z: 0, pieceId: 'terrain-grass-block', rotation: 0 },
   ],
   markers: {
@@ -106,7 +106,7 @@ const multiPieceCity: CityDefinition = {
 it('populates physical markers headlessly and exposes one accent per checkpoint in course order', () => {
   const course = prepareRaceCourse({
     ...multiPieceCity,
-    blocks: [...multiPieceCity.blocks, { x: 0, z: 2, pieceId: 'tunnel-open', rotation: 90 }],
+    blocks: [...multiPieceCity.blocks, { x: 0, z: 2, pieceId: 'road-crossing', rotation: 90 }],
     markers: { ...multiPieceCity.markers, routeCheckpoints: [{ x: 0, z: 2 }, { x: 0, z: -1 }] },
   });
   const scene = new THREE.Scene();
@@ -117,11 +117,9 @@ it('populates physical markers headlessly and exposes one accent per checkpoint 
     for (const [order, { paint, occludedAccent }] of checkpointCues) {
       const marker = scene.children.find((child) => child.userData.order === order)!;
       expect(marker.userData.z).toBe(course.checkpoints[order - 1]!.z);
-      const expectedGlyphs = order === 1 ? ['checkpoint-road-glyph', 'checkpoint-roof-glyph'] : ['checkpoint-road-glyph'];
-      for (const name of expectedGlyphs) {
-        expect(marker.getObjectByName(name)?.children.some((child) => child instanceof THREE.Mesh && child.material === paint)).toBe(true);
-      }
-      expect(occludedAccent.parent?.parent?.name).toBe(expectedGlyphs.at(-1));
+      const glyph = marker.getObjectByName('checkpoint-road-glyph')!;
+      expect(glyph.children.some((child) => child instanceof THREE.Mesh && child.material === paint)).toBe(true);
+      expect(occludedAccent.parent?.parent).toBe(glyph);
       expect(occludedAccent.visible).toBe(false);
       expect(occludedAccent.material).toMatchObject({ transparent: true, depthFunc: THREE.GreaterDepth, depthWrite: false });
     }
@@ -250,7 +248,7 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
     const course = prepareRaceCourse({
       ...multiPieceCity,
       blocks: [...multiPieceCity.blocks, {
-        pieceId: 'empty-road', x: 2, z: 0, rotation: 0, elevation: 4,
+        pieceId: 'road-straight', x: 2, z: 0, rotation: 0, elevation: 4,
         slope: { uphill: 'east', highElevation: 7 },
       }],
     });
@@ -292,7 +290,7 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
         generatedBlock,
         { x: 0, z: 3, pieceId: 'building-corner-house', rotation: 0 },
         { x: 0, z: -2, pieceId: 'building-corner-house', rotation: 0 },
-        { x: 0, z: -3, pieceId: 'pavement-road', rotation: 0 },
+        { x: 0, z: -3, pieceId: 'road-straight', rotation: 90 },
         { x: 0, z: 4, pieceId: 'terrain-grass-block', rotation: 0 },
       ],
       markers: { ...multiPieceCity.markers, routeCheckpoints: [{ x: 0, z: -3 }] },
@@ -308,7 +306,7 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
       const buildings = await loadRaceBlocks(scene, course, '/', () => false);
       expect(buildings.map(({ root }) => root.position.z)).toEqual([2, 3, -2]);
       expect(loadGLB.mock.calls.map(([url]) => url.split('/').pop())).toEqual([
-        'terrain-grass.glb', 'pavement-road.glb', 'terrain-grass-block.glb',
+        'terrain-grass.glb', 'road-straight.glb', 'terrain-grass-block.glb',
       ]);
       const [near, far, checkpointBlocker] = buildings.map(({ root }) => root);
       expect(near!.position.toArray()).toEqual([0, 0, 2]);
@@ -365,8 +363,8 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
       if (url.endsWith('/terrain-grass.glb')) {
         return earlySibling.gltf;
       }
-      if (url.endsWith('/pavement-road.glb')) {
-        throw new Error('HTTP 500 loading pavement-road.glb');
+      if (url.endsWith('/road-straight.glb')) {
+        throw new Error('HTTP 500 loading road-straight.glb');
       }
       if (url.endsWith('/terrain-grass-block.glb')) {
         return lateSiblingPromise;
@@ -379,7 +377,7 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
       loadRaceBlocks(scene, course, '/', () => false),
     ).rejects.toThrow(/Could not load road piece/);
 
-    // Early sibling that finished before pavement-road failed must already be disposed, and scene untouched.
+    // The failed load disposes the early sibling and leaves the scene untouched.
     expectGeneratedDisposed();
     expect(scene.children).toHaveLength(0);
     expect(earlySibling.geometryDispose).toHaveBeenCalledTimes(1);
@@ -438,7 +436,7 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
 
     const loadedPieces = new Map<string, TrackedMockGltf>([
       ['terrain-grass.glb', createTrackedMockGltf(0.1833)],
-      ['pavement-road.glb', createTrackedMockGltf(0.21)],
+      ['road-straight.glb', createTrackedMockGltf(0.21)],
       ['terrain-grass-block.glb', createTrackedMockGltf(0.55)],
     ]);
 

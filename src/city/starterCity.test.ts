@@ -29,6 +29,7 @@ import {
 import { getPlacedRoadOpenings, sameOpeningSegment } from './footprints.js';
 import { planBlockPlacement } from './grid.js';
 import { createHeightProfile, HEIGHT_STEP, roadHeightOffset } from './profile.js';
+import { generateScenery, sceneryBlocked } from './scenery.js';
 import { CAR_IDS } from '../mode2/cars.js';
 import { isCarPoseClear } from '../mode2/collision.js';
 import type { CarChoices } from '../mode2/courseGeometry.js';
@@ -283,6 +284,31 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
     expect(independentCycles).toBeGreaterThanOrEqual(5);
   });
 
+  it('grows hillside woodland and develops the western industrial lots', () => {
+    const scenery = STARTER_CITY.scenery!;
+    expect(new Set(scenery.map(gridCoordKey)).size).toBe(scenery.length);
+    expect(scenery.filter((cell) => sceneryBlocked(STARTER_CITY, cell))).toEqual([]);
+    expect(scenery).toEqual(expect.arrayContaining([
+      { x: -7, z: 1, use: 'industrial' },
+      { x: -4, z: -1, use: 'industrial' },
+    ]));
+    expect(getBlockAt(STARTER_CITY.blocks, { x: -7, z: 1 })?.pieceId).toBe('building-pump');
+    expect(getBlockAt(STARTER_CITY.blocks, { x: -4, z: -1 })?.pieceId).toBe('building-works');
+    expect(STARTER_CITY.blocks.some((block) => block.x < -3 && block.pieceId.startsWith('tree-'))).toBe(false);
+
+    const objects = generateScenery(STARTER_CITY);
+    const trees = objects.filter(({ kind }) => kind === 'tree');
+    const { cellSize } = STARTER_CITY;
+    expect(trees.some(({ x, y, z }) => x <= -12 * cellSize && z < 0 && y > 7 * HEIGHT_STEP)).toBe(true);
+    expect(trees.some(({ x, z }) => x < -14 * cellSize && z < -5 * cellSize)).toBe(true);
+    expect(trees.some(({ x, z }) => x > -12 * cellSize && z > 1 * cellSize && z < 4 * cellSize)).toBe(true);
+    expect(objects.some(({ kind, x, z }) => kind === 'workshop' && x < -7 * cellSize && Math.abs(z) < cellSize)).toBe(true);
+    expect(objects.some(({ kind, z, width, depth }) =>
+      kind === 'warehouse' && z > 6 * cellSize && Math.max(width, depth) > cellSize)).toBe(true);
+    expect(objects.some(({ kind, z, width, depth }) =>
+      kind === 'gravel' && z > 6.5 * cellSize && width > 0.5 * cellSize && depth > 0.5 * cellSize)).toBe(true);
+  });
+
   it('jumps east from Market Street onto the paved runout without advancing the route', () => {
     const course = prepareRaceCourse(STARTER_CITY);
     const grid = createRaceState(course, ['sports']);
@@ -517,6 +543,8 @@ describe('STARTER_CITY headless fixture & prerequisite validation', () => {
       .not.toBe(STARTER_CITY.blocks.find((block) => block.slope)?.slope);
     expect(copy.terrain).not.toBe(STARTER_CITY.terrain);
     expect(copy.terrain?.[0]?.corners).not.toBe(STARTER_CITY.terrain?.[0]?.corners);
+    expect(copy.scenery).not.toBe(STARTER_CITY.scenery);
+    expect(copy.scenery?.[0]).not.toBe(STARTER_CITY.scenery?.[0]);
     expect(copy.markers).not.toBe(STARTER_CITY.markers);
     expect(copy.markers.routeCheckpoints).not.toBe(STARTER_CITY.markers.routeCheckpoints);
 

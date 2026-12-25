@@ -26,7 +26,7 @@ test('ignores a drag, saves a click and gives focused text fields their own undo
   try {
     const stage = app.openCityBuilder();
     await stage.waitForReady();
-    await button('Straight Road').click();
+    await button('Wide Straight Road').click();
     const snapshot = stage.getSnapshot();
     await userEvent.dragAndDrop(canvas, canvas, {
       sourcePosition: projectGridCellToViewport(snapshot, { x: -1, z: 0 }, GRID_CELL_SIZE),
@@ -37,7 +37,7 @@ test('ignores a drag, saves a click and gives focused text fields their own undo
     await expect.element(button('Undo')).toBeDisabled();
     await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }, GRID_CELL_SIZE) });
     const painted = readSave();
-    const expected = [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 }];
+    const expected = [{ x: 0, z: 0, pieceId: 'road-straight', rotation: 0 }];
     expect(JSON.parse(painted).cities[0].blocks).toEqual(expected);
 
     const search = page.getByRole('textbox', { name: 'Search palette' });

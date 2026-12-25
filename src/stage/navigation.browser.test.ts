@@ -8,7 +8,7 @@ const origin = { x: 0, z: 0 };
 const east = { x: 1, z: 0 };
 const city: CityDefinition = {
   id: 'navigation-fixture', name: 'Navigation Fixture', cellSize: GRID_CELL_SIZE,
-  blocks: [{ ...origin, pieceId: 'pavement-road', rotation: 0 }],
+  blocks: [{ ...origin, pieceId: 'road-straight', rotation: 90 }],
   markers: { startFinish: origin, routeCheckpoints: [], repairSlots: [] },
 };
 
@@ -72,10 +72,10 @@ afterEach(() => {
 
 it('navigates with mouse and keyboard while keeping the selected bend ready for placement', async () => {
   await page.getByTestId('category-chip-road').click();
-  const bend = button('Road Corner');
+  const bend = button('Wide Road Corner');
   await bend.click();
   const selectedPiece = app.getSelectedPieceId();
-  expect(selectedPiece).toBe('pavement-road-corner');
+  expect(selectedPiece).toBe('road-bend');
   const initial = stage.getSnapshot();
   const pointer = project(initial, origin);
   expect(initial.markers).toHaveLength(1);
@@ -176,7 +176,7 @@ it('lets the Builder toolbar scroll and a focused control use arrow keys', async
 });
 
 it('follows a two-finger slide, pinch and twist without committing the pending tap', async () => {
-  await button('Straight Road').click();
+  await button('Wide Straight Road').click();
   const start = stage.getSnapshot();
   // Use an empty cell so an accidental first-finger placement changes the city.
   const midpoint = project(start, east);
@@ -228,14 +228,14 @@ it('follows a two-finger slide, pinch and twist without committing the pending t
   expect(app.getActiveCity()).toEqual(city);
   await tap(project(moved, east));
   expect(stage.element.dataset.selectedCells).toBeUndefined();
-  expect(app.getActiveCity()?.blocks).toContainEqual({ ...east, pieceId: 'pavement-road', rotation: 0 });
+  expect(app.getActiveCity()?.blocks).toContainEqual({ ...east, pieceId: 'road-straight', rotation: 0 });
   await tap(project(stage.getSnapshot(), { x: 2, z: 0 }));
   expect(stage.element.dataset.selectedCells).toBe('2,0');
   expect(app.getActiveCity()?.blocks).toHaveLength(2);
 });
 
 it('cancels a pending confirmation when a second finger lands and ignores the remaining finger', async () => {
-  await button('Straight Road').click();
+  await button('Wide Straight Road').click();
   const snapshot = stage.getSnapshot();
   const rect = stage.canvas.getBoundingClientRect();
   const send = (type: string, point: Point, pointerId = 1) => stage.canvas.dispatchEvent(new PointerEvent(type, {

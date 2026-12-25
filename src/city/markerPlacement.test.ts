@@ -20,7 +20,7 @@ import { getPlacedRoadSurface, groundContainsPoint } from './footprints.js';
 test('places the first Start / Finish on a draft road without requiring a race-ready city', () => {
   const draft: CityDefinition = {
     ...createStarterCity(),
-    blocks: [{ pieceId: 'pavement-road', x: 0, z: 0, rotation: 0 }],
+    blocks: [{ pieceId: 'road-straight', x: 0, z: 0, rotation: 0 }],
     markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
   };
   expect(placeRaceMarker(draft, 'start-finish', { x: 0, z: 0 })?.markers).toEqual({
@@ -39,7 +39,7 @@ test('moves the start, adds a pit, and autosaves without touching streets, route
   const writer = openCityLibrary(storage);
   const starter = writer.get(STARTER_CITY_ID)!;
   writer.create('other', 'Other city');
-  const other = writer.placeRoadBlock('other', 'grass-road', { x: 0, z: 0 });
+  const other = writer.placeRoadBlock('other', 'road-straight', { x: 0, z: 0 });
 
   const first = { x: -2, z: 3 };
   const second = { x: 1, z: 3 };
@@ -81,7 +81,7 @@ test('saves an incomplete course as a draft and appends checkpoints across sessi
   const writer = openCityLibrary(storage);
   writer.create('course', 'Checkpoint Course');
   for (const cell of [start, second, first, pit]) {
-    writer.placeRoadBlock('course', 'pavement-road', cell);
+    writer.placeRoadBlock('course', 'road-straight', cell);
   }
   writer.placeMarker('course', 'start-finish', start);
   const draft = writer.placeMarker('course', 'repair-slot', pit)!;
@@ -107,23 +107,8 @@ function draft(blocks: CityDefinition['blocks'], markers = emptyMarkers as CityD
   return { id: 'cell-markers', name: 'Cell markers', cellSize: 1, blocks, markers };
 }
 
-test('requires every ordered start choice, but accepts narrow roads for the other marker types', () => {
-  const narrow = { ...origin, pieceId: 'grass-road-small', rotation: 0 } as const;
-  const wide = { x: 0, z: -2, pieceId: 'pavement-road', rotation: 0 } as const;
-  const city = draft([wide, narrow], { ...emptyMarkers, startFinish: { x: wide.x, z: wide.z } });
-  const starts = createCourseGeometry(city.blocks, city.cellSize, city.id).startResolver(origin);
-  expect(starts(['sports'])).toBeDefined();
-  expect(starts(['family'])).toBeDefined();
-  expect(starts(['jeep'])).toBeDefined();
-  expect(starts(['jeep', 'jeep'])).toBeUndefined();
-  expect(placeRaceMarker(city, 'start-finish', origin)).toBeUndefined();
-  expect(city.markers.startFinish).toEqual({ x: 0, z: -2 });
-  expect(placeRaceMarker(city, 'route-checkpoint', origin)?.markers.routeCheckpoints).toEqual([origin]);
-  expect(placeRaceMarker(city, 'repair-slot', origin)?.markers.repairSlots).toEqual([origin]);
-});
-
-test.each([0, 90, 180, 270] as const)('keeps Start / Finish eligible on a pavement corner at %s degrees', (rotation) => {
-  const corner = { ...origin, pieceId: 'pavement-road-corner', rotation } as const;
+test.each([0, 90, 180, 270] as const)('keeps Start / Finish eligible on a road corner at %s degrees', (rotation) => {
+  const corner = { ...origin, pieceId: 'road-bend', rotation } as const;
   const city = draft([corner]);
   const resolve = createCourseGeometry(city.blocks, city.cellSize, city.id).startResolver(origin);
   expect(placeRaceMarker(city, 'start-finish', origin)?.markers.startFinish).toEqual(origin);
@@ -140,7 +125,7 @@ test.each([0, 90, 180, 270] as const)('keeps Start / Finish eligible on a paveme
 });
 
 test('checks whether off-anchor road can support each marker type', () => {
-  const sweeping = { ...origin, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const sweeping = { ...origin, pieceId: 'road-curve', rotation: 0 } as const;
   const city = draft([sweeping]);
   const overhang = { x: 1, z: 1 };
   const sliver = { x: 0, z: 1 };
@@ -151,16 +136,16 @@ test('checks whether off-anchor road can support each marker type', () => {
 });
 
 test('a rejected replacement changes nothing; a committed one rechecks all served cells atomically', () => {
-  const sweeping = { ...origin, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
-  const west = { x: -1, z: 0, pieceId: 'empty-road', rotation: 0 } as const;
+  const sweeping = { ...origin, pieceId: 'road-curve', rotation: 0 } as const;
+  const west = { x: -1, z: 0, pieceId: 'road-straight', rotation: 0 } as const;
   const overhang = { x: 1, z: 1 };
   const city = draft([sweeping, west], { ...emptyMarkers, routeCheckpoints: [overhang, origin] });
-  expect(placeCityBlock(city, 'pavement-road', west, 90, sweeping)).toBeUndefined();
+  expect(placeCityBlock(city, 'road-straight', west, 90, sweeping)).toBeUndefined();
   expect(city.blocks).toEqual([sweeping, west]);
   expect(city.markers.routeCheckpoints).toEqual([overhang, origin]);
 
-  const replaced = placeCityBlock(city, 'pavement-road', origin, 90, sweeping)!;
-  expect(replaced.blocks).toEqual([{ ...origin, pieceId: 'pavement-road', rotation: 90 }, west]);
+  const replaced = placeCityBlock(city, 'road-straight', origin, 90, sweeping)!;
+  expect(replaced.blocks).toEqual([{ ...origin, pieceId: 'road-straight', rotation: 90 }, west]);
   expect(listCityMarkers(replaced.markers)).toEqual([{ ...origin, type: 'route-checkpoint', order: 1 }]);
   expect(eraseCityBlock(city, sweeping)?.markers.routeCheckpoints).toEqual([]);
 });
@@ -168,49 +153,49 @@ test('a rejected replacement changes nothing; a committed one rechecks all serve
 test('a road edit clears a newly unsupported start without deleting an old invalid marker', () => {
   const oldInvalid = { x: 50, z: 52 };
   const city = draft([
-    { ...origin, pieceId: 'pavement-road', rotation: 0 },
-    { x: 0, z: -2, pieceId: 'grass-road', rotation: 90 },
-    { x: 0, z: 2, pieceId: 'pavement-road', rotation: 0 },
+    { ...origin, pieceId: 'road-straight', rotation: 90 },
+    { x: 0, z: -2, pieceId: 'road-straight', rotation: 180 },
+    { x: 0, z: 2, pieceId: 'road-straight', rotation: 90 },
   ], { startFinish: origin, routeCheckpoints: [{ x: 0, z: -2 }], repairSlots: [{ x: 0, z: 2 }] });
   expect(hasMarkerPrerequisites(city)).toBe(true);
-  const underpass = placeCityBlock(city, 'tunnel-open', origin, 90)!;
-  expect(underpass.markers).toEqual(city.markers);
-  expect(hasMarkerPrerequisites(underpass)).toBe(true);
-  const narrow = placeCityBlock(city, 'grass-road-small', origin, 0)!;
+  const crossing = placeCityBlock(city, 'road-crossing', origin, 90)!;
+  expect(crossing.markers).toEqual(city.markers);
+  expect(hasMarkerPrerequisites(crossing)).toBe(true);
+  const narrow = placeCityBlock(city, 'road-curve', { x: 0, z: -1 }, 0, city.blocks[0])!;
   expect(narrow.markers).toEqual({ ...city.markers, startFinish: null });
   expect(hasMarkerPrerequisites(narrow)).toBe(false);
 
   const olderSave = { ...city, markers: { ...city.markers, routeCheckpoints: [...city.markers.routeCheckpoints, oldInvalid] } };
-  const edited = placeCityBlock(olderSave, 'grass-road-small', origin, 0)!;
+  const edited = placeCityBlock(olderSave, 'road-curve', { x: 0, z: -1 }, 0, city.blocks[0])!;
   expect(edited.markers.routeCheckpoints).toEqual(olderSave.markers.routeCheckpoints);
   expect(validateCityMarkerPrerequisites({ ...narrow, markers: city.markers }).errors.map(({ code }) => code))
     .toContain('ineligible-start-finish');
 });
 
 test('clears an already-ineligible start only when an edit removes its last local road support', () => {
-  const sweeping = { ...origin, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const sweeping = { ...origin, pieceId: 'road-curve', rotation: 0 } as const;
   const start = { x: 0, z: 1 }; // Off-anchor cell with only a sliver of road.
   const checkpoint = { x: -3, z: 0 };
   const pit = { x: 3, z: 0 };
   const city = draft([
     sweeping,
-    { ...checkpoint, pieceId: 'pavement-road', rotation: 0 },
-    { ...pit, pieceId: 'pavement-road', rotation: 0 },
+    { ...checkpoint, pieceId: 'road-straight', rotation: 90 },
+    { ...pit, pieceId: 'road-straight', rotation: 90 },
   ], { startFinish: start, routeCheckpoints: [checkpoint], repairSlots: [pit] });
   expect(validateCityMarkerPrerequisites(city).errors.map(({ code }) => code)).toEqual(['ineligible-start-finish']);
 
-  const unrelatedEdit = placeCityBlock(city, 'pavement-road', checkpoint, 90)!;
+  const unrelatedEdit = placeCityBlock(city, 'road-straight', checkpoint, 90)!;
   expect(unrelatedEdit.markers).toEqual(city.markers);
   const expected = { ...city.markers, startFinish: null };
   expect(eraseCityBlock(city, sweeping)?.markers).toEqual(expected);
-  expect(placeCityBlock(city, 'pavement-road', origin, 90, sweeping)?.markers).toEqual(expected);
+  expect(placeCityBlock(city, 'road-straight', origin, 90, sweeping)?.markers).toEqual(expected);
 });
 
 test('requires a selected deck for every marker type on stacked roads', () => {
   const start = { x: -3, z: 0 };
   const checkpoint = { x: 0, z: -3 };
   const repair = { x: 3, z: 0 };
-  const lower = { ...origin, pieceId: 'pavement-road', rotation: 90 } as const;
+  const lower = { ...origin, pieceId: 'road-straight', rotation: 180 } as const;
   const upper = { ...lower, rotation: 0, elevation: 4 } as const;
   const city = draft([
     ...[start, checkpoint, repair].map((coord) => ({ ...upper, ...coord, elevation: 0 })),
@@ -245,7 +230,7 @@ test('preserves an existing ambiguous marker on reload so its race readiness can
   };
   const library = openCityLibrary(storage);
   const base = library.create('bridge-marker', 'Bridge Marker');
-  const lower = { ...origin, pieceId: 'pavement-road', rotation: 90 } as const;
+  const lower = { ...origin, pieceId: 'road-straight', rotation: 180 } as const;
   const upper = { ...lower, rotation: 0, elevation: 4 } as const;
   const city = { ...base, blocks: [lower, upper], markers: { ...base.markers, repairSlots: [origin] } };
   expect(library.restoreLayout(base, city)).toEqual(city);
@@ -254,7 +239,7 @@ test('preserves an existing ambiguous marker on reload so its race readiness can
 });
 
 test.each([0, 4])('keeps an existing checkpoint on step %i when another road is added, then clears only its deck', (elevation) => {
-  const lower = { ...origin, pieceId: 'pavement-road', rotation: 90 } as const;
+  const lower = { ...origin, pieceId: 'road-straight', rotation: 180 } as const;
   const upper = { ...lower, rotation: 0, elevation: 4 } as const;
   const first = elevation === 0 ? lower : upper;
   const second = elevation === 0 ? upper : lower;

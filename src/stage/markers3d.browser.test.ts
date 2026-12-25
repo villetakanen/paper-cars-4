@@ -7,13 +7,13 @@ import { loadRaceBlocks, populateRaceScenery } from '../mode2/scene.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { mountCityStage, projectWorldPointToViewport } from './index.js';
 
-test('presents the same off-anchor checkpoint and ground-seated dirt pit in Builder and Mode 2', async () => {
+test('presents the same off-anchor checkpoint and ground-seated pit in Builder and Mode 2', async () => {
   const city: CityDefinition = {
     id: 'marker-surfaces', name: 'Marker Surfaces', cellSize: 1,
     blocks: [
-      { x: 0, z: 0, pieceId: 'empty-road-corner-large', rotation: 0 },
-      { x: 2, z: 1, pieceId: 'dirt-path-straight', rotation: 90 },
-      { x: 2, z: 0, pieceId: 'pavement-road', rotation: 0 },
+      { x: 0, z: 0, pieceId: 'road-curve', rotation: 0 },
+      { x: 2, z: 1, pieceId: 'road-straight', rotation: 0 },
+      { x: 2, z: 0, pieceId: 'road-straight', rotation: 90 },
     ],
     markers: { startFinish: { x: 2, z: 0 }, routeCheckpoints: [], repairSlots: [{ x: 2, z: 1 }] },
   };

@@ -31,6 +31,7 @@ import {
 } from '../city/index.js';
 import { isTileElevationTool, planSculpt, smoothStrip, type SculptPlan, type SculptStroke, type SculptTool } from '../city/sculpt.js';
 import { paintTerrainTile, sameTerrain, type TerrainCorners, type TerrainPaint } from '../city/terrain.js';
+import { paintScenery, sceneryBlocked, type SceneryTool } from '../city/scenery.js';
 import { isElevation, isLargeBend, sameBlockHeight, type BlockHeight } from '../city/elevation.js';
 import { createHeightProfile, getTerrainPieceGrade, HEIGHT_STEP, isSuspendedRoad, PAVEMENT_HEIGHT, roadHeightOffset } from '../city/profile.js';
 import { applyCityBlockPlacementPlan, planCityBlockPlacement } from '../city/roadPlacement.js';
@@ -54,6 +55,7 @@ import { bindNavigationInput } from './navigationInput.js';
 import { distanceToFrameTarget, navigateTabletopCamera } from './tabletopNavigation.js';
 import {
   PERIMETER_AUTUMN_TREE_IDS,
+  autumnFoliageOutsidePaint,
   createKenneyEdgeMaterial,
   loadAutumnFoliageTemplates,
   planAutumnFoliagePlacements,
@@ -62,6 +64,8 @@ import {
   shouldEnableWebGlAntialias,
 } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
+import { createPaintedScenery, disposePaintedScenery, stylePaintedScenery } from '../render/paintedScenery.js';
+import { loadWoodlandTemplates, type WoodlandTemplates } from '../render/paintedWoodland.js';
 import {
   computeGridSceneBounds,
   createGraphicStyle,
@@ -93,7 +97,7 @@ import {
 
 export type CityStageState = 'loading' | 'ready' | 'error';
 
-export type CityStagePlacementMode = 'road' | 'roads' | 'piece' | 'marker' | 'erase' | 'paint' | 'sculpt' | null;
+export type CityStagePlacementMode = 'road' | 'roads' | 'piece' | 'marker' | 'erase' | 'paint' | 'scenery' | 'sculpt' | null;
 
 export interface RenderedBlockSummary {
   readonly pieceId: RoadBlockPieceId;
@@ -186,6 +190,7 @@ export interface CityStageHandle {
   setSelectionModel(model: SelectionModel): void;
   setRoadHeight(step: number | null, rise: number, uphillBendExit?: number): void;
   setPaintTool(tool: TerrainPaint): void;
+  setSceneryTool(tool: SceneryTool): void;
   setSculptTool(tool: SculptTool, height: number): void;
   setMarkerPlacementType(type: RaceMarkerType): void;
   /**
@@ -223,7 +228,8 @@ type PointerTargetStatus = 'idle' | 'free' | 'occupied';
 
 
 type PointerTargetResolution =
-  | { readonly kind: 'free'; readonly coord: MarkerCoord; readonly edit?: CityStageBlockEdit; readonly road?: PlacedRoadBlock }
+  | { readonly kind: 'free'; readonly coord: MarkerCoord; readonly edit?: CityStageBlockEdit; readonly road?: PlacedRoadBlock;
+      readonly scenery?: CityDefinition }
   | { readonly kind: 'occupied'; readonly coord: GridCoord | null; readonly reason?: string; readonly state?: 'incomplete' | 'unchanged' }
   | { readonly kind: 'off-grid' }
   | { readonly kind: 'blocked' };
@@ -443,6 +449,13 @@ export function mountCityStage(
   let activeCity: CityDefinition = cloneCityDefinition(city);
   let heightProfile = createHeightProfile(activeCity);
   let paintTool: TerrainPaint = 'pavement';
+  let sceneryTool: SceneryTool = 'woodland';
+  let sceneryHover: {
+    city: CityDefinition;
+    coord: GridCoord;
+    tool: SceneryTool;
+    resolution: PointerTargetResolution;
+  } | undefined;
   let placementMode: CityStagePlacementMode = null;
   let roadStep: number | null = null;
   let roadRise = 0;
@@ -580,6 +593,10 @@ export function mountCityStage(
   }
   let terrainGroup = buildTerrain();
   let terrainPreview: THREE.Group | null = null;
+  let woodlandTemplates: WoodlandTemplates | undefined;
+  let paintedScenery = buildPaintedScenery(activeCity, 'city-painted-scenery');
+  let sceneryPreview: THREE.Group | undefined;
+  let pieceSceneryPlan: BlockPlacementPlan | undefined;
   let sculptPreviewText: string | undefined;
   const initialBounds = computeGridSceneBounds(getFramingBounds(), activeCity.cellSize);
   graphicStyle.setupScene(scene, initialBounds.radius, true);
@@ -661,7 +678,7 @@ export function mountCityStage(
   }
 
   function usesWorkingGridBounds(mode: CityStagePlacementMode): boolean {
-    return mode === 'road' || usesPiecePlacement(mode) || mode === 'paint' || mode === 'sculpt';
+    return mode === 'road' || usesPiecePlacement(mode) || mode === 'paint' || mode === 'scenery' || mode === 'sculpt';
   }
 
   function usesPiecePlacement(mode: CityStagePlacementMode): boolean {
@@ -669,13 +686,13 @@ export function mountCityStage(
   }
 
   function getWorkingBounds(): GridBounds {
-    return computeWorkingGridBounds(activeCity.blocks, 1, activeCity.terrain);
+    return computeWorkingGridBounds(activeCity.blocks, 1, [...(activeCity.terrain ?? []), ...(activeCity.scenery ?? [])]);
   }
 
   function getFramingBounds(): GridBounds | null {
     return usesWorkingGridBounds(placementMode)
       ? getWorkingBounds()
-      : getGridBounds([...activeCity.blocks, ...(activeCity.terrain ?? [])]);
+      : getGridBounds([...activeCity.blocks, ...(activeCity.terrain ?? []), ...(activeCity.scenery ?? [])]);
   }
 
   function buildingKey(cityId: string, coord: GridCoord, style: BuildingBlockPieceId): string {
@@ -717,6 +734,7 @@ export function mountCityStage(
   }
 
   function clearActiveGhostInstance(): void {
+    if (pieceSceneryPlan) clearSceneryPreview();
     clearProposedBlocks();
     placementPreviewGroup.visible = false;
     if (activeGhost) {
@@ -757,6 +775,7 @@ export function mountCityStage(
     const wasVisible = placementPreviewGroup.visible;
     if (placementMode === 'sculpt') return false;
     if (!canShowPlacementPreview() || !hoveredFreeCoord || !previewPieceId || hoveredEdit?.kind !== 'place') {
+      if (pieceSceneryPlan) clearSceneryPreview();
       if (activeGhost?.generated || roadPreviewPlan) clearActiveGhostInstance();
       placementPreviewGroup.visible = false;
       stageEl.dataset.previewGhostVisible = 'false';
@@ -795,6 +814,13 @@ export function mountCityStage(
     placementPreviewGroup.visible = true;
 
     recordGhostTransform(previewPieceId, transform);
+    if (activeCity.scenery?.length && pieceSceneryPlan !== hoveredEdit.plan) {
+      const proposal = applyCityBlockPlacementPlan(activeCity, hoveredEdit.plan);
+      if (proposal) {
+        showSceneryPreview(proposal);
+        pieceSceneryPlan = hoveredEdit.plan;
+      }
+    }
     return true;
   }
 
@@ -904,7 +930,7 @@ export function mountCityStage(
       const transform = showProposedBlocks(proposal, profile, blocks);
       terrainPreview = buildTerrain(proposal, profile);
       terrainPreview.name = ROAD_PLACEMENT_TERRAIN_PREVIEW;
-      showTerrainPreview(terrainPreview);
+      showTerrainPreview(terrainPreview, proposal);
       showProposedMarkers(proposal);
       if (transform) recordGhostTransform(plan.candidate.pieceId, transform);
       stageEl.dataset.previewGhostPieces = JSON.stringify(blocks);
@@ -1001,10 +1027,10 @@ export function mountCityStage(
   let terrainAnchor: THREE.Vector3[] = [];
   function positionHoverReticle(coord: GridCoord, reticle: THREE.Group): void {
     const size = activeCity.cellSize;
-    if (placementMode === 'sculpt' || placementMode === 'paint') {
+    if (placementMode === 'sculpt' || placementMode === 'paint' || placementMode === 'scenery') {
       disposeObject3DResources(reticle.children);
       reticle.clear();
-      const painting = placementMode === 'paint';
+      const painting = placementMode !== 'sculpt';
       const plan = painting || sculptTool === 'smooth' ? undefined : planHoveredSculpt(coord);
       const tileElevation = !painting && isTileElevationTool(sculptTool);
       const proposed = tileElevation && plan && !plan.reason ? plan : undefined;
@@ -1127,6 +1153,13 @@ export function mountCityStage(
         : 'Click to paint the ground';
       return;
     }
+    if (placementMode === 'scenery') {
+      const action = sceneryTool === 'clear-scenery' ? 'clear scenery' : `paint ${sceneryTool}`;
+      placementTextEl.textContent = hoveredFreeCoord
+        ? `Cell (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click to ${action}`
+        : `Click a cell to ${action}`;
+      return;
+    }
     if (placementMode === 'sculpt') {
       const cell = hoveredFreeCoord;
       if (!cell) {
@@ -1230,6 +1263,11 @@ export function mountCityStage(
     clearRoadDeckFade();
     clearTerrainPreview();
     clearActiveGhostInstance();
+    clearSceneryPreview();
+    disposePaintedScenery(paintedScenery);
+    paintedScenery.removeFromParent();
+    woodlandTemplates?.dispose();
+    woodlandTemplates = undefined;
     for (const building of generatedBlocks.values()) {
       building.object.removeFromParent();
       building.dispose();
@@ -1421,7 +1459,7 @@ export function mountCityStage(
           [hoverReticleGroup, ...extraReticles.filter(tile => tile.visible)], selectionState,
           label ? previewRotation : null, label ?? placementMode ?? '',
           placementTextEl.textContent, hoverReticleFollowsTerrain ? terrainAnchor : undefined,
-          placementMode === 'erase' ? 'x' : 'plus');
+          placementMode === 'erase' || (placementMode === 'scenery' && sceneryTool === 'clear-scenery') ? 'x' : 'plus');
       } else focus.hide();
       lastSuppressedRoots = suppressedRoots;
     } finally {
@@ -1476,7 +1514,10 @@ export function mountCityStage(
       };
     }
 
-    const sceneryBounds = includeGroundFootprints(framingBounds, activeCity.blocks);
+    const perimeterBounds = usesWorkingGridBounds(placementMode)
+      ? computeWorkingGridBounds(activeCity.blocks, 1, activeCity.terrain)
+      : getGridBounds([...activeCity.blocks, ...(activeCity.terrain ?? [])]);
+    const sceneryBounds = includeGroundFootprints(perimeterBounds, activeCity.blocks);
     const nextScenerySignature = serializeAutumnBoundsSignature(
       sceneryBounds,
       activeCity.cellSize,
@@ -1484,16 +1525,26 @@ export function mountCityStage(
 
     if (foliageTemplates.size > 0 && nextScenerySignature !== currentFoliageSignature) {
       const placements = planAutumnFoliagePlacements(sceneryBounds, activeCity.cellSize);
-      const count = populateAutumnFoliageGroup(foliageGroup, placements, foliageTemplates);
+      populateAutumnFoliageGroup(foliageGroup, placements, foliageTemplates);
       for (const tree of foliageGroup.children) {
         tree.position.y += heightProfile.terrainOffset(tree.position.x, tree.position.z);
       }
-      stageEl.dataset.renderedFoliage = String(count);
       currentFoliageSignature = nextScenerySignature;
     }
+    syncPerimeterFoliageVisibility(activeCity);
     if (renderer) {
       renderer.shadowMap.needsUpdate = true;
     }
+  }
+
+  function syncPerimeterFoliageVisibility(city: CityDefinition): void {
+    const outsidePaint = autumnFoliageOutsidePaint(city);
+    let visible = 0;
+    for (const tree of foliageGroup.children) {
+      tree.visible = outsidePaint(tree.position.x, tree.position.z);
+      if (tree.visible) visible += 1;
+    }
+    stageEl.dataset.renderedFoliage = String(visible);
   }
 
   function syncPlacementGrid(): void {
@@ -1542,6 +1593,7 @@ export function mountCityStage(
 
   function setupSceneHierarchyAndLighting(): void {
     scene.add(terrainGroup);
+    scene.add(paintedScenery);
     scene.add(foliageGroup);
     scene.add(blocksGroup);
     scene.add(markersGroup);
@@ -1769,7 +1821,8 @@ export function mountCityStage(
   }
 
   function clearHoverState(shouldRender: boolean): void {
-    const hadVisibleHover = hoverReticleGroup.visible || placementPreviewGroup.visible;
+    const hadVisibleHover = hoverReticleGroup.visible || placementPreviewGroup.visible || sceneryPreview !== undefined;
+    clearSceneryPreview();
     if (terrainPreview?.name === ELEVATION_PREVIEW || terrainPreview?.name === 'paint-preview') clearTerrainPreview();
     const hadStatus = targetStatus !== 'idle' || hoveredFreeCoord !== null;
     setSelection(null);
@@ -1850,6 +1903,7 @@ export function mountCityStage(
       if (hadFeedback) syncPlacementOverlayUI();
       return;
     }
+    clearSceneryPreview();
     for (const restore of restorePreviewDeck) restore();
     restorePreviewDeck.length = 0;
     for (const material of fadedPreviewMaterials.values()) material.dispose();
@@ -1883,15 +1937,44 @@ export function mountCityStage(
     const proposal = { ...activeCity, terrain };
     terrainPreview = createCityTerrain(proposal, createHeightProfile(proposal), groundMaterial, pavementMaterial, true);
     terrainPreview.name = 'paint-preview';
-    showTerrainPreview(terrainPreview);
+    showTerrainPreview(terrainPreview, proposal);
   }
 
-  function showTerrainPreview(preview: THREE.Group): void {
+  function buildPaintedScenery(city: CityDefinition, name: string): THREE.Group {
+    const group = createPaintedScenery(city, undefined, woodlandTemplates);
+    group.name = name;
+    stylePaintedScenery(group, graphicStyle);
+    return group;
+  }
+
+  function showSceneryPreview(proposal: CityDefinition): void {
+    clearSceneryPreview();
+    if (!activeCity.scenery?.length && !proposal.scenery?.length) return;
+    sceneryPreview = buildPaintedScenery(proposal, 'painted-scenery-preview');
+    paintedScenery.visible = false;
+    syncPerimeterFoliageVisibility(proposal);
+    scene.add(sceneryPreview);
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
+
+  function clearSceneryPreview(): void {
+    pieceSceneryPlan = undefined;
+    if (!sceneryPreview) return;
+    sceneryPreview.removeFromParent();
+    disposePaintedScenery(sceneryPreview);
+    sceneryPreview = undefined;
+    paintedScenery.visible = true;
+    syncPerimeterFoliageVisibility(activeCity);
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
+
+  function showTerrainPreview(preview: THREE.Group, proposal?: CityDefinition): void {
     // Keep targeting the canonical terrain so the preview cannot move its own target.
     for (const part of terrainGroup.children) {
       if (part instanceof THREE.Mesh || preview.name !== 'paint-preview') part.visible = false;
     }
     scene.add(preview);
+    if (proposal) showSceneryPreview(proposal);
     if (renderer) renderer.shadowMap.needsUpdate = true;
   }
 
@@ -1905,7 +1988,7 @@ export function mountCityStage(
     showProposedBlocks(proposal, profile);
     terrainPreview = buildTerrain(proposal, profile);
     terrainPreview.name = ELEVATION_PREVIEW;
-    showTerrainPreview(terrainPreview);
+    showTerrainPreview(terrainPreview, proposal);
     showProposedMarkers(proposal);
   }
 
@@ -1951,7 +2034,7 @@ export function mountCityStage(
         terrainPreview.add(createSmoothEndpoint(proposedProfile, strip.at(-1)!, cellSize, pavedCells, 'end'));
       }
     }
-    showTerrainPreview(terrainPreview);
+    showTerrainPreview(terrainPreview, plan.reason ? undefined : proposedCity);
     if (!plan.reason) showProposedMarkers(proposedCity);
     placementGridGroup.visible = false;
     placementReason = plan.reason;
@@ -1972,6 +2055,10 @@ export function mountCityStage(
     disposeObject3DResources([terrainGroup], sharedTerrainMaterials);
     terrainGroup = buildTerrain();
     scene.add(terrainGroup);
+    paintedScenery.removeFromParent();
+    disposePaintedScenery(paintedScenery);
+    paintedScenery = buildPaintedScenery(activeCity, 'city-painted-scenery');
+    scene.add(paintedScenery);
     settledRevision = revision;
     syncBusyState();
 
@@ -2129,6 +2216,25 @@ export function mountCityStage(
     return point ? snapWorldPointToGridCell(point.x, point.z, getWorkingBounds(), activeCity.cellSize) : null;
   }
 
+  function resolveSceneryTarget(coord: GridCoord): PointerTargetResolution {
+    if (sceneryHover?.city === activeCity && sceneryHover.tool === sceneryTool && sameGridCoord(sceneryHover.coord, coord)) {
+      return sceneryHover.resolution;
+    }
+
+    const scenery = paintScenery(activeCity, coord, sceneryTool);
+    let resolution: PointerTargetResolution;
+    if (scenery !== activeCity) {
+      resolution = { kind: 'free', coord, scenery };
+    } else if (sceneryBlocked(activeCity, coord)) {
+      resolution = { kind: 'occupied', coord, reason: 'Road occupies this cell.' };
+    } else {
+      const reason = sceneryTool === 'clear-scenery' ? 'No painted scenery to clear.' : `Already painted ${sceneryTool}.`;
+      resolution = { kind: 'occupied', coord, state: 'unchanged', reason };
+    }
+    sceneryHover = { city: activeCity, coord, tool: sceneryTool, resolution };
+    return resolution;
+  }
+
   function resolvePointerTarget(clientX: number, clientY: number, pinned?: GridCoord): PointerTargetResolution {
     if (disposed || resourcesReleased || (placementMode === null && roadStep === null) || state !== 'ready' || isBusy()) {
       return { kind: 'blocked' };
@@ -2186,10 +2292,11 @@ export function mountCityStage(
       return coord ? { kind: 'free', coord } : { kind: 'off-grid' };
     }
     const owner = pinned ? activeCity.blocks.find(block => sameGridCoord(block, pinned)) : resolveBlockOwner(surfaces);
-    if (placementMode === 'paint') {
+    if (placementMode === 'paint' || placementMode === 'scenery') {
       const terrainCell = surfaces.surface && !isDrivableBlock(surfaces.surface.block)
         ? pointerCell({ ...surfaces, surface: undefined }) : snapped;
       if (!terrainCell) return { kind: 'off-grid' };
+      if (placementMode === 'scenery') return resolveSceneryTarget(terrainCell);
       const tile = activeCity.terrain?.find(cell => sameGridCoord(cell, terrainCell));
       // Unauthored ground still accepts an explicit grass tile.
       if (tile && (tile.paint ?? 'grass') === paintTool) {
@@ -2353,6 +2460,9 @@ export function mountCityStage(
       }
 
       if (placementMode === 'paint' && !stroke) showPaintPreview(resolution.coord);
+      if (resolution.scenery && (!sceneryPreview || previousSelection !== selection)) {
+        showSceneryPreview(resolution.scenery);
+      }
       if (placementMode === 'sculpt' && !stroke) showElevationPreview(elevationPlan);
       hoveredFreeCoord = resolution.coord;
       hoveredInvalidCoord = null;
@@ -2366,7 +2476,6 @@ export function mountCityStage(
       renderFrame(true);
       return;
     }
-
     if (resolution.kind === 'occupied') {
       const { coord } = resolution;
       const unchanged = unchangedSelection &&
@@ -2378,6 +2487,7 @@ export function mountCityStage(
       }
 
       if (placementMode === 'paint') clearTerrainPreview();
+      if (placementMode === 'scenery') clearSceneryPreview();
       const wasHoverVisible = hoverReticleGroup.visible || placementPreviewGroup.visible;
       hoveredFreeCoord = null;
       hoveredInvalidCoord = coord;
@@ -2902,9 +3012,15 @@ export function mountCityStage(
       castShadow: true,
       isAbandoned: () => disposed || resourcesReleased,
     });
+    const woodlandPromise = loadWoodlandTemplates(
+      assetBaseUrl, graphicStyle, () => disposed || resourcesReleased,
+    ).then(loaded => {
+      if (disposed || resourcesReleased) loaded.dispose();
+      else woodlandTemplates = loaded;
+    });
 
     try {
-      await Promise.all([...uniquePieceIds].map((pieceId) => loadPieceTemplate(pieceId)));
+      await Promise.all([woodlandPromise, ...[...uniquePieceIds].map((pieceId) => loadPieceTemplate(pieceId))]);
     } catch (cause) {
       void foliagePromise.then(
         (loaded) => {
@@ -2931,6 +3047,13 @@ export function mountCityStage(
     }
     foliageTemplates = loadedFoliage.templates;
     currentFoliageSignature = '';
+
+    if (activeCity.scenery?.some(cell => cell.use === 'woodland')) {
+      disposePaintedScenery(paintedScenery);
+      paintedScenery.removeFromParent();
+      paintedScenery = buildPaintedScenery(activeCity, 'city-painted-scenery');
+      scene.add(paintedScenery);
+    }
 
     populateBlocksAndMarkers(activeCity, true);
 
@@ -3358,6 +3481,11 @@ export function mountCityStage(
       if (paintTool === tool || disposed || resourcesReleased) return;
       paintTool = tool;
       if (placementMode === 'paint') resetTarget();
+    },
+    setSceneryTool(tool) {
+      if (sceneryTool === tool || disposed || resourcesReleased) return;
+      sceneryTool = tool;
+      if (placementMode === 'scenery') resetTarget();
     },
     setSculptTool,
     setMarkerPlacementType,

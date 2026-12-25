@@ -8,7 +8,7 @@ import { indexRoads } from './terrainRoadIndex.js';
 type TerrainCity = Pick<CityDefinition, 'blocks' | 'cellSize' | 'terrain'>;
 const EMPTY_CITY: TerrainCity = { blocks: [], cellSize: 1 };
 const CLIFF = { x1: 0.5, z1: -0.5, x2: 0.5, z2: 0.5, a1: 0, a2: 0, b1: 0.8, b2: 0.8, cellX: 0, cellZ: 0 };
-const LOW_ROAD = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: 0 } as const;
+const LOW_ROAD = { x: 0, z: 0, pieceId: 'road-straight', rotation: 90, elevation: 0 } as const;
 const PAVEMENT = {
   x: 1, z: 0, paint: 'pavement',
   corners: { northwest: 4, northeast: 4, southeast: 4, southwest: 4 },
@@ -168,7 +168,7 @@ it('keeps the cliff rocky above grounded roadside concrete and skips concrete un
 });
 
 it('recognizes a grounded wide corner across a grass shoulder', () => {
-  const corner = { ...LOW_ROAD, pieceId: 'pavement-road-corner-large' } as const;
+  const corner = { ...LOW_ROAD, pieceId: 'road-curve', rotation: 0 } as const;
   const cliff = { ...CLIFF, x1: 1.5, x2: 1.5, z1: 0.5, z2: 1.5, cellX: 1, cellZ: 1 };
   const terrain = render({ ...EMPTY_CITY, blocks: [corner] }, [cliff]);
   expect(terrain.getObjectByName('terrain-cliff-rock')).toBeDefined();

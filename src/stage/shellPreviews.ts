@@ -7,16 +7,15 @@ import {
   getRoadBlockPiece,
   listCityMarkers,
   type CityDefinition,
-  type PlacedRaceMarker,
-  type PlacedRoadBlock,
   type RoadBlockPieceId,
-  type TerrainTile,
 } from '../city/index.js';
 import { createHeightProfile } from '../city/profile.js';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createGraphicStyle, getPieceGraphicRole } from '../render/graphicStyle.js';
+import { createPaintedScenery, disposePaintedScenery, stylePaintedScenery } from '../render/paintedScenery.js';
+import { loadWoodlandTemplates, type WoodlandTemplates } from '../render/paintedWoodland.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
 import { resolveAssetUrl } from './assets.js';
@@ -26,21 +25,17 @@ import { placeCityPiece, prepareLoadedPieceModel } from './pieceRendering.js';
 const MAX_MODEL_LOADS = 3;
 const MAX_CITY_IMAGES = 24;
 
-interface Layout {
-  readonly id: string;
-  readonly cellSize: number;
-  readonly blocks: readonly PlacedRoadBlock[];
-  readonly markers: readonly PlacedRaceMarker[];
-  readonly terrain?: readonly TerrainTile[];
-}
+type Layout = Omit<CityDefinition, 'name'>;
 
 function snapshot(city: CityDefinition): Layout {
   return {
     id: city.id,
     cellSize: city.cellSize,
     blocks: city.blocks.map((block) => ({ ...block })),
-    markers: listCityMarkers(city.markers),
+    markers: city.markers,
     terrain: city.terrain,
+    scenery: city.scenery,
+    scenerySeed: city.scenerySeed,
   };
 }
 
@@ -59,6 +54,8 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, view: 'backdro
   const templates = new Map<RoadBlockPieceId, THREE.Object3D>();
   const unusedLegacyInk = new THREE.LineBasicMaterial();
   const points: THREE.Vector3[] = [];
+  let paintedScenery: THREE.Group | undefined;
+  let woodlandTemplates: WoodlandTemplates | undefined;
   let disposed = false;
 
   async function load(): Promise<void> {
@@ -117,6 +114,14 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, view: 'backdro
     const results = await Promise.allSettled(Array.from({ length: Math.min(ids.length, MAX_MODEL_LOADS) }, worker));
     if (disposed) throw disposedError();
     for (const result of results) if (result.status === 'rejected') throw result.reason;
+    if (layout.scenery?.some(cell => cell.use === 'woodland')) {
+      const loaded = await loadWoodlandTemplates(assetBaseUrl, style, () => disposed);
+      if (disposed) {
+        loaded.dispose();
+        throw disposedError();
+      }
+      woodlandTemplates = loaded;
+    }
 
     const profile = createHeightProfile(layout);
     const ground = createCityTerrain(layout, profile, style.groundMaterial, style.pavementMaterial);
@@ -136,10 +141,16 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, view: 'backdro
       if (piece.drivable) terrain.push(object);
     }
     content.add(ground);
-    if (layout.markers.length) {
+    if (layout.scenery?.length) {
+      paintedScenery = createPaintedScenery({ ...layout, name: layout.id }, undefined, woodlandTemplates);
+      stylePaintedScenery(paintedScenery, style);
+      content.add(paintedScenery);
+    }
+    const markers = listCityMarkers(layout.markers);
+    if (markers.length) {
       content.updateMatrixWorld(true);
       const roadAt = createMarkerRoadQuery(layout.blocks);
-      for (const marker of layout.markers) {
+      for (const marker of markers) {
         const road = roadAt(marker);
         const entry = createRaceMarker3D(marker, road, layout.cellSize,
           isStartUnderBridge(marker, road, layout.cellSize, layout.blocks));
@@ -195,6 +206,11 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, view: 'backdro
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (paintedScenery) {
+        paintedScenery.removeFromParent();
+        disposePaintedScenery(paintedScenery);
+      }
+      woodlandTemplates?.dispose();
       disposeObject3DResources(roots);
       style.dispose();
       unusedLegacyInk.dispose();
@@ -476,7 +492,8 @@ export function createShellThumbnailRenderer(assetBaseUrl = import.meta.env.BASE
     piece(pieceId, isVisible) {
       return request({
         id: 'shell-piece-preview', cellSize: GRID_CELL_SIZE,
-        blocks: [{ pieceId, x: 0, z: 0, rotation: 0 }], markers: [],
+        blocks: [{ pieceId, x: 0, z: 0, rotation: 0 }],
+        markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
       }, `piece:${pieceId}`, true, { isCurrent: isVisible });
     },
     city(city, isCurrent, isVisible) {

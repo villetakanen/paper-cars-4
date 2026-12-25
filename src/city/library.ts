@@ -8,7 +8,7 @@ import {
 } from './catalog.js';
 import { isElevation, isValidBlockHeight, type BlockHeight } from './elevation.js';
 import {
-  blockFootprintOverlapReason,
+  blockOverlapReason,
   copyNormalizedBlock,
   gridCoordKey,
   isIntegerGridCoord,
@@ -35,6 +35,7 @@ import {
 } from './markers.js';
 import { createStarterCity, STARTER_CITY_ID } from './starterCity.js';
 import { planSculpt, type SculptPlan, type SculptStroke } from './sculpt.js';
+import { isSceneryUse, paintScenery, type SceneryCell, type SceneryTool } from './scenery.js';
 import {
   copyTerrainTile, editTerrainTile, isTerrainCorners, isTerrainPaint, paintTerrainTile,
   type TerrainCorners, type TerrainPaint, type TerrainTile,
@@ -69,6 +70,7 @@ export type CityEditAction =
   | { readonly kind: 'sculpt'; readonly stroke: SculptStroke }
   | { readonly kind: 'sculpt-plan'; readonly plan: SculptPlan; readonly expected: CityDefinition }
   | { readonly kind: 'paint'; readonly coord: GridCoord; readonly paint: TerrainPaint }
+  | { readonly kind: 'paint-scenery'; readonly coord: GridCoord; readonly tool: SceneryTool }
   | { readonly kind: 'erase'; readonly target: GridCoord | PlacedRoadBlock }
   | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: MarkerCoord };
 
@@ -131,6 +133,8 @@ export function cloneCityDefinition(city: CityDefinition): CityDefinition {
     blocks: city.blocks.map(copyNormalizedBlock),
     markers: cloneNormalizedMarkers(city.markers),
     ...(city.terrain === undefined ? {} : { terrain: city.terrain.map((tile) => copyTerrainTile(tile, tile.corners, tile.paint)) }),
+    ...(city.scenery === undefined ? {} : { scenery: city.scenery.map(({ x, z, use }) => ({ x, z, use })) }),
+    ...(city.scenerySeed === undefined ? {} : { scenerySeed: city.scenerySeed }),
   };
 }
 
@@ -197,6 +201,25 @@ function parseTerrain(value: unknown, cityId: string): readonly TerrainTile[] | 
     tiles.push(copyTerrainTile(coord, corners, paint));
   }
   return tiles;
+}
+
+function parseScenery(value: unknown, cityId: string): readonly SceneryCell[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    throw new CityLibraryError('malformed-storage-data', `Invalid scenery in city "${cityId}": expected an array.`);
+  }
+  const coords = new Set<string>();
+  return value.map((rawCell: unknown, index) => {
+    const context = `city "${cityId}" scenery[${index}]`;
+    const coord = parseGridCoord(rawCell, context);
+    const use = (rawCell as Record<string, unknown>)['use'];
+    const key = gridCoordKey(coord);
+    if (!Number.isSafeInteger(coord.x) || !Number.isSafeInteger(coord.z) || !isSceneryUse(use) || coords.has(key)) {
+      throw new CityLibraryError('malformed-storage-data', `Invalid or duplicate scenery cell for ${context}.`);
+    }
+    coords.add(key);
+    return { ...coord, use };
+  });
 }
 
 function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>): CityDefinition {
@@ -281,7 +304,7 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
       );
     }
     const block = copyNormalizedBlock({ ...rawBlock, ...coord, pieceId, rotation });
-    if (blocks.some(other => blockFootprintOverlapReason(block, other))) {
+    if (blocks.some(other => blockOverlapReason(block, other))) {
       throw new CityLibraryError(
         'malformed-storage-data',
         `Overlapping block at (${coord.x}, ${coord.z}) in city "${id}".`,
@@ -340,6 +363,11 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
   }
 
   const terrain = parseTerrain(rawCity['terrain'], id);
+  const scenery = parseScenery(rawCity['scenery'], id);
+  const scenerySeed = rawCity['scenerySeed'];
+  if (scenerySeed !== undefined && (typeof scenerySeed !== 'number' || !Number.isSafeInteger(scenerySeed))) {
+    throw new CityLibraryError('malformed-storage-data', `Invalid scenery seed in city "${id}": expected an integer.`);
+  }
   return {
     id,
     name,
@@ -347,6 +375,8 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
     blocks,
     markers,
     ...(terrain === undefined ? {} : { terrain }),
+    ...(scenery === undefined ? {} : { scenery }),
+    ...(scenerySeed === undefined ? {} : { scenerySeed: 0 + scenerySeed }),
   };
 }
 
@@ -491,6 +521,8 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
           const terrain = paintTerrainTile(city.terrain ?? [], action.coord, action.paint);
           return terrain && { ...city, terrain };
         }
+        case 'paint-scenery':
+          return paintScenery(city, action.coord, action.tool);
         case 'erase':
           return eraseCityBlock(city, action.target);
         case 'marker':
@@ -517,6 +549,7 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
         if (!areCityDefinitionsEqual(city, expected) || target.id !== city.id) return undefined;
         return parseStoredCity({
           ...city, blocks: target.blocks, markers: target.markers, terrain: target.terrain,
+          scenery: target.scenery, scenerySeed: target.scenerySeed,
         }, 0, new Set());
       })?.after;
     },

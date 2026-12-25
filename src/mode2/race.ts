@@ -9,6 +9,7 @@ import {
 } from '../city/index.js';
 import { CAR_ARCHETYPES, DEFAULT_CAR, type CarId } from './cars.js';
 import { createHeightProfile, type HeightProfile } from '../city/profile.js';
+import { generateScenery, type SceneryObject } from '../city/scenery.js';
 import { resolveContacts, type CarBody, type CollisionField } from './collision.js';
 import { createCourseGeometry, type CarChoices } from './courseGeometry.js';
 import { DEFAULT_TUNING, GROUND_DRIVETRAINS, surfaceTuning, type RaceTuning } from './handling.js';
@@ -81,6 +82,7 @@ export interface RaceState {
 
 export interface RaceCourse extends CollisionField {
   readonly city: CityDefinition;
+  readonly paintedScenery: readonly SceneryObject[];
   readonly start: MarkerCoord;
   readonly checkpoints: readonly MarkerCoord[];
   readonly bounds: GridBounds;
@@ -134,13 +136,14 @@ export function prepareRaceCourse(source: CityDefinition): RaceCourse {
     throw new Error(validation.errors[0]?.message ?? 'This city is not race-ready.');
   }
   const heightProfile = createHeightProfile(city);
+  const paintedScenery = generateScenery(city);
   const { bounds, field, startResolver, markerContact } = createCourseGeometry(city.blocks, city.cellSize, city.id,
-    heightProfile, city.terrain);
+    heightProfile, city.terrain, { cells: city.scenery ?? [], objects: paintedScenery });
   if (!bounds || !field) throw new Error('This city is not race-ready.');
   // Only a prepared snapshot's sampler is known to be stable between ticks.
   const { sampleGround } = heightProfile;
   suspensionSamplers.set(sampleGround, reuseGroundSamples(sampleGround));
-  return { city, start, checkpoints: city.markers.routeCheckpoints, bounds, ...field, heightProfile,
+  return { city, paintedScenery, start, checkpoints: city.markers.routeCheckpoints, bounds, ...field, heightProfile,
     sampleGround, resolveStart: startResolver(start),
     startContact: markerContact(start), checkpointContacts: city.markers.routeCheckpoints.map(markerContact) };
 }
