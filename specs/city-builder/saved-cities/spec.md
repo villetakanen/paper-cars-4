@@ -1,8 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.3-astra
-  at: "2026-12-22T19:17:44Z"
-verified: []
+  by: openai-codex/gpt-6
+  at: "2026-12-24T21:44:17Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
 
 # Saved cities
@@ -17,6 +19,7 @@ Players should be able to race or start editing immediately on launch without bu
 - On first launch, the library includes a race-ready preloaded starter city containing placed road blocks from [Grid](../grid/spec.md) and a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot from [Race markers](../race-markers/spec.md), so players can jump straight into racing or start editing right away.
 - Edits to an open city auto-save in place to that city, replacing its previous saved state rather than creating a copy.
 - Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations, terrain heights and paint, and all [Race markers](../race-markers/spec.md) with their recorded road steps and route-checkpoint order across sessions. A block replacement or erase and its marker changes are saved together.
+- The saved city snapshot includes [scenery paint](../paint-scenery/spec.md) and the seed used to generate that city's painted scenery.
 - Persistence logic is headless and decoupled from Three.js rendering and browser UI.
 
 ## Scenarios

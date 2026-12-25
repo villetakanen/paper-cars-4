@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T16:51:55Z"
-verified: []
+  at: "2026-12-24T21:44:17Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
 
 # Road placement
@@ -13,7 +15,7 @@ Players choose where a street runs. Road placement adapts the pieces that meet i
 
 Matching openings form a continuous road. Separate decks let a second route cross above the first. Road placement can clear scenery and fit the ground around a road so the player can lay a route without preparing every lot first.
 
-[City builder](../spec.md) · [Grid](../grid/spec.md) · [Elevation](../elevation/spec.md) · [Roads toolbar group](../road-tool/spec.md)
+[City builder](../spec.md) · [Grid](../grid/spec.md) · [Elevation](../elevation/spec.md) · [Roads toolbar group](../road-tool/spec.md) · [Paint scenery](../paint-scenery/spec.md)
 
 ## Blueprint
 
@@ -101,10 +103,10 @@ Feature: Road placement
 
     Scenario: Lay a sweeping corner through occupied lots
       Given a Large Sweeping Corner fits the existing roads
-      And a building and an editable prop conflict with the bend on different tiles beyond its anchor
+      And an individually placed building and prop conflict with the bend on different tiles beyond its anchor
       When the player places the bend
       Then the bend is placed and both conflicting pieces are removed whole
-      And nearby scenery outside the conflict, including scenery in empty space inside the bend's bounding rectangle, stays in place
+      And nearby individually placed scenery outside the conflict, including scenery in empty space inside the bend's bounding rectangle, stays in place
 
     Scenario: Fit a road to local ground and an adjoining approach
       Given a proposed road meets the line of an existing street

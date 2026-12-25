@@ -14,8 +14,10 @@ import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
 import type { SculptTool } from './city/sculpt.js';
 import { isTerrainPaint } from './city/terrain.js';
+import type { SceneryTool } from './city/scenery.js';
+import { isSceneryTool } from './toolbar/registry.js';
 
-export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SculptTool | 'erase';
+export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SceneryTool | SculptTool | 'erase';
 export type PaletteCategoryId = 'all' | 'road' | 'building' | 'scenery' | 'marker';
 
 export const MARKER_TOOL_LABELS = {
@@ -116,7 +118,7 @@ function isTerrainSculptTool(tool: PlacementTool): tool is TerrainSculptTool {
 }
 
 export function isPieceTool(tool: PlacementTool): tool is RoadBlockPieceId {
-  return !isMarkerTool(tool) && !isEraseTool(tool) && !isPaintTool(tool) && !isSculptTool(tool);
+  return !isMarkerTool(tool) && !isEraseTool(tool) && !isPaintTool(tool) && !isSceneryTool(tool) && !isSculptTool(tool);
 }
 
 export interface RoadPiecesToolbarOptions {
@@ -598,7 +600,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       node.disabled = disabled;
     }
     const sculpting = selectedTool !== null && isTerrainSculptTool(selectedTool);
-    const terrainTool = selectedTool !== null && (isSculptTool(selectedTool) || isPaintTool(selectedTool));
+    const terrainTool = selectedTool !== null && (isSculptTool(selectedTool) || isPaintTool(selectedTool) || isSceneryTool(selectedTool));
     rotate.disabled = disabled || terrainTool;
     readout.hidden = terrainTool;
     sculptControls.hidden = !sculpting;

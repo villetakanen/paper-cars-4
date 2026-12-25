@@ -17,6 +17,7 @@ import {
   type OrientedBody, type Vec,
 } from './contactGeometry.js';
 import type { SampleGround } from './surfaces.js';
+import { sceneryTreeCanopyBase, sceneryTreeTrunkRadius, type SceneryObject } from '../city/scenery.js';
 
 export interface Footprint {
   readonly minX: number;
@@ -143,6 +144,7 @@ export function placedFootprint(
 export function createCollisionField(
   blocks: readonly PlacedRoadBlock[], bounds: GridBounds, cellSize: number, cityId: string,
   edges: readonly CliffEdge[] = [], bridgeStructures: readonly BridgeStructure[] = [], collisionGround?: SampleGround,
+  scenery: readonly SceneryObject[] = [],
 ): CollisionField {
   const obstacles = new Map<string, Footprint>();
   const obstacleHeights = new Map<string, { minY: number; maxY: number }>();
@@ -178,6 +180,21 @@ export function createCollisionField(
       obstacleHeights.set(key, heights);
     }
   }
+  scenery.forEach((object, index) => {
+    const { x, y, z, width, depth, height, kind, solid } = object;
+    if (!solid) return;
+    const key = `painted-${index}`;
+    const canopyBase = kind === 'tree' ? y + sceneryTreeCanopyBase(object) : y;
+    function volume(id: string, radiusX: number, radiusZ: number, minY: number, maxY: number) {
+      obstacles.set(id, { minX: x - radiusX, maxX: x + radiusX, minZ: z - radiusZ, maxZ: z + radiusZ });
+      obstacleHeights.set(id, { minY, maxY });
+    }
+    volume(key, width / 2, depth / 2, canopyBase, y + height);
+    if (kind === 'tree') {
+      const radius = sceneryTreeTrunkRadius(object);
+      volume(`${key}:trunk`, radius, radius, y, canopyBase);
+    }
+  });
   const cliffs = edges.flatMap(splitCliff).map((edge) => ({
     minX: Math.min(edge.x1, edge.x2), maxX: Math.max(edge.x1, edge.x2),
     minZ: Math.min(edge.z1, edge.z2), maxZ: Math.max(edge.z1, edge.z2), edge,

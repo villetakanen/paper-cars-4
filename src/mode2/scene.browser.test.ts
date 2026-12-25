@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { CityDefinition } from '../city/index.js';
+import { generateScenery } from '../city/scenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createCarContactShadow, createGraphicStyle } from '../render/graphicStyle.js';
 import { createFollowCameraState, getRaceCameraPose, stepFollowCamera } from './camera.js';
@@ -23,6 +24,43 @@ const straight = (uphill: boolean): CityDefinition => ({
       ...(uphill && z === 0 ? { slope: { highElevation: 4, uphill: 'north' } } : {}) };
   }),
   markers: { startFinish: { x: 0, z: 0 }, routeCheckpoints: [{ x: 0, z: -7 }], repairSlots: [{ x: 0, z: 1 }] },
+});
+
+test.each(['time-trial', 'split-screen'] as const)('renders painted scenery in %s', { timeout: 20_000 }, async (mode) => {
+  const city: CityDefinition = {
+    ...straight(false),
+    scenerySeed: 11,
+    scenery: [{ x: -1, z: -2, use: 'woodland' }, { x: 1, z: -2, use: 'industrial' }],
+  };
+  const expected = generateScenery(city).map(({ kind, x, y, z, yaw }) => ({
+    name: `painted-${kind}`, position: [x, y, z], yaw,
+  }));
+  expect(expected.map(({ name }) => name)).toEqual(expect.arrayContaining(['painted-tree', 'painted-workshop']));
+  const root = document.createElement('div');
+  document.body.append(root);
+  const race = mountMode2(root, city, { mode, onLeave: () => {} });
+  const views = new Set<THREE.Camera>();
+  const errors = vi.spyOn(console, 'error');
+  let paintedGroup: THREE.Object3D | undefined;
+  const draw = vi.spyOn(THREE.Scene.prototype, 'onAfterRender').mockImplementation((renderer, scene, camera) => {
+    if (!renderer.domElement.matches('.mode2__canvas')) return;
+    paintedGroup = scene.getObjectByName('painted-scenery');
+    if (paintedGroup) views.add(camera);
+  });
+  try {
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    expect(await race.ready).toBe(true);
+    await expect.poll(() => views.size).toBe(mode === 'split-screen' ? 2 : 1);
+    expect(paintedGroup?.children.map(({ name, position, rotation }) => ({
+      name, position: position.toArray(), yaw: rotation.y,
+    }))).toEqual(expected);
+    expect(errors).not.toHaveBeenCalled();
+  } finally {
+    draw.mockRestore();
+    errors.mockRestore();
+    race.dispose();
+    root.remove();
+  }
 });
 
 // Inspect every tyre's closest vertex to the rendered asphalt plane, not its hub.

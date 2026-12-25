@@ -12,6 +12,7 @@ import {
 } from '../city/grid.js';
 import type { MarkerCoord } from '../city/markers.js';
 import { HEIGHT_STEP, PAVEMENT_HEIGHT, roadHeightOffset, type HeightProfile } from '../city/profile.js';
+import type { SceneryObject } from '../city/scenery.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { carCorners, createCollisionField, isCarPoseClear, type CarPose, type Footprint } from './collision.js';
 
@@ -213,9 +214,10 @@ function atSameLevelOrJoined(a: PlacedRoadBlock, b: PlacedRoadBlock, cellSize: n
 export function createCourseGeometry(
   blocks: readonly PlacedRoadBlock[], cellSize: number, cityId: string,
   profile?: HeightProfile, terrain: readonly GridCoord[] = [],
+  scenery?: { readonly cells: readonly GridCoord[]; readonly objects: readonly SceneryObject[] },
 ) {
   const road = roadSurfaces(blocks);
-  const bounds = includeGroundFootprints(getGridBounds([...blocks, ...terrain]), blocks);
+  const bounds = includeGroundFootprints(getGridBounds([...blocks, ...terrain, ...(scenery?.cells ?? [])]), blocks);
   const spans = profile ? createBridgeSpans(blocks, cellSize, profile) : [];
   // The inside rail follows the twelve GLB chords. Use the same oriented
   // wall contacts as the rock face, plus the small footprints of the posts.
@@ -251,7 +253,7 @@ export function createCourseGeometry(
   }
   const field = bounds && {
     ...createCollisionField(blocks, bounds, cellSize, cityId, walls, structures,
-      profile?.sampleGround),
+      profile?.sampleGround, scenery?.objects),
     levelRoadCovers({ minX, maxX, minZ, maxZ }: Footprint, y: number) {
       const levelFaces = road.flatMap(({ block, polygons }) =>
         !block.slope && (block.elevation ?? 0) * HEIGHT_STEP === y ? polygons : []);

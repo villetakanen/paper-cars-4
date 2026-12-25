@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T17:29:15Z"
-verified: []
+  at: "2026-12-24T21:44:17Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
 
 # Builder race entry
@@ -34,7 +36,7 @@ Feature: Builder race entry
       And the edits have auto-saved and the city remains race-ready
       When the player opens Race, chooses <mode>, and confirms the required car choices
       Then <mode> starts directly from Builder
-      And the race uses the open city's saved identity, terrain heights and paint, all placed blocks and their rotations, Start / Finish, ordered route checkpoints, and Repair slots
+      And the race uses the open city's saved identity, terrain heights and paint, scenery paint and its seed, all placed blocks and their rotations, Start / Finish, ordered route checkpoints, and Repair slots
       And the course includes the newly saved road at its chosen rotation, the pavement around it, and the new checkpoint at the end of the sequence
 
       Examples:

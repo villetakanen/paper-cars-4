@@ -3,13 +3,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   generateBuildingDescriptor,
+  getGridBounds,
   getRoadBlockPiece,
   listCityMarkers,
   type PlacedRoadBlock,
   type RoadBlockPieceId,
 } from '../city/index.js';
 import { isLargeBend } from '../city/elevation.js';
+import { includeGroundFootprints } from '../city/footprints.js';
 import {
+  autumnFoliageOutsidePaint,
   createKenneyEdgeMaterial,
   loadAutumnFoliageTemplates,
   planAutumnFoliagePlacements,
@@ -26,6 +29,7 @@ import {
   type GraphicStyle,
 } from '../render/graphicStyle.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
+import { createPaintedScenery, stylePaintedScenery, disposePaintedScenery } from '../render/paintedScenery.js';
 import { resolveAssetUrl } from '../stage/assets.js';
 import { createMarkerRoadQuery, createRaceMarker3D, isStartUnderBridge, type RaceMarker3DEntry } from '../stage/markers3d.js';
 import {
@@ -348,6 +352,7 @@ export async function loadRaceBlocks(
   }> = [];
 
   let attached = false;
+  let paintedScenery: THREE.Group | undefined;
   try {
     await Promise.all([...blocksByPiece].map(async ([id, blocks]) => {
       if (shouldAbort()) {
@@ -410,7 +415,11 @@ export async function loadRaceBlocks(
     }));
     if (shouldAbort()) return [];
 
-    const foliagePlacements = planAutumnFoliagePlacements(course.bounds, course.city.cellSize);
+    const { city } = course;
+    const originalBounds = includeGroundFootprints(getGridBounds([...city.blocks, ...(city.terrain ?? [])]), city.blocks);
+    const outsidePaint = autumnFoliageOutsidePaint(city);
+    const foliagePlacements = planAutumnFoliagePlacements(originalBounds, city.cellSize)
+      .filter(({ x, z }) => outsidePaint(x, z));
     const neededFoliageIds = new Set(foliagePlacements.map((p) => p.assetId));
     const loadedFoliage = await loadAutumnFoliageTemplates({
       assetBaseUrl,
@@ -436,6 +445,10 @@ export async function loadRaceBlocks(
       const surfaces = root.children.filter((part): part is THREE.Mesh => part instanceof THREE.Mesh);
       buildings.push({ root, surfaces, bounds: new THREE.Box3().setFromObject(root) });
     });
+    paintedScenery = createPaintedScenery(course.city, course.paintedScenery);
+    for (const { root, surfaces } of stylePaintedScenery(paintedScenery, activeStyle)) {
+      buildings.push({ root, surfaces, bounds: new THREE.Box3().setFromObject(root) });
+    }
     const terrain: THREE.Object3D[] = [terrainGroup];
     for (const { role, isBuilding, generated, drivable, instances } of styledTemplates) {
       if (drivable) terrain.push(...instances);
@@ -468,7 +481,10 @@ export async function loadRaceBlocks(
     for (const tree of foliageGroup.children) {
       tree.position.y += course.heightProfile.terrainOffset(tree.position.x, tree.position.z);
     }
-    const casterBounds = [...blocksGroup.children, ...terrainGroup.children, ...bridge.children, ...foliageGroup.children]
+    const casterBounds = [
+      ...blocksGroup.children, ...terrainGroup.children, ...bridge.children, ...foliageGroup.children,
+      ...paintedScenery.children,
+    ]
       .map((root) => new THREE.Box3().setFromObject(root));
     activeStyle.fitStreetShadows(scene, [track, ...casterBounds]);
 
@@ -479,12 +495,14 @@ export async function loadRaceBlocks(
     if (blocksGroup.children.length > 0) scene.add(blocksGroup);
     if (terrainGroup.children.length > 0) scene.add(terrainGroup);
     if (bridge.children.length > 0) scene.add(bridge);
+    if (paintedScenery.children.length > 0) scene.add(paintedScenery);
     if (placedFoliageCount > 0) scene.add(foliageGroup);
     attached = true;
     return buildings;
   } finally {
     if (!attached) {
       failed = true;
+      if (paintedScenery) disposePaintedScenery(paintedScenery);
       disposeObject3DResources(loadedBlockRoots, new Set([activeStyle.groundMaterial, activeStyle.pavementMaterial]));
       ownedStyle?.dispose();
     }

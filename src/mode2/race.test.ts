@@ -15,6 +15,7 @@ import {
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from './cars.js';
 import { createBridgeSpans } from '../city/bridge.js';
 import { HEIGHT_STEP } from '../city/profile.js';
+import { generateScenery, type SceneryCell } from '../city/scenery.js';
 import { carCorners, isCarPoseClear, resolveContacts } from './collision.js';
 import { carVolume, vertices } from './contactGeometry.js';
 import { createCourseGeometry } from './courseGeometry.js';
@@ -50,6 +51,54 @@ test('takes an independent snapshot of the supplied city and refuses drafts', ()
   expect(createRaceState(course).cars.map(({ z }) => z)).toEqual([0, 0]);
   expect(() => prepareRaceCourse({ ...city, markers: { ...city.markers, repairSlots: [] } })).toThrow(/Repair slot/);
   expect(prepareRaceCourse(STARTER_CITY).checkpoints).toEqual(STARTER_CITY.markers.routeCheckpoints);
+});
+
+test('the prepared race keeps the painted layout and contacts only its solid objects', () => {
+  const scenery: SceneryCell[] = [
+    { x: 7, z: 0, use: 'industrial' },
+    { x: 9, z: 0, use: 'woodland' },
+    { x: 12, z: -2, use: 'industrial' },
+    { x: 12, z: 0, use: 'industrial' },
+    { x: 12, z: 2, use: 'industrial' },
+  ];
+  const source = { ...city, scenery, scenerySeed: 11 };
+  const expected = generateScenery(source);
+  const course = prepareRaceCourse(source);
+  scenery.splice(0);
+  expect(course.city.scenery).toHaveLength(5);
+  expect(course.city.scenerySeed).toBe(11);
+  expect(course.paintedScenery).toEqual(expected);
+  expect(course.board.maxX).toBe(12.5);
+
+  const atGround = (x: number, y: number, z: number) => ({
+    archetype: 'sports' as const, heading: Math.PI / 2, x, y, z, grounded: true,
+  });
+  const workshop = expected.find(({ kind }) => kind === 'workshop')!;
+  const tree = expected.find(({ kind }) => kind === 'tree')!;
+  expect(workshop).toBeDefined();
+  expect(tree).toBeDefined();
+  for (const { x, y, z, height } of [workshop, tree]) {
+    expect(isCarPoseClear(course, atGround(x, y, z))).toBe(false);
+    expect(isCarPoseClear(course, { ...atGround(x, y + height + 0.1, z), grounded: false })).toBe(true);
+  }
+  // The car overlaps the crown's plan but fits underneath and beside the trunk.
+  const besideTree = atGround(tree.x + tree.width / 4 + CAR_ARCHETYPES.sports.width / 2, tree.y, tree.z);
+  expect(isCarPoseClear(course, { ...besideTree, heading: 0 })).toBe(true);
+
+  const motion = { velocityX: -1, velocityZ: 0, angularVelocity: 0, impact: 0 };
+  const doorstep = workshop.x + workshop.width / 2 + CAR_ARCHETYPES.sports.length / 2;
+  const before = { ...atGround(doorstep + 0.015, workshop.y, workshop.z), ...motion };
+  const proposed = { ...before, x: doorstep - 0.015 };
+  resolveContacts(course, [proposed], [before], () => ({ ...proposed }));
+  expect(proposed.velocityX).toBeGreaterThan(motion.velocityX);
+
+  const decorative = expected.find(({ x, y, z, kind }) =>
+    x > 11 && kind === 'gravel' && isCarPoseClear(course, atGround(x, y, z)))!;
+  expect(decorative).toBeDefined();
+  const acrossGravel = { ...atGround(decorative.x, decorative.y, decorative.z), ...motion };
+  resolveContacts(course, [acrossGravel], [{ ...acrossGravel, x: decorative.x + 0.015 }], () => ({ ...acrossGravel }));
+  expect(acrossGravel.velocityX).toBe(motion.velocityX);
+  expect(acrossGravel.impact).toBe(0);
 });
 
 test('scores entries per player in course order and only finishes on re-entering Start / Finish', () => {

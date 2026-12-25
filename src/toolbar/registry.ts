@@ -1,4 +1,5 @@
 import type { TerrainPaint } from '../city/terrain.js';
+import type { SceneryTool } from '../city/scenery.js';
 import { TERRAIN_ICONS } from './terrainIcons.js';
 import type { ToolbarCategory } from './types.js';
 
@@ -10,6 +11,16 @@ export const PAINT_TOOL_LABELS = {
   sand: 'Sand',
   grass: 'Grass',
 } as const satisfies Record<TerrainPaint, string>;
+
+export const SCENERY_TOOL_LABELS = {
+  woodland: 'Woodland',
+  industrial: 'Industrial',
+  'clear-scenery': 'Clear scenery',
+} as const satisfies Record<SceneryTool, string>;
+
+export function isSceneryTool(tool: string): tool is SceneryTool {
+  return Object.hasOwn(SCENERY_TOOL_LABELS, tool);
+}
 
 function paintTool<T extends TerrainPaint>(id: T) {
   return { id, label: PAINT_TOOL_LABELS[id], icon: TERRAIN_ICONS[id] };
@@ -72,6 +83,15 @@ export const TOOLBAR_CATEGORIES = [
     id: 'roads',
     label: 'Roads',
     tools: ROAD_TOOLS,
+  },
+  {
+    id: 'scenery',
+    label: 'Scenery',
+    tools: [
+      { id: 'woodland', label: SCENERY_TOOL_LABELS.woodland, icon: 'M8 3l-5 7h3l-4 6h12l-4-6h3L8 3Zm0 13v5m7-16 5 7h-3l4 5h-5m1 0v4' },
+      { id: 'industrial', label: SCENERY_TOOL_LABELS.industrial, icon: 'M3 20V12l6-4v4l6-4v4h6v8H3ZM17 12V4h3v8M6 16h2m3 0h2m3 0h2' },
+      { id: 'clear-scenery', label: SCENERY_TOOL_LABELS['clear-scenery'], icon: 'm4 14 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H8l-4-4a1 1 0 0 1 0-1Zm4-4 8 8m-3 1h8' },
+    ],
   },
 ] as const satisfies readonly ToolbarCategory[];
 

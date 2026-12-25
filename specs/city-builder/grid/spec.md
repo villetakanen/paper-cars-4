@@ -1,8 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T16:51:55Z"
-verified: []
+  at: "2026-12-24T21:46:22Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
 
 # Grid
@@ -11,7 +13,7 @@ verified: []
 
 Grid snapping lets players line up streets, buildings and parks. A piece has one anchor even when it occupies several tiles.
 
-[City builder](../spec.md) · [Road placement](../road-placement/spec.md) · [Terrain editing](../terrain-editing/spec.md) · [Elevation](../elevation/spec.md) · [Race markers](../race-markers/spec.md)
+[City builder](../spec.md) · [Road placement](../road-placement/spec.md) · [Terrain editing](../terrain-editing/spec.md) · [Elevation](../elevation/spec.md) · [Race markers](../race-markers/spec.md) · [Industrial](../paint-scenery/industrial/spec.md)
 
 ## Blueprint
 
@@ -20,7 +22,7 @@ Grid snapping lets players line up streets, buildings and parks. A piece has one
 - Each tile measures 16 m × 16 m. One world unit represents 16 m.
 - Every placement snaps to an integer (x, z) anchor and records the piece and its clockwise quarter-turn rotation.
 - One ordinary ground block fits per tile. Road decks at different elevations can share an anchor. Deck height is independent of terrain height.
-- The occupied footprint rotates with the piece. A generated building occupies exactly one tile at every rotation. Decorative overhangs do not occupy ground.
+- The occupied footprint rotates with the piece. An individually placed generated building occupies exactly one tile at every rotation. Decorative overhangs do not occupy ground.
 - Placement validation runs without Three.js or a browser. Starter and saved layouts remain editable.
 
 ### Reservations

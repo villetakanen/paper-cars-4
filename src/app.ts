@@ -50,7 +50,7 @@ import {
 } from './stage/index.js';
 import type { CityStageBlockEdit } from './stage/cityStage.js';
 import { createShellThumbnailRenderer, mountStarterBackdrop } from './stage/shellPreviews.js';
-import { getRoadTool, PAINT_TOOL_LABELS, type RoadTool, type ToolId } from './toolbar/registry.js';
+import { getRoadTool, isSceneryTool, PAINT_TOOL_LABELS, SCENERY_TOOL_LABELS, type RoadTool, type ToolId } from './toolbar/registry.js';
 import { createToolbar, type ToolbarHandle } from './toolbar/toolbar.js';
 
 export type AppView = 'entry' | 'city-builder' | 'race';
@@ -87,6 +87,9 @@ const TOOLBAR_PLACEMENT_TOOLS = {
   dirt: 'dirt',
   sand: 'sand',
   grass: 'grass',
+  woodland: 'woodland',
+  industrial: 'industrial',
+  'clear-scenery': 'clear-scenery',
   'road-straight': 'road-straight',
   'road-bend': 'road-bend',
   'road-curve': 'road-curve',
@@ -98,6 +101,7 @@ function paletteToolLabel(tool: PlacementTool): string {
   }
   if (isMarkerTool(tool)) return MARKER_TOOL_LABELS[tool];
   if (isPaintTool(tool)) return PAINT_TOOL_LABELS[tool];
+  if (isSceneryTool(tool)) return SCENERY_TOOL_LABELS[tool];
   if (isSculptTool(tool)) return SCULPT_TOOL_LABELS[tool];
   const piece = getRoadBlockPiece(tool);
   return piece ? palettePieceLabel(piece) : tool;
@@ -380,6 +384,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (isPaintTool(tool)) {
         handle.setPaintTool(tool);
         mode = 'paint';
+      } else if (isSceneryTool(tool)) {
+        handle.setSceneryTool(tool);
+        mode = 'scenery';
       } else if (isSculptTool(tool)) {
         handle.setSculptTool(tool, sculptHeight);
         mode = 'sculpt';
@@ -778,7 +785,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         if (focusedCity === city.id) focusTarget = button;
         const preview = document.createElement('span');
         preview.className = 'saved-city-sheet__preview';
-        const empty = city.blocks.length === 0 && !city.terrain?.length;
+        const empty = city.blocks.length === 0 && !city.terrain?.length && !city.scenery?.length;
         preview.dataset.state = empty ? 'empty' : 'loading';
         preview.textContent = empty ? 'Empty city' : 'Loading preview…';
         if (empty) {
@@ -873,7 +880,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         if (isMarkerTool(selectedTool)) {
           return `Selected ${toolLabel(selectedTool)} · Click an unmarked road tile to place and auto-save.`;
         }
-        if (isPaintTool(selectedTool)) {
+        if (isPaintTool(selectedTool) || isSceneryTool(selectedTool)) {
+          if (selectedTool === 'clear-scenery') {
+            return 'Clear scenery · Click to clear and auto-save. On touch, tap to preview and tap again to clear.';
+          }
           return `Selected ${toolLabel(selectedTool)} · Click to paint and auto-save. On touch, tap to preview and tap again to paint.`;
         }
         if (isSculptTool(selectedTool)) {
@@ -954,7 +964,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) {
         return;
       }
-      if (selectedTool !== null && (isPaintTool(selectedTool) || isSculptTool(selectedTool))) return;
+      if (selectedTool !== null && (isPaintTool(selectedTool) || isSceneryTool(selectedTool) || isSculptTool(selectedTool))) return;
       selectedRotation = ((selectedRotation + direction * 90 + 360) % 360) as BlockRotation;
       toolbarHandle?.setRotation(selectedRotation);
       clearAppError();
@@ -1191,6 +1201,16 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           failed: `Save failed for "${cityName}" — ground paint was not applied.`,
           rejected: `Ground paint is unchanged at (${coord.x}, ${coord.z}).`,
           saved: `Painted ${tool} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`,
+        });
+        return;
+      }
+      if (isSceneryTool(tool)) {
+        const change = tool === 'clear-scenery' ? 'Cleared scenery' : `Painted ${SCENERY_TOOL_LABELS[tool]}`;
+        saveStageEdit({ kind: 'paint-scenery', coord, tool }, {
+          error: `Could not auto-save scenery at (${coord.x}, ${coord.z}) in "${cityName}"`,
+          failed: `Save failed for "${cityName}" — scenery is unchanged.`,
+          rejected: `Scenery is unchanged at (${coord.x}, ${coord.z}).`,
+          saved: `${change} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`,
         });
         return;
       }
@@ -1525,7 +1545,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
       let pieceNote = 'Select a piece in Road pieces to edit streets.';
       if (selectedTool !== null) {
-        pieceNote = isPaintTool(selectedTool) || isSculptTool(selectedTool)
+        pieceNote = isPaintTool(selectedTool) || isSceneryTool(selectedTool) || isSculptTool(selectedTool)
           ? `Selected ${toolLabel(selectedTool)}.`
           : `Ready to place ${toolLabel(selectedTool)}.`;
       }
@@ -1596,7 +1616,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       closeOverlay();
       let pieceNote = 'Select a piece in the palette to place your first road.';
       if (selectedTool !== null) {
-        if (isPaintTool(selectedTool) || isSculptTool(selectedTool)) pieceNote = `Selected ${toolLabel(selectedTool)}.`;
+        if (isPaintTool(selectedTool) || isSceneryTool(selectedTool) || isSculptTool(selectedTool)) {
+          pieceNote = `Selected ${toolLabel(selectedTool)}.`;
+        }
         else if (isPieceTool(selectedTool)) {
           pieceNote = `Click or tap twice to place ${toolLabel(selectedTool)} (${selectedRotation}°).`;
         }

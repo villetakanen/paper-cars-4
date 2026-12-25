@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   GRID_CELL_SIZE,
+  gridCoordKey,
+  type CityDefinition,
   type GridBounds,
 } from '../city/index.js';
 import { resolveAssetUrl } from '../stage/assets.js';
@@ -884,6 +886,15 @@ export interface AutumnFoliagePlacement {
   readonly z: number;
   readonly yawRadians: number;
   readonly scale: number;
+}
+
+/** Keep the perimeter tree arrangement stable as the player paints and clears individual cells. */
+export function autumnFoliageOutsidePaint(city: CityDefinition): (x: number, z: number) => boolean {
+  const painted = new Set((city.scenery ?? []).map(gridCoordKey));
+  return (x, z) => !painted.has(gridCoordKey({
+    x: Math.floor(x / city.cellSize + 0.5),
+    z: Math.floor(z / city.cellSize + 0.5),
+  }));
 }
 
 /**
