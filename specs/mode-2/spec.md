@@ -42,7 +42,7 @@ The Sports Car and Truck are described in the driving scenarios below. The other
 
 The Rally Car is a privately built 1980s Group B-style hatchback with box flares, ivory wheels, four auxiliary lamps and a roof wing. Its solid paint is royal blue for solo and Player 1, mustard yellow for Player 2. The extra ground clearance is visual and does not change obstacle rules.
 
-Each archetype is visually distinct; see the [Mode 2 car design notes](../../apps/studio/content/vehicles/car-design.mdx) for art direction. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
+Each archetype is visually distinct. See the [car art direction](../../DESIGN.md#2-cars). In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
 
 All cars use body proportions based on period cars at the [city grid scale](../city-builder/grid/spec.md#constraints). Each archetype's [body dimensions](../../src/mode2/cars.ts) set the size of its race model and three-dimensional contact volume.
 

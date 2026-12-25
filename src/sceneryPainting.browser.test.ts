@@ -6,18 +6,20 @@ import { page } from 'vitest/browser';
 import { mountApp, type AppController } from './app.js';
 import { CITY_LIBRARY_FORMAT_VERSION, CITY_LIBRARY_STORAGE_KEY, GRID_CELL_SIZE, STARTER_CITY_ID,
   type CityDefinition, type GridCoord } from './city/index.js';
+import { makeDistrict, warehouseSculptCell, type FixtureId } from './city/fixtures/industrial.js';
 import { projectGridCellToViewport, type CityStageHandle } from './stage/index.js';
 
 const origin = { x: 0, z: 0 };
 const lot = { x: 1, z: 0 };
 const adjacent = { x: 2, z: 0 };
+const scenerySeed = 172;
 const city: CityDefinition = {
   id: STARTER_CITY_ID,
   name: 'Scenery test',
   cellSize: GRID_CELL_SIZE,
   blocks: [{ ...origin, pieceId: 'road-straight', rotation: 0 }],
   markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
-  scenerySeed: 172,
+  scenerySeed,
 };
 const otherCity: CityDefinition = {
   ...city,
@@ -210,12 +212,8 @@ describe('Builder scenery painting', () => {
   });
 
   it('previews a warehouse refitted to sculpted ground and restores its full footprint on undo', { timeout: 15_000 }, async () => {
-    const start = {
-      ...city,
-      blocks: [0, 1].map(x => ({ x, z: 1, pieceId: 'road-straight', rotation: 0 })),
-      scenery: [-3, -2, -1, 0].flatMap(z => [0, 1].map(x => ({ x, z, use: 'industrial' }))),
-    } satisfies CityDefinition;
-    const raisedCell = { x: 0, z: -2 };
+    const fixture = (id: FixtureId) => ({ ...makeDistrict(id, scenerySeed), id: city.id, name: city.name });
+    const start = fixture('road-first');
     const stage = await open(start);
     const warehouses = (preview = false) => {
       const root = stageScene?.getObjectByName(preview ? 'painted-scenery-preview' : 'city-painted-scenery');
@@ -226,20 +224,20 @@ describe('Builder scenery painting', () => {
     expect(warehouses().some(depth => depth > GRID_CELL_SIZE)).toBe(true);
 
     await trigger('Rise').click();
-    await canvas().hover(pointer(stage, raisedCell));
+    await canvas().hover(pointer(stage, warehouseSculptCell));
     expect(stage.element.dataset.selectionState).toBe('ready');
     const terrainPreview = visibleScenery(true);
     expect(terrainPreview).toBeDefined();
     expect(terrainPreview).not.toEqual(initial);
     expect(warehouses(true).every(depth => depth < GRID_CELL_SIZE)).toBe(true);
     expect(savedCities()[0]).toEqual(start);
-    await canvas().click(pointer(stage, raisedCell));
-    expect(savedCities()[0]?.scenery).toEqual(start.scenery);
+    await canvas().click(pointer(stage, warehouseSculptCell));
+    expect(savedCities()).toEqual([fixture('raised'), otherCity]);
     // Sculpt immediately prepares the next notch under the pointer.
     await trigger('Pavement').hover();
     expect(visibleScenery()).toEqual(terrainPreview);
     await button('Undo').click();
-    expect(savedCities()).toEqual([start, otherCity]);
+    expect(savedCities()).toEqual([fixture('flat'), otherCity]);
     expect(visibleScenery()).toEqual(initial);
   });
 });

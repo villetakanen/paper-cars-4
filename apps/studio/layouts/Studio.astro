@@ -13,6 +13,7 @@ const { title, entries } = Astro.props;
 const currentPath = Astro.url.pathname.replace(/\/?$/, '/');
 const currentEntry = entries.find((entry) => studioEntryPath(entry) === currentPath);
 const topics = buildTopicTree(entries);
+const isDistrict = currentPath === '/studio/world/industrial/';
 ---
 <!doctype html>
 <html lang="en">
@@ -38,8 +39,12 @@ const topics = buildTopicTree(entries);
     </header>
     <div class="studio-layout">
       <aside class="studio-sidebar">
-        <details class="studio-sidebar__disclosure" open>
-          <summary>Contents</summary>
+        <nav class="studio-sidebar__desktop" aria-label="Studio topics">
+          <a href="/studio/" aria-current={currentPath === '/studio/' ? 'page' : undefined}>Design guide</a>
+          <StudioTopics topic={topics} currentPath={currentPath} />
+        </nav>
+        <details class="studio-sidebar__mobile">
+          <summary>Studio contents</summary>
           <nav aria-label="Studio topics">
             <a href="/studio/" aria-current={currentPath === '/studio/' ? 'page' : undefined}>Design guide</a>
             <StudioTopics topic={topics} currentPath={currentPath} />
@@ -47,7 +52,7 @@ const topics = buildTopicTree(entries);
         </details>
       </aside>
       <main class="studio-main" id="studio-main" tabindex="-1">
-        <article class="studio-article">
+        <article class:list={["studio-article", { "studio-article--district": isDistrict }]}>
           {currentEntry && (
             <header class="studio-article__heading">
               <p>{currentEntry.data.chapter.join(' / ')}</p>

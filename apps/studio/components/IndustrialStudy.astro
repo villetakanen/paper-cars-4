@@ -1,50 +1,73 @@
-<industrial-study>
-  <figure class="industrial-study">
-    <div class="industrial-study__viewport" data-viewport aria-busy="false">
-      <button type="button" class="industrial-study__launch" data-launch hidden>Load live workshop</button>
-      <noscript>Enable JavaScript to turn the workshop. The written comparison is available on this page.</noscript>
-    </div>
-    <figcaption class="industrial-study__caption">
-      <form>
-        <fieldset disabled>
-          <legend class="industrial-study__legend">Workshop controls</legend>
-          <label>Seed
-            <select name="seed">
-              <option value="12">12</option>
-              <option value="42" selected>42</option>
-              <option value="87">87</option>
-            </select>
-          </label>
-          <label>Frontage
-            <select name="rotation">
-              <option value="south">South · 0°</option>
-              <option value="east">East · 90°</option>
-            </select>
-          </label>
-          <label>View
-            <select name="view">
-              <option value="builder">Builder</option>
-              <option value="chase">Chase</option>
-            </select>
-          </label>
-          <label class="industrial-study__footprint"><input type="checkbox" name="footprint" /> Footprint</label>
-          <button type="reset">Reset</button>
-        </fieldset>
-      </form>
-      <p role="status">Load the workshop to compare its frontage and footprint.</p>
-    </figcaption>
-  </figure>
-</industrial-study>
+<details class="workshop-reference">
+  <summary>Single workshop</summary>
+  <div class="workshop-reference__body">
+    <slot />
+    <industrial-study>
+      <figure class="industrial-study">
+        <div class="industrial-study__viewport" data-viewport aria-busy="false">
+          <button type="button" class="industrial-study__launch" data-launch hidden>Load live workshop</button>
+          <noscript>Enable JavaScript to turn the workshop. The written comparison is available on this page.</noscript>
+        </div>
+        <figcaption class="industrial-study__caption">
+          <form>
+            <fieldset disabled>
+              <legend class="industrial-study__legend">Workshop controls</legend>
+              <label>Seed
+                <select name="seed">
+                  <option value="12">12</option>
+                  <option value="42" selected>42</option>
+                  <option value="87">87</option>
+                </select>
+              </label>
+              <label>Frontage
+                <select name="rotation">
+                  <option value="south">South · 0°</option>
+                  <option value="east">East · 90°</option>
+                </select>
+              </label>
+              <label>View
+                <select name="view">
+                  <option value="builder">Builder</option>
+                  <option value="chase">Chase</option>
+                </select>
+              </label>
+              <label class="industrial-study__footprint"><input type="checkbox" name="footprint" /> Footprint</label>
+              <button type="reset">Reset</button>
+            </fieldset>
+          </form>
+          <p role="status">Load the workshop to compare its frontage and footprint.</p>
+        </figcaption>
+      </figure>
+    </industrial-study>
+  </div>
+</details>
 
 <script>
   import { IndustrialStudyElement } from '../industrial/element.js';
-  customElements.define('industrial-study', IndustrialStudyElement);
+  if (!customElements.get('industrial-study')) customElements.define('industrial-study', IndustrialStudyElement);
 </script>
 
 <style>
+  .workshop-reference {
+    margin-block: 1.35rem 0;
+    border-block: 1px solid var(--studio-rule);
+    background: var(--studio-panel);
+  }
+
+  .workshop-reference summary {
+    padding: .8rem 1rem;
+    color: var(--studio-text);
+    cursor: pointer;
+    font-weight: 700;
+  }
+
+  .workshop-reference__body {
+    padding: 0 1rem .85rem;
+  }
+
   .industrial-study {
-    margin: 1.75rem 0;
-    border: 1px solid currentColor;
+    margin: 1rem 0 0;
+    border: 1px solid var(--studio-rule);
   }
 
   .industrial-study__viewport {
@@ -120,5 +143,9 @@
     min-height: 2.5rem;
     padding: 0.35rem 0.65rem;
     font: inherit;
+    border: 1px solid var(--studio-rule);
+    border-radius: 0;
+    background: var(--studio-raised);
+    color: var(--studio-text);
   }
 </style>

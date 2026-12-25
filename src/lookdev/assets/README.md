@@ -69,8 +69,7 @@ board. Driver uses the race camera's stationary pose. Compare the views at
 
 Kenney [Road Block Kit 2.0](https://kenney.nl/assets/road-block-kit),
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The official
-Kenney download on 2026-12-17 contained 317 GLBs, matching the
-[kit inventory](../../../apps/studio/content/world/road-kit.mdx).
+Kenney download on 2026-12-17 contained 317 GLBs.
 Archive SHA-256: `b71a26facc25ca5477dce40acd4091a9c98da16a11ab524ee1dd8418b9c58a79`.
 The original [License.txt](License.txt) is included unchanged.
 

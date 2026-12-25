@@ -20,6 +20,7 @@
     "test:geometry": "vitest run --project headless --tagsFilter=geometry",
     "test:smoke": "vitest run --project browser --tagsFilter=smoke --reporter=verbose --hideSkippedTests",
     "test:headless": "vitest run --project headless",
+    "test:industrial": "node scripts/check-industrial.mjs",
     "test:browser": "vitest run --project browser --reporter=verbose"
   },
   "dependencies": {

@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T11:13:38Z"
+  at: "2026-12-25T13:06:18Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-25T11:15:12Z"
+    at: "2026-12-25T13:08:05Z"
 ---
 
 # Studio
@@ -15,7 +15,7 @@ Paper Cars is a [testbed for the Futurice FAB software factory](../../vision.md#
 
 Studio is the companion application where we experiment with that form of design documentation. A spec can say that a driver must be able to see a checkpoint under a bridge. Deciding which shape or colour makes it easiest to spot at speed calls for examples we can compare. Studio gives those comparisons, the alternatives we tried and the reasoning behind our choices a home of their own. The specs stay focused on expected behaviour and binding technical constraints.
 
-We write the documentation as MDX articles and longer works organised into chapters. MDX lets us put interactive parts of the game alongside the discussion of their design and use. A person reading about a workshop’s street frontage can turn the building and see which way the windows face. An agent reading the source can find what to look for, why it matters and which code and tests to inspect. Both read the same explanation.
+Studio combines purpose-built interactive applications with MDX explanations in articles and longer works organised into chapters. Each application can isolate part of the game so people and agents can develop, inspect and test it without setting up a full game session. A person reading about a workshop’s street frontage can turn the building and see which way the windows face. An agent reading the source can find what to look for, why it matters and which code and tests to inspect. Both read the same explanation. A shared, reproducible example gives a person and an agent the same starting point for investigating a failure seen in a browser test or during manual review.
 
 An article can combine three kinds of content.
 
@@ -53,6 +53,8 @@ flowchart TD
 
 Studio studies import shared production source directly. The colours chapter uses production tokens and control styles. The industrial study uses production generation, materials, lighting and rendering with deterministic inputs shared with the [workshop test](../../src/render/paintedIndustrial.test.ts).
 
+Live examples backed by fixtures have individual Studio URLs and use shared deterministic fixtures to exercise production code. Browser tests of these examples load the same Studio pages and use the same rendered controls as human readers. The fixture and its inputs define a repeatable starting state for replaying interactions that exposed a failure.
+
 ### Constraints / NFRs
 
 - Studio routes are available in local development and opt-in preview builds. Default builds exclude Studio routes and Studio-only content, code and assets, including leftovers from preview builds. Studio-only resources load only within Studio.
@@ -79,4 +81,16 @@ Feature: Studio
     Given the Studio collection contains several published entries
     When a reader opens the landing page or any article
     Then the sidebar shows the same topic tree with links to the landing page and every published entry
+
+  Rule: Readers and browser tests can use the same reproducible example
+
+    Scenario: Find and open a live example
+      Given a Studio chapter describes a live example with a fixture
+      When a reader follows the example link
+      Then Studio opens the example at its own URL with the fixture ready to use
+
+    Scenario: Replay an interaction from a browser test
+      Given a browser test records a failure at a live example URL with known fixture inputs and actions
+      When a reader opens that URL and repeats the inputs and actions using the example controls
+      Then the reader can inspect the same fixture state and compare the result with the failing observation
 ```

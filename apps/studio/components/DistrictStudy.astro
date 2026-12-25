@@ -1,0 +1,333 @@
+---
+import { defaults, fixtures } from '../industrial/state.js';
+---
+
+<district-study id="district" data-state="idle">
+  <form class="district-bench" aria-label="Industrial district controls">
+    <fieldset class="district-fixtures">
+      <legend>District layout</legend>
+      <div class="district-fixtures__choices">
+        {fixtures.map(({ id, label }) => (
+          <button type="button" data-fixture={id} aria-pressed={id === defaults.fixture ? 'true' : 'false'}>{label}</button>
+        ))}
+      </div>
+    </fieldset>
+
+    <figure class="district-scene">
+      <div class="district-scene__viewport" data-viewport aria-busy="false">
+        <div class="district-scene__placeholder" data-placeholder>
+          <p data-preview-message>Loading live district…</p>
+          <button type="button" data-launch hidden>Retry live view</button>
+          <noscript>The live district requires JavaScript. The fixture notes below describe what each layout shows.</noscript>
+        </div>
+        <div class="district-scene__tag" aria-hidden="true">
+          <span data-scene-role>Current</span>
+          <strong data-scene-label>No road</strong>
+        </div>
+      </div>
+      <figcaption class="district-scene__caption">
+        <p data-observe>{fixtures[0]?.observe}</p>
+        <div class="district-counts" aria-label="Generated buildings">
+          <span><b data-count="workshop">0</b> Workshops</span>
+          <span><b data-count="warehouse">0</b> Warehouses</span>
+        </div>
+      </figcaption>
+    </figure>
+
+    <div class="district-controls">
+      <fieldset class="district-controls__camera">
+        <legend>Camera</legend>
+        <button type="button" data-camera="builder" aria-pressed="true">Builder</button>
+        <button type="button" data-camera="chase" aria-pressed="false">Chase</button>
+      </fieldset>
+      <label class="district-controls__seed">Seed <input type="number" step="1" name="seed" value={defaults.seed} /></label>
+      <label class="district-controls__footprint"><input type="checkbox" name="footprint" /> Footprints</label>
+      <button type="button" data-reset>Reset</button>
+      <div class="district-controls__compare" role="group" aria-label="Baseline comparison">
+        <button type="button" data-pin>Pin baseline</button>
+        <button type="button" data-compare aria-pressed="false" disabled>Show baseline</button>
+      </div>
+    </div>
+    <p class="district-baseline" data-baseline role="status">Pin a layout, then switch districts to compare at the same seed and camera.</p>
+  </form>
+</district-study>
+
+<script>
+  import { DistrictStudyElement } from '../industrial/controller.js';
+  if (!customElements.get('district-study')) customElements.define('district-study', DistrictStudyElement);
+</script>
+
+<style>
+  district-study {
+    display: block;
+    margin-block: 0 2.5rem;
+    scroll-margin-top: 5rem;
+  }
+
+  .district-bench {
+    background: var(--studio-panel);
+    border-block-start: 1px solid var(--studio-rule);
+  }
+
+  .district-bench fieldset {
+    padding: 0;
+    margin: 0;
+    min-inline-size: 0;
+    border: 0;
+  }
+
+  .district-bench :is(legend, .district-controls__seed, .district-scene__tag span, .district-counts) {
+    font: 700 .68rem/1.35 var(--studio-mono);
+    letter-spacing: .07em;
+    text-transform: uppercase;
+  }
+
+  .district-bench legend {
+    float: left;
+    color: var(--studio-muted);
+    padding: .6rem .5rem .6rem 0;
+  }
+
+  .district-bench :is(button, input) {
+    min-height: 2.6rem;
+    color: var(--studio-text);
+    font: 700 .78rem/1.2 var(--studio-sans);
+  }
+
+  .district-bench button {
+    border: 0;
+    border-block-end: 2px solid transparent;
+    border-radius: 0;
+    padding: .4rem .65rem;
+    background: var(--studio-raised);
+    cursor: pointer;
+  }
+
+  .district-bench button:hover:not(:disabled) {
+    color: var(--ui-action);
+  }
+
+  .district-bench button[aria-pressed='true'] {
+    color: var(--studio-link);
+    border-block-end-color: currentColor;
+    background: #193132;
+  }
+
+  .district-bench button:disabled {
+    color: var(--studio-muted);
+    cursor: default;
+  }
+
+  .district-fixtures {
+    padding: .62rem .75rem !important;
+  }
+
+  .district-fixtures legend {
+    float: none;
+    padding-block: 0 .45rem;
+  }
+
+  .district-fixtures__choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .22rem;
+  }
+
+  .district-fixtures button {
+    flex: 1 1 auto;
+    white-space: nowrap;
+  }
+
+  .district-scene {
+    margin: 0;
+  }
+
+  .district-scene__viewport {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    min-height: 18rem;
+    height: clamp(18rem, 100dvh - 25rem, 52rem);
+    background: #0c111a;
+  }
+
+  .district-scene__viewport :global(canvas) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .district-scene__placeholder {
+    position: relative;
+    z-index: 1;
+    max-width: 24rem;
+    padding: 1.25rem;
+    text-align: center;
+  }
+
+  .district-scene__placeholder noscript {
+    display: block;
+  }
+
+  .district-scene__placeholder:has(noscript):not(:has([data-launch]:not([hidden]))) p {
+    margin-bottom: 0;
+  }
+
+  .district-scene__tag {
+    display: grid;
+    gap: .2rem;
+    position: absolute;
+    top: .8rem;
+    left: .8rem;
+    padding: .52rem .7rem;
+    min-width: 7rem;
+    border-inline-start: 2px solid var(--ui-brand);
+    background: #111522ee;
+    color: var(--studio-text);
+    font-size: .79rem;
+  }
+
+  .district-scene__tag span {
+    color: var(--studio-link);
+  }
+
+  district-study[data-comparing] .district-scene__tag {
+    border-inline-start-color: var(--ui-action);
+  }
+
+  district-study[data-comparing] .district-scene__tag span {
+    color: var(--ui-action);
+  }
+
+  .district-scene__caption {
+    min-height: 3.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .35rem 1rem;
+    padding: .5rem .75rem;
+    border-block-end: 1px solid var(--studio-rule);
+    color: var(--studio-text);
+    font-size: .82rem;
+    line-height: 1.5;
+  }
+
+  .studio-article .district-scene__caption p {
+    margin: 0;
+  }
+
+  .district-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .3rem 1rem;
+    color: var(--studio-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .district-counts b {
+    color: var(--studio-link);
+    font-size: .85rem;
+  }
+
+  .district-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .4rem .8rem;
+    padding: .65rem .75rem .4rem;
+  }
+
+  .district-controls__camera,
+  .district-controls__seed,
+  .district-controls__footprint,
+  .district-controls__compare {
+    display: flex;
+    align-items: center;
+    gap: .25rem;
+  }
+
+  .district-controls__seed,
+  .district-controls__footprint {
+    gap: .45rem;
+  }
+
+  .district-controls__seed {
+    color: var(--studio-muted);
+  }
+
+  .district-controls__seed input {
+    width: 5.2rem;
+    padding-inline: .5rem .18rem;
+    border: 1px solid var(--studio-rule);
+    border-radius: 0;
+    background: var(--studio-ink);
+    font-family: var(--studio-mono);
+  }
+
+  .district-controls__footprint {
+    min-height: 2.6rem;
+    font-size: .8rem;
+    cursor: pointer;
+  }
+
+  .district-controls__footprint input {
+    width: 1rem;
+    min-height: 0;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--ui-brand);
+  }
+
+  .district-controls__compare {
+    margin-inline-start: auto;
+  }
+
+  .district-controls__compare [data-pin] {
+    color: var(--studio-link);
+  }
+
+  .district-controls__compare [data-compare][aria-pressed='true'] {
+    border-block-end-color: var(--ui-action);
+    color: var(--ui-action);
+    background: #353025;
+  }
+
+  .studio-article .district-baseline {
+    min-height: 2.1rem;
+    margin: 0;
+    padding: .12rem .75rem .5rem;
+    color: var(--studio-muted);
+    font-size: .76rem;
+    line-height: 1.45;
+  }
+
+  @media (max-width: 47rem) {
+    .district-scene__viewport {
+      height: clamp(19rem, 47dvh, 28rem);
+    }
+
+    .district-fixtures__choices {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .district-fixtures button {
+      padding-inline: .27rem;
+    }
+
+    .district-controls__compare {
+      margin-inline-start: 0;
+    }
+  }
+
+  @media (max-width: 22rem) {
+    .district-fixtures button {
+      white-space: normal;
+    }
+  }
+</style>

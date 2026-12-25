@@ -69,8 +69,6 @@ With the server running, run `node scripts/check-studio.mjs http://localhost:517
    - Check the **Start / Finish** gantry at `(-1, 3)`, checkpoints 1–4 at `(0, 1)`, `(3, -1)`, `(-8, -3)`, and `(-10, 0)` in order, and repair slots at `(2, 3)` and `(0, -1)`.
    - Check DevTools → Application → Local Storage to confirm `localStorage` remains empty while simply inspecting the unmodified starter city.
 
-See [height in Builder and split-screen](apps/studio/content/world/terrain.mdx#height-in-paper-harbor-commons) for the crossing from above and from both roads.
-
 ### 2. Independent Saved Cities & In-Place Auto-Save
 
 1. Type a name in **New city name** (for example `Harbor Loop`) and click **Create city** to open a blank miniature city.
@@ -134,6 +132,7 @@ for handoff and release requirements.
 | `pnpm test:headless` | All Node tests, including the matrix. |
 | `pnpm test:browser src/raceEntry.browser.test.ts -t 'held Enter'` | Example focused Chromium regression. Omit the name to run the file; omit both filters for all browser tests. |
 | `pnpm test:smoke` | Chromium checks Builder click targeting and marker preservation, solo launch and return, and split-screen driving through the finish. |
+| `pnpm test:industrial [server-url]` | Replay the live industrial fixtures in Chromium. With no URL, start a temporary Studio dev server. |
 | `pnpm test:full` | All headless and browser tests for iteration closure, release or an explicit full run. |
 | `pnpm build` | Typecheck and produce the default game build. Inspect with `pnpm preview`. |
 | `pnpm build:studio` | Typecheck and produce an opt-in build with the game and Studio. Inspect with `pnpm preview`. |
@@ -166,6 +165,8 @@ Use a `// @module-tag <tag>` comment for a group shared by the whole file, and
 | `design-scenery` | Painted scenery rendered in the game |
 
 - Run the industrial study checks with `pnpm test:browser --tagsFilter=design-industrial`.
+  The test opens the Astro article and reports the fixture URL on failure.
+  Use `pnpm test:industrial <server-url>` to replay the checks against a running Studio server or preview.
 - Circuit coverage runs with `pnpm test:browser --tagsFilter=gameplay-circuit`.
 - For changes affecting both, run `pnpm test:browser --tagsFilter='design-industrial || gameplay-circuit'`.
   Include every affected downstream group when shared code changes.

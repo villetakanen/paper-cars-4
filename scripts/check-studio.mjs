@@ -8,7 +8,7 @@ assert(server && (!mode || mode === '--public') && !extra.length,
 const baseURL = new URL(server).origin;
 const landing = '/studio/';
 const colours = '/studio/art-direction/colours/';
-const reference = '/studio/_assets/apps/studio/content/art-direction/references/lookdev-05-street-canyon.png';
+const reference = '/studio/_assets/apps/studio/content/art-direction/references/shirow-ghibli-street.jpg';
 const content = new URL('../apps/studio/content/', import.meta.url);
 
 const browser = await chromium.launch();
@@ -37,9 +37,12 @@ try {
   page.on('request', recordRequest);
   await open('/');
   await page.getByRole('heading', { level: 1, name: 'Paper Cars', exact: true }).waitFor();
+  // Some game assets load after the heading appears. Keep the audit active until
+  // those requests finish so navigation does not cancel them on a hosted preview.
+  await page.waitForLoadState('networkidle');
   page.off('request', recordRequest);
   assert.deepEqual(gameRequests.filter((path) =>
-    /\/studio(?:\/|\.|$)|\/(?:colours|IndustrialStudy|BuilderColourControls)[._]/i.test(path)), [],
+    /\/studio(?:\/|\.|$)|\/(?:colours|DistrictStudy|IndustrialStudy|BuilderColourControls)[._]/i.test(path)), [],
   'The game requested Studio resources');
 
   const chapters = (await readdir(content, { recursive: true }))
@@ -51,6 +54,8 @@ try {
       assert.equal(response.status(), 404, `Public build exposes ${path}`);
     }
   } else {
+    const image = await page.request.get(reference);
+    assert(image.ok(), `Failed to load ${reference} (HTTP ${image.status()})`);
     await open(landing);
     const design = await readFile(new URL('../DESIGN.md', import.meta.url), 'utf8');
     const heading = design.match(/^# (.+)$/m)?.[1];
@@ -59,6 +64,13 @@ try {
     await main.getByRole('heading', { level: 1, name: heading, exact: true }).waitFor();
 
     const sidebar = page.getByRole('navigation', { name: 'Studio topics' });
+    const openTopics = async () => {
+      if (!(await sidebar.isVisible())) {
+        await page.locator('summary').filter({ hasText: /^(Studio )?Contents$/i }).click();
+      }
+      await sidebar.waitFor();
+    };
+    await openTopics();
     const topicLinks = () => sidebar.getByRole('link').evaluateAll((links) =>
       links.map((link) => [link.textContent.trim(), link.getAttribute('href')]));
     const topics = await topicLinks();
@@ -75,9 +87,18 @@ try {
 
     for (const path of [colours, ...chapters.filter((chapter) => chapter !== colours)]) {
       if (path !== colours) await open(path);
+      await openTopics();
       assert.deepEqual(await topicLinks(), topics, `Studio topics differ at ${path}`);
       assert.equal(await sidebar.locator('[aria-current="page"]').getAttribute('href'), path);
     }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(landing);
+    await openTopics();
+    await sidebar.getByRole('link', { name: 'Colours', exact: true }).click();
+    await page.waitForURL(colours);
+    await openTopics();
+    assert.equal(await sidebar.locator('[aria-current="page"]').getAttribute('href'), colours);
   }
 
   assert.deepEqual(errors, [], 'Browser errors or failed requests');

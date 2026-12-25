@@ -57,6 +57,12 @@ export default defineConfig({
             headless: true,
             ui: false,
             provider: playwright(),
+            commands: {
+              async checkIndustrialStudy({ context }) {
+                const { checkIndustrial } = await import('./scripts/check-industrial.mjs');
+                await checkIndustrial(() => context.newPage());
+              },
+            },
             viewport: {
               width: 1280,
               height: 800,
