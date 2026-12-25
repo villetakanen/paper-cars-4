@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "run_id": "3cace919-7533-4c96-9236-8c7a04203895",
+  "recorded_at": "2026-12-25T19:32:08Z",
+  "loop": "Paper Cars #51, Studio through the Netlify Dev walkthrough",
+  "worked": [
+    "The first deployment exposed a mismatch that passing checks missed.",
+    "Two live Builder menus in one article let us refine the button and test independent state at different widths.",
+    "Opening and dismissing the index over the industrial study let us check that the reader’s place and live work survived."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I treated informal examples as permanent categories and included draft notes in the first delivery.",
+      "effect": "The user had to reconstruct why Studio exists and which material belongs there.",
+      "interpretation": "I suspect I gave available content more weight than the intended use of live examples for both design and testing."
+    },
+    {
+      "area": "project",
+      "observation": "The Studio scenario named a sidebar. We delivered separate navigation even though Builder had a drawer.",
+      "effect": "Navigation checks passed while the user still could not find the expected menu.",
+      "interpretation": "I suspect specifying a layout before identifying the shared interaction made the wrong outcome easy to test."
+    },
+    {
+      "area": "harness",
+      "observation": "I passed a mixed epic to a writer and later acted on a review request for URL guarantees outside the agreed scope.",
+      "effect": "We added and then removed requirements during review.",
+      "interpretation": "I suspect a narrower brief and checking findings against feature ownership would have avoided the rework."
+    },
+    {
+      "area": "context",
+      "observation": "I carried the earlier deployment destination into the closeout push proposal.",
+      "effect": "The user had to correct the destination before the push.",
+      "interpretation": "I appear to have conflated the previous deployment authorization with the current branch."
+    }
+  ]
+}
