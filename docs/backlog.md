@@ -100,7 +100,7 @@ Racing:
   model beyond jump physics.
 - Sound effects beyond engines: tyres, impacts, countdown and finish cues.
 - Laps.
-- 80s digital-dash speed and drift-slip telemetry bar (pairs with 0.4.1 handling and countdown/results screens).
+- 80s digital-dash drift-slip telemetry bar (pairs with 0.4.1 handling and countdown/results screens).
 - Full paper crumpling on impact.
 - Gamepad support; touch controls (`vision.md` leaves both out of v1).
 
@@ -108,7 +108,6 @@ City Builder:
 
 - Free camera.
 - Roads that pick their own shape from their neighbours.
-- Race marker visual redesign, once the 0.4.0 world look has landed.
 
 Content:
 
