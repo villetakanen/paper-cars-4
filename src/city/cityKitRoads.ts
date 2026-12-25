@@ -1,10 +1,21 @@
-import type { GroundPoint, GroundPolygon, RoadOpening } from './catalog.js';
-import type { FlatRoadData } from './catalogRoadData.js';
+import type { BoundingBox3D, GroundPoint, GroundPolygon, RoadOpening } from './catalog.js';
+
+export interface FlatRoadData {
+  readonly label: string;
+  readonly roadShape: string;
+  readonly bounds: BoundingBox3D;
+  readonly geometry: {
+    readonly footprint?: readonly GroundPolygon[];
+    readonly roadSurface: { readonly y: number; readonly polygons: readonly GroundPolygon[] };
+    readonly roadOpenings: readonly RoadOpening[];
+  };
+  readonly modelOffsetXZ?: GroundPoint;
+}
 
 export const CITY_ROADS_URL = '/assets/kenney/city-kit-roads';
 const halfWidth = 0.4;
 const tile = { min: [-0.5, 0, -0.5], max: [0.5, 0.02, 0.5] } as const;
-const road = { bounds: tile, verge: 'none', surface: 'asphalt' } as const;
+const road = { bounds: tile };
 const west: RoadOpening = { direction: 'west', from: [-0.5, -halfWidth], to: [-0.5, halfWidth] };
 const east: RoadOpening = { direction: 'east', from: [0.5, -halfWidth], to: [0.5, halfWidth] };
 const north: RoadOpening = { direction: 'north', from: [-halfWidth, -0.5], to: [halfWidth, -0.5] };

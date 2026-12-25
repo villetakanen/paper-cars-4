@@ -5,12 +5,12 @@ import { STARTER_CITY } from '../city/starterCity.js';
 import { worldUnits } from '../city/scale.js';
 import { carCorners } from './collision.js';
 
-test('an ordinary straight gives a sliding coupé a full four-metre lane on each side', () => {
-  const street = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 } as const;
+test('an ordinary straight gives a sliding coupé a full 6.4-metre lane on each side', () => {
+  const street = { x: 0, z: 0, pieceId: 'road-straight', rotation: 90 } as const;
   const { sampleGround } = createHeightProfile({ blocks: [street], cellSize: 1 });
   for (const side of [-1, 1]) {
-    expect(sampleGround(side * worldUnits(3.99), 0).surface).toBe('road');
-    expect(sampleGround(side * worldUnits(4.01), 0).surface).not.toBe('road');
+    expect(sampleGround(side * worldUnits(6.39), 0).surface).toBe('road');
+    expect(sampleGround(side * worldUnits(6.41), 0).surface).not.toBe('road');
     const corners = carCorners({ archetype: 'sports', x: side * worldUnits(2), z: 0, heading: Math.PI / 6 });
     for (const [x, z] of corners) {
       expect(side * x).toBeGreaterThan(0);
@@ -20,20 +20,23 @@ test('an ordinary straight gives a sliding coupé a full four-metre lane on each
 });
 
 test('uses rotated road polygons and samples independent ground paint', () => {
-  const paved = { x: 2, z: 1, pieceId: 'pavement-road', rotation: 90 } as const;
-  const dirt = { x: -1, z: 4, pieceId: 'dirt-path-straight', rotation: 90 } as const;
-  const grassRoad = { x: 0, z: 0, pieceId: 'grass-road-crossing', rotation: 270 } as const;
-  const terrain = [{ x: 2, z: 1, paint: 'pavement' as const,
-    corners: { northwest: 0, northeast: 0, southwest: 0, southeast: 0 } }];
-  const blocks = [paved, dirt, grassRoad];
+  const paved = { x: 2, z: 1, pieceId: 'road-straight', rotation: 180 } as const;
+  const dirt = { x: -1, z: 4, pieceId: 'road-straight', rotation: 90 } as const;
+  const crossroads = { x: 0, z: 0, pieceId: 'road-crossroad', rotation: 270 } as const;
+  const flat = { northwest: 0, northeast: 0, southwest: 0, southeast: 0 };
+  const terrain = [
+    { x: 2, z: 1, paint: 'pavement' as const, corners: flat },
+    { x: -1, z: 4, paint: 'dirt' as const, corners: flat },
+  ];
+  const blocks = [paved, dirt, crossroads];
   const sample = createHeightProfile({ blocks, cellSize: 1, terrain }).sampleGround;
   expect(sample(2.4, 1)).toEqual({ surface: 'road', y: 0 });
-  expect(sample(2, 1.4)).toEqual({ surface: 'pavement', y: 0.01 });
-  expect(sample(-0.6, 4)).toEqual({ surface: 'dirt', y: 0 });
-  expect(sample(-1, 4.4)).toEqual({ surface: 'grass', y: 0 });
+  expect(sample(2, 1.45)).toEqual({ surface: 'pavement', y: 0.01 });
+  expect(sample(-1, 4.45)).toEqual({ surface: 'road', y: 0 });
+  expect(sample(-0.55, 4)).toEqual({ surface: 'dirt', y: 0 });
   expect(sample(0, 0).surface).toBe('road');
   expect(sample(0.43, 0.43)).toEqual({ surface: 'grass', y: 0 });
-  expect(createHeightProfile({ blocks, cellSize: 1 }).sampleGround(2, 1.4))
+  expect(createHeightProfile({ blocks, cellSize: 1 }).sampleGround(2, 1.45))
     .toEqual({ surface: 'grass', y: 0 });
   expect(createHeightProfile({ blocks: [], cellSize: 1, terrain }).sampleGround(2.4, 1))
     .toEqual({ surface: 'pavement', y: 0.01 });
@@ -54,16 +57,16 @@ test('the checkpoint 2 climb stays flush when crossing onto grass and back', () 
   }
 });
 
-test('samples the verge-free road edge and the open gap beyond its footprint', () => {
-  const block = { x: 0, z: 0, pieceId: 'empty-road', rotation: 0 } as const;
+test('samples the asphalt edge, gravel shoulder and exposed terrain', () => {
+  const block = { x: 0, z: 0, pieceId: 'road-straight', rotation: 0 } as const;
   const sample = createHeightProfile({ blocks: [block], cellSize: 1 }).sampleGround;
-  expect(sample(0.04, 0.2)).toMatchObject({ surface: 'road', y: 0 });
-  expect(sample(0.04, 0.32)).toMatchObject({ surface: 'grass', y: 0 });
-  expect(sample(0.04, 0.4)).toEqual({ surface: 'grass', y: 0 });
+  expect(sample(0.04, 0.399)).toEqual({ surface: 'road', y: 0 });
+  expect(sample(0.04, 0.41)).toEqual({ surface: 'grass', y: 0 });
+  expect(sample(0.04, 0.45)).toEqual({ surface: 'grass', y: 0 });
 });
 
 test('covers the portion of a transformed road beyond its anchor cell', () => {
-  const block = { x: 3, z: 2, pieceId: 'empty-road-corner-large', rotation: 90 } as const;
+  const block = { x: 3, z: 2, pieceId: 'road-curve', rotation: 90 } as const;
   const surface = getPlacedRoadSurface(block)!;
   const center = surface.polygons.map((poly) => poly.reduce(([x, z], [px, pz]) =>
     [x + px / poly.length, z + pz / poly.length], [0, 0] as [number, number]))

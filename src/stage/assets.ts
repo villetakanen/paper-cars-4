@@ -274,7 +274,7 @@ export function getTabletopPlinthBounds(
 }
 
 /**
- * Resolves a root-relative catalog asset URL (such as `/assets/kenney/road-block-kit/pavement-road.glb`)
+ * Resolves a root-relative catalog asset URL (such as `/assets/kenney/city-kit-roads/road-straight.glb`)
  * against Vite's configured `BASE_URL` (`'/'`, `'/subpath/'`, or `'./'`), preserving directory structure
  * so GLB-relative external textures (`Textures/colormap.png`) resolve from the same base path.
  */

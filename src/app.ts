@@ -38,7 +38,6 @@ import {
   isThumbnailInView,
   MARKER_TOOL_LABELS,
   SCULPT_TOOL_LABELS,
-  palettePieceLabel,
   type PlacementTool,
   type RoadPiecesToolbarHandle,
 } from './roadToolbar.js';
@@ -104,7 +103,7 @@ function paletteToolLabel(tool: PlacementTool): string {
   if (isSceneryTool(tool)) return SCENERY_TOOL_LABELS[tool];
   if (isSculptTool(tool)) return SCULPT_TOOL_LABELS[tool];
   const piece = getRoadBlockPiece(tool);
-  return piece ? palettePieceLabel(piece) : tool;
+  return piece?.label ?? tool;
 }
 
 function isEditableEventTarget(target: EventTarget | null): boolean {

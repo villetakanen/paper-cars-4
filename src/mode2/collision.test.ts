@@ -22,7 +22,7 @@ function unexpectedRetry(): CarBody {
 }
 
 test('a hillside cut keeps the bend clear and stops a car approaching from below', () => {
-  const block = { x: 0, z: 0, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const block = { x: 0, z: 0, pieceId: 'road-curve', rotation: 0 } as const;
   const profile = createHeightProfile({
     blocks: [block], cellSize: 1,
     terrain: [{ x: 1, z: 0, corners: { northwest: 4, northeast: 4, southwest: 4, southeast: 4 } }],
@@ -39,7 +39,7 @@ test('a hillside cut keeps the bend clear and stops a car approaching from below
   const wall = profile.cutWalls.find(w => {
     const x = (w.x1 + w.x2) / 2;
     const z = (w.z1 + w.z2) / 2;
-    return x > 0.65 && x < 0.9 && z > 0.15 && z < 0.4;
+    return x > 0.9 && x < 1.15 && z > 0.15 && z < 0.4;
   })!;
   expect(wall).toBeDefined();
   const x = (wall.x1 + wall.x2) / 2;

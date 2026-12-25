@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T21:44:17Z"
+  at: "2026-12-25T06:50:54Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
@@ -73,7 +73,7 @@ On the ground at speed, lifting off the accelerator without braking helps the ca
 
 Decorative roof overhangs do not enlarge a building’s collision footprint. The [Start / Finish marker](../city-builder/race-markers/spec.md) has no collision volume.
 
-Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks, including the covered underpass, remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
+Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
 
 [Paint scenery](../city-builder/paint-scenery/spec.md) defines which generated scenery takes part in vehicle contact.
 
@@ -321,7 +321,7 @@ Feature: Mode 2 racing
     Then they collide instead of driving through one another
 
   Scenario: Drive through aligned openings in the expanded flat roads
-    Given a race-ready city has compatible approaches to rotated flat road pieces, including an assembled roundabout
+    Given a race-ready city has compatible approaches to rotated flat road pieces, including a sweeping corner
     When a car follows a clear driving line across the joined road surfaces
     Then the car can pass between the approaches and those pieces without contact from a tile seam or from the pieces' placement footprints alone
 

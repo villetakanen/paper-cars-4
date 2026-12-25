@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T21:44:17Z"
+  at: "2026-12-25T07:01:20Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
@@ -18,6 +18,8 @@ Matching openings form a continuous road. Separate decks let a second route cros
 [City builder](../spec.md) · [Grid](../grid/spec.md) · [Elevation](../elevation/spec.md) · [Roads toolbar group](../road-tool/spec.md) · [Paint scenery](../paint-scenery/spec.md)
 
 ## Blueprint
+
+The road catalog uses City Kit Roads for straights, ends, pedestrian crossings, bends, sweeping corners, T-junctions and crossroads. The launch ramp remains available. Dirt is a ground paint. The [saved city rules](../saved-cities/spec.md) apply to retired pieces.
 
 Road placement runs in the headless city model without DOM or Three.js dependencies. Planning leaves the city unchanged.
 
@@ -45,12 +47,6 @@ Feature: Road placement
     When the player rotates it 90 degrees clockwise and places it
     Then its footprint turns with it and the opening meets a matching approach to the east
 
-  Scenario: Join a roundabout to its approaches
-    Given a roundabout has three or four matching approaches
-    When the player places it at any quarter-turn rotation
-    Then it forms one piece at the selected anchor
-    And each opening meets its approach edge to edge without gaps or overlaps
-
   Scenario: Retain the uphill direction
     Given a road climbs east from notch 3 to notch 4
     When the player reopens the layout
@@ -61,36 +57,26 @@ Feature: Road placement
     When the player erases it and places a straight road aligned with the slope
     Then the road follows the same uphill direction and meets the same elevations
 
-  Scenario Outline: Cut a level bend into a hillside
-    Given both ends of a <bend> meet level ground at the same height across their full width
+  Scenario: Cut a level bend into a hillside
+    Given both ends of a Large Sweeping Corner meet level ground at the same height across their full width
     And the ground under the curved road rises above that height and never falls below it
     When the player places the corner
     Then the road stays level between its ends
     And the exposed hillside follows the curved road edge in Builder and racing
     And a car can drive through the bend without hitting the former hillside across the road
-    And the road keeps its selected surface and the verge follows the ground paint
+    And the road stays asphalt and the verge follows the ground paint
     When the player erases the corner
     Then the original hillside and its paint are visible again
     When the player undoes the erase
     Then the same corner and hillside cut return
 
-    Examples:
-      | bend                       |
-      | Large Sweeping Corner      |
-      | Large Open Sweeping Corner |
-
-  Scenario Outline: Cut a graded bend into a hillside
-    Given the exits of a <bend> meet the ground at notches 4 and 6 across their respective widths
+  Scenario: Cut a graded bend into a hillside
+    Given the exits of a Large Sweeping Corner meet the ground at notches 4 and 6 across their respective widths
     And the hillside rises above the graded deck without dipping below it
     When the player places the bend
     Then the road follows the curve from notch 4 to notch 6
     And the hillside is cut back along the sloping road edge
     And a car can drive the bend in either direction without hitting the former hillside
-
-    Examples:
-      | bend                       |
-      | Large Sweeping Corner      |
-      | Large Open Sweeping Corner |
 
   Rule: Roads can displace scenery and fit local terrain
 

@@ -30,7 +30,10 @@ import {
 } from '../render/graphicStyle.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
 import { createPaintedScenery, stylePaintedScenery, disposePaintedScenery } from '../render/paintedScenery.js';
+import { loadWoodlandTemplates, type WoodlandTemplates } from '../render/paintedWoodland.js';
+import { woodlandAsset } from '../city/woodland.js';
 import { resolveAssetUrl } from '../stage/assets.js';
+import type { NatureAssetId } from '../stage/kenneyKits.js';
 import { createMarkerRoadQuery, createRaceMarker3D, isStartUnderBridge, type RaceMarker3DEntry } from '../stage/markers3d.js';
 import {
   placeCityPiece,
@@ -353,6 +356,7 @@ export async function loadRaceBlocks(
 
   let attached = false;
   let paintedScenery: THREE.Group | undefined;
+  let woodlandTemplates: WoodlandTemplates | undefined;
   try {
     await Promise.all([...blocksByPiece].map(async ([id, blocks]) => {
       if (shouldAbort()) {
@@ -421,15 +425,35 @@ export async function loadRaceBlocks(
     const foliagePlacements = planAutumnFoliagePlacements(originalBounds, city.cellSize)
       .filter(({ x, z }) => outsidePaint(x, z));
     const neededFoliageIds = new Set(foliagePlacements.map((p) => p.assetId));
-    const loadedFoliage = await loadAutumnFoliageTemplates({
-      assetBaseUrl,
-      assetIds: neededFoliageIds,
-      edgeMaterial: null,
-      castShadow: true,
-      isAbandoned: shouldAbort,
-    });
-    for (const root of loadedFoliage.templateRoots) loadedBlockRoots.add(root);
+    const woodlandIds = new Set<NatureAssetId>();
+    const solidWoodlandIds = new Set<NatureAssetId>();
+    for (const { kind, variant, solid } of course.paintedScenery) {
+      if (kind !== 'tree' && kind !== 'shrub' && kind !== 'rock') continue;
+      const id = woodlandAsset(kind, variant);
+      woodlandIds.add(id);
+      if (solid) solidWoodlandIds.add(id);
+    }
+    const [foliageResult, woodlandResult] = await Promise.allSettled([
+      loadAutumnFoliageTemplates({
+        assetBaseUrl,
+        assetIds: neededFoliageIds,
+        edgeMaterial: null,
+        castShadow: true,
+        isAbandoned: shouldAbort,
+      }),
+      loadWoodlandTemplates(assetBaseUrl, activeStyle, shouldAbort, {
+        assetIds: woodlandIds, requiredAssetIds: solidWoodlandIds,
+      }),
+    ]);
+    // Take ownership of either successful load before propagating a sibling failure.
+    if (foliageResult.status === 'fulfilled') {
+      for (const root of foliageResult.value.templateRoots) loadedBlockRoots.add(root);
+    }
+    if (woodlandResult.status === 'fulfilled') woodlandTemplates = woodlandResult.value;
+    if (woodlandResult.status === 'rejected') throw woodlandResult.reason;
+    if (foliageResult.status === 'rejected') throw foliageResult.reason;
     if (shouldAbort()) return [];
+    const loadedFoliage = foliageResult.value;
 
     // Wait for GLBs and foliage before styling so rejected siblings retain their
     // original materials. Cache building paint surfaces before adding noninteractive ink.
@@ -445,7 +469,9 @@ export async function loadRaceBlocks(
       const surfaces = root.children.filter((part): part is THREE.Mesh => part instanceof THREE.Mesh);
       buildings.push({ root, surfaces, bounds: new THREE.Box3().setFromObject(root) });
     });
-    paintedScenery = createPaintedScenery(course.city, course.paintedScenery);
+    paintedScenery = createPaintedScenery(course.city, course.paintedScenery, woodlandTemplates);
+    // The race scene owns the instantiated meshes after attachment.
+    woodlandResult.value.releaseSources();
     for (const { root, surfaces } of stylePaintedScenery(paintedScenery, activeStyle)) {
       buildings.push({ root, surfaces, bounds: new THREE.Box3().setFromObject(root) });
     }
@@ -503,6 +529,7 @@ export async function loadRaceBlocks(
     if (!attached) {
       failed = true;
       if (paintedScenery) disposePaintedScenery(paintedScenery);
+      woodlandTemplates?.dispose();
       disposeObject3DResources(loadedBlockRoots, new Set([activeStyle.groundMaterial, activeStyle.pavementMaterial]));
       ownedStyle?.dispose();
     }

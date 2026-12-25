@@ -1,4 +1,4 @@
-import { CARDINAL_DIRECTIONS, getRoadBlockPiece, type GroundPolygon } from './catalog.js';
+import { CARDINAL_DIRECTIONS, getRoadBlockPiece, type BuildingBlockPieceId, type GroundPolygon } from './catalog.js';
 import { roadHeightOffset } from './elevation.js';
 import {
   cellOverlaps, getPlacedGroundPolygons, getPlacedRoadOpenings, getPlacedRoadSurface,
@@ -11,6 +11,7 @@ import {
 import type { CityDefinition } from './markers.js';
 import { createHeightProfile, PAVEMENT_HEIGHT } from './profile.js';
 import { TERRAIN_PAINTS } from './terrain.js';
+import { WOODLAND_TREES, woodlandAsset, woodlandBounds } from './woodland.js';
 
 export type SceneryUse = 'woodland' | 'industrial';
 export type SceneryTool = SceneryUse | 'clear-scenery';
@@ -27,14 +28,17 @@ export interface SceneryObject extends GridCoord {
   readonly yaw: number;
   readonly variant: number;
   readonly solid: boolean;
+  readonly buildingStyle?: BuildingBlockPieceId;
 }
 
-export function sceneryTreeTrunkRadius({ width, depth }: SceneryObject): number {
-  return Math.min(width, depth) * 0.14;
+export function sceneryTreeTrunkRadius({ height, variant }: SceneryObject): number {
+  const [id, radius] = WOODLAND_TREES[variant]!;
+  return radius * height / woodlandBounds(id).height;
 }
 
 export function sceneryTreeCanopyBase({ height, variant }: SceneryObject): number {
-  return height * (variant === 3 ? 0.19 : 0.395);
+  const [id, , canopyBase] = WOODLAND_TREES[variant]!;
+  return canopyBase * height / woodlandBounds(id).height;
 }
 
 const DEFAULT_SEED = 0;
@@ -145,7 +149,22 @@ function indexObstacles(blocks: readonly PlacedRoadBlock[]) {
 }
 
 type Access = { readonly side: Side; readonly depth: number };
-type ObjectShape = Pick<SceneryObject, 'kind' | 'width' | 'depth' | 'height' | 'solid'>;
+type ObjectShape = Pick<SceneryObject, 'kind' | 'width' | 'depth' | 'height' | 'solid' | 'buildingStyle'>;
+
+const industrialBuildings = {
+  'building-workshop': { width: .80, depth: .53, height: .42 },
+  'building-terminal': { width: .87, depth: .57, height: .33 },
+  'building-pump': { width: .71, depth: .59, height: .53 },
+  'building-fire': { width: .82, depth: .53, height: .74 },
+  'building-works': { width: .85, depth: .65, height: .51 },
+  'building-signal': { width: .34, depth: .35, height: .76 },
+  'building-water': { width: .41, depth: .41, height: .85 },
+} satisfies Partial<Record<BuildingBlockPieceId, { width: number; depth: number; height: number }>>;
+type IndustrialBuildingStyle = keyof typeof industrialBuildings;
+
+const compactFrontage = ['building-workshop', 'building-terminal', 'building-pump', 'building-fire', 'building-works'] as const;
+const wideFrontage = ['building-workshop', 'building-terminal', 'building-works', 'building-fire'] as const;
+const production = ['building-works', 'building-works', 'building-workshop', 'building-fire', 'building-pump'] as const;
 
 /** Generates from saved inputs in grid space, then returns descriptors in world space. */
 export function generateScenery(city: CityDefinition): readonly SceneryObject[] {
@@ -161,30 +180,43 @@ export function generateScenery(city: CityDefinition): readonly SceneryObject[] 
   const random = (cell: GridCoord, channel: number) => randomAt(city.scenerySeed ?? DEFAULT_SEED, cell, channel);
   const groundHeight = ({ x, z }: GridCoord) => profile.terrainOffset(x * cellSize, z * cellSize);
 
-  function emit(
+  function prepareObject(
     center: GridCoord, use: SceneryUse, shape: ObjectShape, variant: number, side: Side = SIDES[2],
-    level = false,
-  ): boolean {
+    level = false, rotation?: number,
+  ): (() => void) | undefined {
     const { x, z } = center;
-    const { kind, height, solid } = shape;
-    const width = side.x ? shape.depth : shape.width;
-    const depth = side.x ? shape.width : shape.depth;
+    const { kind, height, solid, buildingStyle } = shape;
+    const yaw = rotation ?? Math.atan2(side.x, side.z);
+    const cos = Math.abs(Math.cos(yaw));
+    const sin = Math.abs(Math.sin(yaw));
+    const width = rotation === undefined ? (side.x ? shape.depth : shape.width)
+      : shape.width * cos + shape.depth * sin;
+    const depth = rotation === undefined ? (side.x ? shape.width : shape.depth)
+      : shape.depth * cos + shape.width * sin;
     const footprint = rectangle(center, width, depth);
     const covered = coveredCells(footprint);
     if (covered.some(cell => land.get(gridCoordKey(cell)) !== use
-      || groundPolygonsOverlap([footprint], occupied.get(gridCoordKey(cell)) ?? []))) return false;
+      || groundPolygonsOverlap([footprint], occupied.get(gridCoordKey(cell)) ?? []))) return;
     const terrainHeight = groundHeight(center);
     if (level && covered.some(cell => profile.terrainTriangles(cell.x, cell.z).some(triangle =>
-      triangle.some(vertex => Math.abs(vertex.y - terrainHeight) > DISTANCE_TOLERANCE)))) return false;
+      triangle.some(vertex => Math.abs(vertex.y - terrainHeight) > DISTANCE_TOLERANCE)))) return;
     const y = terrainHeight + (profile.surfaceContours.materialAt(x, z) === 'pavement' ? PAVEMENT_HEIGHT : 0);
-    objects.push({
-      kind, x: x * cellSize, y, z: z * cellSize, width: width * cellSize, depth: depth * cellSize,
-      height: height * cellSize, yaw: Math.atan2(side.x, side.z), variant, solid,
-    });
-    if (level) {
-      for (const cell of covered) addToCell(occupied, cell, footprint);
-    }
-    return true;
+    return () => {
+      objects.push({
+        kind, x: x * cellSize, y, z: z * cellSize, width: width * cellSize, depth: depth * cellSize,
+        height: height * cellSize, yaw, variant, solid,
+        ...(buildingStyle ? { buildingStyle } : {}),
+      });
+      if (level) {
+        for (const cell of covered) addToCell(occupied, cell, footprint);
+      }
+    };
+  }
+
+  function emit(...args: Parameters<typeof prepareObject>): boolean {
+    const place = prepareObject(...args);
+    place?.();
+    return place !== undefined;
   }
 
   function detailVariant(cell: SceneryCell, channel: number): number {
@@ -197,29 +229,43 @@ export function generateScenery(city: CityDefinition): readonly SceneryObject[] 
 
   function woodland(cell: SceneryCell) {
     const neighbors = SIDES.filter(side => land.get(gridCoordKey(plus(cell, side))) === 'woodland').length;
-    // A slowly changing cluster density plus per-cell gaps breaks up the tile rhythm.
-    const cluster = randomAt(city.scenerySeed ?? DEFAULT_SEED, {
-      x: Math.floor(cell.x / 3), z: Math.floor(cell.z / 3),
-    }, 7);
-    const trees = 1 + Math.floor(neighbors * 0.35 + cluster * 1.5 + random(cell, 1));
-    const first = Math.floor(random(cell, 2) * 4);
+    // Sample a continuous field so clearings and groves can cross cell boundaries.
+    const x = Math.floor(cell.x / 3), z = Math.floor(cell.z / 3);
+    const u = cell.x / 3 - x, v = cell.z / 3 - z;
+    const cluster = random({ x, z }, 7) * (1 - u) * (1 - v)
+      + random({ x: x + 1, z }, 7) * u * (1 - v)
+      + random({ x, z: z + 1 }, 7) * (1 - u) * v
+      + random({ x: x + 1, z: z + 1 }, 7) * u * v;
+    const trees = Math.max(1, Math.floor(neighbors * 0.27 + cluster * 3 + random(cell, 1)));
+    const placed: GridCoord[] = [];
+    function plant(center: GridCoord, kind: 'tree' | 'shrub' | 'rock', variant: number,
+      scale: number, yaw: number, solid: boolean) {
+      const { width, depth, height } = woodlandBounds(woodlandAsset(kind, variant));
+      return emit(center, 'woodland', {
+        kind, width: width * scale, depth: depth * scale, height: height * scale, solid,
+      }, variant, undefined, false, yaw);
+    }
+
     for (let i = 0; i < trees; i += 1) {
-      const quadrant = (first + i) % 4;
-      const width = 0.20 + random(cell, 10 + i) * 0.13;
-      const x = cell.x + (quadrant % 2 ? 0.20 : -0.20) + (random(cell, 20 + i) - 0.5) * 0.29;
-      const z = cell.z + (quadrant >= 2 ? 0.20 : -0.20) + (random(cell, 30 + i) - 0.5) * 0.29;
-      const variant = Math.floor(random(cell, 40 + i) * 4);
-      emit({ x, z }, 'woodland', {
-        kind: 'tree', width, depth: width, height: 0.36 + random(cell, 50 + i) * 0.39, solid: true,
-      }, variant);
+      const variant = Math.floor(random(cell, 40 + i) * WOODLAND_TREES.length);
+      const scale = 0.27 + random(cell, 50 + i) * 0.21;
+      const yaw = random(cell, 70 + i) * Math.PI * 2;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const channel = 100 + 8 * i + 2 * attempt;
+        const spread = attempt < 3 ? 0.92 : 0.42;
+        const center = plus(cell, { x: random(cell, channel) - 0.5, z: random(cell, channel + 1) - 0.5 }, spread);
+        if (placed.some(tree => Math.hypot(center.x - tree.x, center.z - tree.z) < 0.24)) continue;
+        if (plant(center, 'tree', variant, scale, yaw, true)) {
+          placed.push(center);
+          break;
+        }
+      }
     }
     const detail = plus(cell, { x: random(cell, 60) - 0.5, z: random(cell, 61) - 0.5 }, 0.74);
-    const rock = random(cell, 62) < 0.47;
+    const rock = random(cell, 62) < 0.42;
     const big = rock && random(cell, 63) < 0.26;
-    emit(detail, 'woodland', {
-      kind: rock ? 'rock' : 'shrub', width: big ? 0.19 : 0.12, depth: big ? 0.16 : 0.11,
-      height: big ? 0.12 : 0.08, solid: big,
-    }, detailVariant(cell, 64));
+    const scale = (rock ? (big ? 0.27 : 0.12) : 0.21) + random(cell, 65) * 0.11;
+    plant(detail, rock ? 'rock' : 'shrub', detailVariant(cell, 64), scale, random(cell, 66) * Math.PI * 2, big);
   }
 
   function frontage(cell: SceneryCell): Side | undefined {
@@ -271,40 +317,86 @@ export function generateScenery(city: CityDefinition): readonly SceneryObject[] 
     }
   }
 
-  function warehouse(cell: SceneryCell, side: Side) {
-    // Candidate pairs run along the street. Local priorities prevent adding a
-    // cell at one end of a district from rearranging the whole row.
-    const lateral = side.x ? { x: 0, z: 1 } : { x: 1, z: 0 };
-    const fits = (start: GridCoord) => [start, plus(start, lateral)].every(coord => {
-      const access = industrialAccess.get(gridCoordKey(coord));
-      return access?.depth === 1 && access.side === side;
-    });
-    if (!fits(cell)) return;
-    const priority = random(cell, 100);
-    if ([-1, 1].some(n => {
-      const neighbor = plus(cell, lateral, n);
-      const other = random(neighbor, 100);
-      return fits(neighbor) && (other > priority || (other === priority && n < 0));
-    })) return;
-    const center = plus(cell, lateral, 0.5);
-    const variant = Math.floor(random(cell, 101) * 4);
-    const shape = { kind: 'warehouse', width: 1.74, height: 0.54, solid: true } as const;
-    const extended = [cell, plus(cell, lateral)].every(coord => {
-      const access = industrialAccess.get(gridCoordKey(plus(coord, side, -1)));
-      return access?.depth === 2 && access.side === side;
-    });
-    if (extended && emit(plus(center, side, -0.5), 'industrial', { ...shape, depth: 1.62 }, variant, side, true)) return;
-    emit(center, 'industrial', { ...shape, depth: 0.76 }, variant, side, true);
+  const parcelIsServed = (coord: GridCoord, { side, depth }: Access) => {
+    const access = industrialAccess.get(gridCoordKey(coord));
+    return access?.side === side && access.depth === depth;
+  };
+  const pickStyle = (cell: GridCoord, styles: readonly IndustrialBuildingStyle[], channel: number) =>
+    styles[Math.floor(random(cell, channel) * styles.length)]!;
+
+  function prepareBuilding(
+    cell: GridCoord, center: GridCoord, side: Side, kind: 'workshop' | 'warehouse',
+    buildingStyle: IndustrialBuildingStyle, widthSpan = 0, depthSpan = 0,
+  ) {
+    const dimensions = industrialBuildings[buildingStyle];
+    return prepareObject(center, 'industrial', {
+      kind, buildingStyle, solid: true,
+      width: dimensions.width + widthSpan,
+      depth: dimensions.depth + depthSpan,
+      height: dimensions.height * (0.95 + random(cell, 110) * 0.1),
+    }, Math.floor(random(cell, 111) * 0x10000), side, true);
   }
 
+  function pairedBuilding(cell: SceneryCell, access: Access) {
+    const { depth, side } = access;
+    const lateral = side.x ? { x: 0, z: 1 } : { x: 1, z: 0 };
+    const channel = depth === 0 ? 112 : 100;
+    const priority = random(cell, channel);
+    const across = plus(cell, lateral);
+    if (!parcelIsServed(across, access) || (depth === 0 && priority <= 0.46)) return;
+    const center = plus(cell, lateral, 0.5);
+    const place = depth === 0
+      ? prepareBuilding(cell, plus(center, side, 0.06), side, 'workshop', pickStyle(cell, wideFrontage, 113), 1)
+      : prepareWarehouse();
+    if (place) return { cell, access, lateral, priority, place };
+
+    function prepareWarehouse() {
+      const style = pickStyle(cell, production, 101);
+      const extended = [cell, across].every(coord =>
+        parcelIsServed(plus(coord, side, -1), { side, depth: 2 }));
+      const place = extended
+        ? prepareBuilding(cell, plus(center, side, -0.5), side, 'warehouse', style, 1, 1)
+        : undefined;
+      return place ?? prepareBuilding(cell, center, side, 'warehouse', style, 1);
+    }
+  }
+
+  // Check all candidates against the same terrain and obstacles before placing any of them.
+  const pairs = new Map<string, NonNullable<ReturnType<typeof pairedBuilding>>>();
+  for (const cell of industrial) {
+    const key = gridCoordKey(cell);
+    const access = industrialAccess.get(key);
+    const candidate = access && access.depth <= 1 ? pairedBuilding(cell, access) : undefined;
+    if (candidate) pairs.set(key, candidate);
+  }
+  for (const { cell, access, lateral, priority, place } of pairs.values()) {
+    // Compare only overlapping eligible candidates so an edit cannot shift an entire street.
+    const outranked = [-1, 1].some(offset => {
+      const neighbor = plus(cell, lateral, offset);
+      const other = pairs.get(gridCoordKey(neighbor));
+      return other && parcelIsServed(neighbor, access)
+        && (other.priority > priority || (other.priority === priority && offset < 0));
+    });
+    if (!outranked) place();
+  }
+
+  // Fill the remaining frontage after placing buildings that span several parcels.
   for (const cell of industrial) {
     const access = industrialAccess.get(gridCoordKey(cell));
-    if (access?.depth === 0) {
-      emit(plus(cell, access.side, 0.06), 'industrial', {
-        kind: 'workshop', width: 0.68, depth: 0.46, height: 0.36, solid: true,
-      }, Math.floor(random(cell, 102) * 4), access.side, true);
-    } else if (access?.depth === 1) {
-      warehouse(cell, access.side);
+    if (!access) continue;
+    const { side, depth } = access;
+    if (depth === 0) {
+      prepareBuilding(cell, plus(cell, side, 0.06), side, 'workshop', pickStyle(cell, compactFrontage, 102))?.();
+    } else if (depth === 1 && random(cell, 114) < .44 &&
+        parcelIsServed(plus(cell, side, -1), { side, depth: 2 })) {
+      prepareBuilding(cell, plus(cell, side, -0.5), side, 'warehouse', pickStyle(cell, production, 115), 0, 1)?.();
+    }
+  }
+  for (const cell of industrial) {
+    const access = industrialAccess.get(gridCoordKey(cell));
+    if (access && access.depth >= 2 && random(cell, 116) < .16) {
+      prepareBuilding(cell, cell, access.side, 'warehouse',
+        pickStyle(cell, ['building-signal', 'building-water'], 117))?.();
     }
   }
 

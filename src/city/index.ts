@@ -31,6 +31,7 @@ export {
   type RoadBlockPieceId,
   type SceneryBlockPieceId,
   type TerrainBlockPieceId,
+  type RoadShape,
 } from './catalog.js';
 
 export {

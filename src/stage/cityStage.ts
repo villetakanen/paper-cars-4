@@ -65,6 +65,7 @@ import {
 } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createPaintedScenery, disposePaintedScenery, stylePaintedScenery } from '../render/paintedScenery.js';
+import { loadWoodlandTemplates, type WoodlandTemplates } from '../render/paintedWoodland.js';
 import {
   computeGridSceneBounds,
   createGraphicStyle,
@@ -592,6 +593,7 @@ export function mountCityStage(
   }
   let terrainGroup = buildTerrain();
   let terrainPreview: THREE.Group | null = null;
+  let woodlandTemplates: WoodlandTemplates | undefined;
   let paintedScenery = buildPaintedScenery(activeCity, 'city-painted-scenery');
   let sceneryPreview: THREE.Group | undefined;
   let pieceSceneryPlan: BlockPlacementPlan | undefined;
@@ -1264,6 +1266,8 @@ export function mountCityStage(
     clearSceneryPreview();
     disposePaintedScenery(paintedScenery);
     paintedScenery.removeFromParent();
+    woodlandTemplates?.dispose();
+    woodlandTemplates = undefined;
     for (const building of generatedBlocks.values()) {
       building.object.removeFromParent();
       building.dispose();
@@ -1937,7 +1941,7 @@ export function mountCityStage(
   }
 
   function buildPaintedScenery(city: CityDefinition, name: string): THREE.Group {
-    const group = createPaintedScenery(city);
+    const group = createPaintedScenery(city, undefined, woodlandTemplates);
     group.name = name;
     stylePaintedScenery(group, graphicStyle);
     return group;
@@ -3008,9 +3012,15 @@ export function mountCityStage(
       castShadow: true,
       isAbandoned: () => disposed || resourcesReleased,
     });
+    const woodlandPromise = loadWoodlandTemplates(
+      assetBaseUrl, graphicStyle, () => disposed || resourcesReleased,
+    ).then(loaded => {
+      if (disposed || resourcesReleased) loaded.dispose();
+      else woodlandTemplates = loaded;
+    });
 
     try {
-      await Promise.all([...uniquePieceIds].map((pieceId) => loadPieceTemplate(pieceId)));
+      await Promise.all([woodlandPromise, ...[...uniquePieceIds].map((pieceId) => loadPieceTemplate(pieceId))]);
     } catch (cause) {
       void foliagePromise.then(
         (loaded) => {
@@ -3037,6 +3047,13 @@ export function mountCityStage(
     }
     foliageTemplates = loadedFoliage.templates;
     currentFoliageSignature = '';
+
+    if (activeCity.scenery?.some(cell => cell.use === 'woodland')) {
+      disposePaintedScenery(paintedScenery);
+      paintedScenery.removeFromParent();
+      paintedScenery = buildPaintedScenery(activeCity, 'city-painted-scenery');
+      scene.add(paintedScenery);
+    }
 
     populateBlocksAndMarkers(activeCity, true);
 

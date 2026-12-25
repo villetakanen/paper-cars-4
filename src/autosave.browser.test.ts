@@ -20,7 +20,7 @@ function smallStarter(): CityDefinition {
     id: STARTER_CITY_ID,
     name: STARTER_CITY.name,
     cellSize: GRID_CELL_SIZE,
-    blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: DEFAULT_BLOCK_ROTATION }],
+    blocks: [{ x: 0, z: 0, pieceId: 'road-straight', rotation: DEFAULT_BLOCK_ROTATION }],
     markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
   };
 }
@@ -160,7 +160,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
     const renderedBefore = stage.getSnapshot().blocks;
 
-    await button('Straight Road').click();
+    await button('Wide Straight Road').click();
     const setItem = Storage.prototype.setItem;
     const writes = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
       this: Storage, key: string, value: string,
@@ -173,7 +173,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     const target = { x: 1, z: 0 };
     await clickCell(stage, target);
     const alert = page.getByTestId('builder-error');
-    await expect.element(alert).toMatchTextContent(/Could not auto-save Straight Road/);
+    await expect.element(alert).toMatchTextContent(/Could not auto-save Wide Straight Road/);
     await expect.element(alert).toBeVisible();
     expect(stage.getSnapshot().blocks).toEqual(renderedBefore);
     expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(raw);
@@ -185,7 +185,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     const persisted = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!;
     expect(JSON.parse(persisted)).not.toHaveProperty('specRevision');
     expect(openCityLibrary(localStorage).get(starter.id)?.blocks).toEqual([
-      ...starter.blocks, { ...target, pieceId: 'pavement-road', rotation: DEFAULT_BLOCK_ROTATION },
+      ...starter.blocks, { ...target, pieceId: 'road-straight', rotation: DEFAULT_BLOCK_ROTATION },
     ]);
   });
 
@@ -219,7 +219,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       const secondStage = second.openCityBuilder();
       await Promise.all([firstStage.waitForReady(), secondStage.waitForReady()]);
       const before = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
-      await button('Straight Road', one).click();
+      await button('Wide Straight Road', one).click();
       const roadCell = { x: 1, z: 0 };
       await clickCell(firstStage, roadCell, one);
       await expect.element(one.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', '2');
@@ -231,7 +231,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
       await expect.element(two.getByTestId('city-stage')).toHaveAttribute('data-stage-busy', 'false');
       const saved = openCityLibrary(localStorage);
       expect(saved.get(starter.id)?.blocks).toEqual([
-        ...starter.blocks, { ...roadCell, pieceId: 'pavement-road', rotation: 0 },
+        ...starter.blocks, { ...roadCell, pieceId: 'road-straight', rotation: 0 },
       ]);
       expect(saved.get('city-harbor-loop')?.blocks).toEqual([]);
 
@@ -249,14 +249,14 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
 
       foreground(2);
       const beforeHarborEdit = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY);
-      await button('Straight Road', two).click();
+      await button('Wide Straight Road', two).click();
       const harborCell = { x: 0, z: 0 };
       await clickCell(secondStage, harborCell, two);
       await expect.element(two.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', '1');
       notifyOtherTab(beforeHarborEdit);
       await expect.element(one.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', '1');
       expect(first.getActiveCity()?.blocks).toEqual([
-        { ...harborCell, pieceId: 'pavement-road', rotation: 0 },
+        { ...harborCell, pieceId: 'road-straight', rotation: 0 },
       ]);
 
       const valid = localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!;
@@ -286,7 +286,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(function (
       this: GLTFLoader, url: string, onProgress?: (event: ProgressEvent) => void,
     ): Promise<GLTF> {
-      if (fail && url.includes('pavement-road-crossing')) {
+      if (fail && url.includes('road-crossroad')) {
         return Promise.reject(new Error('Simulated asset load failure'));
       }
       return loadAsync.call(this, url, onProgress);
@@ -295,7 +295,7 @@ describe('City Builder multi-city creation, editing, and localStorage autosave',
     const currentApp = remountFreshApp();
     currentApp.openCityBuilder();
     const stage = await waitForStageIdle(currentApp, 1);
-    await button('4-Way Intersection').click();
+    await button('Wide 4-Way Intersection').click();
     await clickCell(stage, { x: 1, z: 0 });
     const alert = page.getByTestId('builder-error');
     const host = page.getByTestId('city-stage-host');

@@ -9,9 +9,9 @@ import type { CityDefinition } from './markers.js';
 import { createHeightProfile } from './profile.js';
 import { planSculpt } from './sculpt.js';
 
-const bend = { x: 0, z: 0, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
-const west = { x: -1, z: 0, pieceId: 'empty-road', rotation: 0 } as const;
-const south = { x: 1, z: 2, pieceId: 'empty-road', rotation: 90 } as const;
+const bend = { x: 0, z: 0, pieceId: 'road-curve', rotation: 0 } as const;
+const west = { x: -1, z: 0, pieceId: 'road-straight', rotation: 0 } as const;
+const south = { x: 1, z: 2, pieceId: 'road-straight', rotation: 90 } as const;
 const levelCity: CityDefinition = {
   id: 'bend', name: 'Bend', cellSize: 1, blocks: [west, bend, south],
   markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
@@ -23,29 +23,27 @@ function ends(block: PlacedRoadBlock) {
 }
 
 describe('Large bend grades', () => {
-  it.each(BLOCK_ROTATIONS)('grades both bend shapes in either direction at %s°', rotation => {
-    for (const pieceId of ['empty-road-corner-large', 'empty-road-corner-large-open', 'road-curve'] as const) {
-      for (const higher of ['west', 'south'] as const) {
-        const uphill = rotateCardinalDirection(higher, rotation);
-        const block = { ...bend, x: -2, z: 3, pieceId, rotation, elevation: 4, slope: { uphill, highElevation: 7 } };
-        const cellSize = 1.25;
-        const profile = createHeightProfile({ blocks: [block], cellSize });
-        for (const { direction, from, to } of getPlacedRoadOpenings(block)) {
-          for (const [x, z] of [from, to]) {
-            expect(roadHeightOffset(block, cellSize, x * cellSize, z * cellSize) / HEIGHT_STEP)
-              .toBeCloseTo(direction === uphill ? 7 : 4, 8);
-          }
+  it.each(BLOCK_ROTATIONS)('grades a sweeping corner in either direction at %s°', rotation => {
+    for (const higher of ['west', 'south'] as const) {
+      const uphill = rotateCardinalDirection(higher, rotation);
+      const block = { ...bend, x: -2, z: 3, rotation, elevation: 4, slope: { uphill, highElevation: 7 } };
+      const cellSize = 1.25;
+      const profile = createHeightProfile({ blocks: [block], cellSize });
+      for (const { direction, from, to } of getPlacedRoadOpenings(block)) {
+        for (const [x, z] of [from, to]) {
+          expect(roadHeightOffset(block, cellSize, x * cellSize, z * cellSize) / HEIGHT_STEP)
+            .toBeCloseTo(direction === uphill ? 7 : 4, 8);
         }
-        for (const fraction of [0.2, 0.4, 0.6, 0.8]) {
-          const angle = Math.PI / 2 * fraction;
-          const expected = 4 + 3 * (higher === 'south' ? fraction : 1 - fraction);
-          for (const radius of [1.32, 1.66]) {
-            const point = rotateLocalPointXZ({
-              x: -0.5 + radius * Math.sin(angle), z: 1.5 - radius * Math.cos(angle),
-            }, rotation);
-            expect(profile.sampleGround((block.x + point.x) * cellSize, (block.z + point.z) * cellSize))
-              .toEqual({ surface: 'road', y: expect.closeTo(expected * HEIGHT_STEP, 8) });
-          }
+      }
+      for (const fraction of [0.2, 0.4, 0.6, 0.8]) {
+        const angle = Math.PI / 2 * fraction;
+        const expected = 4 + 3 * (higher === 'south' ? fraction : 1 - fraction);
+        for (const radius of [1.32, 1.66]) {
+          const point = rotateLocalPointXZ({
+            x: -0.5 + radius * Math.sin(angle), z: 1.5 - radius * Math.cos(angle),
+          }, rotation);
+          expect(profile.sampleGround((block.x + point.x) * cellSize, (block.z + point.z) * cellSize))
+            .toEqual({ surface: 'road', y: expect.closeTo(expected * HEIGHT_STEP, 8) });
         }
       }
     }

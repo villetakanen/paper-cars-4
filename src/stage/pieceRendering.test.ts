@@ -21,7 +21,7 @@ import {
 
 describe('Shared piece transforms, material normalization, cel-edges, & ghost cloning', () => {
   it('applies optional groundOffsetY for Nature Kit pieces while keeping road and building pieces at Y = 0', () => {
-    const roadTransform = getPiecePlacementTransform('pavement-road-corner', { x: 2, z: -1 }, 90);
+    const roadTransform = getPiecePlacementTransform('road-bend', { x: 2, z: -1 }, 90);
     expect(roadTransform).toEqual({
       position: { x: 2, y: 0, z: -1 },
       yawRadians: -Math.PI / 2,
@@ -50,12 +50,12 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
   });
 
   it.each([
-    [0, 0.4375, 0.5625],
-    [90, -0.5625, 0.4375],
-    [180, -0.4375, -0.5625],
-    [270, 0.5625, -0.4375],
+    [0, 0.5, 0.5],
+    [90, -0.5, 0.5],
+    [180, -0.5, -0.5],
+    [270, 0.5, -0.5],
   ] as const)('rotates a road model offset about its anchor at %i°', (rotation, dx, dz) => {
-    const { position } = getPiecePlacementTransform('empty-road-corner-large', { x: 2, z: -1 }, rotation, 2);
+    const { position } = getPiecePlacementTransform('road-curve', { x: 2, z: -1 }, rotation, 2);
     expect(position).toEqual({ x: 4 + dx, y: 0, z: -2 + dz });
   });
 
@@ -152,7 +152,7 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
       expect(`#${leafMat.color.getHexString()}`).toBe('#ff9241');
 
       // 2. A vendored road without its colormap fails when enforceExternalTexture is true.
-      const roadPiece = getRoadBlockPiece('pavement-road')!;
+      const roadPiece = getRoadBlockPiece('road-straight')!;
       const untexturedRoadRoot = new THREE.Group();
       untexturedRoadRoot.add(
         new THREE.Mesh(new THREE.BoxGeometry(1, 0.8, 1), new THREE.MeshStandardMaterial()),
@@ -174,9 +174,9 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
   });
 
   it.each([
-    ['pavement-road', 'colormap', 'ground', 1, 0],
+    ['road-straight', 'colormap', 'ground', 1, 0],
     ['terrain-grass', 'colormap', 'ground', 0, 0],
-    ['dirt-path-straight', 'colormap', 'ground', 0, 0],
+    ['road-crossing', 'colormap', 'ground', 1, 0],
     ['tree-pine', 'colormap', 'foliage', 0, 0],
     ['stone-large-a', 'stone', 'prop', 0, 0],
     ['grand-stand-covered', 'red', 'structure', 0, 0],
@@ -235,7 +235,7 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
     const ghostRoadEdgeMat = createGhostEdgeMaterial('road');
     const ghostFoliageEdgeMat = createGhostEdgeMaterial('foliage');
 
-    const piece = getRoadBlockPiece('pavement-road-corner')!;
+    const piece = getRoadBlockPiece('road-bend')!;
     const sharedGeo = new THREE.BoxGeometry(1, 0.8, 1);
     const sharedTex = new THREE.Texture();
     const sharedMat = new THREE.MeshStandardMaterial({ map: sharedTex });

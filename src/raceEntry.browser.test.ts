@@ -58,7 +58,7 @@ const editedStarter: CityDefinition = {
   id: STARTER_CITY_ID,
   name: 'Old Harbor Avenue',
   cellSize: GRID_CELL_SIZE,
-  blocks: [4, 5, 6, 7].map((z) => ({ x: 12, z, pieceId: 'grass-road', rotation: 180 })),
+  blocks: [4, 5, 6, 7].map((z) => ({ x: 12, z, pieceId: 'road-straight', rotation: 270 })),
   markers: {
     startFinish: { x: 12, z: 6 },
     routeCheckpoints: [{ x: 12, z: 4 }, { x: 12, z: 5 }],
@@ -102,7 +102,7 @@ test('Builder shows only the navigation toggle at every width and dismisses with
     await expect.element(navigation).not.toBeInTheDocument();
   }
 
-  const straight = page.getByRole('button', { name: 'Straight Road', exact: true });
+  const straight = page.getByRole('button', { name: 'Wide Straight Road', exact: true });
   const workspace = page.getByTestId('city-builder-workspace').element() as HTMLElement;
   const railElement = rail.element() as HTMLElement;
   expect(railElement.parentElement).toBe(workspace.parentElement);

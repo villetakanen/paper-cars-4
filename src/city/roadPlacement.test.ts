@@ -11,9 +11,9 @@ import { applyCityBlockPlacementPlan, planCityBlockPlacement } from './roadPlace
 import { createStarterCity } from './starterCity.js';
 
 const straight = (x: number, z: number, rotation: PlacedRoadBlock['rotation'] = 0): PlacedRoadBlock =>
-  ({ x, z, rotation, pieceId: 'empty-road' });
+  ({ x, z, rotation, pieceId: 'road-straight' });
 const roadEnd = (x: number, z: number, rotation: PlacedRoadBlock['rotation']): PlacedRoadBlock =>
-  ({ x, z, rotation, pieceId: 'empty-road-end' });
+  ({ x, z, rotation, pieceId: 'road-end' });
 
 function cityWith(...blocks: PlacedRoadBlock[]): CityDefinition {
   return {
@@ -59,13 +59,13 @@ describe('Roads tool placement plans', () => {
     const branch = place(city, straight(0, 1, 90)).plan!;
     expect(branch.candidate).toEqual(roadEnd(0, 1, 90));
     const junction = branch.neighbours?.[0]?.candidate;
-    expect(junction?.pieceId).toBe('empty-road-junction');
+    expect(junction?.pieceId).toBe('road-intersection');
     expect(getPlacedBlockConnections(junction!)).toEqual(expect.arrayContaining(['east', 'west', 'south']));
 
     const branchedCity = cityWith(...applyBlockPlacementPlan(city.blocks, branch)!);
     const cross = place(branchedCity, straight(0, -1, 90)).plan!;
     expect(cross.candidate).toEqual(roadEnd(0, -1, 270));
-    expect(cross.neighbours).toEqual([{ target: junction, candidate: { ...junction, pieceId: 'empty-road-crossing' } }]);
+    expect(cross.neighbours).toEqual([{ target: junction, candidate: { ...junction, pieceId: 'road-crossroad' } }]);
   });
 
   it('branches off a starter avenue, extends the capped branch, and turns into a corner', () => {
@@ -114,19 +114,19 @@ describe('Roads tool placement plans', () => {
   });
 
   it('joins both mouths of a rotated sweeping bend and preserves the existing curve', () => {
-    const bend = { ...straight(0, 0, 90), pieceId: 'empty-road-corner-large' } as const;
+    const bend = { ...straight(0, 0, 90), pieceId: 'road-curve' } as const;
     const passingRoad = straight(0, -1);
-    const curve = { ...straight(-2, 1, 180), pieceId: 'empty-road-corner' } as const;
+    const curve = { ...straight(-2, 1, 180), pieceId: 'road-bend' } as const;
     const city = cityWith(passingRoad, curve);
     const { plan } = place(city, bend);
     expect(plan?.candidate).toEqual(bend);
     expect(plan?.neighbours).toHaveLength(1);
-    expect(plan?.neighbours?.[0]).toMatchObject({ target: passingRoad, candidate: { pieceId: 'empty-road-junction' } });
+    expect(plan?.neighbours?.[0]).toMatchObject({ target: passingRoad, candidate: { pieceId: 'road-intersection' } });
     expect(validateRoadNetworkConnectivity(applyBlockPlacementPlan(city.blocks, plan!)!).componentCount).toBe(1);
   });
 
   it('caps a straight beside the closed side of a curve without changing the curve', () => {
-    const curve = { ...straight(2, 0, 180), pieceId: 'empty-road-corner' } as const;
+    const curve = { ...straight(2, 0, 180), pieceId: 'road-bend' } as const;
     const city = cityWith(straight(0, 0), curve);
     const { plan } = place(city, straight(1, 0));
     expect(plan?.candidate).toEqual(roadEnd(1, 0, 0));
@@ -134,7 +134,7 @@ describe('Roads tool placement plans', () => {
   });
 
   it('can place a hillside bend without changing the chosen shape or the ground paint', () => {
-    const bend = { ...straight(0, 0), pieceId: 'empty-road-corner-large' } as const;
+    const bend = { ...straight(0, 0), pieceId: 'road-curve' } as const;
     const city = { ...cityWith(), terrain: [{ x: 1, z: 0, paint: 'rock' as const,
       corners: { northwest: 4, northeast: 4, southwest: 4, southeast: 4 } }] };
     const { plan } = place(city, bend);
@@ -170,7 +170,7 @@ describe('Roads tool placement plans', () => {
     library.placeBlock(id, 'tree-oak-fall', { x: -1, z: 1 });
     library.placeBlock(id, 'building-shopfront', { x: 2, z: 0 });
     const city = library.get(id)!;
-    const bend = { ...straight(0, 0, 90), pieceId: 'pavement-road-corner-large' } as const;
+    const bend = { ...straight(0, 0, 90), pieceId: 'road-curve' } as const;
     const plan = place(city, bend).plan!;
     expect(plan.removed).toEqual(city.blocks.slice(0, 2));
     const preview = applyCityBlockPlacementPlan(city, plan);
@@ -231,7 +231,7 @@ describe('Roads tool placement plans', () => {
     const library = openCityLibrary(storage);
     const { id } = library.create('roads', 'Roads');
     library.applyEdit(id, { kind: 'paint', coord: { x: 0, z: 0 }, paint: 'sand' });
-    library.placeBlock(id, 'empty-road', { x: 0, z: 0 });
+    library.placeBlock(id, 'road-straight', { x: 0, z: 0 });
     library.placeMarker(id, 'repair-slot', { x: 0, z: 0 });
     const city = library.get(id)!;
     const { plan } = place(city, straight(1, 0));

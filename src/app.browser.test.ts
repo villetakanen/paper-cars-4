@@ -19,7 +19,7 @@ function smallCity(): CityDefinition {
     id: 'browser-fixture',
     name: 'Browser Fixture',
     cellSize: GRID_CELL_SIZE,
-    blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 }],
+    blocks: [{ x: 0, z: 0, pieceId: 'road-straight', rotation: 90 }],
     markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
   };
 }
@@ -117,8 +117,8 @@ describe('City Builder browser integration', () => {
     const twoBlockCity: CityDefinition = {
       ...createStarterCity(),
       blocks: [
-        { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 },
-        { x: 0, z: 1, pieceId: 'grass-road-transition', rotation: 0 },
+        { x: 0, z: 0, pieceId: 'road-straight', rotation: 90 },
+        { x: 0, z: 1, pieceId: 'road-crossing', rotation: 0 },
       ],
       markers: {
         startFinish: { x: 0, z: 0 },
@@ -245,7 +245,7 @@ describe('City Builder browser integration', () => {
     let lateTracked: TrackedTemplateResources | null = null;
 
     spyA.mockImplementation(function (this: GLTFLoader, url: string): Promise<GLTF> {
-      if (url.includes('pavement-road.glb')) {
+      if (url.includes('road-straight.glb')) {
         return Promise.reject(new Error('Simulated network failure'));
       }
       return originalLoadAsync.call(this, url).then(async (gltf) => {
@@ -321,7 +321,7 @@ describe('City Builder browser integration', () => {
     const search = page.getByRole('textbox', { name: 'Search palette' });
     const clear = page.getByRole('button', { name: 'Clear search' });
     const focusStage = page.getByRole('button', { name: 'Focus stage' });
-    const corner = page.getByRole('button', { name: 'Road Corner', exact: true });
+    const corner = page.getByRole('button', { name: 'Wide Road Corner', exact: true });
     const rotation = page.getByTestId('rotation-readout');
     await page.getByTestId('category-chip-road').click();
     await corner.click();
@@ -451,8 +451,8 @@ describe('City Builder browser integration', () => {
       position: projectGridCellToViewport(stage.getSnapshot(), coord, GRID_CELL_SIZE, 4 * HEIGHT_STEP),
     });
 
-    await page.getByRole('textbox', { name: 'Search palette' }).fill('large sweeping corner');
-    await button('Large Sweeping Corner').click();
+    await page.getByRole('textbox', { name: 'Search palette' }).fill('wide sweeping corner');
+    await button('Wide Sweeping Corner').click();
     await page.getByRole('combobox', { name: 'Road height' }).selectOptions('4');
     await button('Ramp up 2 steps').click();
     await page.getByTestId('rotate-piece-button').click();
@@ -468,7 +468,7 @@ describe('City Builder browser integration', () => {
 
     const saved = () => JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0] as CityDefinition;
     const bend = {
-      ...coord, pieceId: 'pavement-road-corner-large', rotation: 90, elevation: 4,
+      ...coord, pieceId: 'road-curve', rotation: 90, elevation: 4,
       slope: { uphill: 'west', highElevation: 6 },
     };
     expect(saved().blocks).toEqual([...city.blocks, bend]);
@@ -480,40 +480,6 @@ describe('City Builder browser integration', () => {
     app = mountApp(mountRoot);
     await app.openCityBuilder().waitForReady();
     expect(app.getActiveCity()?.blocks).toEqual([...city.blocks, bend]);
-  });
-
-  it('places a three-exit roundabout and verge-free approaches from the palette', async () => {
-    const city = { ...smallCity(), id: STARTER_CITY_ID, blocks: [] };
-    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
-      version: CITY_LIBRARY_FORMAT_VERSION, cities: [city],
-    }));
-    app = mountApp(mountRoot);
-    const stage = app.openCityBuilder();
-    await stage.waitForReady();
-    const search = page.getByRole('textbox', { name: 'Search palette' });
-    const button = (name: string) => page.getByRole('button', { name, exact: true });
-    const canvas = page.getByTestId('city-stage-canvas');
-    const place = async (label: string, coord: { x: number; z: number }) => {
-      await search.fill(label);
-      await button(label).click();
-      await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), coord) });
-      await stage.waitForReady();
-    };
-
-    await search.fill('assembled roundabout');
-    await expect.element(button('Assembled Roundabout')).toBeVisible();
-    await expect.element(button('Assembled Roundabout (3 Exits)')).toBeVisible();
-    await place('Assembled Roundabout (3 Exits)', { x: 0, z: 0 });
-    await place('Verge-Free Straight Road', { x: 1, z: 0 });
-    await page.getByTestId('rotate-piece-button').click();
-    await place('Verge-Free Road End', { x: 0, z: 1 });
-
-    const saved = JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0] as CityDefinition;
-    expect(saved.blocks).toEqual([
-      { x: 0, z: 0, pieceId: 'pavement-road-roundabout-assembled-grid-three', rotation: 0 },
-      { x: 1, z: 0, pieceId: 'empty-road', rotation: 0 },
-      { x: 0, z: 1, pieceId: 'empty-road-end', rotation: 90 },
-    ]);
   });
 
   it('activates, expands and remembers elevation tools in the left toolbar', async () => {
@@ -601,7 +567,7 @@ describe('City Builder browser integration', () => {
     const city: CityDefinition = {
       ...fixture,
       id: STARTER_CITY_ID,
-      blocks: [...fixture.blocks, { ...coord, pieceId: 'pavement-road', rotation: 90, elevation: 4 }],
+      blocks: [...fixture.blocks, { ...coord, pieceId: 'road-straight', rotation: 180, elevation: 4 }],
       markers: { ...fixture.markers, routeCheckpoints: [{ ...coord, elevation: 4 }] },
     };
     const otherCity = { ...smallCity(), id: 'other-city', name: 'Other City' };

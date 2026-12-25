@@ -25,7 +25,6 @@ import {
   rotateCardinalDirection,
   sameOpeningSegment,
 } from './footprints.js';
-import { roadReservationConflict } from './roadReservation.js';
 import type { TerrainTile } from './terrain.js';
 
 export {
@@ -288,14 +287,6 @@ export function sharesPlacementLayer(a: PlacedRoadBlock, b: PlacedRoadBlock): bo
 }
 
 export function blockOverlapReason(a: PlacedRoadBlock, b: PlacedRoadBlock): string | undefined {
-  if (roadReservationConflict(a, b) || roadReservationConflict(b, a)) {
-    return 'The roundabout reserves this space for roads at its height. Align the approach with an exit.';
-  }
-  return blockFootprintOverlapReason(a, b);
-}
-
-/** Physical overlap also applies to saved layouts created before road reservations. */
-export function blockFootprintOverlapReason(a: PlacedRoadBlock, b: PlacedRoadBlock): string | undefined {
   if (sharesPlacementLayer(a, b) || getRoadBlockPiece(a.pieceId)?.roadShape === 'jump'
     || getRoadBlockPiece(b.pieceId)?.roadShape === 'jump') {
     return groundPolygonsOverlap(getPlacedGroundPolygons(a), getPlacedGroundPolygons(b))

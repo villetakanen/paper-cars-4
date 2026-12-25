@@ -56,7 +56,7 @@ export function sameBlockHeight(a: BlockHeight, b: BlockHeight): boolean {
 }
 
 export function isLargeBend(piece: RoadBlockPieceDefinition | undefined): boolean {
-  return piece?.roadShape === 'corner-large' || piece?.roadShape === 'corner-large-open';
+  return piece?.roadShape === 'corner-large';
 }
 
 /** Grade progress is constant along any ray perpendicular to the bend's centerline. */

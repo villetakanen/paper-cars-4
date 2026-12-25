@@ -16,7 +16,7 @@ test('saves crossing checkpoints on their selected decks through erase, undo, re
   await page.viewport(1024, 600);
   const library = openCityLibrary(localStorage);
   const cell = { x: 0, z: 0 };
-  const lower = { ...cell, pieceId: 'pavement-road', rotation: 90, elevation: 3 } as const;
+  const lower = { ...cell, pieceId: 'road-straight', rotation: 180, elevation: 3 } as const;
   const upper = { ...lower, rotation: 0, elevation: 7 } as const;
   const start = { x: 0, z: -1 };
   const pit = { x: 1, z: 0 };

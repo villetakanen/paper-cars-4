@@ -8,7 +8,7 @@ import {
 import { isElevation, isValidBlockHeight, sameBlockHeight, type BlockHeight } from './elevation.js';
 import {
   applyBlockPlacementPlan,
-  blockFootprintOverlapReason,
+  blockOverlapReason,
   eraseBlockAt,
   getGroundBlockAt,
   gridCoordKey,
@@ -403,7 +403,7 @@ export function validateCityMarkerPrerequisites(city: CityDefinition): CityValid
       continue;
     }
 
-    const overlap = footprints.find((other) => blockFootprintOverlapReason(block, other));
+    const overlap = footprints.find((other) => blockOverlapReason(block, other));
     if (overlap) {
       const sameAnchor = sameGridCoord(block, overlap);
       errors.push({

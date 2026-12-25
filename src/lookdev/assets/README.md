@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-22T09:20:00Z"
+  at: "2026-12-25T07:01:20Z"
 verified: []
 ---
 
@@ -17,7 +17,7 @@ the two raised pavements each occupy 1.6 m and the road between them spans
 12.8 m. The two grass studies remove the raised pavement faces on one or
 both sides of a clone and add a 40 cm gravel strip alongside the original
 asphalt. The three views share a camera and lighting. The [playable catalog](../../city/cityKitRoads.ts)
-uses the same six street models as 01A–01D. It extracts their marked
+uses the same street models as 01A–01D and adds a road end. It extracts their marked
 asphalt faces and fits the curb or gravel shoulder to the terrain paint.
 
 The one-tile `road-bend.glb` and two-by-two `road-curve.glb` have 8 m
@@ -84,5 +84,4 @@ right side of the dev-only Foliage A/B tile:
 All three reference `Textures/colormap.png`, which is byte-for-byte identical
 to the [existing Road Block Kit colormap](../../../public/assets/kenney/road-block-kit/Textures/colormap.png)
 (SHA-256: `199c2008e2590fa8e27bca3f5c08d4695664e1c7b250b4446ae43e9611432be9`).
-Look-Dev loads that copy rather than vendoring it again. These comparisons do
-not select assets for the production catalogue.
+Look-Dev and the playable scenery catalog share that colormap.

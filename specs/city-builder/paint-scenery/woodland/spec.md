@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T21:43:59Z"
+  at: "2026-12-25T06:50:54Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z"
@@ -15,6 +15,10 @@ Woodland paint lets players make a continuous wooded landscape from individual c
 
 [Paint scenery](../spec.md)
 
+## Blueprint
+
+Woodland uses supplied or Kenney vegetation and rock assets.
+
 ## Scenarios
 
 ```gherkin
@@ -26,6 +30,7 @@ Feature: Woodland
       Given an open hillside away from any road
       When the player paints adjacent cells Woodland one at a time
       Then loose clusters of trees extend across the shared cell boundaries and follow the shape of the hillside
+      And the trees vary in silhouette, size and spacing across the woodland
       And clearings, rocks and shrubs break up the clusters
       And the woodland thins into its surroundings with an irregular edge
 

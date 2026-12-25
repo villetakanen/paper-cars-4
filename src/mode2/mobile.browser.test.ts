@@ -12,7 +12,7 @@ const city: CityDefinition = {
   name: 'Mobile Race',
   cellSize: 1,
   blocks: [repair, { x: 8, z: 8 }, startFinish, checkpoint]
-    .map((cell) => ({ ...cell, pieceId: 'pavement-road', rotation: 0 })),
+    .map((cell) => ({ ...cell, pieceId: 'road-straight', rotation: 90 })),
   markers: { startFinish, routeCheckpoints: [checkpoint], repairSlots: [repair] },
 };
 

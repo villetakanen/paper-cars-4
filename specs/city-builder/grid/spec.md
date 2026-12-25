@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T21:46:22Z"
+  at: "2026-12-25T06:50:54Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
@@ -25,9 +25,9 @@ Grid snapping lets players line up streets, buildings and parks. A piece has one
 - The occupied footprint rotates with the piece. An individually placed generated building occupies exactly one tile at every rotation. Decorative overhangs do not occupy ground.
 - Placement validation runs without Three.js or a browser. Starter and saved layouts remain editable.
 
-### Reservations
+### Footprints
 
-A roundabout reserves 9 × 9 tiles for roads at its elevation. The reservation includes empty space inside the square. Outside reservations, overlap is tested against the rotated ground footprint.
+Overlap is tested against the rotated ground footprint.
 
 ## Scenarios
 
@@ -77,7 +77,7 @@ Feature: Grid
       And the ground, markers and history stay unchanged
 
     Scenario: Check an expanded footprint
-      Given a piece extends across several tiles outside any conflicting reservation
+      Given a piece extends across several tiles
       When the player places another piece beside it
       Then touching edges and empty spaces inside the bounding rectangle are allowed
       And any overlap with a piece that must remain blocks the placement
@@ -88,18 +88,4 @@ Feature: Grid
       Then the gantry fits and the road remains in place
       When either post would overlap a road or another piece
       Then placement is blocked
-
-    Scenario: Reserve a roundabout at one elevation
-      Given a roundabout at notch 4
-      When the player tries to add another road inside its reservation at notch 4
-      Then the placement is blocked even where the road surfaces would not touch
-      When the player places an otherwise valid road below it at notch 0
-      Then both roads remain in the layout
-
-    Scenario: Replace a roundabout as one piece
-      Given a replacement targets an assembled roundabout
-      When the player confirms a valid road replacement
-      Then it replaces the entire roundabout in one edit
-      When the player attempts a road replacement that conflicts with another road that must remain
-      Then all pieces and markers stay unchanged
 ```

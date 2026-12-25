@@ -367,12 +367,11 @@ export function getPieceGraphicRole(piece: RoadBlockPieceDefinition): GraphicRol
       !piece.modelUrl.includes('rock')) ||
     piece.id.includes('tree');
   if (isNatureTree) return 'foliage';
-  if (piece.category === 'building' || piece.id.includes('tunnel') || piece.id.includes('bridge')) {
+  if (piece.category === 'building') {
     return 'structure';
   }
   if (
     piece.category === 'road' ||
-    piece.id.startsWith('pavement-') ||
     piece.id.startsWith('terrain-')
   ) {
     return 'ground';

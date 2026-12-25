@@ -8,7 +8,7 @@ import {
 } from './catalog.js';
 import { isElevation, isValidBlockHeight, type BlockHeight } from './elevation.js';
 import {
-  blockFootprintOverlapReason,
+  blockOverlapReason,
   copyNormalizedBlock,
   gridCoordKey,
   isIntegerGridCoord,
@@ -304,7 +304,7 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
       );
     }
     const block = copyNormalizedBlock({ ...rawBlock, ...coord, pieceId, rotation });
-    if (blocks.some(other => blockFootprintOverlapReason(block, other))) {
+    if (blocks.some(other => blockOverlapReason(block, other))) {
       throw new CityLibraryError(
         'malformed-storage-data',
         `Overlapping block at (${coord.x}, ${coord.z}) in city "${id}".`,

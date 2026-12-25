@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T21:44:17Z"
+  at: "2026-12-25T06:50:54Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
@@ -267,22 +267,6 @@ Feature: Stage
       | action                     |
       | clicks with Erase selected |
       | right-clicks               |
-
-  Scenario Outline: Edit the whole roundabout from its occupied overhang
-    Given an assembled roundabout extends into a cell beyond its grid anchor on an editable stage
-    When the player <action>
-    Then the stage requests <edit> of the whole roundabout, not an edit of the underlying cell
-
-    Examples:
-      | action                                                | edit        |
-      | clicks the occupied overhang with a valid replacement | replacement |
-      | clicks the occupied overhang with Erase selected      | removal     |
-      | right-clicks the occupied overhang                    | removal     |
-
-  Scenario: Do not erase a roundabout from empty ground
-    Given genuinely empty ground lies in a cell touched by an assembled roundabout
-    When the player clicks that ground with Erase selected or right-clicks it on an editable stage
-    Then no piece is removed
 
   Scenario Outline: Keep otherwise valid empty-ground placements targetable around an expanded piece
     Given Grid validates a placement on empty ground without removing the placed expanded piece

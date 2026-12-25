@@ -12,7 +12,7 @@ function flatTile(x: number, z: number, step: number): TerrainTile {
 describe('city height profile', () => {
   it('leaves legacy flat layouts at the original reference plane', () => {
     const profile = createHeightProfile({
-      blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 }],
+      blocks: [{ x: 0, z: 0, pieceId: 'road-straight', rotation: 90 }],
       cellSize: 1,
     });
     expect(profile.offset(0, 0)).toBe(0);
@@ -75,8 +75,8 @@ describe('city height profile', () => {
   });
 
   it.each([1, 2, 3])('forms a cliff at a road’s side and open end at %i notches', (step) => {
-    const upper = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: step } as const;
-    const lower = { x: 1, z: 0, pieceId: 'pavement-road', rotation: 90 } as const;
+    const upper = { x: 0, z: 0, pieceId: 'road-straight', rotation: 180, elevation: step } as const;
+    const lower = { x: 1, z: 0, pieceId: 'road-straight', rotation: 180 } as const;
     const profile = createHeightProfile({ blocks: [upper, lower], cellSize: 1, terrain: [flatTile(0, 0, step)] });
     expect(profile.cliffs).toContainEqual(expect.objectContaining({
       x1: 0.5, z1: -0.5, x2: 0.5, z2: 0.5, a1: step * HEIGHT_STEP, b1: 0,
@@ -93,12 +93,12 @@ describe('city height profile', () => {
 
   it.each([1, 2, 3])('builds a continuous %i-notch approach while keeping cliffs along the sides', (step) => {
     const blocks: PlacedRoadBlock[] = [
-      { x: -1, z: 0, pieceId: 'pavement-road', rotation: 90 },
+      { x: -1, z: 0, pieceId: 'road-straight', rotation: 180 },
       {
-        x: 0, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: 0,
+        x: 0, z: 0, pieceId: 'road-straight', rotation: 180, elevation: 0,
         slope: { highElevation: step, uphill: 'east', automaticBaseElevation: 0 },
       },
-      { x: 1, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: step },
+      { x: 1, z: 0, pieceId: 'road-straight', rotation: 180, elevation: step },
     ];
     const profile = createHeightProfile({ blocks, cellSize: 1, terrain: [flatTile(1, 0, step)] });
     expect(profile.cliffs.some(({ x1, x2, cellX, cellZ }) => x1 === x2 && cellZ === 0 && cellX < 1))
@@ -109,26 +109,6 @@ describe('city height profile', () => {
     }
     expect(profile.terrainOffset(0.25, 0.5 - 1e-6)).toBeCloseTo(0.75 * step * HEIGHT_STEP, 6);
     expect(profile.terrainOffset(0.25, 0.5 + 1e-6)).toBeCloseTo(0, 6);
-  });
-
-  it.each([[1, 0], [0, 1]])('joins a roundabout at notch %i to its approach at notch %i', (center, ground) => {
-    const blocks: PlacedRoadBlock[] = [
-      { x: 0, z: 0, pieceId: 'pavement-road-roundabout-assembled-grid', rotation: 90, elevation: center },
-      {
-        x: 1, z: 0, pieceId: 'pavement-road', rotation: 90, elevation: 0,
-        slope: { highElevation: 1, uphill: center > ground ? 'west' : 'east', automaticBaseElevation: ground },
-      },
-    ];
-    const terrain = [-2, -1, 0, 1, 2].flatMap(x => [-2, -1, 0, 1, 2].map(z => flatTile(x, z,
-      (x === 0 && z === 0) || (Math.abs(x) === 1 && Math.abs(z) === 1) ? center : ground,
-    )));
-    const profile = createHeightProfile({ blocks, cellSize: 1, terrain });
-    expect(profile.offset(0.499, 0)).toBeCloseTo(center * HEIGHT_STEP);
-    expect(profile.offset(0.501, 0)).toBeCloseTo(center * HEIGHT_STEP, 3);
-    expect(profile.terrainOffset(0.499999, 0)).toBeCloseTo(profile.terrainOffset(0.500001, 0), 6);
-    expect(profile.cliffs).toContainEqual(expect.objectContaining({
-      x1: 1.5, z1: 0.5, x2: 1.5, z2: 1.5, a1: center * HEIGHT_STEP, b1: ground * HEIGHT_STEP,
-    }));
   });
 
   it('keeps a visible cliff midpoint between corners blended from both ends', () => {
@@ -208,7 +188,7 @@ describe('city height profile', () => {
     const profile = createHeightProfile({
       cellSize: 2,
       blocks: [{
-        x: 1, z: -1, pieceId: 'pavement-road', rotation: 90,
+        x: 1, z: -1, pieceId: 'road-straight', rotation: 180,
         elevation: 3, slope: { highElevation: 4, uphill: 'east' },
       }],
     });
@@ -229,22 +209,22 @@ describe('city height profile', () => {
     expect(profile.sampleLanding(0.96, 0.96, 1, -0.1)?.surface).toBe('grass');
   });
 
-  it('uses the rotated Dirt road footprint above a Pavement verge', () => {
+  it('uses the rotated asphalt road footprint above a Pavement verge', () => {
     const profile = createHeightProfile({
       cellSize: 1,
-      blocks: [{ x: 0, z: 0, pieceId: 'dirt-path-straight', rotation: 90 }],
+      blocks: [{ x: 0, z: 0, pieceId: 'road-straight', rotation: 0 }],
       terrain: [{ ...flatTile(0, 0, 0), paint: 'pavement' }],
     });
-    expect(profile.sampleGround(0.45, 0).surface).toBe('dirt');
+    expect(profile.sampleGround(0.45, 0).surface).toBe('road');
     expect(profile.sampleGround(0, 0.45).surface).toBe('pavement');
-    expect(profile.sampleLanding(0.45, 0, 1, -0.1)?.surface).toBe('dirt');
+    expect(profile.sampleLanding(0.45, 0, 1, -0.1)?.surface).toBe('road');
     expect(profile.sampleLanding(0, 0.45, 1, -0.1)?.surface).toBe('pavement');
   });
 
   it('resolves Sand and Asphalt at different levels of the same horizontal point', () => {
     const profile = createHeightProfile({
       cellSize: 1,
-      blocks: [{ x: 0, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: 4 }],
+      blocks: [{ x: 0, z: 0, pieceId: 'road-straight', rotation: 90, elevation: 4 }],
       terrain: [{ ...flatTile(0, 0, 0), paint: 'sand' }],
     });
     const deck = 4 * HEIGHT_STEP;
@@ -254,8 +234,8 @@ describe('city height profile', () => {
   });
 
   it.each([0, 3])('clears a truck above step %i and preserves paint and road materials under the span', (base) => {
-    const upper = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0, elevation: base + 4 } as const;
-    const lower = { x: 0, z: 0, pieceId: 'dirt-path-straight', rotation: 90, elevation: base } as const;
+    const upper = { x: 0, z: 0, pieceId: 'road-straight', rotation: 90, elevation: base + 4 } as const;
+    const lower = { x: 0, z: 0, pieceId: 'road-straight', rotation: 0, elevation: base } as const;
     const terrain = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((z) => ({
       ...flatTile(x, z, base), paint: 'pavement' as const,
     })));
@@ -268,7 +248,7 @@ describe('city height profile', () => {
     expect(span.sampleGround(0, 0, upperHeight).surface).toBe('road');
     for (const blocks of [[upper, lower], [lower, upper]]) {
       const crossing = createHeightProfile({ blocks, cellSize: 1, terrain });
-      expect(crossing.sampleGround(0, 0, lowerHeight).surface).toBe('dirt');
+      expect(crossing.sampleGround(0, 0, lowerHeight).surface).toBe('road');
       expect(crossing.offset(0, 0, lowerHeight)).toBeCloseTo(lowerHeight);
       expect(crossing.sampleGround(0, 0, (lowerHeight + upperHeight + PAVEMENT_HEIGHT) / 2).surface).toBe('road');
       expect(crossing.offset(0, 0)).toBeCloseTo(upperHeight);

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T06:18:36Z"
+  at: "2026-12-25T06:50:54Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z"
@@ -39,6 +39,13 @@ Feature: Industrial
       Then entrances and workshops face the street
       And larger warehouse footprints span painted cells farther in
       And yards and equipment sit behind the street-facing development
+
+    Scenario: Recognise different buildings along a working street
+      Given a long level street with Industrial paint several cells deep
+      When the player views the district from Builder and drives along the street
+      Then the existing procedural building styles give the street varied silhouettes, heights and entrances
+      And the district includes buildings spanning two cells by one where space allows
+      And the buildings share a bright, optimistic technical character
 
     Scenario: Extend a street around the corner of an industrial area
       Given a painted Industrial area has developed along one street

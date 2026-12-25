@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T21:44:17Z"
+  at: "2026-12-25T06:50:54Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
@@ -111,12 +111,6 @@ Feature: Saved cities
       When the player makes a valid single-cell replacement with another expanded-kit piece at a different rotation and later reopens the city
       Then the replacement returns at the saved placement and rotation with its corresponding ground footprint
       And the former piece does not return
-
-    Scenario: Reload a rotated assembled roundabout with its joins intact
-      Given a saved city has road approaches that line up with the assembled roundabout at a non-zero rotation
-      When the player places the assembled roundabout at that rotation so it joins those approaches and later reopens the city
-      Then the roundabout returns at the same position and orientation as committed
-      And its footprint covers the same ground and the same road openings still join the same approaches
 
     Scenario: Persist a newly created city across sessions
       Given a player creates a new city in the library and places road blocks, a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot

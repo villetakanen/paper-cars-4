@@ -109,14 +109,48 @@ describe('Scenery paint', () => {
     expect(underBridge.every(obj => obj.kind !== 'workshop' && obj.kind !== 'warehouse')).toBe(true);
     const served = generateScenery({ ...industrial, blocks: street });
     const workshops = served.filter(obj => obj.kind === 'workshop');
-    expect(workshops).toHaveLength(4);
+    for (const { x } of street) {
+      expect(workshops.filter(obj => Math.abs(obj.x - x) < obj.width / 2)).toHaveLength(1);
+    }
     expect(workshops.every(obj => obj.yaw === 0 && Math.round(obj.z) === 0 && obj.solid)).toBe(true);
     expect(served.some(obj => obj.kind === 'warehouse' && obj.width > 1 && obj.depth > 1 && obj.z < -1)).toBe(true);
     const crossStreet: PlacedRoadBlock[] = [-1, -2, -3].map(z => ({
       x: -1, z, pieceId: 'road-straight', rotation: 90,
     }));
     const extended = generateScenery({ ...industrial, blocks: [...street, ...crossStreet] });
-    expect(extended.filter(obj => obj.kind === 'workshop' && obj.yaw === -Math.PI / 2)).toHaveLength(3);
+    for (const { z } of crossStreet) {
+      expect(extended.filter(obj => obj.kind === 'workshop' && obj.yaw === -Math.PI / 2
+        && Math.abs(obj.z - z) < obj.depth / 2)).toHaveLength(1);
+    }
+  });
+
+  it('uses distinct catalog buildings on compact, wide and deep parcels without overlaps', () => {
+    const blocks = Array.from({ length: 16 }, (_, x) => ({ ...street[0]!, x }));
+    const lots = [0, -1, -2, -3].flatMap(z => blocks.map(({ x }) => ({ x, z })));
+    const buildings = generateScenery(paint({ ...city, blocks, scenerySeed: 11 }, lots, 'industrial'))
+      .filter(({ kind }) => kind === 'workshop' || kind === 'warehouse');
+    const fronts = buildings.filter(({ kind }) => kind === 'workshop');
+    expect(new Set(fronts.map(({ buildingStyle }) => buildingStyle)).size).toBeGreaterThanOrEqual(4);
+    expect(fronts.some(({ width, depth }) => width > 1 && depth < 1)).toBe(true);
+    expect(fronts.some(({ width, depth }) => width < 1 && depth < 1)).toBe(true);
+    expect(buildings.some(({ width, depth }) => width > 1 && depth > 1)).toBe(true);
+    expect(buildings.some(({ buildingStyle }) => buildingStyle === 'building-signal' || buildingStyle === 'building-water')).toBe(true);
+    for (const [i, a] of buildings.entries()) {
+      expect(buildings.slice(i + 1).some(b =>
+        Math.abs(a.x - b.x) < (a.width + b.width) / 2 &&
+        Math.abs(a.z - b.z) < (a.depth + b.depth) / 2)).toBe(false);
+    }
+  });
+
+  it('builds across an eligible frontage pair when the competing pair is occupied', () => {
+    const lots = blockOfLots.filter(({ x, z }) => x < 3 && z === 0);
+    const industrial = paint({ ...city, blocks: street.slice(0, 3) }, lots, 'industrial');
+    const wideWorkshops = (layout: CityDefinition) => generateScenery(layout)
+      .filter(obj => obj.kind === 'workshop' && obj.width > 1);
+    expect(wideWorkshops(industrial)).toEqual([expect.objectContaining({ x: 1.5 })]);
+
+    const occupied = placeCityBlock(industrial, 'building-cottage', { x: 2, z: 0 }, 0)!;
+    expect(wideWorkshops(occupied)).toEqual([expect.objectContaining({ x: 0.5 })]);
   });
 
   it('recomputes warehouse footprints when a sculpted cell rises and restores them on undo', () => {

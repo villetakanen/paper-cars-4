@@ -10,9 +10,9 @@ const west = { x: -1, z: 0, elevation: 4 };
 const south = { x: 1, z: 2, elevation: 6 };
 const repair = { x: -2, z: 0, elevation: 4 };
 const approaches: PlacedRoadBlock[] = [
-  { ...west, pieceId: 'empty-road', rotation: 0 },
-  { ...south, pieceId: 'empty-road', rotation: 90 },
-  { ...repair, pieceId: 'empty-road', rotation: 0 },
+  { ...west, pieceId: 'road-straight', rotation: 0 },
+  { ...south, pieceId: 'road-straight', rotation: 90 },
+  { ...repair, pieceId: 'road-straight', rotation: 0 },
 ];
 
 function hillside(ascending: boolean): CityDefinition {
@@ -64,13 +64,9 @@ function steerTowardsExit(car: RaceCar, direction: number): number {
   return Math.max(-1, Math.min(1, 2 * Math.atan2(Math.sin(delta), Math.cos(delta))));
 }
 
-test.each([
-  ['empty-road-corner-large', 'uphill'],
-  ['empty-road-corner-large', 'downhill'],
-  ['empty-road-corner-large-open', 'uphill'],
-  ['empty-road-corner-large-open', 'downhill'],
-] as const)('drives %s %s through a hillside cut without a collision', (pieceId, direction) => {
+test.each(['uphill', 'downhill'] as const)('drives a sweeping corner %s through a hillside cut without a collision', (direction) => {
   const ascending = direction === 'uphill';
+  const pieceId = 'road-curve';
   const city = placeCityBlock(hillside(ascending), pieceId, bend, bend.rotation)!;
   const road = city.blocks.find(block => block.pieceId === pieceId)!;
   expect(road).toMatchObject({ elevation: 4, slope: { uphill: 'south', highElevation: 6 } });

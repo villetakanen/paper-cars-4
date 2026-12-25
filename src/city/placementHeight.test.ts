@@ -33,14 +33,14 @@ describe('Builder edits on the starter hills', () => {
 
   it('identifies the unsafe edge and permits the parallel road beside it', () => {
     const city = createStarterCity();
-    const road = { x: 3, z: 2, pieceId: 'pavement-road', rotation: 90 } as const;
+    const road = { x: 3, z: 2, pieceId: 'road-straight', rotation: 180 } as const;
     expect(resolvePlacementHeight(city, road).reason).toMatch(/cliff/);
-    expect(resolvePlacementHeight(city, { ...road, rotation: 0 }).height).toEqual({});
+    expect(resolvePlacementHeight(city, { ...road, rotation: 90 }).height).toEqual({});
   });
 });
 
 describe('Large sweeping corner cuts', () => {
-  const bend = { x: 0, z: 0, pieceId: 'empty-road-corner-large', rotation: 0 } as const;
+  const bend = { x: 0, z: 0, pieceId: 'road-curve', rotation: 0 } as const;
   const base = { ...createStarterCity(), blocks: [], markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] } };
   const tile = (x: number, z: number, step: number) => ({
     x, z, corners: { northwest: step, northeast: step, southwest: step, southeast: step },
@@ -70,9 +70,9 @@ describe('Large sweeping corner cuts', () => {
     }
   });
 
-  it.each(['empty', 'pavement'] as const)('leaves the %s open corner clear across its internal seam', (surface) => {
+  it('leaves the sweeping corner clear across its internal seam', () => {
     const city = { ...base, terrain: [tile(1, 0, 4)] };
-    const placed = placeCityBlock(city, `${surface}-road-corner-large-open`, bend, bend.rotation)!;
+    const placed = placeCityBlock(city, 'road-curve', bend, bend.rotation)!;
     const profile = createHeightProfile(placed);
     const size = city.cellSize;
     const seam = size * 0.5;
@@ -101,81 +101,79 @@ describe('Large sweeping corner cuts', () => {
     expect(resolvePlacementHeight({ ...base, terrain: dip }, bend).reason).toBeDefined();
   });
 
-  it.each(['empty-road-corner-large', 'empty-road-corner-large-open'] as const)(
-    'cuts %s from notch 4 to 6 in both placement modes', (pieceId) => {
-      const stepAt = (x: number, z: number) => {
-        if (x === -0.5 && Math.abs(z) === 0.5) return 4;
-        if (Math.abs(x - 1) === 0.5 && z === 1.5) return 6;
-        return 10;
-      };
-      const terrain = Array.from({ length: 25 }, (_, i) => {
-        const x = i % 5 - 2, z = Math.floor(i / 5) - 2;
-        return { ...tile(x, z, 0), corners: {
-          northwest: stepAt(x - 0.5, z - 0.5), northeast: stepAt(x + 0.5, z - 0.5),
-          southwest: stepAt(x - 0.5, z + 0.5), southeast: stepAt(x + 0.5, z + 0.5),
-        } };
-      });
-      const city = { ...base, terrain };
-      const block = { ...bend, pieceId };
-      const height = { elevation: 4, slope: { highElevation: 6, uphill: 'south' } } as const;
-      expect(resolvePlacementHeight(city, block)).toEqual({ height });
-      expect(resolvePlacementHeight(city, block, undefined, height)).toEqual({ height });
-      const placed = placeCityBlock(city, pieceId, bend, bend.rotation)!;
-      const road = placed.blocks[0]!;
-      const profile = createHeightProfile(placed);
-      const before = createHeightProfile(city);
-      const size = city.cellSize;
-      const field = createCourseGeometry(placed.blocks, size, city.id, profile, terrain).field!;
-      expect(profile.cutRoads.has(road)).toBe(true);
-      expect(profile.cutWalls.some(({ a1, a2 }) => Math.abs(a1 - a2) > 1e-8)).toBe(true);
-      for (const { x1, z1, x2, z2, a1, a2 } of profile.cutWalls) {
-        expect(a1).toBeCloseTo(roadHeightOffset(road, size, x1, z1));
-        expect(a2).toBeCloseTo(roadHeightOffset(road, size, x2, z2));
+  it('cuts the sweeping corner from notch 4 to 6 in both placement modes', () => {
+    const stepAt = (x: number, z: number) => {
+      if (x === -0.5 && Math.abs(z) === 0.5) return 4;
+      if (Math.abs(x - 1) === 0.5 && z === 1.5) return 6;
+      return 10;
+    };
+    const terrain = Array.from({ length: 25 }, (_, i) => {
+      const x = i % 5 - 2, z = Math.floor(i / 5) - 2;
+      return { ...tile(x, z, 0), corners: {
+        northwest: stepAt(x - 0.5, z - 0.5), northeast: stepAt(x + 0.5, z - 0.5),
+        southwest: stepAt(x - 0.5, z + 0.5), southeast: stepAt(x + 0.5, z + 0.5),
+      } };
+    });
+    const city = { ...base, terrain };
+    const block = bend;
+    const height = { elevation: 4, slope: { highElevation: 6, uphill: 'south' } } as const;
+    expect(resolvePlacementHeight(city, block)).toEqual({ height });
+    expect(resolvePlacementHeight(city, block, undefined, height)).toEqual({ height });
+    const placed = placeCityBlock(city, bend.pieceId, bend, bend.rotation)!;
+    const road = placed.blocks[0]!;
+    const profile = createHeightProfile(placed);
+    const before = createHeightProfile(city);
+    const size = city.cellSize;
+    const field = createCourseGeometry(placed.blocks, size, city.id, profile, terrain).field!;
+    expect(profile.cutRoads.has(road)).toBe(true);
+    expect(profile.cutWalls.some(({ a1, a2 }) => Math.abs(a1 - a2) > 1e-8)).toBe(true);
+    for (const { x1, z1, x2, z2, a1, a2 } of profile.cutWalls) {
+      expect(a1).toBeCloseTo(roadHeightOffset(road, size, x1, z1));
+      expect(a2).toBeCloseTo(roadHeightOffset(road, size, x2, z2));
+    }
+    for (const { from, to, direction } of getPlacedRoadOpenings(road)) {
+      for (const [x, z] of [from, to]) {
+        expect(profile.sampleGround(x * size, z * size).y).toBeCloseTo((direction === 'south' ? 6 : 4) * HEIGHT_STEP);
       }
-      for (const { from, to, direction } of getPlacedRoadOpenings(road)) {
-        for (const [x, z] of [from, to]) {
-          expect(profile.sampleGround(x * size, z * size).y).toBeCloseTo((direction === 'south' ? 6 : 4) * HEIGHT_STEP);
-        }
+    }
+    for (let i = 1; i < 12; i += 1) {
+      const angle = i * Math.PI / 24;
+      const x = (-0.5 + 1.5 * Math.sin(angle)) * size;
+      const z = (1.5 - 1.5 * Math.cos(angle)) * size;
+      const deck = roadHeightOffset(road, size, x, z);
+      expect(before.terrainOffset(x, z)).toBeGreaterThan(deck);
+      expect(profile.terrainOffset(x, z)).toBeCloseTo(deck);
+      expect(profile.sampleGround(x, z)).toEqual({ surface: 'road', y: deck });
+      for (const heading of [angle - Math.PI / 2, angle + Math.PI / 2]) {
+        expect(isCarPoseClear(field, { x, y: deck, z, heading, grounded: true, archetype: 'family' })).toBe(true);
       }
-      for (let i = 1; i < 12; i += 1) {
-        const angle = i * Math.PI / 24;
-        const x = (-0.5 + 1.5 * Math.sin(angle)) * size;
-        const z = (1.5 - 1.5 * Math.cos(angle)) * size;
-        const deck = roadHeightOffset(road, size, x, z);
-        expect(before.terrainOffset(x, z)).toBeGreaterThan(deck);
-        expect(profile.terrainOffset(x, z)).toBeCloseTo(deck);
-        expect(profile.sampleGround(x, z)).toEqual({ surface: 'road', y: deck });
-        for (const heading of [angle - Math.PI / 2, angle + Math.PI / 2]) {
-          expect(isCarPoseClear(field, { x, y: deck, z, heading, grounded: true, archetype: 'family' })).toBe(true);
-        }
-      }
-      const rise = planSculpt(placed, { tool: 'elevate', cells: [bend], height: 0 });
-      expect(rise.reason).toBeUndefined();
-      const raised = rise.blocks[0]!;
-      expect(raised).toMatchObject({ elevation: 5, slope: { highElevation: 7, uphill: 'south' } });
-      expect(createHeightProfile({ ...placed, ...rise }).cutRoads.has(raised)).toBe(true);
-      const lower = planSculpt({ ...placed, ...rise }, { tool: 'de-elevate', cells: [bend], height: 0 });
-      expect(lower.reason).toBeUndefined();
-      expect(lower.blocks).toEqual(placed.blocks);
-      expect(lower.terrain).toEqual(terrain);
-      expect(eraseCityBlock(placed, road)?.terrain).toEqual(terrain);
-      const cliff = { ...city, terrain: terrain.map(t => ({ ...t, corners: Object.fromEntries(
-        Object.entries(t.corners).map(([corner, step]) => [corner, step === 6 ? 8 : step]),
-      ) as typeof t.corners })) };
-      expect(resolvePlacementHeight(cliff, block).reason).toMatch(/cliff/);
-      const dip = { ...city, terrain: terrain.map(t => t.x === 1 && t.z === 0 ? tile(1, 0, 0) : t) };
-      expect(resolvePlacementHeight(dip, block).reason).toMatch(/dip/);
-      expect(resolvePlacementHeight(dip, block, undefined, height).reason).toBeDefined();
-    },
-  );
+    }
+    const rise = planSculpt(placed, { tool: 'elevate', cells: [bend], height: 0 });
+    expect(rise.reason).toBeUndefined();
+    const raised = rise.blocks[0]!;
+    expect(raised).toMatchObject({ elevation: 5, slope: { highElevation: 7, uphill: 'south' } });
+    expect(createHeightProfile({ ...placed, ...rise }).cutRoads.has(raised)).toBe(true);
+    const lower = planSculpt({ ...placed, ...rise }, { tool: 'de-elevate', cells: [bend], height: 0 });
+    expect(lower.reason).toBeUndefined();
+    expect(lower.blocks).toEqual(placed.blocks);
+    expect(lower.terrain).toEqual(terrain);
+    expect(eraseCityBlock(placed, road)?.terrain).toEqual(terrain);
+    const cliff = { ...city, terrain: terrain.map(t => ({ ...t, corners: Object.fromEntries(
+      Object.entries(t.corners).map(([corner, step]) => [corner, step === 6 ? 8 : step]),
+    ) as typeof t.corners })) };
+    expect(resolvePlacementHeight(cliff, block).reason).toMatch(/cliff/);
+    const dip = { ...city, terrain: terrain.map(t => t.x === 1 && t.z === 0 ? tile(1, 0, 0) : t) };
+    expect(resolvePlacementHeight(dip, block).reason).toMatch(/dip/);
+    expect(resolvePlacementHeight(dip, block, undefined, height).reason).toBeDefined();
+  });
 });
 
 describe('Explicit road elevations', () => {
   const city = { ...createStarterCity(), blocks: [], terrain: [], markers: {
     startFinish: null, routeCheckpoints: [], repairSlots: [],
   } };
-  const road = { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 } as const;
-  const cross = { ...road, rotation: 90 } as const;
+  const road = { x: 0, z: 0, pieceId: 'road-straight', rotation: 90 } as const;
+  const cross = { ...road, rotation: 0 } as const;
   const ramp = (elevation: number, highElevation: number, uphill: 'east' | 'west') =>
     ({ elevation, slope: { highElevation, uphill } });
 
@@ -196,27 +194,27 @@ describe('Explicit road elevations', () => {
     }
   });
 
-  it('uses the ramp exit height on flat ground and preserves different-width automatic joins', () => {
+  it('uses the ramp exit height on flat ground', () => {
     const ground = { ...city, terrain: [
       { x: 0, z: 0, corners: { northwest: 0, northeast: 0, southwest: 0, southeast: 0 } },
     ] };
-    const wide = { ...road, pieceId: 'road-straight' } as const;
+    const wide = { ...cross, pieceId: 'road-crossing' } as const;
     const left = { ...cross, x: -1 };
     const uphillByExit = { ...ground, blocks: [{ ...left, ...ramp(0, 2, 'east') }] };
     expect(resolvePlacementHeight(uphillByExit, wide).reason).toMatch(/same height/);
-    expect(placeCityBlock(uphillByExit, wide.pieceId, wide, wide.rotation)).toBeUndefined();
+    expect(placeCityBlock(uphillByExit, wide.pieceId, wide, wide.rotation)?.blocks.at(-1)?.elevation).toBe(2);
 
     const downhillByExit = { ...ground, blocks: [{ ...left, ...ramp(0, 2, 'west') }] };
     expect(resolvePlacementHeight(downhillByExit, wide).height).toEqual({});
     expect(placeCityBlock(downhillByExit, wide.pieceId, wide, wide.rotation)?.blocks).toContainEqual(wide);
-    expect(resolvePlacementHeight(downhillByExit, wide, undefined, { elevation: 0 }).reason).toMatch(/Align/);
+    expect(resolvePlacementHeight(downhillByExit, wide, undefined, { elevation: 0 }).height).toEqual({ elevation: 0 });
   });
 
   it('keeps the existing deck height when automatically replacing a road without terrain', () => {
     const height = ramp(2, 4, 'east');
     const target = { ...cross, ...height };
     const neighbor = { ...cross, x: -1, elevation: 2 };
-    const replacement = { ...target, pieceId: 'dirt-path-straight' } as const;
+    const replacement = { ...target, pieceId: 'road-crossing' } as const;
     const initial = { ...city, blocks: [neighbor, target] };
     expect(resolvePlacementHeight(initial, replacement, undefined, undefined, target).height).toEqual(height);
     expect(placeCityBlock(initial, replacement.pieceId, replacement, replacement.rotation, target)?.blocks)
@@ -302,7 +300,7 @@ describe('Explicit road elevations', () => {
     expect(library.restoreLayout(erase.after, erase.before)).toEqual(painted);
     expect(library.restoreLayout(erase.before, erase.after)).toEqual(erase.after);
     expect(library.restoreLayout(erase.after, erase.before)).toEqual(painted);
-    const replacement = { ...lower, pieceId: 'dirt-path-straight' } as const;
+    const replacement = { ...lower, pieceId: 'road-crossing' } as const;
     expect(place(replacement, replacement, lower)?.blocks).toContainEqual(upper);
     expect(library.get(base.id)?.blocks).toContainEqual(replacement);
   });

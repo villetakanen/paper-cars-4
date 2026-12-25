@@ -46,7 +46,6 @@ export function getPieceGroundOffsetY(
 }
 
 export function getPieceSeatedTopY(piece: RoadBlockPieceDefinition): number {
-  if (piece.roadShape === 'underpass') return piece.bounds.max[1] - (piece.roadSurface?.y ?? 0);
   if (piece.drivable || piece.id === 'terrain-grass') return 0;
   return piece.bounds.max[1] + (piece.groundOffsetY ?? 0);
 }
@@ -199,7 +198,7 @@ export function prepareLoadedPieceModel(
   let missingTexture = false;
   const naturePiece = isNatureKitPiece(piece);
   const racingPiece = piece.modelUrl.startsWith(`${RACING_KIT_ASSET_BASE_URL}/`);
-  const preserveGroundColor = piece.id === 'terrain-grass' || piece.surface === 'dirt';
+  const preserveGroundColor = piece.id === 'terrain-grass';
 
   model.traverse((child) => {
     if (!(child instanceof THREE.Mesh) || child.userData.roadFixture) {

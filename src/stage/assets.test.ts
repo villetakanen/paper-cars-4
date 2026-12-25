@@ -22,20 +22,20 @@ import { createRaceMarker3D } from './markers3d.js';
 
 describe('Stage asset URL resolution & responsive tabletop camera framing', () => {
   it('resolves catalog GLB and shared texture URLs across root, subpath, and relative Vite base paths', () => {
-    const piece = getRoadBlockPiece('pavement-road-crossing')!;
+    const piece = getRoadBlockPiece('road-crossroad')!;
     expect(resolveAssetUrl(piece.modelUrl, '/')).toBe(
-      '/assets/kenney/road-block-kit/pavement-road-crossing.glb',
+      '/assets/kenney/city-kit-roads/road-crossroad.glb',
     );
     expect(resolveAssetUrl(piece.modelUrl, '/paper-cars-4/')).toBe(
-      '/paper-cars-4/assets/kenney/road-block-kit/pavement-road-crossing.glb',
+      '/paper-cars-4/assets/kenney/city-kit-roads/road-crossroad.glb',
     );
     expect(resolveAssetUrl(piece.modelUrl, '/paper-cars-4')).toBe(
-      '/paper-cars-4/assets/kenney/road-block-kit/pavement-road-crossing.glb',
+      '/paper-cars-4/assets/kenney/city-kit-roads/road-crossroad.glb',
     );
     expect(resolveAssetUrl(piece.modelUrl, './')).toBe(
-      './assets/kenney/road-block-kit/pavement-road-crossing.glb',
+      './assets/kenney/city-kit-roads/road-crossroad.glb',
     );
-    expect(resolveAssetUrl(piece.textureUrl!, '/paper-cars-4/')).toBe(
+    expect(resolveAssetUrl(getRoadBlockPiece('tree')!.textureUrl!, '/paper-cars-4/')).toBe(
       '/paper-cars-4/assets/kenney/road-block-kit/Textures/colormap.png',
     );
     expect(resolveAssetUrl('https://example.com/model.glb', '/paper-cars-4/')).toBe(
@@ -178,8 +178,8 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
 
     expect(
       computeWorkingGridBounds([
-        { x: 0, z: 0, pieceId: 'pavement-road', rotation: 0 },
-        { x: -2, z: 2, pieceId: 'pavement-road', rotation: 90 },
+        { x: 0, z: 0, pieceId: 'road-straight', rotation: 90 },
+        { x: -2, z: 2, pieceId: 'road-straight', rotation: 180 },
       ]),
     ).toEqual({
       minX: -3,
@@ -192,7 +192,7 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
 
     // Placing a road on the eastern border x = 3 exposes x = 4 while keeping minX anchored at -3.
     expect(
-      computeWorkingGridBounds([{ x: 3, z: 0, pieceId: 'pavement-road', rotation: 90 }]),
+      computeWorkingGridBounds([{ x: 3, z: 0, pieceId: 'road-straight', rotation: 180 }]),
     ).toEqual({
       minX: -3,
       maxX: 4,
@@ -214,7 +214,7 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
 
     // Far off-origin layouts stay compact (7x7 around the placed block) without stretching back to origin.
     expect(
-      computeWorkingGridBounds([{ x: 20, z: -15, pieceId: 'pavement-road', rotation: 0 }]),
+      computeWorkingGridBounds([{ x: 20, z: -15, pieceId: 'road-straight', rotation: 90 }]),
     ).toEqual({
       minX: 17,
       maxX: 23,
@@ -230,7 +230,7 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
     const eastBlocks = [];
     let prevEastBounds = computeWorkingGridBounds([]);
     for (let x = 0; x <= 6; x += 1) {
-      eastBlocks.push({ x, z: 0, pieceId: 'pavement-road' as const, rotation: 90 as const });
+      eastBlocks.push({ x, z: 0, pieceId: 'road-straight' as const, rotation: 180 as const });
       const nextBounds = computeWorkingGridBounds(eastBlocks);
       expect(nextBounds.minX).toBe(-3);
       expect(nextBounds.maxX).toBe(Math.max(3, x + 1));
@@ -253,8 +253,8 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
     let prevWestSouthBounds = computeWorkingGridBounds([]);
     for (let step = 0; step <= 6; step += 1) {
       westSouthBlocks.push(
-        { x: -step, z: 0, pieceId: 'pavement-road' as const, rotation: 90 as const },
-        { x: 0, z: step, pieceId: 'pavement-road' as const, rotation: 0 as const },
+        { x: -step, z: 0, pieceId: 'road-straight' as const, rotation: 180 as const },
+        { x: 0, z: step, pieceId: 'road-straight' as const, rotation: 90 as const },
       );
       const nextBounds = computeWorkingGridBounds(westSouthBlocks);
       expect(nextBounds.maxX).toBe(3);
@@ -277,10 +277,10 @@ describe('Stage asset URL resolution & responsive tabletop camera framing', () =
     // Extending north from a border block (3, -3) past z = -4 to (3, -6) preserves [-3..4] x [-7..3].
     expect(
       computeWorkingGridBounds([
-        { x: 3, z: -3, pieceId: 'pavement-road', rotation: 0 },
-        { x: 3, z: -4, pieceId: 'pavement-road', rotation: 0 },
-        { x: 3, z: -5, pieceId: 'pavement-road', rotation: 0 },
-        { x: 3, z: -6, pieceId: 'pavement-road', rotation: 0 },
+        { x: 3, z: -3, pieceId: 'road-straight', rotation: 90 },
+        { x: 3, z: -4, pieceId: 'road-straight', rotation: 90 },
+        { x: 3, z: -5, pieceId: 'road-straight', rotation: 90 },
+        { x: 3, z: -6, pieceId: 'road-straight', rotation: 90 },
       ]),
     ).toEqual({
       minX: -3,

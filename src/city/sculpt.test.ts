@@ -66,7 +66,7 @@ describe('terrain sculpting', () => {
   });
 
   it('protects a road from changes to its resolved ground', () => {
-    const city: CityDefinition = { ...empty, blocks: [{ ...at(1), pieceId: 'pavement-road', rotation: 90 }] };
+    const city: CityDefinition = { ...empty, blocks: [{ ...at(1), pieceId: 'road-straight', rotation: 180 }] };
     const affected = planSculpt(city, { tool: 'raise', cells: [at(0), at(-2)], height: 0 });
     expect(affected.reason).toMatch(/road/);
     expect(affected.affected).toEqual(expect.arrayContaining([at(1), at(-2)]));
@@ -88,7 +88,7 @@ describe('terrain sculpting', () => {
   it('keeps scenery when a road conflict blocks the same stroke', () => {
     const city = { ...empty, blocks: [
       { ...at(0), pieceId: 'building-cottage', rotation: 0 },
-      { ...at(5), pieceId: 'pavement-road', rotation: 0 },
+      { ...at(5), pieceId: 'road-straight', rotation: 90 },
     ] } satisfies CityDefinition;
     const plan = planSculpt(city, { tool: 'raise', cells: [at(0), at(5)], height: 0 });
     expect(plan.reason).toMatch(/road/);
@@ -96,7 +96,7 @@ describe('terrain sculpting', () => {
   });
 
   describe('around a hillside road cut', () => {
-    const bend = { ...at(0), pieceId: 'empty-road-corner-large', rotation: 0, elevation: 4 } as const;
+    const bend = { ...at(0), pieceId: 'road-curve', rotation: 0, elevation: 4 } as const;
     const terrace = [-2, -1, 0, 1, 2];
     const city = {
       ...empty, blocks: [bend],
@@ -171,7 +171,7 @@ describe('terrain sculpting', () => {
   it('rejects inadequate clearance below a bridge even when its centre still classifies it as suspended', () => {
     expect(BRIDGE_VEHICLE_CLEARANCE).toBe(Math.max(...Object.values(CAR_ARCHETYPES).map(({ height }) => height)));
     const city: CityDefinition = {
-      ...empty, blocks: [{ ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 4 }],
+      ...empty, blocks: [{ ...at(0), pieceId: 'road-straight', rotation: 90, elevation: 4 }],
     };
     const cells = [-1, 0, 1].flatMap(x => [-1, 0, 1].map(z => at(x, z)));
     const plan = planSculpt(city, { tool: 'flatten', cells, height: 3 });
@@ -183,7 +183,7 @@ describe('terrain sculpting', () => {
 
   it('allows a raise when only terrain outside the bridge slab exceeds its clearance', () => {
     const city: CityDefinition = {
-      ...empty, blocks: [{ ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 5 }],
+      ...empty, blocks: [{ ...at(0), pieceId: 'road-straight', rotation: 90, elevation: 5 }],
       terrain: [-1, 0, 1].flatMap(z => [-1, 0, 1].map(x => tile(x, x === 1 && z === 1 ? 4 : 2, z))),
     };
     const plan = planSculpt(city, { tool: 'raise', cells: [at(1)], height: 0 });
@@ -193,7 +193,7 @@ describe('terrain sculpting', () => {
 
   it('protects bridge clearance when lowering a tile removes a tapered cliff', () => {
     const city: CityDefinition = {
-      ...empty, blocks: [{ ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 4 }],
+      ...empty, blocks: [{ ...at(0), pieceId: 'road-straight', rotation: 90, elevation: 4 }],
       terrain: [[5, 5, 3], [2, 1, 3], [0, 2, 5]].flatMap((row, z) =>
         row.map((height, x) => tile(x - 1, height, z - 1))),
     };
@@ -218,7 +218,7 @@ describe('terrain sculpting', () => {
       ...at(x, z), corners: { northwest, northeast, southeast, southwest },
     });
     const city: CityDefinition = {
-      ...empty, blocks: [{ ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 4 }],
+      ...empty, blocks: [{ ...at(0), pieceId: 'road-straight', rotation: 90, elevation: 4 }],
       terrain: [
         mixed(0, 0, 0, 0, 0, 3), mixed(-1, 0, 0, 0, 3, 0), mixed(-1, 1, 0, 3, 0, 0),
         mixed(0, 1, 3, 3, 0, 0), mixed(1, 0, 0, 0, 0, 3),
@@ -242,8 +242,8 @@ describe('whole-tile elevation', () => {
   const crossing: CityDefinition = {
     ...empty,
     blocks: [
-      { ...at(0), pieceId: 'pavement-road', rotation: 0 },
-      { ...at(0), pieceId: 'pavement-road', rotation: 90, elevation: 4 },
+      { ...at(0), pieceId: 'road-straight', rotation: 90 },
+      { ...at(0), pieceId: 'road-straight', rotation: 180, elevation: 4 },
       { ...at(4), pieceId: 'pylon', rotation: 270 },
     ],
     markers: {
@@ -279,7 +279,7 @@ describe('whole-tile elevation', () => {
 
   it('translates a ramp’s two endpoints and an isolated prop without changing rotation', () => {
     const ramp = {
-      ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 2,
+      ...at(0), pieceId: 'road-straight', rotation: 90, elevation: 2,
       slope: { uphill: 'north', highElevation: 4 },
     } as const;
     const prop = { ...at(4), pieceId: 'pylon', rotation: 270 } as const;
@@ -309,7 +309,7 @@ describe('whole-tile elevation', () => {
   });
 
   it('raises a road beneath a gantry without raising the unselected tiles under its feet', () => {
-    const road = { ...at(0), pieceId: 'pavement-road', rotation: 0 } as const;
+    const road = { ...at(0), pieceId: 'road-straight', rotation: 90 } as const;
     const gantry = { ...at(0), pieceId: 'overhead-lights', rotation: 0 } as const;
     const plan = planSculpt({ ...empty, blocks: [road, gantry] }, { tool: 'elevate', cells: [at(0)], height: 0 });
     expect(plan.reason).toBeUndefined();
@@ -328,7 +328,7 @@ describe('whole-tile elevation', () => {
   it('grades both immediate approaches through three notches, leaves a gap at four and restores both', () => {
     const street = {
       ...empty,
-      blocks: [-2, -1, 0, 1, 2].map(z => ({ ...at(0, z), pieceId: 'pavement-road', rotation: 0 } as const)),
+      blocks: [-2, -1, 0, 1, 2].map(z => ({ ...at(0, z), pieceId: 'road-straight', rotation: 90 } as const)),
     };
     let city: CityDefinition = street;
     for (const [tool, height] of [
@@ -353,8 +353,8 @@ describe('whole-tile elevation', () => {
     const city = {
       ...empty,
       blocks: [
-        { ...at(0), pieceId: 'empty-road', rotation: 90 },
-        { ...at(0, 1), pieceId: 'empty-road-end', rotation: 90 },
+        { ...at(0), pieceId: 'road-straight', rotation: 90 },
+        { ...at(0, 1), pieceId: 'road-end', rotation: 90 },
       ] as const,
     };
     const plan = planSculpt(city, { tool: 'elevate', cells: [at(0)], height: 0 });
@@ -365,7 +365,7 @@ describe('whole-tile elevation', () => {
   });
 
   it('leaves an approach open when grading it would reduce crossing clearance', () => {
-    const groundRoad = { ...at(0, 1), pieceId: 'pavement-road', rotation: 0 } as const;
+    const groundRoad = { ...at(0, 1), pieceId: 'road-straight', rotation: 90 } as const;
     const upperRoad = { ...groundRoad, rotation: 90, elevation: 4 } as const;
     const city = { ...empty, blocks: [{ ...groundRoad, z: 0 }, groundRoad, upperRoad] };
     const plan = planSculpt(city, { tool: 'elevate', cells: [at(0)], height: 0 });
@@ -377,13 +377,13 @@ describe('whole-tile elevation', () => {
 
   it('keeps a manually authored approach when its neighbouring road changes height', () => {
     const manual = {
-      ...at(0, 1), pieceId: 'pavement-road', rotation: 0, elevation: 0,
+      ...at(0, 1), pieceId: 'road-straight', rotation: 90, elevation: 0,
       slope: { uphill: 'north', highElevation: 2 },
     } as const;
     const city = {
       ...empty,
       terrain: [tile(0, 2)],
-      blocks: [{ ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 2 }, manual],
+      blocks: [{ ...at(0), pieceId: 'road-straight', rotation: 90, elevation: 2 }, manual],
     } satisfies CityDefinition;
     const plan = planSculpt(city, { tool: 'elevate', cells: [at(0)], height: 0 });
     expect(plan.reason).toBeUndefined();
@@ -391,52 +391,10 @@ describe('whole-tile elevation', () => {
     expect(plan.blocks[1]).toBe(manual);
   });
 
-  it.each(([
-    { pieceId: 'pavement-road-roundabout-assembled-grid', exits: 4 },
-    { pieceId: 'pavement-road-roundabout-assembled-grid-three', exits: 3 },
-  ] as const).flatMap(piece => [
-    { ...piece, tool: 'elevate', height: 2 } as const,
-    { ...piece, tool: 'de-elevate', height: 0 } as const,
-  ]))(
-    'changes the $exits-exit roundabout and grades only its approaches with $tool',
-    ({ pieceId, exits, tool, height }) => {
-      const roundabout = { ...at(0), pieceId, rotation: 90, elevation: 1 } as const;
-      const approaches = [
-        { ...at(0, -1), pieceId: 'empty-road', rotation: 90, elevation: 1 },
-        { ...at(1), pieceId: 'empty-road', rotation: 0, elevation: 1 },
-        { ...at(0, 1), pieceId: 'empty-road', rotation: 90, elevation: 1 },
-        { ...at(-1), pieceId: 'empty-road', rotation: 0, elevation: 1 },
-      ] as const;
-      const city: CityDefinition = {
-        ...empty,
-        terrain: [-2, -1, 0, 1, 2].flatMap(z => [-2, -1, 0, 1, 2].map(x => tile(x, 1, z))),
-        blocks: [roundabout, ...approaches],
-      };
-      const plan = planSculpt(city, { tool, cells: [at(0)], height: 0 });
-      expect(plan.reason).toBeUndefined();
-      expect(plan.blocks[0]).toEqual({ ...roundabout, elevation: height });
-      for (const [index, approach] of approaches.entries()) {
-        const directions = tool === 'elevate' ? ['south', 'west', 'north', 'east'] : ['north', 'east', 'south', 'west'];
-        if (exits === 3 && index === 1) {
-          expect(plan.blocks[index + 1]?.slope).toBeUndefined();
-          continue;
-        }
-        expect(plan.blocks[index + 1]).toEqual({
-          ...approach,
-          elevation: Math.min(1, height),
-          slope: { highElevation: Math.max(1, height), uphill: directions[index], automaticBaseElevation: 1 },
-        });
-        expect(plan.terrain).toContainEqual(tile(approach.x, 1, approach.z));
-      }
-      expect(plan.terrain).toContainEqual(tile(1, height, 1));
-      expect(plan.terrain).toContainEqual(tile(1, 1, 2));
-    },
-  );
-
   it('rejects out-of-range decks and terrain atomically', () => {
     const tall: CityDefinition = {
       ...crossing,
-      blocks: [{ ...at(0), pieceId: 'pavement-road', rotation: 0, elevation: 18, slope: { uphill: 'north', highElevation: 20 } }],
+      blocks: [{ ...at(0), pieceId: 'road-straight', rotation: 90, elevation: 18, slope: { uphill: 'north', highElevation: 20 } }],
     };
     const plan = planSculpt(tall, { tool: 'elevate', cells: [at(0)], height: 0 });
     expect(plan.reason).toMatch(/between steps 0 and 20/);
