@@ -1,7 +1,7 @@
 ---
 generated:
   by: google/gemini-helium
-  at: "2026-12-26T07:59:07Z"
+  at: "2026-12-26T14:15:00Z"
 verified: []
 ---
 
@@ -22,7 +22,7 @@ The project began with a friend's suggestion to make a *Stunts*-like racer with 
 
 Origami and Japanese designer collectibles inspired the reduction of the chassis to a few primary planes. The bonnet, roofline and shoulders should give each car a distinct character and give its body geometry a credible way to buckle in future crumple work. Keep convincing wheelbase, cabin height and overhangs. Each broad plane should change the silhouette, describe a real panel or catch light where the body would.
 
-Make the body read as painted metal. Glazing, lamps, tyres and trim retain their own materials and detail. Thin pillars, wheels tucked into cut arches, sparse panel seams, restrained factory paints and distinct rear lamp shapes hold up at chase distance. Choose liveries independently of player assignments. The origami and collectible influence stops at the primary chassis geometry. Keep paper grain, cutout edges, folded tabs and hobby-craft detailing out of the cars, town, interface and edit cues. Avoid children's-toy proportions and toy-plastic finishes.
+Make the body read as painted metal. Glazing, lamps, tyres and trim retain their own materials and detail. Thin pillars, wheels tucked into cut arches, sparse panel seams and distinct rear lamp shapes hold up at chase distance. Choose liveries independently per car and independently of player assignments, with no design-system or art-direction colour constraints. The origami and collectible influence stops at the primary chassis geometry. Keep paper grain, cutout edges, folded tabs and hobby-craft detailing out of the cars, town, interface and edit cues. Avoid children's-toy proportions and toy-plastic finishes.
 
 Use the AE86 side photo for wheelbase, overhangs and the bonnet-to-hatch line of the sports coupé. The 3D proportional study checks those volumes from other angles. Period illustrations show how to simplify the forms, and Northern Dusk gives the lighting target. Use the [car gallery](src/dev-docs/pages/cars.html) to review the car models.
 
@@ -30,15 +30,17 @@ Use the AE86 side photo for wheelbase, overhangs and the bonnet-to-hatch line of
 
 Classic 1980s and 1990s anime cel craft guides the rendering. Start with clean outer silhouettes, stepped lighting bands and quiet planes. Use fine interior ink where it explains mechanical or architectural construction, and let foliage canopies read by silhouette. The rock cutting below is a reference for that cel treatment across the scene.
 
-A warm, low sun, deep slate-indigo shadows and cool asphalt give the town its Northern Dusk atmosphere. Warm shopfronts and lamps give the eye points to settle on. Use selective bloom around emissives where it helps the light read. Distant forms and ink soften through dusty mauve and smoky lavender toward rose grey, cooler than the peach sky at the horizon. Keep the fade subtle in Builder and stronger in chase. Preserve crisp lines and clear contrast on the car and nearby route. The [shared renderer](src/render/graphicStyle.ts) carries the look across both views.
+Clean neutral skylight, restrained low rose-gold sun highlights, detailed dark cobalt-indigo shadows and cool autumn air give the town its Northern Dusk atmosphere. Keep the rose-gold warmth confined to low sun edges and highlights rather than washing the street in orange, salmon or brown. Warm shopfronts and lamps give the eye points to settle on. Use selective bloom around emissives where it helps the light read. Distant forms and ink soften through dusty mauve and smoky lavender toward rose grey, cooler than the horizon glow. Keep the fade subtle in Builder and stronger in chase. Preserve crisp lines and clear contrast on the car and nearby route. The [shared renderer](src/render/graphicStyle.ts) carries the look across both views.
+
+Keep manufactured **Ceramic White** (`#eff2f1` — track markers and UI accents) distinct from warmer **architectural ivory** (`#e9e5db`–`#fbf8f2` — building walls and trim). Under Northern Dusk, Ceramic White should read visibly cool-neutral and **Light Jade** (`#00d69b`) recognisably green, while building facades retain their softer warm ivory tone.
 
 Use 60 / 30 / 10 as a guide to how the world palette reads in a frame.
 
 | Share | Role | Palette |
 | --- | --- | --- |
-| 60% | Structural base | Ivory walls (`#e9e5db`–`#fbf8f2`), pale cool stone pavements, slate asphalt and pine-green meadow (`#4b7454`). |
-| 30% | Dusk shadows | Deep, restrained slate-indigo, with enough contrast at crevices and bases to ground the forms. |
-| 10% | Accents | Vermilion and verdigris architecture, autumn foliage against deep evergreens, factory paints and warm pools of light. |
+| 60% | Structural base | Architectural ivory walls (`#e9e5db`–`#fbf8f2`), pale cool stone pavements, slate asphalt and pine-green meadow (`#4b7454`). |
+| 30% | Dusk shadows | Deep, detailed cobalt-indigo / slate-indigo, with enough contrast at crevices and bases to ground the forms. |
+| 10% | Accents | Vermilion and verdigris architecture, autumn foliage against deep evergreens, manufactured track markers (including Ceramic White `#eff2f1` and Light Jade `#00d69b`) and warm pools of light. |
 
 Use distinct roof and tower profiles to recognise buildings from Builder. At chase height, use deep canopies, recessed glazing, striped awnings and compact signs to identify a street. Leave most of a wall quiet and put mechanical detail where it connects to something, such as a return pipe or conduit. In Paper Harbor Commons, the workshop and terminal frame the pit straight, the market awnings mark the central junction, the fire station sits above the climb, and the signal box marks the valley crossing. Let trees and open verges give those groups room to read.
 

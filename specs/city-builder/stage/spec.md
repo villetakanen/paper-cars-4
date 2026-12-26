@@ -1,10 +1,8 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T06:50:54Z"
-verified:
-  - by: human:ville-takanen
-    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
+  at: "2026-12-26T13:13:01Z"
+verified: []
 ---
 
 # Stage
@@ -13,13 +11,13 @@ verified:
 
 In [City builder](../spec.md), players need a readable view of the city to inspect streets and place pieces directly on the grid. [Pan, zoom and rotate](pan-and-zoom/spec.md) covers navigation. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
 
-[Selection](selection/spec.md) covers selecting grid cells with a mouse or by touch. [Roads toolbar group](../road-tool/spec.md) describes the finished road materials and substitutions shown in a road preview.
+[Selection](selection/spec.md) covers selecting grid cells with a mouse or by touch. [Roads toolbar group](../road-tool/spec.md) describes the finished road materials and substitutions shown in a road preview. [Surfaces](../../world/surfaces/spec.md) defines the visual identities of Pavement and Asphalt.
 
 Buildings help players recognise a street they built when they drive through it. A player can place buildings of the same style to fill a neighbourhood, then edit one of those lots while the other placed buildings keep their appearance. [Paint scenery](../paint-scenery/spec.md) describes scenery that adapts across lots.
 
 Readable banks and cuts let players trace the grade from above and anticipate the bend from the car. The [terrain art direction](../../../DESIGN.md#terrain-at-racing-speed) guides their treatment.
 
-Selective bloom gives dusk lights a soft halo while preserving the contrast of pale stone and ink. Atmospheric perspective gives the city a sense of depth while keeping streets and structures crisp for editing.
+Selective bloom gives dusk lights a soft halo while preserving the contrast of street surfaces and ink. Atmospheric perspective gives the city a sense of depth while keeping streets and structures crisp for editing.
 
 ## Blueprint
 
@@ -27,7 +25,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 
 - The stage presents the city using the shared cel rendering pipeline (`createGraphicStyle`):
   - The renderer supports separate silhouette and interior line weights on structures and props, with `0 px` outer hulls on flat ground/road tiles and smooth cel shading with silhouette-only outlines (`0` interior wireframe creases) on autumn foliage.
-  - Crisp pale architectural stone pavements (never brown/sepia) against deep slate asphalt and emerald parkland ground with a subtle warm dusk border fade and no kraft-board base.
+  - Deep slate asphalt and emerald parkland ground with a subtle warm dusk border fade and no kraft-board base.
   - Low-angle near-sunset directional sunlight casting anti-aliased cel shadows across streets, buildings, and foliage paired with twilight hemisphere fill and a sunset sky gradient.
 - Off-grid Kenney foliage is non-interactive scene dressing and does not alter grid state or placement targeting. Trees placed from the palette, by contrast, are editable catalog blocks.
 
@@ -51,7 +49,7 @@ The stage renders the current city layout from [Grid](../grid/spec.md) and marke
 ### Constraints
 
 - Vendored CC0 Kenney asset kits (Road Block Kit plus Nature, city, and racing kits) retain each kit's `License.txt`, code provenance metadata (such as [src/city/catalog.ts](../../../src/city/catalog.ts)), and credit in [README.md](../../../README.md).
-- Placed vendored blocks render with the model defined by the grid catalog. Expanded flat roads and scenery use the shared `createGraphicStyle` pipeline in Builder and Mode 2, using the original Kenney sRGB colours as inputs. The approved pale-stone pavement grade is applied in the shared pipeline, not baked into the assets, and applies to pavement paint.
+- Placed vendored blocks render with the model defined by the grid catalog. Expanded flat roads and scenery use the shared `createGraphicStyle` pipeline in Builder and Mode 2, using the original Kenney sRGB colours as inputs.
 - Builder and Mode 2 use the same [building generator](../../../src/city/buildings.ts) and shared rendering pipeline for individually placed buildings. City identity, cell and selected style determine the geometry and base materials. The [Grid](../grid/spec.md) placement supplies the orientation and ground footprint. Lighting and camera occlusion are specific to each view.
 
 ## Scenarios
@@ -78,9 +76,10 @@ Feature: Stage
     And the designer can compare the live frame with the rock-cut reference alongside it
 
   Scenario: Render road surfaces and ground paint together
-    Given a road crosses level ground with grass on one side and pavement on the other
-    When the player views the street in Builder or a race
-    Then the road is flush with grass and the pavement is 0.01 world units higher than the local terrain plane
+    Given an asphalt road crosses level ground with grass on one side and pavement on the other
+    When the player views the street in Builder or Mode 2 racing
+    Then the pavement is visually distinct from the asphalt
+    And the road is flush with grass and the pavement is 0.01 world units higher than the local terrain plane
     And the pavement meets the road at a shallow curb without covering the road surface
     And the road joins cleanly to aligned neighbouring roads
 
@@ -222,7 +221,7 @@ Feature: Stage
   Scenario: Render Northern Dusk graphic cel scenery without changing editable grid placement
     Given the stage is presenting a city layout in the shared Northern Dusk graphic cel scene
     When the player inspects the city and targets an allowed grid location for placement
-    Then Kenney structures and foliage render with graphic cel shading, active directional cast shadows, smooth silhouette-only foliage outlines, pale stone pavements, and no kraft-board base
+    Then Kenney structures and foliage render with graphic cel shading, active directional cast shadows, smooth silhouette-only foliage outlines, and no kraft-board base
     And decorative foliage does not alter the editable grid or block valid placement targeting
 
   Scenario: Place at the validated preview transform after turning the piece

@@ -1,0 +1,41 @@
+---
+title: Start / Finish arch
+chapter: [Racing]
+order: 10
+summary: Compare refined Northern Dusk and the current production lighting on the shared Start / Finish arch with the production sports car.
+generated:
+  by: google/gemini-helium
+  at: '2026-12-26T14:15:00Z'
+verified: []
+---
+
+import MarkerArchStudy from '@studio/components/MarkerArchStudy.astro';
+
+<MarkerArchStudy />
+
+## The marker question
+
+Can the same cel-styled Start / Finish arch work cleanly in both **Builder** and **Chase** views? This proof of concept for **#53** uses the Kenney arch (`overhead-arch-striped.glb`) at uniform scale `0.22` with Light Jade (`#00d69b`) replacing native red and Ceramic White (`#eff2f1`) replacing native ivory. It preserves restrained native texture shading, the original UV stripe boundary and ink outlines, with no projected graphics.
+
+Under the current production lighting, low warm light pushes manufactured whites toward peach or salmon. Compare **Refined Northern Dusk** (default) with the unchanged **Production baseline** to judge whether Ceramic White stays neutral, Light Jade reads clearly green and warm ivory buildings stay distinct in the same street.
+
+## Lighting compared
+
+| Choice | Lighting | Purpose |
+| --- | --- | --- |
+| **Refined Northern Dusk** | Clean neutral skylight, low restrained rose-gold highlights, detailed dark cobalt-indigo shadows and cool autumn air | Keep manufactured whites neutral and Light Jade clearly green without an orange wash |
+| **Production baseline** | Unchanged current `defaultGraphicPreset` and production lights | Reference baseline inside the same renderer and camera framing |
+
+## What stays constant
+
+- Geometry, arch scale (`0.22`), UV stripe layout (`U = 0.59375`, `V = 0.525–0.975`, split at `V = 0.75`), cel material and outlines stay identical in both lighting choices.
+- Three contiguous straight road tiles sit at the centre with the checkered finish stripe and arch centred on the middle tile, continued past both edges with flanking buildings and autumn trees.
+- The production sports car sits behind the finish line using the existing primary sports livery read directly from `CAR_PAINTS.sports[0]`.
+- **Builder** and **Chase** camera framing stay matched when switching lighting choices.
+
+## Attribution and scope
+
+- **Arch asset**: *Kenney Racing Kit Early Access*, **CC0-1.0** — local files at `apps/studio/racing/assets/overhead-arch-striped.glb` and `apps/studio/racing/assets/Textures/colormap.png`, preserved unchanged.
+- **Source URL**: [overhead-arch-striped.glb (CC0)](https://media.githubusercontent.com/media/series-ai/jam-ready-assets/88e1f81fe021d31420d606c5a38f99aeaa79a151/kenney-racing-kit-early-access/3D/vehicles-racing/Models/GLB%20format/overhead-arch-striped.glb).
+- **Scope**: Proof of concept within `apps/studio/` and recording the lighting direction in `DESIGN.md`. Production car paints (`src/mode2/carPaint.ts`), specs, shared renderer, game lighting, dependencies and git history remain unchanged.
+- **State**: Lighting and view controls stay local to this component and do not write to URL history, saved cities or source files.

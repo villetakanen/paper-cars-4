@@ -1,0 +1,340 @@
+---
+import { defaultState, lightingOptions, studyViews } from '../racing/state.js';
+---
+
+<marker-arch-study id="arch-study" data-state="idle">
+  <div class="marker-bench" role="region" aria-label="Start / Finish arch lighting comparison">
+    <div class="marker-controls">
+      <fieldset class="marker-controls__group marker-controls__lighting">
+        <legend>Lighting</legend>
+        <div class="marker-controls__buttons">
+          {lightingOptions.map((option) => (
+            <button
+              type="button"
+              data-lighting={option.id}
+              aria-pressed={option.id === defaultState.lighting ? 'true' : 'false'}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset class="marker-controls__group marker-controls__views">
+        <legend>View</legend>
+        <div class="marker-controls__buttons">
+          {studyViews.map(({ id, label }) => (
+            <button
+              type="button"
+              data-view={id}
+              aria-pressed={id === defaultState.view ? 'true' : 'false'}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+    </div>
+
+    <figure class="marker-scene">
+      <div class="marker-scene__tag" aria-hidden="true">
+        <span data-tag-view>Builder</span>
+        <strong data-tag-lighting>{lightingOptions[0]?.label}</strong>
+      </div>
+      <div class="marker-scene__viewport" data-viewport aria-busy="false">
+        <div class="marker-arch-label" data-arch-label aria-hidden="true" hidden>START / FINISH</div>
+        <div class="marker-scene__placeholder" data-placeholder>
+          <p data-preview-message>Loading live lighting comparison…</p>
+          <button type="button" data-launch hidden>Retry live view</button>
+          <noscript>
+            The live WebGL preview requires JavaScript. Both lighting choices are described below.
+          </noscript>
+        </div>
+      </div>
+
+      <figcaption class="marker-scene__caption">
+        <p data-lighting-description>{lightingOptions[0]?.summary}</p>
+        <p class="marker-scene__status" data-status role="status" aria-live="polite">
+          Showing {lightingOptions[0]?.label} in Builder view.
+        </p>
+      </figcaption>
+    </figure>
+
+    <ul class="marker-fallback" aria-label="Lighting comparison summary">
+      {lightingOptions.map((option) => (
+        <li>
+          <strong>{option.label}</strong>
+          <p>{option.summary}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</marker-arch-study>
+
+<script>
+  import { MarkerArchStudyElement } from '../racing/controller.js';
+  if (!customElements.get('marker-arch-study')) {
+    customElements.define('marker-arch-study', MarkerArchStudyElement);
+  }
+</script>
+
+<style>
+  marker-arch-study {
+    display: block;
+    margin-block: 0 2.2rem;
+    scroll-margin-top: 5rem;
+  }
+
+  .marker-bench {
+    background: var(--studio-panel);
+    border-block: 1px solid var(--studio-rule);
+  }
+
+  .marker-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: .65rem 1rem;
+    padding: .65rem .75rem;
+  }
+
+  .marker-controls fieldset {
+    padding: 0;
+    margin: 0;
+    min-inline-size: 0;
+    border: 0;
+  }
+
+  .marker-controls legend,
+  .marker-scene__tag span {
+    font: 700 .68rem/1.35 var(--studio-mono);
+    letter-spacing: .07em;
+    text-transform: uppercase;
+  }
+
+  .marker-controls legend {
+    color: var(--studio-muted);
+    padding-block-end: .35rem;
+  }
+
+  .marker-controls__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+  }
+
+  .marker-controls button,
+  .marker-scene__placeholder button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.55rem;
+    padding: .4rem .75rem;
+    border: 0;
+    border-block-end: 2px solid transparent;
+    border-radius: 0;
+    background: var(--studio-raised);
+    color: var(--studio-text);
+    font: 700 .78rem/1.2 var(--studio-sans);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .marker-controls button:hover:not(:disabled),
+  .marker-scene__placeholder button:hover:not(:disabled) {
+    color: var(--ui-action);
+  }
+
+  .marker-controls button[aria-pressed='true'] {
+    color: var(--studio-link);
+    border-block-end-color: currentColor;
+    background: #193132;
+  }
+
+  .marker-scene {
+    margin: 0;
+  }
+
+  .marker-scene__viewport {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    min-height: 19rem;
+    height: clamp(20rem, 100dvh - 24rem, 44rem);
+    background: #0c111a;
+  }
+
+  .marker-scene__viewport :global(canvas) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .marker-arch-label {
+    position: absolute;
+    z-index: 2;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    padding: .308em 1.346em;
+    color: var(--light-jade);
+    font: italic 900 1.5rem/1 var(--studio-display);
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .marker-arch-label::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    transform: skewX(-11deg);
+    background:
+      linear-gradient(
+        90deg,
+        transparent 0,
+        transparent .24em,
+        var(--light-jade) .24em,
+        var(--light-jade) .48em,
+        transparent .48em,
+        transparent .64em,
+        var(--ceramic-white) .64em,
+        var(--ceramic-white) .8em,
+        transparent .8em,
+        transparent calc(100% - .8em),
+        var(--ceramic-white) calc(100% - .8em),
+        var(--ceramic-white) calc(100% - .64em),
+        transparent calc(100% - .64em),
+        transparent calc(100% - .48em),
+        var(--light-jade) calc(100% - .48em),
+        var(--light-jade) calc(100% - .24em),
+        transparent calc(100% - .24em)
+      ),
+      var(--studio-ink);
+  }
+
+  .marker-scene__placeholder {
+    position: relative;
+    z-index: 1;
+    max-width: 28rem;
+    padding: 1.25rem;
+    text-align: center;
+    color: var(--studio-secondary);
+    font-size: .88rem;
+  }
+
+  .marker-scene__placeholder noscript {
+    display: block;
+    margin-block-start: .5rem;
+  }
+
+  .marker-scene__placeholder:has(noscript):not(:has([data-launch]:not([hidden]))) p {
+    margin-bottom: 0;
+  }
+
+  .marker-scene__tag {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .2rem .65rem;
+    padding: .42rem .75rem;
+    border-block: 1px solid var(--studio-rule);
+    border-inline-start: 2px solid var(--ui-brand);
+    background: #111522;
+    color: var(--studio-text);
+    font-size: .79rem;
+    line-height: 1.3;
+  }
+
+  .marker-scene__tag span {
+    color: var(--studio-link);
+  }
+
+  .marker-scene__caption {
+    display: grid;
+    gap: .28rem;
+    padding: .68rem .75rem;
+    border-block-end: 1px solid var(--studio-rule);
+    font-size: .84rem;
+    line-height: 1.48;
+  }
+
+  .marker-bench .marker-scene__caption p {
+    margin: 0;
+    max-width: 78ch;
+  }
+
+  .marker-scene__status {
+    color: var(--studio-muted);
+    font: 600 .72rem/1.4 var(--studio-mono);
+  }
+
+  .marker-bench .marker-fallback {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem;
+    margin: 0;
+    padding: .75rem;
+    list-style: none;
+  }
+
+  .marker-bench .marker-fallback li {
+    margin: 0;
+    padding: .6rem .65rem;
+    background: var(--studio-raised);
+    font-size: .78rem;
+    line-height: 1.45;
+  }
+
+  .marker-fallback strong {
+    display: block;
+    color: var(--studio-text);
+    font-size: .8rem;
+    margin-block-end: .2rem;
+  }
+
+  .marker-bench .marker-fallback p {
+    margin: 0;
+    color: var(--studio-muted);
+  }
+
+  @media (max-width: 52rem) {
+    .marker-scene__viewport {
+      height: clamp(18rem, 48dvh, 26rem);
+    }
+
+    .marker-arch-label {
+      padding: .3em 1.4em;
+      font-size: 1.25rem;
+    }
+
+    .marker-controls__lighting {
+      inline-size: 100%;
+    }
+
+    .marker-controls__lighting .marker-controls__buttons {
+      display: grid;
+      grid-template-columns: 1fr;
+    }
+
+    .marker-controls button {
+      justify-content: flex-start;
+    }
+
+    .marker-controls__views button {
+      justify-content: center;
+    }
+
+    .marker-bench .marker-fallback {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
