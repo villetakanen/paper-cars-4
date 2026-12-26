@@ -104,8 +104,7 @@ at step 7 clears Market Street at step 3.
 ## Verification & Build Commands
 
 Use `pnpm test` while editing and `pnpm check` at handoff. Run focused browser
-cases for affected journeys and add smoke tests at integration. See [AGENTS.md](AGENTS.md#verification)
-for handoff and release requirements.
+cases for affected journeys and add smoke tests at integration.
 
 | Command | Scope |
 | --- | --- |
