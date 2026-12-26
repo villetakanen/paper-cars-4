@@ -1,0 +1,26 @@
+---
+title: Cars
+chapter: [Art Direction]
+order: 20
+variant: workbench
+summary: Inspect the live Mode 2 car models under the game’s Northern Dusk light and ink.
+generated:
+  by: anthropic/claude-fable-5-2
+  at: '2026-12-26T19:57:47Z'
+verified: []
+---
+
+import CarStudy from '@studio/components/CarStudy.astro';
+
+<CarStudy />
+
+## Reading the models
+
+Pick a model and a paint, then step through the cameras. **Reference** matches the Northern Dusk view from above and behind, with the nose pointing right. Choose **Orbit**, then drag the model or use the arrow keys with the viewport focused.
+
+The study uses the game’s own car models, paints, contact shadow and graphic style. The camera and paint choices stay local to this page.
+
+## Source
+
+- [Design guide](../../../../DESIGN.md#2-cars) for the intent behind the chassis planes, materials and liveries.
+- [Car models](../../../../src/mode2/carModel.ts), [paints](../../../../src/mode2/carPaint.ts) and the [study scene](../../../../src/car-studio/studio.ts).

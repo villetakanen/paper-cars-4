@@ -39,12 +39,19 @@ wrecking cars.
 
 ## Repository Map
 
+This is one package, one product and one release. Folders
+such as `apps/` and `packages/` only organise the code.
+There is no pnpm workspace: no `package.json` per folder,
+and code crosses folders through the Vite aliases in
+`aliases.ts`. Do not add workspace or monorepo tooling.
+
 ```yaml
 vision.md: Creative ambition and long-term direction.
 DESIGN.md: Living art direction. Studio uses it as its landing page where available.
 specs/: Living specifications of expected product behaviour.
 
 apps/studio/: Companion design diary and interactive studies, where present.
+packages/design/: Design tokens and interface parts shared by the game and Studio.
 src/:
   city/: Headless city data and authoring rules.
   stage/: Builder viewport and shared road rendering.

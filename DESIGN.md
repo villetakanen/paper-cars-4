@@ -24,7 +24,7 @@ Origami and Japanese designer collectibles inspired the reduction of the chassis
 
 Make the body read as painted metal. Glazing, lamps, tyres and trim retain their own materials and detail. Thin pillars, wheels tucked into cut arches, sparse panel seams and distinct rear lamp shapes hold up at chase distance. Choose liveries independently per car and independently of player assignments, with no design-system or art-direction colour constraints. The origami and collectible influence stops at the primary chassis geometry. Keep paper grain, cutout edges, folded tabs and hobby-craft detailing out of the cars, town, interface and edit cues. Avoid children's-toy proportions and toy-plastic finishes.
 
-Use the AE86 side photo for wheelbase, overhangs and the bonnet-to-hatch line of the sports coupé. The 3D proportional study checks those volumes from other angles. Period illustrations show how to simplify the forms, and Northern Dusk gives the lighting target. Use the [car gallery](src/dev-docs/pages/cars.html) to review the car models.
+Use the AE86 side photo for wheelbase, overhangs and the bonnet-to-hatch line of the sports coupé. The 3D proportional study checks those volumes from other angles. Period illustrations show how to simplify the forms, and Northern Dusk gives the lighting target. Use the [car gallery](apps/studio/content/art-direction/cars.mdx) to review the car models.
 
 ## 3. Environment
 
@@ -48,7 +48,7 @@ Use the [Kenney road kit studies](src/lookdev/assets/README.md) for ordinary str
 
 ### Terrain at racing speed
 
-Give bridges and road cuts believable structural weight. Let grass follow broad slopes and expose broken rock on steeper faces. Where a road cuts into a bank, show what holds it up. From above, the player should be able to trace the climb. From the car, the same bank should tell them where the road turns. Compare the same bend at driving and Builder heights in [Look-Dev](src/dev-docs/pages/lookdev.html).
+Give bridges and road cuts believable structural weight. Let grass follow broad slopes and expose broken rock on steeper faces. Where a road cuts into a bank, show what holds it up. From above, the player should be able to trace the climb. From the car, the same bank should tell them where the road turns. Compare the same bend at driving and Builder heights in [Look-Dev](apps/studio/content/art-direction/look-dev.mdx).
 
 | Reference | What to use |
 | --- | --- |
@@ -77,7 +77,8 @@ Use the Paper Cars title screen as the reference for menu composition, typograph
 - **State and contrast.** Use a controlled backdrop, solid fill or a leading-edge accent to clarify control state. Keep foreground text and telemetry in normal blending and provide a clear keyboard focus state. Try the same overlay against the bright horizon and dark streets.
 - **Type.** Use Kanit (`700`–`900`, regular or italic) for display, JetBrains Mono (`600`–`800`, tabular numerals) for telemetry and keycaps, and Plus Jakarta Sans (`400`–`700`) for labels and controls.
 - **Screen hierarchy.** On the launch menu, keep the title and choices over the live world. In Garage, frame the car large, give its silhouette space and let stats support the car choice and start action. During a race, keep progress and time in compact corner readouts. In Builder, keep city controls and the piece dock compact around the full-bleed canvas.
-- **Builder navigation.** Use upright, bare icons for icon-only controls, including Close. The icon itself turns Orange Yellow on hover. Anchor the expanded rail with a labelled Race action on a slanted Light Jade plate that fades toward its trailing edge.
+- **Menu.** The launch screen, Track Builder and Studio share one [menu](specs/menu/spec.md). Its button is our signature mark: a three-stroke hamburger that folds, in place, into an X with a Light Jade triangle beside it.
+- **Builder navigation.** Use upright, bare icons for icon-only controls, including the menu button. The icon itself turns Orange Yellow on hover. Anchor the expanded rail with a labelled Race action on a slanted Light Jade plate that fades toward its trailing edge.
 
 See [Colours in Studio](apps/studio/content/art-direction/colours.mdx) for the core palette, interaction examples and race colours. Light Jade carries the brand and primary actions (including Race, Start Stage and Rematch). Reserve Orange Yellow for interaction feedback. As the initial race mapping, separate semantic roles assign Light Jade to Player 1 and solo Time Trial and Flamingo to Player 2; Electric Violet, Hot Pink and Pool Blue remain available in the race palette. Keep player identity independent of action styling, and distinguish numbered player labels from buttons through upright Iron Ore backing, Ceramic White text and leading-edge accent stripes (solid for Player 1 and solo, double for Player 2) so positions and numbers remain legible in greyscale.
 
@@ -96,6 +97,6 @@ Avoid kraft-board or sepia colour casts, toy-plastic gloss, candy palettes, cold
 
 ## 7. Review in context
 
-1. Name the visual question and the job of each reference. Compare lighting in [Look-Dev](src/dev-docs/pages/lookdev.html), type in [Typography](src/dev-docs/pages/typography.html), and controls and telemetry in the [Chrome specimen](src/dev-docs/pages/chrome.html).
+1. Name the visual question and the job of each reference. Compare lighting in [Look-Dev](apps/studio/content/art-direction/look-dev.mdx), type in [Typography](apps/studio/content/interface/typography.mdx), and controls and telemetry in the [Chrome specimen](apps/studio/content/interface/chrome.mdx).
 2. Check the treatment in the actual renderer, lighting and camera where it will appear. Use Garage for car construction and low chase for moving silhouettes and road cues, including at split-screen size. For Builder, check at usable zooms and angles on level ground, grades and crossings. Pick examples that reveal the intended hierarchy and test the busiest plausible view.
 3. Carry approved treatments through the shared renderer and stylesheets. Follow the [project verification guidance](README.md#verification--build-commands) for the surfaces changed.

@@ -15,7 +15,7 @@ The game uses a shared palette for interface and race graphics. Giving colours s
 
 ## Blueprint
 
-The [production stylesheet](../../src/design/colour-tokens.css) defines the shared colour tokens as CSS custom properties and is the single source for the game and Studio. A palette token gives a colour value a stable name. A semantic role names what a colour is used for and refers to a named palette token through CSS `var()`.
+The [production stylesheet](../../packages/design/colour-tokens.css) defines the shared colour tokens as CSS custom properties and is the single source for the game and Studio. A palette token gives a colour value a stable name. A semantic role names what a colour is used for and refers to a named palette token through CSS `var()`.
 
 ## Scenarios
 

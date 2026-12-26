@@ -36,7 +36,9 @@ Astro pre-renders Studio under `/studio/` using a dedicated layout, styles and b
 | `/studio/` | Direct Markdown import of the repository’s [DESIGN.md](../../DESIGN.md) |
 | `/studio/[...slug]/` | One entry from the validated MDX collection, keyed by its relative path |
 
-The same collection supplies the topic tree on both routes. Frontmatter sets titles, labels and order. Studio uses the shared [application drawer](../menu/spec.md) for navigation.
+The same collection supplies the topic tree on both routes. Frontmatter sets titles, labels and order. A chapter can ask for the `workbench` variant, which puts a compact heading above a study that fills the page. Studio uses the shared [application drawer](../menu/spec.md) for navigation.
+
+Every design study is a Studio chapter, including Cars, Look-Dev, Typography and Rally Chrome. The game has no study pages of its own.
 
 ```mermaid
 flowchart TD
@@ -51,13 +53,14 @@ flowchart TD
 
 Studio studies import shared production source directly. The colours chapter uses production tokens and control styles. The industrial study uses production generation, materials, lighting and rendering with deterministic inputs shared with the [workshop test](../../src/render/paintedIndustrial.test.ts).
 
-Live examples backed by fixtures have individual Studio URLs and use shared deterministic fixtures to exercise production code. Browser tests of these examples load the same Studio pages and use the same rendered controls as human readers. The fixture and its inputs define a repeatable starting state for replaying interactions that exposed a failure.
+Live examples backed by fixtures have individual Studio URLs and use shared deterministic fixtures to exercise production code. Browser tests of these examples load the same Studio pages and use the same rendered controls as human readers. They run in the `studio` test project, which starts Studio and drives the pages in Chromium. [Studio tests](../../apps/studio/tests/) The fixture and its inputs define a repeatable starting state for replaying interactions that exposed a failure.
 
 ### Constraints / NFRs
 
 - Studio routes are available in local development and opt-in preview builds. Default builds exclude Studio routes and Studio-only content, code and assets, including leftovers from preview builds. Studio-only resources load only within Studio.
 - Resolve Markdown links relative to the source file to site pages, browser-loadable assets or repository files, preserving fragments.
 - Study controls affect local study state only. Studies cannot write to saved cities or source files.
+- A study styles only its own contents. Article typography stops at the study’s edge, and study styles do not reach the Studio masthead, drawer or article text.
 - Studio documents remain readable without WebGL. Interactive scenes load on demand and release their loops, listeners and GPU resources on removal, navigation or hot replacement. Pending loads cannot mount removed scenes.
 
 ## Scenarios
@@ -77,22 +80,15 @@ Feature: Studio
 
   Rule: Readers can navigate Studio from the application drawer
 
-    Scenario: Find pages and headings from the current page
-      Given a reader opens the design guide or a published article
-      And the index is hidden until the reader opens the menu
-      When the reader opens the drawer
-      Then it links to the design guide and every published article grouped by topic
-      And it marks the current page and lists that page's headings
-
     Scenario: Resume reading after dismissing the drawer
       Given a reader has scrolled down an article and changed a live study input
       When the reader opens the drawer and dismisses it without choosing a destination
       Then the article is at the same reading position and the study retains the input
 
-    Scenario: Jump to a heading within the current page
-      Given a reader has changed a live study input and opened the drawer
-      When the reader follows a heading link
-      Then Studio scrolls to the heading on the current page and the study retains the input
+    Scenario: The default build has no study pages
+      Given a reader uses the default build
+      When the reader requests /studio/, a study chapter or a study page at the site root such as /chrome.html
+      Then the site reports that the page does not exist
 
   Rule: Readers and browser tests can use the same reproducible example
 

@@ -41,7 +41,7 @@ Run `pnpm dev` and open `http://localhost:5173/` for the game. Open `/studio/` o
 
 `pnpm build` writes the default game build to `dist/`. Studio is available in development and in opt-in builds. Run `pnpm build:studio` followed by `pnpm preview` to check the built Studio pages and direct chapter links locally. Both builds use `dist/`.
 
-With the server running, run `node scripts/check-studio.mjs http://localhost:5173` against its printed origin to check navigation, the interactive colours example and game isolation. Add `--public` when serving the default build to check that Studio is absent. Run `node scripts/check-menu.mjs http://localhost:5173` to exercise the two independent Builder examples in the Menu article.
+Run `pnpm test:studio` to check Studio in Chromium. It starts its own Studio dev server and covers navigation, the interactive colours example, game isolation, the Menu examples and the industrial, Rally Chrome and Look-Dev studies. Set `STUDIO_URL=http://localhost:4321` to run the same tests against a server or preview you already have running. Add `STUDIO_PUBLIC=1` when that server is a preview of the default build, to check that Studio and the retired study pages are absent. [Studio tests](apps/studio/tests/)
 
 ### Author a Studio chapter
 
@@ -49,7 +49,7 @@ With the server running, run `node scripts/check-studio.mjs http://localhost:517
 2. Set `title`, `chapter` (a list of topic labels such as `[World]`), numeric `order`, `summary`, `generated` and `verified` in the frontmatter. Use `verified: []` until a human reviews the text. The collection validates these fields and groups the articles in the Studio menu. The current page’s headings appear beneath its title. [Collection schema](src/content.config.ts)
 3. Keep the rationale, expected observations and links to the relevant spec, implementation and tests in the MDX. Use dated stills when a past decision depends on how something looked at the time.
 4. For an interactive example, import an Astro component from `@studio/components/` and render it alongside the explanation. Use shared production code for live references. Load WebGL scenes on demand and release their resources when removed. Give readers steps to reproduce the example and a written explanation that works without WebGL. [Industrial study component](apps/studio/components/IndustrialStudy.astro)
-5. To make a linked TypeScript or CSS file readable directly in Studio before it lands on `dev`, add its repository path to the [preview source allowlist](apps/studio/lib/source-paths.mjs). Other source links open the repository on `dev`.
+5. To make a linked TypeScript or CSS file readable directly in Studio before it lands on `dev`, add its repository path to the [preview source allowlist](apps/studio/lib/source-paths.ts). Other source links open the repository on `dev`.
 
 ## Launch & Manual Verification
 
@@ -132,7 +132,7 @@ cases for affected journeys and add smoke tests at integration.
 | `pnpm test:headless` | All Node tests, including the matrix. |
 | `pnpm test:browser src/raceEntry.browser.test.ts -t 'held Enter'` | Example focused Chromium regression. Omit the name to run the file; omit both filters for all browser tests. |
 | `pnpm test:smoke` | Chromium checks Builder click targeting and marker preservation, solo launch and return, and split-screen driving through the finish. |
-| `pnpm test:industrial [server-url]` | Replay the live industrial fixtures in Chromium. With no URL, start a temporary Studio dev server. |
+| `pnpm test:studio` | Chromium checks of the Studio pages and their studies. Starts a temporary Studio dev server unless `STUDIO_URL` names a running one. |
 | `pnpm test:full` | All headless and browser tests for iteration closure, release or an explicit full run. |
 | `pnpm build` | Typecheck and produce the default game build. Inspect with `pnpm preview`. |
 | `pnpm build:studio` | Typecheck and produce an opt-in build with the game and Studio. Inspect with `pnpm preview`. |
@@ -164,9 +164,10 @@ Use a `// @module-tag <tag>` comment for a group shared by the whole file, and
 | `design-markers` | Marker presentation and checkpoint cues |
 | `design-scenery` | Painted scenery rendered in the game |
 
-- Run the industrial study checks with `pnpm test:browser --tagsFilter=design-industrial`.
-  The test opens the Astro article and reports the fixture URL on failure.
-  Use `pnpm test:industrial <server-url>` to replay the checks against a running Studio server or preview.
+- Run the industrial study checks with `pnpm test:studio --tagsFilter=design-industrial`.
+  The test opens the Studio article and reports the page URL on failure.
+  Set `STUDIO_URL=<server-url>` to replay the checks against a running Studio server or preview.
+  The Studio tags are `studio`, `design-chrome`, `design-industrial`, `design-lookdev` and `design-menu`.
 - Circuit coverage runs with `pnpm test:browser --tagsFilter=gameplay-circuit`.
 - For changes affecting both, run `pnpm test:browser --tagsFilter='design-industrial || gameplay-circuit'`.
   Include every affected downstream group when shared code changes.

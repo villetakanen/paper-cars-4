@@ -1,21 +1,21 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-26T17:28:48Z"
+  at: "2026-12-26T07:53:30Z"
 verified: []
 ---
 
 # Assemble
 
-Run from the existing Paper Cars repository root. Both the human
+Run from the root of a dedicated, trusted Paper Cars checkout. Both the human
 operator and First Mate use the same commands. Only commission a clear coding
 assignment with the applicable spec decisions already made. Keep discussion,
 investigation, design and independent reviews outside this workflow.
 
 ## Setup
 
-Use fab-run 0.3.0 or later, Node, pnpm, Git, Chromium for Playwright and
-authenticated Codex and Antigravity CLIs. Review adapter.mjs before installing.
+Use a delivery-capable fab-run, Node, pnpm, Git, Chromium for Playwright and
+authenticated Codex and Antigravity CLIs. Review adapter.ts before installing.
 The installer copies the adapter into FAB_HOME (default ~/.fab) and registers
 five pc- bindings there. It prefers the ChatGPT desktop CLI on macOS.
 PAPER_CARS_CODEX can name another absolute CLI path with GPT-6.3 Astra access.
@@ -23,9 +23,9 @@ Reinstall after changing the adapter or CLI locations.
 
 ```sh
 pnpm install --frozen-lockfile
-node workflows/assemble/install.mjs
+node workflows/assemble/install.ts
 fab-run validate --factory workflows/assemble/factory.yaml
-node --test workflows/assemble/factory.test.mjs
+node --test workflows/assemble/factory.test.ts
 ```
 
 The test uses the real runtime with temporary bindings and stand-in providers.
@@ -34,33 +34,17 @@ Live runs use the configured accounts and execute project checks.
 ## Operation
 
 ```sh
-fab-run run --factory workflows/assemble/factory.yaml --workspace snapshot --scope . \
-  --task 'Authorized change, specs, constraints, acceptance checks'
-# Set id to the run_id from the started event.
+fab-run run --factory workflows/assemble/factory.yaml --scope . --task 'Authorized change, specs, constraints, acceptance checks'
 fab-run list
 fab-run status --run "$id"
-fab-run diff --run "$id"
 ```
 
-The runtime creates a detached Git worktree from the current Git-visible
-files, including uncommitted changes. Snapshot mode requires an initial
-commit. Install dependencies in the caller first. The runtime copies
-ignored top-level `node_modules` into the worktree. Keep using the original
-root for all lifecycle commands. No temporary clone is necessary.
-
 Astra assigns independent work to Helium by directory and selects any
-additional task-specific check IDs from the local allowlist in `adapter.mjs`.
+additional task-specific check IDs from the local allowlist in `adapter.ts`.
 Empty slots make no model call. The integration slot handles dependent edits
-and paths outside the parallel pool. Verification runs in the managed worktree.
-A completed run with `integration: pending` leaves the caller unchanged.
-
-Inspect the diff and acceptance evidence. When authorized, integrate with
-`fab-run apply --run "$id"`. This preserves the caller’s staging area and
-does not commit or push. Stop on conflicts and keep the result for review.
-Check the combined checkout before cleanup. When no remaining workspace
-edits are needed, `fab-run discard --run "$id"` removes the worktree and
-its baseline. It preserves applied changes, the journal and SQLite history.
-Keep failed or paused work for inspection and recovery.
+and paths outside the parallel pool. The runtime publishes changes into the
+checkout before verification. Keep concurrent editors out. No automatic commit,
+push or rollback occurs. Inspect the diff even after a pause or failed run.
 
 ### Verification checks
 
@@ -74,10 +58,12 @@ Allowed check IDs in `CHECK_CATALOG`:
 
 - `check` stage: `build` (`pnpm build`), `build:studio` (`pnpm build:studio`),
   `test:geometry` (`pnpm test:geometry`).
-- `smoke` stage (`pnpm test:browser --tagsFilter=<tag>`):
+- `smoke` stage, game pages (`pnpm test:browser --tagsFilter=<tag>`):
   `gameplay-builder`, `gameplay-circuit`, `gameplay-driving`, `design-camera`,
-  `design-chrome`, `design-colours`, `design-industrial`, `design-lighting`,
-  `design-lookdev`, `design-markers`, `design-scenery`.
+  `design-colours`, `design-lighting`, `design-markers`, `design-scenery`.
+- `smoke` stage, Studio pages (`pnpm test:studio --tagsFilter=<tag>`):
+  `design-chrome`, `design-industrial`, `design-lookdev`, `design-menu`,
+  `studio`.
 
 Each verification stage records structured per-check evidence (`id`,
 `mandatory`, `command`, `argv`, `exitCode`, `ok`, and bounded `detail` plus
@@ -87,11 +73,8 @@ Each verification stage records structured per-check evidence (`id`,
 
 When `plan` completes, the adapter snapshots the pre-run checkout (tracked,
 dirty and untracked non-ignored files) under
-`<worktree-git-dir>/pc-assemble-baselines/<id>`. The worktree Git directory
-comes from `git rev-parse --absolute-git-dir` inside the managed workspace.
-The journal carries the baseline location and manifest digest so both
-reviewers can use the same starting files from isolated repositories.
-The adapter removes that locator from model prompts. Both independent Neon reviewers, the Astra critic and `repair` receive
+`<os.tmpdir()>/pc-assemble-baselines/<id>` without modifying the checkout or
+`.git`. Both independent Neon reviewers, the Astra critic and `repair` receive
 full runtime history (their `xFab.context` is omitted in `factory.yaml`).
 
 For `review` and `critique`, the adapter computes the current cumulative
@@ -124,12 +107,12 @@ fab-run resume --run "$id" --candidate "$token" --retry true
 
 ## Limitations
 
-- Baselines are private, local copies of Git-visible files. They survive
-  pauses and completion until the managed workspace is discarded. Direct
-  checkout runs require manual cleanup after recovery is no longer needed.
-  Missing or damaged baseline data triggers a truncated review with paths
-  from history and direct reads of the candidate. Keep sensitive files
-  outside Git-visible inputs.
+- Pre-run baselines live under `<os.tmpdir()>/pc-assemble-baselines` and are
+  not deleted automatically after completion because the adapter cannot tell a
+  completed run from a paused run that will resume later. Operators can remove
+  old directories manually. If the temp directory is purged or a run is resumed
+  elsewhere, `review` and `critique` fall back to `baselineAvailable: false`,
+  `truncated: true`, paths recorded in history and direct file reads.
 - `git ls-files -co --exclude-standard` excludes `.gitignore`d files and
   non-regular entries (symlinks and submodules).
 - Large multi-file candidates or long repair histories can exceed prompt byte
@@ -137,10 +120,10 @@ fab-run resume --run "$id" --candidate "$token" --retry true
   reviewers must read current files directly from disk.
 - Each `pc-check` or `pc-smoke` invocation runs its mandatory check and all
   selected extra checks sequentially inside a single `1200`-second binding
-  timeout (`install.mjs`). Selecting many checks (especially multiple Chromium
+  timeout (`install.ts`). Selecting many checks (especially multiple Chromium
   tags alongside `test:smoke`) can exceed that limit and fail the stage without
   structured per-check command and exit evidence. Select as few extra checks as
   the task needs.
 - `fab-run` enforces its own stage-visit limits on repeated repairs.
-- Changes made to `adapter.mjs` take effect only after re-running
-  `node workflows/assemble/install.mjs`.
+- Changes made to `adapter.ts` take effect only after re-running
+  `node workflows/assemble/install.ts`.

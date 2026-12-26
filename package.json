@@ -9,10 +9,10 @@
   },
   "scripts": {
     "dev": "PAPER_CARS_STUDIO=1 astro dev",
-    "build": "tsc --noEmit && astro build",
-    "build:studio": "tsc --noEmit && PAPER_CARS_STUDIO=1 astro build",
+    "build": "pnpm typecheck && astro build",
+    "build:studio": "pnpm typecheck && PAPER_CARS_STUDIO=1 astro build",
     "preview": "astro preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "check": "pnpm typecheck && pnpm test:fast",
     "test": "pnpm test:fast",
     "test:full": "vitest run --reporter=verbose",
@@ -20,7 +20,7 @@
     "test:geometry": "vitest run --project headless --tagsFilter=geometry",
     "test:smoke": "vitest run --project browser --tagsFilter=smoke --reporter=verbose --hideSkippedTests",
     "test:headless": "vitest run --project headless",
-    "test:industrial": "node scripts/check-industrial.mjs",
+    "test:studio": "vitest run --project studio --reporter=verbose",
     "test:browser": "vitest run --project browser --reporter=verbose"
   },
   "dependencies": {
@@ -29,6 +29,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "@types/three": "^0.187.0",
     "@vitest/browser-playwright": "^5.1.2",
     "playwright": "~1.65.1",

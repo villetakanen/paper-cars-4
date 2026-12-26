@@ -1,5 +1,5 @@
-@import './design/colour-tokens.css';
-@import './design/builder-nav.css';
+@import '../packages/design/colour-tokens.css';
+@import '../packages/design/builder-nav.css';
 
 :root {
   color-scheme: dark;
@@ -130,6 +130,23 @@ body {
 
 .entry-backdrop .city-stage__legend {
   display: none;
+}
+
+.entry-screen > :is(.menu-button, .menu-drawer) {
+  --menu-button-x: max(12px, env(safe-area-inset-left));
+  --menu-button-y: max(12px, env(safe-area-inset-top));
+  --menu-inset-right: env(safe-area-inset-right);
+  --menu-inset-bottom: env(safe-area-inset-bottom);
+}
+
+.entry-screen > .menu-button {
+  position: absolute;
+  z-index: 2;
+  inset: var(--menu-button-y) auto auto var(--menu-button-x);
+}
+
+.entry-screen:has(> .menu-drawer:not([hidden])) > .entry-menu {
+  visibility: hidden;
 }
 
 .entry-menu {

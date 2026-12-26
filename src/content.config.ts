@@ -20,6 +20,8 @@ const studio = defineCollection({
     chapter: z.array(z.string().min(1)).min(1),
     order: z.number(),
     summary: z.string().min(1),
+    // A workbench puts a compact heading above a study that fills the page.
+    variant: z.enum(['article', 'workbench']).default('article'),
     generated: provenance,
     verified: z.array(provenance),
   }),

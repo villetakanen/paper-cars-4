@@ -221,6 +221,50 @@ function parseRgba(colour: string): [number, number, number, number] {
   throw new Error(`Unexpected CSS colour format: ${colour}`);
 }
 
+test('the launch screen opens the shared menu in place and starts Track Builder from it', { tags: ['design-menu', 'gameplay-builder'], timeout: 20_000 }, async () => {
+  app = mountApp(root);
+  const opener = page.getByRole('button', { name: 'Open Paper Cars menu', exact: true });
+  const drawer = page.getByRole('dialog', { name: 'Paper Cars menu', exact: true });
+  const close = drawer.getByRole('button', { name: 'Close Paper Cars menu', exact: true });
+  await expect.element(opener).toBeVisible();
+  await expect.element(drawer).not.toBeInTheDocument();
+
+  // Race stays first in keyboard order; the menu button follows the launch choices.
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  await userEvent.keyboard('{Tab}');
+  await expect.element(menuButton('1 Player')).toHaveFocus();
+
+  const openerBox = opener.element().getBoundingClientRect();
+  await opener.click();
+  await expect.element(close).toHaveFocus();
+  const closeBox = close.element().getBoundingClientRect();
+  expect([closeBox.x, closeBox.y, closeBox.width, closeBox.height])
+    .toEqual([openerBox.x, openerBox.y, openerBox.width, openerBox.height]);
+  expect(close.element().querySelector('.menu-glyph')).not.toBeNull();
+  expect(getComputedStyle(page.getByTestId('entry-navigation-scrim').element()).backgroundImage)
+    .toContain('linear-gradient');
+  expect(getComputedStyle(page.getByTestId('entry-card').element()).visibility).toBe('hidden');
+  expect([...drawer.element().querySelectorAll('.menu-plate')].map((plate) => plate.textContent))
+    .toEqual(['Split-screen', 'Track Builder', 'Race']);
+  expect(drawer.element().querySelectorAll('.menu-plate--primary')).toHaveLength(1);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(drawer).not.toBeInTheDocument();
+  await expect.element(opener).toHaveFocus();
+  await expect.element(menuButton('1 Player')).toBeVisible();
+
+  await opener.click();
+  const scrim = page.getByTestId('entry-navigation-scrim');
+  const scrimBox = scrim.element().getBoundingClientRect();
+  await scrim.click({ position: { x: scrimBox.width - 16, y: scrimBox.height / 2 } });
+  await expect.element(drawer).not.toBeInTheDocument();
+
+  await opener.click();
+  await drawer.getByRole('button', { name: 'Track Builder', exact: true }).click();
+  await expect.element(navigationToggle()).toBeVisible();
+  expect(app.getView()).toBe('city-builder');
+});
+
 test('launch menu uses the shared palette with Race as the sole primary action', { tags: ['design-colours'] }, async () => {
   app = mountApp(root);
   const entryScreen = page.getByTestId('entry-screen').element() as HTMLElement;

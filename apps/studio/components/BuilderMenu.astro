@@ -1,6 +1,5 @@
 ---
-import '../../../src/design/builder-nav.css';
-import MenuGlyph from './MenuGlyph.astro';
+import '@design/builder-nav.css';
 
 interface Props {
   id: string;
@@ -26,13 +25,12 @@ const backdropSrc = '/studio/_assets/apps/studio/content/ux/harbor.png';
       alt="Paper Harbor Commons still from Track Builder showing checkpoint 3 on the top-left bend by the autumn trees."
       decoding="async"
     />
-    <MenuGlyph />
   </div>
   <output class="builder-menu__feedback" aria-live="polite"></output>
 </builder-menu-example>
 
 <script>
-  import { createBuilderNavigation, type BuilderNavigationElements } from '../../../src/design/builderNav';
+  import { createBuilderNavigation, type BuilderNavigationElements } from '@design/builderNav';
 
   class BuilderMenuExample extends HTMLElement {
     private nav: BuilderNavigationElements | null = null;
@@ -131,12 +129,11 @@ const backdropSrc = '/studio/_assets/apps/studio/content/ux/harbor.png';
     --builder-right: 8px;
     --builder-bottom: 8px;
     --builder-left: 8px;
-    --builder-menu-button-inset: 12px;
     position: relative;
     isolation: isolate;
     container-type: size;
-    --builder-nav-inline-unit: 1cqi;
-    --builder-nav-block-unit: 1cqb;
+    --menu-inline-unit: 1cqi;
+    --menu-block-unit: 1cqb;
     width: 100%;
     aspect-ratio: 16 / 10;
     min-height: 29rem;
@@ -163,47 +160,13 @@ const backdropSrc = '/studio/_assets/apps/studio/content/ux/harbor.png';
   .builder-menu__frame > :global(.builder-navigation-rail) {
     position: absolute;
     z-index: 2;
-    inset: calc(var(--builder-menu-button-inset) - 3px) auto auto calc(var(--builder-menu-button-inset) - 3px);
-    color: var(--ui-white);
-  }
-
-  .builder-menu__frame:has(> :global(.builder-navigation:not([hidden]))) > :global(.builder-navigation-rail) {
-    visibility: hidden;
+    inset: var(--builder-top) auto auto var(--builder-left);
   }
 
   .builder-menu__frame > :global(.builder-navigation) {
-    --font-display: var(--studio-display);
-    --font-hud: var(--studio-mono);
+    --menu-display: var(--studio-display);
+    --menu-hud: var(--studio-mono);
     --ui-text-secondary: var(--studio-secondary);
-  }
-
-  .builder-menu__frame :global(.builder-nav-button[data-icon='close']) {
-    inset-inline-start: calc(var(--builder-menu-button-inset) - max(var(--gutter), var(--builder-left)));
-  }
-
-  .builder-menu__frame :global(.builder-nav-button:is([data-icon='menu'], [data-icon='close']) svg) {
-    display: none;
-  }
-
-  .builder-menu__frame :global(.builder-nav-button:is([data-icon='menu'], [data-icon='close']):focus-visible) {
-    outline: 2px solid var(--ui-action);
-    outline-offset: 2px;
-  }
-
-  .builder-menu__frame :global(.builder-nav-button:is([data-icon='menu'], [data-icon='close']):focus-visible::after) {
-    content: none;
-  }
-
-  .builder-menu__frame > :global(.menu-glyph) {
-    position: absolute;
-    z-index: 5;
-    inset: var(--builder-menu-button-inset) auto auto var(--builder-menu-button-inset);
-  }
-
-  .builder-menu__frame:has(:global(.builder-nav-button:is([data-icon='menu'], [data-icon='close']):is(:hover, :active))) > :global(.menu-glyph) {
-    --menu-glyph-hover: var(--glyph-yellow);
-    --menu-glyph-hover-transition: clip-path var(--glyph-duration) ease-in-out,
-      transform var(--glyph-duration) ease-in-out;
   }
 
   .builder-menu__feedback {

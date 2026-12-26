@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import '../dev-docs/tray.js';
 import { createCarModel } from '../mode2/carModel.js';
 import { CAR_ARCHETYPES, CAR_IDS, type CarId } from '../mode2/cars.js';
 import { CAR_PAINTS } from '../mode2/carPaint.js';

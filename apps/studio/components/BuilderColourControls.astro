@@ -1,6 +1,6 @@
 ---
-import { BUILDER_NAV_ICONS } from '../../../src/design/builderNav';
-import '../../../src/design/builder-nav.css';
+import { BUILDER_NAV_ICONS } from '@design/builderNav';
+import '@design/builder-nav.css';
 
 const backgrounds = [
   { id: 'paving', label: 'Pale paving' },
@@ -20,7 +20,8 @@ const actions = [
         <h3 id={`colour-controls-${id}`}>{label}</h3>
         <div class="builder-navigation">
           {actions.map(({ id: icon, label: action, response }) => (
-            <button type="button" class="builder-nav-button" data-icon={icon} data-response={response}
+            <button type="button" data-icon={icon}
+              class:list={['builder-nav-button', { 'menu-plate': icon !== 'close', 'menu-plate--primary': icon === 'race' }]} data-response={response}
               aria-label={icon === 'close' ? action : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d={BUILDER_NAV_ICONS[icon]} /></svg>
               {icon !== 'close' && action}

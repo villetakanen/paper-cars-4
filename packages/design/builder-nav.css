@@ -1,0 +1,93 @@
+@import './menu/menu.css';
+
+.builder-navigation-rail {
+  padding: 3px;
+  pointer-events: auto;
+}
+
+.builder-navigation {
+  --menu-inset-top: var(--builder-top, 0px);
+  --menu-inset-right: var(--builder-right, 0px);
+  --menu-inset-bottom: var(--builder-bottom, 0px);
+  --menu-inset-left: var(--builder-left, 0px);
+  --menu-button-x: calc(var(--builder-left, 0px) + 3px);
+  --menu-button-y: calc(var(--builder-top, 0px) + 3px);
+}
+
+.builder-navigation__readiness[data-readiness='race-ready'] {
+  color: #4cd4b0;
+}
+
+.builder-navigation__readiness[data-readiness='unavailable'] {
+  color: #fecaca;
+}
+
+:where(.builder-nav-button) {
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.builder-nav-button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.builder-nav-button[aria-label] {
+  position: relative;
+  width: 44px;
+  justify-content: center;
+  color: var(--ui-white);
+}
+
+.builder-nav-button[aria-label]:not(:disabled):is(:hover, :active),
+.builder-nav-button[data-icon='close']:focus-visible {
+  color: var(--ui-action);
+}
+
+.builder-nav-button[aria-label] svg {
+  filter: drop-shadow(0 1px 1px #111522) drop-shadow(0 0 2px #111522);
+}
+
+.builder-nav-button:focus-visible {
+  outline: 2px solid var(--ui-action);
+  outline-offset: 2px;
+}
+
+.builder-nav-button[aria-label]:focus-visible {
+  outline: none;
+}
+
+.builder-nav-button[aria-label]:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset-inline: 13px;
+  inset-block-end: 6px;
+  border-block-end: 3px solid currentColor;
+  box-shadow: 0 1px 2px #111522;
+  pointer-events: none;
+}
+
+.builder-nav-button svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (forced-colors: active) {
+  .builder-nav-button[aria-label]:focus-visible::after {
+    border-block-end-color: ButtonText;
+  }
+}

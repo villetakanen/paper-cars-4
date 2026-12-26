@@ -15,10 +15,10 @@ export const ARCH_UV_LAYOUT = Object.freeze({
   redBelowV: 0.75,
 });
 
-/** Brand Light Jade token matching src/design/colour-tokens.css (--light-jade). */
+/** Brand Light Jade token matching packages/design/colour-tokens.css (--light-jade). */
 export const LIGHT_JADE_HEX = '#00d69b';
 
-/** Manufactured Ceramic White token matching src/design/colour-tokens.css (--ceramic-white). */
+/** Manufactured Ceramic White token matching packages/design/colour-tokens.css (--ceramic-white). */
 export const CERAMIC_WHITE_HEX = '#eff2f1';
 
 export const STRIPE_PALETTE = Object.freeze({
