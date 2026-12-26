@@ -104,7 +104,7 @@ import { defaults, fixtures } from '../industrial/state.js';
   }
 
   .district-bench button:hover:not(:disabled) {
-    color: var(--ui-action);
+    color: var(--ui-feedback);
   }
 
   .district-bench button[aria-pressed='true'] {
@@ -196,11 +196,11 @@ import { defaults, fixtures } from '../industrial/state.js';
   }
 
   district-study[data-comparing] .district-scene__tag {
-    border-inline-start-color: var(--ui-action);
+    border-inline-start-color: var(--ui-feedback);
   }
 
   district-study[data-comparing] .district-scene__tag span {
-    color: var(--ui-action);
+    color: var(--ui-feedback);
   }
 
   .district-scene__caption {
@@ -292,8 +292,8 @@ import { defaults, fixtures } from '../industrial/state.js';
   }
 
   .district-controls__compare [data-compare][aria-pressed='true'] {
-    border-block-end-color: var(--ui-action);
-    color: var(--ui-action);
+    border-block-end-color: var(--ui-feedback);
+    color: var(--ui-feedback);
     background: #353025;
   }
 

@@ -143,7 +143,7 @@ import { defaultState, lightingOptions, studyViews } from '../racing/state.js';
 
   .marker-controls button:hover:not(:disabled),
   .marker-scene__placeholder button:hover:not(:disabled) {
-    color: var(--ui-action);
+    color: var(--ui-feedback);
   }
 
   .marker-controls button[aria-pressed='true'] {
@@ -182,7 +182,7 @@ import { defaultState, lightingOptions, studyViews } from '../racing/state.js';
     display: inline-flex;
     align-items: center;
     padding: .308em 1.346em;
-    color: var(--light-jade);
+    color: var(--ui-brand);
     font: italic 900 1.5rem/1 var(--studio-display);
     letter-spacing: .04em;
     text-transform: uppercase;
@@ -202,20 +202,20 @@ import { defaultState, lightingOptions, studyViews } from '../racing/state.js';
         90deg,
         transparent 0,
         transparent .24em,
-        var(--light-jade) .24em,
-        var(--light-jade) .48em,
+        var(--ui-brand) .24em,
+        var(--ui-brand) .48em,
         transparent .48em,
         transparent .64em,
-        var(--ceramic-white) .64em,
-        var(--ceramic-white) .8em,
+        var(--ui-white) .64em,
+        var(--ui-white) .8em,
         transparent .8em,
         transparent calc(100% - .8em),
-        var(--ceramic-white) calc(100% - .8em),
-        var(--ceramic-white) calc(100% - .64em),
+        var(--ui-white) calc(100% - .8em),
+        var(--ui-white) calc(100% - .64em),
         transparent calc(100% - .64em),
         transparent calc(100% - .48em),
-        var(--light-jade) calc(100% - .48em),
-        var(--light-jade) calc(100% - .24em),
+        var(--ui-brand) calc(100% - .48em),
+        var(--ui-brand) calc(100% - .24em),
         transparent calc(100% - .24em)
       ),
       var(--studio-ink);

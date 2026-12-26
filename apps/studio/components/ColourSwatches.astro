@@ -2,7 +2,8 @@
 import colourTokens from '@design/colour-tokens.css?raw';
 
 interface Props {
-  tokens: { property: string; name: string; usage: string }[];
+  /** `name` is for colours that have one. Without it the token itself is the heading. */
+  tokens: { property: string; name?: string; usage: string }[];
 }
 
 const { tokens } = Astro.props;
@@ -28,8 +29,8 @@ function hexValue(property: string, seen = new Set<string>()): string {
   {tokens.map(({ property, name, usage }) => (
     <div class="colour-swatches__item">
       <div class="colour-swatches__sample" style={`background-color: var(${property})`} aria-hidden="true"></div>
-      <dt>{name}</dt>
-      <dd><code>{hexValue(property)}</code></dd>
+      <dt>{name ?? <code>{property}</code>}</dt>
+      <dd>{name && <><code>{property}</code>{' '}</>}<code>{hexValue(property)}</code></dd>
       <dd>{usage}</dd>
     </div>
   ))}

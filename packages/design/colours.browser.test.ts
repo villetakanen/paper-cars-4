@@ -24,11 +24,12 @@ test('Builder controls use the live palette for keyboard and pointer states', { 
   try {
     const values = getComputedStyle(panel);
     expect([
-      values.getPropertyValue('--ui-brand'),
-      values.getPropertyValue('--ui-action'),
-      values.getPropertyValue('--ui-black'),
-      values.getPropertyValue('--ui-white'),
+      values.getPropertyValue('--light-jade'),
+      values.getPropertyValue('--orange-yellow'),
+      values.getPropertyValue('--iron-ore'),
+      values.getPropertyValue('--ceramic-white'),
     ]).toEqual(['#00d69b', '#fcba03', '#2f3132', '#eff2f1']);
+    expect(getComputedStyle(race, '::before').backgroundImage).toContain('rgb(0, 214, 155)');
     expect(getComputedStyle(close).color).toBe('rgb(239, 242, 241)');
 
     close.focus();
@@ -46,7 +47,7 @@ test('Builder controls use the live palette for keyboard and pointer states', { 
     expect(racePlate.backgroundImage).toContain('rgb(0, 214, 155)');
     expect(racePlate.borderInlineStartColor).toBe('rgb(252, 186, 3)');
 
-    panel.style.setProperty('--ui-brand', '#6c70c1');
+    panel.style.setProperty('--ui-cta', '#6c70c1');
     expect(racePlate.backgroundImage).toContain('rgb(108, 112, 193)');
 
     await page.getByTestId('preview-close').hover();
@@ -56,7 +57,7 @@ test('Builder controls use the live palette for keyboard and pointer states', { 
   }
 });
 
-test('Mode 2 uses independent semantic race tokens across Garage, HUD and results', { tags: ['design-colours'] }, async () => {
+test('Mode 2 keeps car identity colours independent of the call to action across Garage, HUD and results', { tags: ['design-colours'] }, async () => {
   const JADE = 'rgb(0, 214, 155)';
   const FLAMINGO = 'rgb(255, 140, 197)';
   const YELLOW = 'rgb(252, 186, 3)';
@@ -101,19 +102,24 @@ test('Mode 2 uses independent semantic race tokens across Garage, HUD and result
   try {
     const tokens = getComputedStyle(root);
     expect([
-      tokens.getPropertyValue('--light-jade'),
-      tokens.getPropertyValue('--electric-violet'),
-      tokens.getPropertyValue('--hot-pink'),
-      tokens.getPropertyValue('--pool-blue'),
-      tokens.getPropertyValue('--flamingo'),
-      tokens.getPropertyValue('--race-player-1'),
-      tokens.getPropertyValue('--race-player-2'),
-      tokens.getPropertyValue('--race-primary'),
-      tokens.getPropertyValue('--ui-action'),
-    ]).toEqual([
-      '#00d69b', '#5a2bff', '#ff006b', '#07cafd', '#ff8cc5',
-      '#00d69b', '#ff8cc5', '#00d69b', '#fcba03',
-    ]);
+      tokens.getPropertyValue('--race-colour-2'),
+      tokens.getPropertyValue('--race-colour-3'),
+      tokens.getPropertyValue('--race-colour-4'),
+      tokens.getPropertyValue('--race-colour-5'),
+    ]).toEqual(['#5a2bff', '#ff006b', '#07cafd', '#ff8cc5']);
+    // Colour 1 reuses the brand jade; the default assignment is Player 1 on 1, Player 2 on 5.
+    const probe = document.createElement('i');
+    root.append(probe);
+    for (const [token, colour] of [
+      ['--race-colour-1', JADE],
+      ['--player-colour', JADE],
+      ['--ui-cta', JADE],
+      ['--ui-feedback', YELLOW],
+    ] as const) {
+      probe.style.color = `var(${token})`;
+      expect(getComputedStyle(probe).color).toBe(colour);
+    }
+    probe.remove();
 
     const p1Label = garage.garage.querySelector<HTMLElement>('.mode2__garage-group[data-player="1"] .mode2__garage-player')!;
     const p2Label = garage.garage.querySelector<HTMLElement>('.mode2__garage-group[data-player="2"] .mode2__garage-player')!;
@@ -180,8 +186,8 @@ test('Mode 2 uses independent semantic race tokens across Garage, HUD and result
     expect(getComputedStyle(win1.rematch, '::before').borderInlineStartColor).toBe(YELLOW);
     expect(getComputedStyle(win1.rematch, '::before').backgroundColor).toBe(JADE);
 
-    // Semantic roles change independently of action styling and the other player.
-    root.style.setProperty('--race-player-1', '#5a2bff');
+    // A player's colour changes independently of the call to action and the other player.
+    root.style.setProperty('--player-colour', 'var(--race-colour-2)');
     for (const el of [p1Label, p1Badge, win1.heading, win1Prog1]) {
       expect(getComputedStyle(el).borderInlineStartColor).toBe('rgb(90, 43, 255)');
     }
@@ -191,13 +197,13 @@ test('Mode 2 uses independent semantic race tokens across Garage, HUD and result
     expect(getComputedStyle(win1.rematch, '::before').backgroundColor).toBe(JADE);
     expect(getComputedStyle(p2Badge).borderInlineStartColor).toBe(FLAMINGO);
 
-    root.style.removeProperty('--race-player-1');
-    root.style.setProperty('--race-primary', '#ff006b');
+    root.style.removeProperty('--player-colour');
+    root.style.setProperty('--ui-cta', '#ff006b');
     expect(getComputedStyle(garage.start, '::before').backgroundColor).toBe('rgb(255, 0, 107)');
     expect(getComputedStyle(win1.rematch, '::before').backgroundColor).toBe('rgb(255, 0, 107)');
     expect(getComputedStyle(p1Badge).borderInlineStartColor).toBe(JADE);
 
-    root.style.removeProperty('--race-primary');
+    root.style.removeProperty('--ui-cta');
     win1.overlay.remove();
     const leave2 = document.createElement('button');
     leave2.type = 'button';
@@ -212,7 +218,10 @@ test('Mode 2 uses independent semantic race tokens across Garage, HUD and result
     expect(getComputedStyle(win2Prog1).borderInlineStartColor).toBe(JADE);
     expect(getComputedStyle(win2Prog2).borderInlineStartColor).toBe(FLAMINGO);
 
-    root.style.setProperty('--race-player-2', '#07cafd');
+    // The game reassigns a player by setting the property on that player's own elements.
+    for (const el of [hudP2.panel, win2.heading, win2Prog2]) {
+      el.style.setProperty('--player-colour', 'var(--race-colour-4)');
+    }
     expect(getComputedStyle(p2Badge).borderInlineStartColor).toBe('rgb(7, 202, 253)');
     expect(getComputedStyle(win2.heading).borderInlineStartColor).toBe('rgb(7, 202, 253)');
     expect(getComputedStyle(win2Prog2).borderInlineStartColor).toBe('rgb(7, 202, 253)');

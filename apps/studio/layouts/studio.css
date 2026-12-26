@@ -38,7 +38,7 @@
 }
 
 .studio :where(:focus-visible) {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 3px;
 }
 

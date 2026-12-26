@@ -10,6 +10,8 @@
   --rally-mint: #4cd4b0;
   --rally-amber: #f6b96b;
   --rally-lean: -11deg;
+  /* Identity colour assignment: Player 1 and solo wear colour 1. */
+  --player-colour: var(--race-colour-1);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -17,6 +19,12 @@
   min-height: 340px;
   background: #0d1118;
   color: #f3f5f8;
+}
+
+/* Player 2 wears colour 5. Identity styling below reads --player-colour only. */
+.mode2 [data-player='2'],
+.mode2__results[data-winner='2'] .mode2__results-title {
+  --player-colour: var(--race-colour-5);
 }
 
 .mode2:not([data-mode2-state='garage']) {
@@ -71,12 +79,12 @@
 }
 
 .mode2__leave.mode2__garage-plate:hover {
-  --garage-plate-fill: var(--ui-action);
+  --garage-plate-fill: var(--ui-feedback);
   color: var(--ui-black);
 }
 
 .mode2__leave:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
 }
 
@@ -162,12 +170,11 @@
 }
 
 .mode2__garage-intro h2:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 4px;
 }
 
 .mode2__garage-group {
-  --garage-player: var(--race-player-1);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -176,10 +183,6 @@
   justify-content: space-between;
   min-inline-size: 0;
   padding: var(--garage-top) var(--garage-gutter) var(--garage-bottom);
-}
-
-.mode2__garage-group[data-player='2'] {
-  --garage-player: var(--race-player-2);
 }
 
 .mode2__garage-group + .mode2__garage-group::after {
@@ -249,7 +252,7 @@
   width: fit-content;
   margin: 0 0 0 3px;
   padding: 3px 12px 3px 10px;
-  border-inline-start: 7px solid var(--garage-player);
+  border-inline-start: 7px solid var(--player-colour);
   background: var(--ui-black);
   color: var(--ui-white);
   font: italic 800 .85rem/1.1 var(--font-display);
@@ -377,7 +380,7 @@
 }
 
 .mode2__garage-option:hover .mode2__garage-car::before {
-  border-inline-start: 4px solid var(--ui-action);
+  border-inline-start: 4px solid var(--ui-feedback);
 }
 
 .mode2__garage-option input:checked + .mode2__garage-car {
@@ -388,7 +391,7 @@
 .mode2__garage-option input:checked + .mode2__garage-car::after {
   inset-block-start: auto;
   block-size: 4px;
-  background: var(--garage-player);
+  background: var(--player-colour);
   mix-blend-mode: normal;
   opacity: 1;
 }
@@ -396,7 +399,7 @@
 .mode2__garage-group[data-player='2'] .mode2__garage-option input:checked + .mode2__garage-car::after {
   block-size: 6px;
   background: none;
-  border-block: 2px solid var(--garage-player);
+  border-block: 2px solid var(--player-colour);
 }
 
 .mode2__garage-footer {
@@ -414,7 +417,7 @@
 }
 
 .mode2__start {
-  --garage-plate-fill: var(--race-primary);
+  --garage-plate-fill: var(--ui-cta);
   min-height: 44px;
   margin-inline: 5px;
   padding: 8px 24px;
@@ -427,16 +430,16 @@
 }
 
 .mode2__start:hover {
-  --garage-plate-fill: var(--race-primary);
+  --garage-plate-fill: var(--ui-cta);
 }
 
 .mode2__start:is(:hover, :focus-visible, :active)::before {
-  border-inline-start: 4px solid var(--ui-action);
+  border-inline-start: 4px solid var(--ui-feedback);
 }
 
 .mode2__start:focus-visible,
 .mode2__garage-option input:focus-visible + .mode2__garage-car {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 3px;
 }
 
@@ -496,7 +499,7 @@
 }
 
 .mode2__scheme-options label:hover::before {
-  border-inline-start: 4px solid var(--ui-action);
+  border-inline-start: 4px solid var(--ui-feedback);
 }
 
 .mode2__scheme-options label:has(input:checked) {
@@ -505,7 +508,7 @@
 }
 
 .mode2__scheme-options input:focus-visible + span {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 3px;
 }
 
@@ -531,7 +534,7 @@
 }
 
 .mode2__field:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: -2px;
 }
 
@@ -564,7 +567,6 @@
 }
 
 .mode2__panel {
-  --hud-player: var(--race-player-1);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -575,8 +577,6 @@
   font: 700 .75rem/1.2 var(--font-hud);
   font-variant-numeric: tabular-nums;
 }
-
-.mode2__panel[data-player='2'] { --hud-player: var(--race-player-2); }
 
 .mode2__hud-top {
   display: flex;
@@ -630,7 +630,7 @@
 
 .mode2__player {
   padding-inline-start: 9px;
-  border-inline-start: 7px solid var(--hud-player);
+  border-inline-start: 7px solid var(--player-colour);
   background: var(--ui-black);
   color: var(--ui-white);
   font-size: 1.16rem;
@@ -649,7 +649,7 @@
 .mode2__clock::after {
   inset-inline-end: auto;
   inline-size: 4px;
-  background: var(--hud-player);
+  background: var(--player-colour);
   mix-blend-mode: normal;
   opacity: 1;
 }
@@ -725,10 +725,10 @@
   font-size: .75rem;
 }
 .mode2__race-leave:hover {
-  --hud-fill: var(--ui-action);
+  --hud-fill: var(--ui-feedback);
   color: var(--ui-black);
 }
-.mode2__race-leave:focus-visible { outline-color: var(--ui-action); }
+.mode2__race-leave:focus-visible { outline-color: var(--ui-feedback); }
 
 .mode2__sound {
   appearance: none;
@@ -754,9 +754,9 @@
 }
 .mode2__sound[data-muted='true'] { color: color-mix(in srgb, var(--rally-bone) 68%, transparent); }
 .mode2__sound:hover { color: var(--ui-black); }
-.mode2__sound:hover::before { background: var(--ui-action); }
+.mode2__sound:hover::before { background: var(--ui-feedback); }
 .mode2__sound:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
 }
 .mode2[data-mode2-state='garage'] .mode2__sound { min-block-size: 44px; }
@@ -892,9 +892,8 @@
 }
 /* The heading receives transition focus; only actionable controls need a focus ring. */
 .mode2__results-title:focus { outline: none; }
-.mode2__results[data-winner='1'] .mode2__results-title { --result-winner: var(--race-player-1); }
+.mode2__results[data-winner] .mode2__results-title { --result-winner: var(--player-colour); }
 .mode2__results[data-winner='2'] .mode2__results-title {
-  --result-winner: var(--race-player-2);
   border-inline-start-style: double;
 }
 
@@ -916,12 +915,10 @@
 .mode2__result-metric dd { margin: 0; }
 .mode2__result-time dd { font-size: clamp(1.3rem, 4vmin, 2rem); }
 .mode2__result-progress {
-  --result-player: var(--race-player-1);
   padding-inline-start: 10px;
-  border-inline-start: 6px solid var(--result-player);
+  border-inline-start: 6px solid var(--player-colour);
 }
 .mode2__result-progress[data-player='2'] {
-  --result-player: var(--race-player-2);
   border-inline-start-style: double;
 }
 .mode2__results[data-new-best='true'] .mode2__result-best { color: var(--rally-amber); }
@@ -946,22 +943,22 @@
   cursor: pointer;
 }
 .mode2__results-action:hover {
-  --hud-fill: var(--ui-action);
+  --hud-fill: var(--ui-feedback);
   color: var(--ui-black);
 }
 .mode2__results-action--primary {
-  --hud-fill: var(--race-primary);
+  --hud-fill: var(--ui-cta);
   color: var(--ui-black);
 }
 .mode2__results-action--primary:hover {
-  --hud-fill: var(--race-primary);
+  --hud-fill: var(--ui-cta);
   color: var(--ui-black);
 }
 .mode2__results-action--primary:is(:hover, :focus-visible, :active)::before {
-  border-inline-start: 4px solid var(--ui-action);
+  border-inline-start: 4px solid var(--ui-feedback);
 }
 .mode2__results-action:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
 }
 
@@ -1005,7 +1002,7 @@
 }
 
 .mode2__mobile-button:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 3px;
 }
 
@@ -1063,7 +1060,7 @@
 
 .mode2__mobile-button[data-held],
 .mode2__mobile-recenter:active {
-  --mode2-plate: var(--ui-action);
+  --mode2-plate: var(--ui-feedback);
   color: var(--ui-black);
 }
 

@@ -91,17 +91,17 @@ html:has(.studio-menu-dialog[open]) {
 }
 
 .studio-menu-topic:is(:hover, :focus-visible) {
-  color: var(--ui-action);
+  color: var(--ui-feedback);
 }
 
 .studio-menu-topic:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: -2px;
 }
 
 .studio-menu-topic[aria-current='page'] {
-  border-inline-start-color: var(--ui-brand);
-  color: var(--studio-text);
+  border-inline-start-color: var(--ui-feedback);
+  color: var(--ui-feedback);
   font-weight: 700;
 }
 

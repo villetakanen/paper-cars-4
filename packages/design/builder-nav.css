@@ -49,7 +49,7 @@
 
 .builder-nav-button[aria-label]:not(:disabled):is(:hover, :active),
 .builder-nav-button[data-icon='close']:focus-visible {
-  color: var(--ui-action);
+  color: var(--ui-feedback);
 }
 
 .builder-nav-button[aria-label] svg {
@@ -57,7 +57,7 @@
 }
 
 .builder-nav-button:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
 }
 

@@ -280,7 +280,7 @@ test('launch menu uses the shared palette with Race as the sole primary action',
     tokens.getPropertyValue('--ceramic-white'),
     tokens.getPropertyValue('--iron-ore'),
     tokens.getPropertyValue('--ui-brand'),
-    tokens.getPropertyValue('--ui-action'),
+    tokens.getPropertyValue('--ui-feedback'),
     tokens.getPropertyValue('--ui-white'),
     tokens.getPropertyValue('--ui-black'),
   ]).toEqual([

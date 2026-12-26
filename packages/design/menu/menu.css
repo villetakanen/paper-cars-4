@@ -24,12 +24,12 @@
 }
 
 .menu-button:not(:disabled):is(:hover, :active) {
-  --menu-glyph-mark: var(--ui-action);
-  color: var(--ui-action);
+  --menu-glyph-mark: var(--ui-feedback);
+  color: var(--ui-feedback);
 }
 
 .menu-button:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
 }
 
@@ -249,23 +249,23 @@
 }
 
 .menu-plate:focus-visible {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
 }
 
 .menu-plate[aria-current='page'] {
-  --plate-fill: var(--ui-white);
+  --plate-fill: var(--ui-feedback);
   color: #111522;
 }
 
 .menu-plate:not(.menu-plate--primary, :disabled):is(:hover, :focus-visible, :active) {
-  --plate-fill: var(--ui-action);
+  --plate-fill: var(--ui-feedback);
   color: #111522;
 }
 
 /* The host's main action: Light Jade, fading toward its trailing edge. */
 .menu-plate--primary {
-  --plate-fill: linear-gradient(90deg, var(--ui-brand) 36%, color-mix(in srgb, var(--ui-brand) 38%, transparent));
+  --plate-fill: linear-gradient(90deg, var(--ui-cta) 36%, color-mix(in srgb, var(--ui-cta) 38%, transparent));
   color: #111522;
 }
 
@@ -274,7 +274,7 @@
 }
 
 .menu-plate--primary:not(:disabled):is(:hover, :focus-visible, :active)::before {
-  border-inline-start: 4px solid var(--ui-action);
+  border-inline-start: 4px solid var(--ui-feedback);
 }
 
 @media (prefers-reduced-motion: reduce) {

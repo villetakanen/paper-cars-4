@@ -96,7 +96,7 @@
 }
 
 .city-stage[data-selection-state='ready'] {
-  --selection-accent: var(--ui-action, #fcba03);
+  --selection-accent: var(--ui-feedback, #fcba03);
 }
 
 .city-stage__assessment,
