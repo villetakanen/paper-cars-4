@@ -174,16 +174,16 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
   });
 
   it.each([
-    ['road-straight', 'colormap', 'ground', 1, 0],
-    ['terrain-grass', 'colormap', 'ground', 0, 0],
-    ['road-crossing', 'colormap', 'ground', 1, 0],
-    ['tree-pine', 'colormap', 'foliage', 0, 0],
-    ['stone-large-a', 'stone', 'prop', 0, 0],
-    ['grand-stand-covered', 'red', 'structure', 0, 0],
-    ['overhead-lights', 'Red', 'structure', 0, 0],
-    ['overhead-lights', 'red', 'structure', 0, 2],
-    ['barrier-red', 'red', 'prop', 0, 0],
-  ] as const)('styles %s (%s) with catalog roles and preserved color inputs', (id, name, role, grade, glow) => {
+    ['road-straight', 'colormap', 'ground', 0],
+    ['terrain-grass', 'colormap', 'ground', 0],
+    ['road-crossing', 'colormap', 'ground', 0],
+    ['tree-pine', 'colormap', 'foliage', 0],
+    ['stone-large-a', 'stone', 'prop', 0],
+    ['grand-stand-covered', 'red', 'structure', 0],
+    ['overhead-lights', 'Red', 'structure', 0],
+    ['overhead-lights', 'red', 'structure', 2],
+    ['barrier-red', 'red', 'prop', 0],
+  ] as const)('styles %s (%s) with catalog roles and preserved color inputs', (id, name, role, glow) => {
     const piece = getRoadBlockPiece(id)!;
     const map = piece.textureUrl ? new THREE.Texture() : null;
     const source = new THREE.MeshStandardMaterial({ name, map });
@@ -215,7 +215,6 @@ describe('Shared piece transforms, material normalization, cel-edges, & ghost cl
       const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
       material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
       expect(shader.uniforms).toMatchObject({
-        uGradePavement: { value: grade },
         uSurfaceFlags: { value: { z: glow } },
       });
       expect(Boolean(mesh.getObjectByName('graphic-hull'))).toBe(role !== 'ground');

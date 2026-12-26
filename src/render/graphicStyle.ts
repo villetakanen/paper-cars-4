@@ -42,6 +42,8 @@ export interface GraphicPreset {
   lowBand: number;
   highBand: number;
   sunElevation: number;
+  /** Compass bearing the sun stands at, in degrees from +z toward +x. */
+  sunAzimuth: number;
   skyHorizon: string;
   skyZenith: string;
   shadowBias: number;
@@ -63,6 +65,7 @@ export const legacyLookDevPreset: GraphicPreset = Object.freeze({
   lowBand: 0.46,
   highBand: 0.61,
   sunElevation: 22,
+  sunAzimuth: THREE.MathUtils.radToDeg(Math.atan2(0.8, 0.6)),
   skyHorizon: '#ffd29e',
   skyZenith: '#286ec4',
   shadowBias: -0.0029,
@@ -72,7 +75,11 @@ export const legacyLookDevPreset: GraphicPreset = Object.freeze({
 
 export const defaultGraphicPreset: GraphicPreset = Object.freeze({
   ...legacyLookDevPreset,
-  shadowTint: '#505a76',
+  // Northern Dusk reference: a pale rose sun and a blue-violet sky light, shared by every surface.
+  shadowTint: '#8a88b6',
+  sunElevation: 20,
+  skyHorizon: '#f8c6bc',
+  skyZenith: '#7d92d6',
 });
 
 const INK = 0x1d233a;
@@ -96,7 +103,8 @@ type CelSurface = GraphicRole | 'glass' | 'glow' | 'car-glow' | 'single-wound-gr
 // Keep the shadow side of a moving car readable against the road. World-space
 // reflections follow the horizon, while the key light follows the scene sun.
 const carShading = /* glsl */`
-  vec3 shadeCar(vec3 base, vec3 normal, vec3 lightDir, vec3 viewDir, vec3 lightBand, float coverage) {
+  vec3 shadeCar(vec3 base, vec3 normal, vec3 lightDir, vec3 viewDir, vec3 lightBand, float coverage,
+                vec3 shadowLight, vec3 sunLight) {
     vec3 worldNormal = normalize(vCelWorldNormal);
     vec3 ray = normalize(vCelWorldPos - cameraPosition);
     float reflectedY = reflect(ray, worldNormal).y;
@@ -116,15 +124,15 @@ const carShading = /* glsl */`
     float sun = smoothstep(0.54, 0.59, key) * coverage;
     float upper = max(worldNormal.y, 0.0);
     float sky = smoothstep(0.01, 0.09, reflectedY);
-    vec3 bounce = mix(vec3(0.295, 0.36, 0.484), vec3(0.51, 0.605, 0.765), 0.75 * upper + 0.25 * sky);
-    vec3 band = mix(bounce, vec3(0.62, 0.648, 0.737), mid);
-    band = mix(band, vec3(0.98, 0.89, 0.825), sun);
+    vec3 bounce = shadowLight * mix(1.0, 1.7, 0.75 * upper + 0.25 * sky);
+    vec3 band = mix(bounce, mix(shadowLight, sunLight, 0.6), mid);
+    band = mix(band, sunLight, sun);
     float luma = dot(base, vec3(0.30, 0.59, 0.11));
     float dark = 1.0 - smoothstep(0.05, 0.20, luma);
     float direct = smoothstep(0.30, 0.72, incidence) * coverage;
     vec3 diffuse = mix(base * band * (1.0 - 0.24 * dark), base * lightBand, 0.58 * direct * (1.0 - dark));
 
-    vec3 skyBlue = vec3(0.56, 0.737, 1.0);
+    vec3 skyBlue = mix(uSkyZenith, vec3(1.0), 0.45);
     float grazing = (1.0 - smoothstep(0.06, 0.32, facing)) * (uRimStrength / ${defaultGraphicPreset.rimStrength});
     if (uCarFinish.x < 0.5) {
       // Keep rubber matte and leave the deepest grille and wheel recesses dark.
@@ -137,8 +145,8 @@ const carShading = /* glsl */`
     float shoulder = smoothstep(0.26, 0.33, upper) * (1.0 - smoothstep(0.75, 0.85, upper));
     float glint = smoothstep(0.96, 0.975, dot(normal, normalize(lightDir + viewDir)));
     return diffuse + skyBlue * enamel * (1.0 - 0.8 * direct)
-      + vec3(0.13, 0.11, 0.08) * shoulder * mid
-      + vec3(0.11, 0.095, 0.075) * glint * sun * (uSpecStrength / ${defaultGraphicPreset.specStrength});
+      + sunLight * 0.12 * shoulder * mid
+      + sunLight * 0.10 * glint * sun * (uSpecStrength / ${defaultGraphicPreset.specStrength});
   }
 `;
 
@@ -654,7 +662,6 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
         isFoliage ? 0.28 : isStructure ? 0.18 : 0.0,                 // w: vertical depth gradient
       ),
     };
-    const gradePavement = { value: isGround && !source.userData.preserveGroundColor ? 1.0 : 0.0 };
 
     material.onBeforeRender = syncHdrScene;
     material.onBeforeCompile = shader => {
@@ -675,8 +682,6 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
       shader.uniforms.uSkyHorizon = horizon;
       shader.uniforms.uSkyZenith = zenith;
       shader.uniforms.uSurfaceFlags = surfaceFlags;
-      shader.uniforms.uGradePavement = gradePavement;
-      shader.uniforms.uBalanceBuildingLight = { value: isStructure && source.userData.buildingPaint ? 1 : 0 };
       shader.uniforms.uHdrScene = hdrScene;
       if (surface === 'turf') shader.uniforms.uSunDir = sunDir;
       shader.uniforms.uCarFinish = { value: new THREE.Vector2(source.userData.carEnamel ? 1 : 0, source.userData.cabinGlass ? 1 : 0) };
@@ -712,8 +717,6 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           uniform vec3 uSkyHorizon;
           uniform vec3 uSkyZenith;
           uniform vec4 uSurfaceFlags;
-          uniform float uGradePavement;
-          uniform float uBalanceBuildingLight;
           uniform vec2 uCarFinish; // enamel skylight, tinted cabin reflection
           uniform float uHdrScene;
           ${hdrLuminance}
@@ -751,7 +754,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
 
           // Gentle upward exposure lift keeps sunlit streets crisp at low sunset angles,
           // while cast shadows plunge cleanly into deep twilight indigo.
-          float upExposure = clamp(vCelWorldNormal.y, 0.0, 1.0) * 0.24;
+          float upExposure = clamp(vCelWorldNormal.y, 0.0, 1.0) * 0.34;
           float aa = clamp(0.65 * fwidth(incidence), 0.004, 0.05);
           // In the chase view, quantize the sunlit surface first, then use
           // the PCF result as coverage. Quantizing the filtered cast edge
@@ -767,17 +770,8 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           #endif
 
           #ifdef CALIBRATED_DUSK
-            // Balance sunlit streets and painted buildings before shadow coverage.
-            // Keep the tan-stone correction below exclusive to pavement.
-            if (uGradePavement > 0.5 || uBalanceBuildingLight > 0.5) {
-              float green = diffuseColor.g - max(diffuseColor.r, diffuseColor.b);
-              float street = 1.0 - smoothstep(0.0, 0.025, green);
-              float brightness = dot(sunColor, vec3(0.299, 0.587, 0.114));
-              vec3 skylight = brightness * vec3(0.95, 1.0, 1.06);
-              sunColor = mix(sunColor, skylight, 0.67 * street);
-            }
-            // Deepen into twilight without pushing the blue channel into cornflower.
-            vec3 duskShadowTint = mix(uShadowTint, uShadowTint * vec3(0.74, 0.76, 0.84), uSunsetBlend);
+            // One rule for every surface: the sun lights it, the sky fills its shadow.
+            vec3 duskShadowTint = uShadowTint;
             vec3 deepShadow = duskShadowTint * mix(vec3(0.84), vec3(1.14), clamp(fill, 0.0, 1.0));
           #else
             vec3 duskShadowTint = mix(uShadowTint, uShadowTint * vec3(0.72, 0.72, 0.94), uSunsetBlend);
@@ -789,24 +783,14 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           mid *= coverage;
           lit *= coverage;
 
-          // Correct the original tan stone separately from the lighting. Neutral
-          // City Kit pavement and cool asphalt keep their source colours.
           vec3 baseRgb = diffuseColor.rgb;
-          if (uGradePavement > 0.5) {
-            float luma = dot(baseRgb, vec3(0.299, 0.587, 0.114));
-            float isWarmTan = smoothstep(0.01, 0.06, baseRgb.r - baseRgb.g)
-              * smoothstep(0.02, 0.10, baseRgb.g - baseRgb.b)
-              * smoothstep(0.12, 0.35, luma);
-            vec3 crispStone = vec3(luma * 0.88, luma * 0.96, luma * 1.18);
-            baseRgb = mix(baseRgb, crispStone, isWarmTan * 0.95);
-          }
 
           // Subtle vertical height gradient adds sunlit painterly volume to buildings and tree crowns.
           float gradStr = uSurfaceFlags.w;
           if (gradStr > 0.001) {
             float hNorm = clamp(vCelLocalY * 0.95, 0.0, 1.0);
-            vec3 bottomTint = mix(vec3(1.0), vec3(0.78, 0.82, 0.96), gradStr);
-            vec3 topTint = mix(vec3(1.0), vec3(1.10, 1.07, 1.00), gradStr);
+            vec3 bottomTint = vec3(1.0 - 0.14 * gradStr);
+            vec3 topTint = vec3(1.0 + 0.06 * gradStr);
             lightBand *= mix(bottomTint, topTint, hNorm);
           }
 
@@ -822,24 +806,16 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
             float height = max(vCelWorldPos.y, 0.0);
             float heightLift = height / (height + 0.34);
             float sunlight = mix(0.16, 1.0, rawShadow);
-            vec3 litTurf = vec3(1.0) + max(heightLift, sunwardBank)
-              * vec3(0.88, 0.65, 0.27) * sunlight;
-            lightBand *= mix(litTurf, vec3(0.36, 0.54, 0.80), shadedBank * 0.92);
+            lightBand *= 1.0 + 0.6 * max(heightLift, sunwardBank) * sunlight;
+            lightBand = mix(lightBand, deepShadow, shadedBank * 0.8);
           #endif
 
           vec3 viewDir = normalize(vViewPosition);
           vec3 outgoingLight;
 
-          // Painted panels pick up cool skylight; keep directional warmth on the rim.
-          if (uCarFinish.x > 0.0) {
-            float value = dot(lightBand, vec3(0.299, 0.587, 0.114));
-            vec3 skyFill = value * vec3(0.94, 1.0, 1.14);
-            lightBand = mix(lightBand, skyFill, 0.76 * mid);
-          }
-
           #ifdef CAR_BODY
           outgoingLight = shadeCar(baseRgb, normal, lightDir, viewDir, lightBand,
-                                   mix(shadowMask, rawShadow, uStreetShadowCoverage));
+                                   mix(shadowMask, rawShadow, uStreetShadowCoverage), deepShadow, sunColor);
           #else
           if (uSurfaceFlags.z > 1.5) {
             // Warm cozy anime emissive glow intensifies naturally as dusk deepens.
@@ -933,7 +909,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           }
         `);
     };
-    material.customProgramCacheKey = () => `graphic-dusk-r187-${surface}-${calibratedDusk}`;
+    material.customProgramCacheKey = () => `graphic-dusk-r190-${surface}-${calibratedDusk}`;
     cache.set(source, material);
     return material;
   }
@@ -987,17 +963,24 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
         float elev = dir.y;
 
         // Blend smoothly from radiant Ghibli afternoon (0.0) -> northern-summer-night / autumn rose-gold dusk (1.0).
-        vec3 effHorizon = mix(uHorizon, mix(uHorizon, vec3(0.96, 0.62, 0.54), 0.58), uSunsetBlend);
-        vec3 effZenith = mix(uZenith, mix(uZenith, vec3(0.15, 0.22, 0.42), 0.72), uSunsetBlend);
+        vec3 effHorizon = mix(uHorizon, mix(uHorizon, vec3(0.94, 0.58, 0.60), 0.5), uSunsetBlend);
+        #ifdef CALIBRATED_DUSK
+          // The reference sky stays luminous: lavender overhead, pink between, peach at the sun.
+          vec3 effZenith = mix(uZenith, mix(uZenith, vec3(0.36, 0.34, 0.62), 0.4), uSunsetBlend);
+          vec3 duskMid = mix(effHorizon, effZenith, 0.42) + vec3(0.10, 0.0, 0.09);
+        #else
+          vec3 effZenith = mix(uZenith, mix(uZenith, vec3(0.15, 0.22, 0.42), 0.72), uSunsetBlend);
+          vec3 duskMid = mix(effHorizon, effZenith, 0.46) + vec3(0.14, 0.01, 0.07);
+        #endif
         vec3 dayMid = mix(effHorizon, effZenith, 0.48) + vec3(0.04, 0.07, 0.10);
-        vec3 duskMid = mix(effHorizon, effZenith, 0.46) + vec3(0.14, 0.01, 0.07);
         vec3 midSky = mix(dayMid, duskMid, uSunsetBlend);
 
         vec3 sky = mix(effHorizon, midSky, smoothstep(0.0, 0.24, elev));
         sky = mix(sky, effZenith, smoothstep(0.18, 0.62, elev));
 
-        // Low sunset sun disc against a broad northern-dusk atmospheric gradient.
-        vec3 sunTarget = normalize(vec3(-0.20, mix(0.145, 0.105, uSunsetBlend), -1.0));
+        // The disc sits where the shadow-casting light comes from, painted low on the horizon.
+        vec2 sunAzimuth = normalize(uSunDir.xz) * 1.02;
+        vec3 sunTarget = normalize(vec3(sunAzimuth.x, mix(0.145, 0.105, uSunsetBlend), sunAzimuth.y));
         float sunCos = max(dot(dir, sunTarget), 0.0);
         float sunDisc = smoothstep(0.9984, 0.9993, sunCos);
         float sunHaloInner = pow(sunCos, 42.0) * mix(0.42, 0.62, uSunsetBlend);
@@ -1013,7 +996,9 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
 
         // Sculptural sunlit clouds that warm into rose-gold & twilight-violet as sunset deepens.
         if (elev > 0.025 && elev < 0.38) {
-          float az = atan(dir.x, -dir.z);
+          // Clouds keep their place beside the sun wherever it stands.
+          float az = atan(dir.x, -dir.z) - atan(sunTarget.x, -sunTarget.z) - 0.1974;
+          az = mod(az + 3.14159265, 6.2831853) - 3.14159265;
           float wrapX = fract(az * 0.48 + 0.18);
           vec2 uv = vec2(wrapX, elev);
           float shape = -1.0;
@@ -1041,7 +1026,7 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
 
         // Warm atmospheric sunset horizon mist.
         float mist = exp(-abs(elev) * 15.0);
-        vec3 mistColor = mix(effHorizon, vec3(1.0, 0.78, 0.64), 0.5);
+        vec3 mistColor = mix(effHorizon, vec3(1.0, 0.76, 0.72), 0.5);
         float mistCoverage = mist * mix(0.40, 0.56, uSunsetBlend);
         #ifdef CALIBRATED_DUSK
           // World-azimuth profiles: periodic across the -pi/pi seam and fixed as the camera moves.
@@ -1052,11 +1037,11 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
           float pineTips = pow(1.0 - abs(2.0 * fract(az * (143.0 / 6.2831853)) - 1.0), 1.7);
           float nearHill = 0.046 + 0.010 * sin(11.0 * az + 1.7) + 0.006 * cos(19.0 * az) + pineHeight * pineTips;
           float strength = uRidgeStrength * mix(0.68, 1.0, uSunsetBlend);
-          vec3 ridgeInk = mix(vec3(0.12, 0.20, 0.28), vec3(0.085, 0.10, 0.17), uSunsetBlend);
+          vec3 ridgeInk = mix(vec3(0.12, 0.20, 0.28), vec3(0.17, 0.11, 0.20), uSunsetBlend);
           float nearMask = ridgeMask(elev, nearHill) * strength;
-          sky = mix(sky, mix(mistColor, ridgeInk, 0.47), ridgeMask(elev, farHill) * strength);
-          sky = mix(sky, mix(mistColor, ridgeInk, 0.68), ridgeMask(elev, midHill) * strength);
-          sky = mix(sky, mix(mistColor, ridgeInk, 0.87), nearMask);
+          sky = mix(sky, mix(mistColor, ridgeInk, 0.36), ridgeMask(elev, farHill) * strength);
+          sky = mix(sky, mix(mistColor, ridgeInk, 0.58), ridgeMask(elev, midHill) * strength);
+          sky = mix(sky, mix(mistColor, ridgeInk, 0.80), nearMask);
           mistCoverage *= 1.0 - nearMask * 0.32;
         #endif
         sky = mix(sky, mistColor, mistCoverage);
@@ -1086,11 +1071,11 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
   pavementSource.dispose();
 
   const daySunColor = new THREE.Color(0xfff4e2);
-  const duskSunColor = new THREE.Color(0xffc9a6);
+  const duskSunColor = new THREE.Color(0xffe0e4);
   const daySkyFill = new THREE.Color(0x8eb8f2);
-  const duskSkyFill = new THREE.Color(0x5265ab);
+  const duskSkyFill = new THREE.Color(0x6a70b4);
   const dayGroundFill = new THREE.Color(0x6f6778);
-  const duskGroundFill = new THREE.Color(0x313454);
+  const duskGroundFill = new THREE.Color(0x3a3756);
 
   function fitShadowCamera(sun: THREE.DirectionalLight, bounds: readonly THREE.Box3[]): void {
     const shadow = sun.shadow;
@@ -1117,11 +1102,16 @@ export function createGraphicStyle({ legacyLookDev = false } = {}) {
     const horizontal = distance * Math.cos(elevation);
     sun.target.position.copy(center);
     sun.target.updateMatrixWorld();
-    sun.position.set(center.x + horizontal * 0.8, center.y + distance * Math.sin(elevation), center.z + horizontal * 0.6);
+    const azimuth = THREE.MathUtils.degToRad(preset.sunAzimuth);
+    sun.position.set(
+      center.x + horizontal * Math.sin(azimuth),
+      center.y + distance * Math.sin(elevation),
+      center.z + horizontal * Math.cos(azimuth),
+    );
     sunDir.value.copy(sun.position).sub(center).normalize();
     const t = THREE.MathUtils.clamp(preset.sunsetBlend, 0, 1);
     sun.color.copy(daySunColor).lerp(duskSunColor, t);
-    sun.intensity = THREE.MathUtils.lerp(1.22, 1.06, t);
+    sun.intensity = THREE.MathUtils.lerp(1.22, 1.16, t);
     fill.color.copy(daySkyFill).lerp(duskSkyFill, t);
     fill.groundColor.copy(dayGroundFill).lerp(duskGroundFill, t);
     fill.intensity = THREE.MathUtils.lerp(0.96, 0.74, t);

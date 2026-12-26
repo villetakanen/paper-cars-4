@@ -1,0 +1,87 @@
+<light-target>
+  <figure class="light-target">
+    <img
+      class="light-target__reference"
+      src="/assets/design-references/northern-dusk-mood.jpeg"
+      alt="Northern Dusk reference: a white coupé drifts a hairpin under a low pale sun, with violet shadows across the asphalt and a pink sky over misted hills."
+      width="2720"
+      height="1530"
+      loading="lazy"
+    />
+    <div class="light-target__viewport" data-viewport>
+      <noscript>Enable JavaScript to light and measure the cards.</noscript>
+    </div>
+    <figcaption>
+      <p role="status">Measuring the cards…</p>
+      <table>
+        <thead>
+          <tr><th scope="col">Reading</th><th scope="col">Target</th><th scope="col">Measured</th><th scope="col">Result</th></tr>
+        </thead>
+        <tbody data-readings></tbody>
+      </table>
+    </figcaption>
+  </figure>
+</light-target>
+
+<script>
+  import { LightTargetElement } from '../light/element.js';
+  if (!customElements.get('light-target')) customElements.define('light-target', LightTargetElement);
+</script>
+
+<style>
+  .light-target {
+    margin: 1.2rem 0 1.7rem;
+    border: 1px solid var(--studio-rule);
+    background: var(--studio-panel);
+  }
+
+  .light-target__reference {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .light-target__viewport {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #111522;
+    border-block-start: 1px solid var(--studio-rule);
+  }
+
+  .light-target__viewport :global(canvas) {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  figcaption {
+    padding: .9rem 1rem 1rem;
+  }
+
+  figcaption p {
+    margin: 0 0 .7rem;
+    font-weight: 700;
+  }
+
+  table {
+    width: 100%;
+    margin: 0;
+    font-size: .86rem;
+  }
+
+  .light-target :global(.light-target__swatch) {
+    display: inline-block;
+    width: .85rem;
+    height: .85rem;
+    margin-inline-end: .5rem;
+    border: 1px solid rgb(244 239 230 / 35%);
+    vertical-align: -.1rem;
+  }
+
+  .light-target :global(tr[data-pass='false'] td:last-child) {
+    font-weight: 700;
+    text-decoration: underline;
+  }
+</style>

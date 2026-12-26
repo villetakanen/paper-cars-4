@@ -49,7 +49,6 @@ class SceneryBatch {
     for (const part of this.parts) part.dispose();
     if (!geometry) return;
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, flatShading: true });
-    if (role === 'ground') material.userData.preserveGroundColor = true;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = name;
     mesh.userData.graphicRole = role;

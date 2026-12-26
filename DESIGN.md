@@ -30,16 +30,16 @@ Use the AE86 side photo for wheelbase, overhangs and the bonnet-to-hatch line of
 
 Classic 1980s and 1990s anime cel craft guides the rendering. Start with clean outer silhouettes, stepped lighting bands and quiet planes. Use fine interior ink where it explains mechanical or architectural construction, and let foliage canopies read by silhouette. The rock cutting below is a reference for that cel treatment across the scene.
 
-Clean neutral skylight, restrained low rose-gold sun highlights, detailed dark cobalt-indigo shadows and cool autumn air give the town its Northern Dusk atmosphere. Keep the rose-gold warmth confined to low sun edges and highlights rather than washing the street in orange, salmon or brown. Warm shopfronts and lamps give the eye points to settle on. Use selective bloom around emissives where it helps the light read. Distant forms and ink soften through dusty mauve and smoky lavender toward rose grey, cooler than the horizon glow. Keep the fade subtle in Builder and stronger in chase. Preserve crisp lines and clear contrast on the car and nearby route. The [shared renderer](src/render/graphicStyle.ts) carries the look across both views.
+Northern Dusk is two lights, as in the [reference](public/assets/design-references/northern-dusk-mood.jpeg): a low, pale rose sun and a blue-violet sky that fills the shadows. Every surface takes the same two lights, with no per-surface correction. White stays close to white in the sun, and shadows stay light enough to read the road inside them. The pink belongs to the sky and the distance, under a lavender zenith. Warm shopfronts and lamps give the eye points to settle on. Use selective bloom around emissives where it helps the light read. Distant forms and ink soften through rose lavender toward pink mist. Keep the fade subtle in Builder and stronger in chase. Preserve crisp lines and clear contrast on the car and nearby route. The [shared renderer](src/render/graphicStyle.ts) carries the look across both views.
 
-Keep manufactured **Ceramic White** (`#eff2f1` — track markers and UI accents) distinct from warmer **architectural ivory** (`#e9e5db`–`#fbf8f2` — building walls and trim). Under Northern Dusk, Ceramic White should read visibly cool-neutral and **Light Jade** (`#00d69b`) recognisably green, while building facades retain their softer warm ivory tone.
+Keep manufactured **Ceramic White** (`#eff2f1` — track markers and UI accents) distinct from warmer **architectural ivory** (`#e9e5db`–`#fbf8f2` — building walls and trim). Under Northern Dusk, Ceramic White should stay visibly cleaner than ivory and **Light Jade** (`#00d69b`) recognisably green, while building facades retain their softer warm ivory tone.
 
 Use 60 / 30 / 10 as a guide to how the world palette reads in a frame.
 
 | Share | Role | Palette |
 | --- | --- | --- |
 | 60% | Structural base | Architectural ivory walls (`#e9e5db`–`#fbf8f2`), pale cool stone pavements, slate asphalt and pine-green meadow (`#4b7454`). |
-| 30% | Dusk shadows | Deep, detailed cobalt-indigo / slate-indigo, with enough contrast at crevices and bases to ground the forms. |
+| 30% | Dusk shadows | Blue-violet, lit by the sky, with enough contrast at crevices and bases to ground the forms. |
 | 10% | Accents | Vermilion and verdigris architecture, autumn foliage against deep evergreens, manufactured track markers (including Ceramic White `#eff2f1` and Light Jade `#00d69b`) and warm pools of light. |
 
 Use distinct roof and tower profiles to recognise buildings from Builder. At chase height, use deep canopies, recessed glazing, striped awnings and compact signs to identify a street. Leave most of a wall quiet and put mechanical detail where it connects to something, such as a return pipe or conduit. In Paper Harbor Commons, the workshop and terminal frame the pit straight, the market awnings mark the central junction, the fire station sits above the climb, and the signal box marks the valley crossing. Let trees and open verges give those groups room to read.
@@ -52,7 +52,7 @@ Give bridges and road cuts believable structural weight. Let grass follow broad 
 
 | Reference | What to use |
 | --- | --- |
-| [Northern Dusk](public/assets/design-references/northern-dusk-mood.jpeg) | Lighting and atmosphere. Low rose-gold sun, cool asphalt, warm light pools and distant hills softened by mist. |
+| [Northern Dusk](public/assets/design-references/northern-dusk-mood.jpeg) | Lighting and atmosphere. Low pale rose sun, blue-violet shadows, warm light pools and distant hills softened by pink mist. |
 | [Shirow–Ghibli street](apps/studio/content/art-direction/references/shirow-ghibli-street.jpg) | Architectural craft. Projecting slabs, recessed openings, quiet ivory walls and small areas of saturated colour. |
 | [Rock cutting](public/assets/design-references/rock-cut-cel-study.png) | Shared cel rendering reference. Large planes, clean ink and deep silhouette breaks, with selective edge light and guardrail and chevrons carrying the bend. |
 | [Harbour jump](apps/studio/content/world/references/harbour-jump.jpg) | Scale and play. Heavy concrete decks frame the gap and cranes below show its height. |
@@ -92,7 +92,7 @@ See [Colours in Studio](apps/studio/content/art-direction/colours.mdx) for the c
 
 ## 6. Anti-goals
 
-Avoid kraft-board or sepia colour casts, toy-plastic gloss, candy palettes, electric-blue shadows and atmospheric wash that obscures the route. Skip sticker-window boxes and noisy wireframe seams. In the interface, avoid comic offset shadows, paper-like treatments, large empty panels, generic pill controls and decoration that competes with the target, car or route ahead.
+Avoid kraft-board or sepia colour casts, toy-plastic gloss, candy palettes, cold blue-black or electric-blue shadows and atmospheric wash that obscures the route. Skip sticker-window boxes and noisy wireframe seams. In the interface, avoid comic offset shadows, paper-like treatments, large empty panels, generic pill controls and decoration that competes with the target, car or route ahead.
 
 ## 7. Review in context
 
