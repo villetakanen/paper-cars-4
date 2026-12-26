@@ -1,8 +1,7 @@
 // One fab-delivery-v1 invocation. fab-run owns scheduling, joins, retries and state.
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync, mkdirSync, lstatSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync, mkdirSync, lstatSync, realpathSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { spawnSync, execFileSync } from 'node:child_process'
 
 const r = JSON.parse(readFileSync(0,'utf8'))
@@ -26,7 +25,7 @@ const CHECK_CATALOG = Object.freeze({
   'design-scenery': { stage: 'smoke', argv: ['test:browser', '--tagsFilter=design-scenery'], description: 'Chromium: Painted scenery in game views' },
 })
 const CHECK_IDS = Object.keys(CHECK_CATALOG)
-const BASELINE_ROOT = join(tmpdir(), 'pc-assemble-baselines')
+const BASELINES = 'pc-assemble-baselines'
 const MAX_PATCH_BYTES = 16000
 const MAX_DIFF_BYTES = 24000
 const MAX_FILE_DIFF_BYTES = 6000
@@ -99,30 +98,54 @@ function files() {
   return new Map(paths.filter(p => existsSync(p) && lstatSync(p).isFile()).map(p => [p, readFileSync(p)]))
 }
 
+function gitDirectory() {
+  return realpathSync(execFileSync('git', ['rev-parse', '--absolute-git-dir'], options).trimEnd())
+}
+
 function createBaseline() {
+  const gitDir = gitDirectory()
+  const root = join(gitDir, BASELINES)
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  if (realpathSync(root) !== root) throw Error('Unsafe baseline directory')
   const id = randomBytes(16).toString('hex')
-  const dir = join(BASELINE_ROOT, id)
-  const blobsDir = join(dir, 'blobs')
-  mkdirSync(blobsDir, { recursive: true, mode: 0o700 })
-  const snapshot = files()
-  const manifest = []
-  for (const [path, buf] of snapshot.entries()) {
-    const hash = sha256(buf)
-    const blobPath = join(blobsDir, hash)
-    if (!existsSync(blobPath)) writeFileSync(blobPath, buf, { mode: 0o600 })
-    manifest.push([path, hash, buf.length])
+  const dir = join(root, id)
+  mkdirSync(dir, { mode: 0o700 })
+  try {
+    const blobs = join(dir, 'blobs')
+    mkdirSync(blobs, { mode: 0o700 })
+    const manifest = []
+    for (const [path, buf] of files()) {
+      const hash = sha256(buf)
+      const blob = join(blobs, hash)
+      if (!existsSync(blob)) writeFileSync(blob, buf, { mode: 0o600, flag: 'wx' })
+      manifest.push([path, hash, buf.length])
+    }
+    const data = JSON.stringify(manifest)
+    writeFileSync(join(dir, 'manifest.json'), data, { mode: 0o600, flag: 'wx' })
+    // Review peers have separate scratch repositories. The parent location
+    // stays in local plan evidence and prepareHistory removes it from prompts.
+    return { id, gitDir, digest: sha256(data) }
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true })
+    throw error
   }
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 })
-  return { id }
 }
 
 function removeBaseline(id) {
   if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) return
-  rmSync(join(BASELINE_ROOT, id), { recursive: true, force: true })
+  const root = join(gitDirectory(), BASELINES)
+  if (realpathSync(root) !== root) throw Error('Unsafe baseline directory')
+  rmSync(join(root, id), { recursive: true, force: true })
+}
+
+function baselineFile(path, hash) {
+  if (!existsSync(path) || realpathSync(path) !== path || !lstatSync(path).isFile()) return null
+  const data = readFileSync(path)
+  return sha256(data) === hash ? data : null
 }
 
 function buildDiff(entries, maxTotal, maxPerFile) {
-  const dir = mkdtempSync(join(tmpdir(), 'pc-evidence-'))
+  const dir = mkdtempSync(join(gitDirectory(), 'pc-evidence-'))
   let patch = ''
   let bytesUsed = 0
   const truncatedFiles = []
@@ -202,12 +225,15 @@ function collectHistoryPaths(history) {
   return [...paths].sort(byPath)
 }
 
-function cumulativeCandidate(baselineId, history) {
-  const validId = typeof baselineId === 'string' && /^[a-f0-9]{32}$/.test(baselineId)
-  const dir = validId ? join(BASELINE_ROOT, baselineId) : ''
-  const manifestPath = dir ? join(dir, 'manifest.json') : ''
-  const blobsDir = dir ? join(dir, 'blobs') : ''
-  if (!validId || !existsSync(manifestPath) || !existsSync(blobsDir)) {
+function cumulativeCandidate(baseline, history) {
+  const { id, gitDir, digest } = baseline ?? {}
+  const valid = typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
+    && typeof gitDir === 'string' && isAbsolute(gitDir)
+    && typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)
+  const dir = valid ? join(gitDir, BASELINES, id) : ''
+  const data = valid && baselineFile(join(dir, 'manifest.json'), digest)
+  const blobsDir = join(dir, 'blobs')
+  if (!data || !existsSync(blobsDir) || realpathSync(blobsDir) !== blobsDir) {
     const fallback = collectHistoryPaths(history)
     return {
       baselineAvailable: false,
@@ -220,7 +246,7 @@ function cumulativeCandidate(baselineId, history) {
       note: 'Pre-run baseline snapshot is unavailable; read all listed current files directly from the checkout.',
     }
   }
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  const manifest = JSON.parse(data.toString('utf8'))
   const baselineMap = new Map(manifest.map(([p, hash, size]) => [p, { hash, size }]))
   const currentMap = files()
   const paths = [...new Set([...baselineMap.keys(), ...currentMap.keys()])].sort(byPath)
@@ -234,22 +260,22 @@ function cumulativeCandidate(baselineId, history) {
       continue
     }
     if (base && !cur) {
-      const blobPath = join(blobsDir, base.hash)
-      if (!existsSync(blobPath)) {
+      const previous = /^[a-f0-9]{64}$/.test(base.hash) && baselineFile(join(blobsDir, base.hash), base.hash)
+      if (!previous) {
         missingBlobs.push(path)
         continue
       }
-      entries.push({ path, status: 'deleted', oldBuf: readFileSync(blobPath), newBuf: Buffer.alloc(0) })
+      entries.push({ path, status: 'deleted', oldBuf: previous, newBuf: Buffer.alloc(0) })
       continue
     }
     if (base && cur) {
       if (cur.length === base.size && sha256(cur) === base.hash) continue
-      const blobPath = join(blobsDir, base.hash)
-      if (!existsSync(blobPath)) {
+      const previous = /^[a-f0-9]{64}$/.test(base.hash) && baselineFile(join(blobsDir, base.hash), base.hash)
+      if (!previous) {
         missingBlobs.push(path)
         continue
       }
-      entries.push({ path, status: 'modified', oldBuf: readFileSync(blobPath), newBuf: cur })
+      entries.push({ path, status: 'modified', oldBuf: previous, newBuf: cur })
     }
   }
   const diffResult = buildDiff(entries, MAX_DIFF_BYTES, MAX_FILE_DIFF_BYTES)
@@ -472,7 +498,7 @@ function prepareHistory(stage, rawHistory) {
 }
 
 function codex(prompt) {
-  const dir = mkdtempSync(join(tmpdir(),'pc-astra-'))
+  const dir = mkdtempSync(join(gitDirectory(),'pc-astra-'))
   try {
     const path = join(dir,'schema.json'), out = join(dir,'result.json')
     writeFileSync(path,JSON.stringify(schema))
@@ -529,7 +555,7 @@ function work() {
     )
   }
   if (['review', 'critique'].includes(r.stage)) {
-    const candidate = cumulativeCandidate(planEvidence?.baseline?.id, r.history)
+    const candidate = cumulativeCandidate(planEvidence?.baseline, r.history)
     parts.push(
       'Current cumulative candidate vs pre-run checkout (authoritative):\n' + JSON.stringify(candidate)
     )

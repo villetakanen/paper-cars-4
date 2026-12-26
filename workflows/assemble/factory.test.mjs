@@ -166,6 +166,8 @@ test('native FAB pauses, joins scopes, reruns selected checks, avoids stale delt
   const fab = (...args)=>JSON.parse(run('fab-run',...args).trim().split('\n').at(-1))
   const pause = fab('run','--factory','workflows/assemble/factory.yaml','--scope','.','--task','fixture')
   assert.equal(pause.pending?.kind,'decision_required')
+  assert.equal(pause.workspace,'managed')
+  assert.equal(existsSync(join(tmp,'pc-assemble-baselines')),false)
   const end = fab('resume','--run',pause.run_id,'--candidate',pause.pending.candidate,'--answer','approved-test-answer')
   assert.equal(end.status,'completed',JSON.stringify(end.pending??end.error))
   assert.equal(end.attempts.check,3)
@@ -173,7 +175,23 @@ test('native FAB pauses, joins scopes, reruns selected checks, avoids stale delt
   assert.equal(end.attempts.review,2)
   assert.equal(end.attempts.critique,2)
   assert.equal(end.attempts.repair,2)
+  assert.equal(end.path,pause.path)
+  assert.equal(end.integration,'pending')
+  const baseline = end.history.find(h => h.stage === 'plan' && h.kind === 'work').response.evidence.baseline
+  const admin = execFileSync('git',['rev-parse','--absolute-git-dir'],{cwd:end.path,encoding:'utf8'}).trim()
+  assert.equal(baseline.gitDir,admin)
+  const manifest = join(admin,'pc-assemble-baselines',baseline.id,'manifest.json')
+  assert.ok(existsSync(manifest))
+  assert.equal(existsSync(join(tmp,'pc-assemble-baselines')),false)
+  assert.equal(existsSync(join(cwd,'fixed')),false)
+  assert.equal(readFileSync(join(cwd,'dirty.txt'),'utf8'),'pre-run-dirty\n')
+  assert.match(run('fab-run','diff','--run',end.run_id),/diff --git a\/fixed b\/fixed/)
+  assert.equal(fab('apply','--run',end.run_id).integration,'applied')
+  assert.equal(readFileSync(join(cwd,'dirty.txt'),'utf8'),'pre-run-dirty\nintegrated\n')
   assert.equal(readFileSync(join(cwd,'fixed'),'utf8'),'ok')
+  assert.equal(fab('discard','--run',end.run_id).removed,true)
+  assert.equal(existsSync(manifest),false)
+  assert.equal(fab('inspect',end.run_id).status,'completed')
   assert.equal(existsSync(join(cwd,'stale.txt')),false)
 
   const readJsonl = name => readFileSync(join(dir,name),'utf8').trim().split('\n').map(line => JSON.parse(line))
@@ -390,7 +408,11 @@ console.log(JSON.stringify({status:'SUCCESS', structured_output:{
   assert.ok(cand.truncatedFiles.length > 0)
   assert.ok(cand.omittedFiles.length > 0)
 
-  rmSync(join(tmpdir(),'pc-assemble-baselines',baseline.id),{recursive:true,force:true})
+  assert.equal(prompt.includes(baseline.gitDir),false)
+  assert.equal(prompt.includes(baseline.id),false)
+  const store = join(cwd,'.git','pc-assemble-baselines',baseline.id)
+  assert.ok(existsSync(join(store,'manifest.json')))
+  rmSync(store,{recursive:true,force:true})
   const fallbackRes = invokeAdapter(cwd,'pc-neon',neonStub,{
     protocol:'fab-delivery-v1', kind:'work', stage:'review', scope:'.', model:'gemini-4-neon-high',
     read_only:true, instructions:'', prompt:'audit', task:'t',
