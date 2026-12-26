@@ -99,4 +99,4 @@ Avoid kraft-board or sepia colour casts, toy-plastic gloss, candy palettes, elec
 
 1. Name the visual question and the job of each reference. Compare lighting in [Look-Dev](src/dev-docs/pages/lookdev.html), type in [Typography](src/dev-docs/pages/typography.html), and controls and telemetry in the [Chrome specimen](src/dev-docs/pages/chrome.html).
 2. Check the treatment in the actual renderer, lighting and camera where it will appear. Use Garage for car construction and low chase for moving silhouettes and road cues, including at split-screen size. For Builder, check at usable zooms and angles on level ground, grades and crossings. Pick examples that reveal the intended hierarchy and test the busiest plausible view.
-3. Carry approved treatments through the shared renderer and stylesheets. Follow the [project verification guidance](AGENTS.md#verification) for the surfaces changed.
+3. Carry approved treatments through the shared renderer and stylesheets. Follow the [project verification guidance](README.md#verification--build-commands) for the surfaces changed.
