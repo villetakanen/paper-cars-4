@@ -1,8 +1,19 @@
 :root {
-  --ui-brand: #00d69b;
-  --ui-action: #fcba03;
-  --ui-white: #eff2f1;
-  --ui-black: #2f3132;
+  --light-jade: #00d69b;
+  --orange-yellow: #fcba03;
+  --ceramic-white: #eff2f1;
+  --iron-ore: #2f3132;
+  --electric-violet: #5a2bff;
+  --hot-pink: #ff006b;
+  --pool-blue: #07cafd;
+  --flamingo: #ff8cc5;
+  --ui-brand: var(--light-jade);
+  --ui-action: var(--orange-yellow);
+  --ui-white: var(--ceramic-white);
+  --ui-black: var(--iron-ore);
+  --race-player-1: var(--light-jade);
+  --race-player-2: var(--flamingo);
+  --race-primary: var(--light-jade);
   --rally-red: #e84535;
   --rally-cobalt: #4f86f7;
 }

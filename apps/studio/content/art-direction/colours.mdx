@@ -1,47 +1,57 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-25T11:21:24Z"
+  by: google/gemini-helium
+  at: "2026-12-26T07:59:07Z"
 verified: []
 title: Colours
 chapter: [Art Direction]
 order: 10
-summary: How colour distinguishes Builder actions, edit cues and racing players.
+summary: The interface colours in use, the race palette and the initial player colour mapping.
 ---
 
 import BuilderColourControls from '@studio/components/BuilderColourControls.astro';
 import ColourSwatches from '@studio/components/ColourSwatches.astro';
 
-## Builder palette
-
-Brand green anchors the labelled Race action. Action yellow marks a control in use or a placement the player can confirm. White describes the selected area and carries light text and icons. Black gives small captions and bright edit cues a dark ink.
+## Interface palette
 
 <ColourSwatches tokens={[
-  { property: '--ui-brand', name: 'Brand green', usage: 'Identity and the Race plate.' },
-  { property: '--ui-action', name: 'Action yellow', usage: 'Interaction and confirmable edits.' },
-  { property: '--ui-black', name: 'Black', usage: 'Caption backings and ink on bright edit cues.' },
-  { property: '--ui-white', name: 'White', usage: 'Light ink and neutral selection outlines.' },
+  { property: '--ui-white', name: 'Ceramic White', usage: 'Light text, icons and neutral selection outlines.' },
+  { property: '--ui-black', name: 'Iron Ore', usage: 'Dark text on bright controls and backing for selection captions.' },
+  { property: '--ui-brand', name: 'Light Jade', usage: 'Brand identity and primary actions such as Race.' },
+  { property: '--ui-action', name: 'Orange Yellow', usage: 'Interaction feedback only, including hover, keyboard focus and confirmable edits.' },
 ]} />
 
 ## Controls against light and dark surfaces
 
-These examples use Builder’s navigation styles over simplified paving and asphalt backgrounds. Compare the bare Close icon, the dark Saved cities plate and the fading green Race plate. Hover or tab through each set to see where yellow appears. On Race, the leading edge changes and the green plate stays visible. Activating a sample reports the action here in Studio.
+These examples use Builder’s navigation styles over simplified paving and asphalt backgrounds. Compare the bare Close icon, the dark Saved cities plate and the fading Light Jade Race plate. Hover or tab through each set to see where Orange Yellow appears. On Race, the leading edge changes and the Jade plate stays visible. Activating a sample reports the action here in Studio.
 
 <BuilderColourControls />
 
-Builder’s full navigation overlays a dark scrim. In the actual scene, check the Close icon against the horizon and look for the focus underline by moving through the rail with Tab. Check the yellow edit preview separately on pale paving, grass and roads in shadow. The plus denotes placement and the X denotes erasing, while the white perimeter shows the full selection.
+Builder’s full navigation overlays a dark scrim. In the actual scene, check the Close icon against the horizon and look for the focus underline by moving through the rail with Tab. Check the yellow edit preview on pale paving, grass and roads in shadow. The plus denotes placement and the X denotes erasing, while the Ceramic White perimeter shows the full selection.
 
-## Player identification
+## Race palette
 
-Split-screen Garage and race HUD use Rally Vermilion for Player 1 and Signal Cobalt for Player 2. Player labels identify the same sides in words. Car paint can vary with the selected model, so read the HUD label to identify each player.
+Race graphics draw on an optimistic 1980s vision of the 2020s. Vivid in-between hues give the palette its character. Light Jade brings green towards cyan, while Hot Pink sits between red and magenta. The range in lightness, from deep Electric Violet to pale Flamingo, gives race graphics room for a clear hierarchy.
+
+All five race colours are defined once in the shared stylesheet. Separate semantic roles assign the initial race mapping so player identity stays independent of action styling:
+
+- **Player 1 and solo Time Trial (`--race-player-1`)**: Light Jade across Garage labels and selection accents, split-screen HUD badges, the solo clock accent, winner headings and player progress rows.
+- **Player 2 (`--race-player-2`)**: Flamingo across Garage labels and selection accents, split-screen HUD badges, winner headings and player progress rows.
+- **Primary race actions (`--race-primary`)**: Light Jade plates with Iron Ore ink on Start Stage and Rematch.
+- **Interaction feedback (`--ui-action`)**: Orange Yellow reserved for hover, keyboard focus and active press cues.
+
+Numbered player labels sit on upright Iron Ore badges with Ceramic White text and a leading-edge accent stripe (solid for Player 1 and solo, double for Player 2) to stay distinct from slanted action buttons and legible in greyscale. Brake cues, errors and warnings, the countdown `GO!` cue, personal-best highlights and active checkpoint targets keep their own distinct treatments.
 
 <ColourSwatches tokens={[
-  { property: '--rally-red', name: 'Rally Vermilion', usage: 'Player 1 in Garage and racing.' },
-  { property: '--rally-cobalt', name: 'Signal Cobalt', usage: 'Player 2 in Garage and racing.' },
+  { property: '--light-jade', name: 'Light Jade', usage: 'Current role: Player 1 and solo identity (--race-player-1), primary actions (--race-primary), and brand (--ui-brand).' },
+  { property: '--electric-violet', name: 'Electric Violet', usage: 'Available race palette colour. Not currently assigned to a role.' },
+  { property: '--hot-pink', name: 'Hot Pink', usage: 'Available race palette colour. Not currently assigned to a role.' },
+  { property: '--pool-blue', name: 'Pool Blue', usage: 'Available race palette colour. Not currently assigned to a role.' },
+  { property: '--flamingo', name: 'Flamingo', usage: 'Current role: Player 2 identity (--race-player-2).' },
 ]} />
 
 ## Source and verification
 
-- [Design guide](../../../../DESIGN.md#5-ui-chrome-hud--typography-system), [Builder navigation spec](../../../../specs/city-builder/navigation/spec.md) and [Selection spec](../../../../specs/city-builder/stage/selection/spec.md).
+- [Art Direction spec](../../../../specs/art-direction/spec.md), [Design guide](../../../../DESIGN.md#5-ui-chrome-hud--typography-system), [Builder navigation spec](../../../../specs/city-builder/navigation/spec.md) and [Selection spec](../../../../specs/city-builder/stage/selection/spec.md).
 - [Shared palette](../../../../src/design/colour-tokens.css), [Builder controls](../../../../src/design/builder-nav.css) and [race UI](../../../../src/mode2/mode2.css).
 - [Focused Chromium check](../../../../src/design/colours.browser.test.ts) via `pnpm test:browser --tagsFilter=design-colours`.

@@ -6,14 +6,22 @@ interface Props {
 }
 
 const { tokens } = Astro.props;
-const hexByProperty = new Map(
-  [...colourTokens.matchAll(/(--[\w-]+):\s*(#[\da-f]{6});/gi)].map(([, property, hex]) => [property, hex]),
-);
+const declarations = new Map<string, string>();
+for (const match of colourTokens.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
+  if (match[1] && match[2]) declarations.set(match[1], match[2].trim());
+}
 
-function hexValue(property: string): string {
-  const hex = hexByProperty.get(property);
-  if (!hex) throw new Error(`Missing production colour token ${property}`);
-  return hex.toUpperCase();
+function hexValue(property: string, seen = new Set<string>()): string {
+  if (seen.has(property)) throw new Error(`Cyclic production colour token ${property}`);
+  const value = declarations.get(property);
+  if (!value) throw new Error(`Missing production colour token ${property}`);
+  if (/^#[\da-f]{6}$/i.test(value)) return value.toUpperCase();
+  const reference = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value)?.[1];
+  if (reference) {
+    seen.add(property);
+    return hexValue(reference, seen);
+  }
+  throw new Error(`Unsupported production colour token value for ${property}: ${value}`);
 }
 ---
 <dl class="colour-swatches">

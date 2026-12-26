@@ -1,7 +1,11 @@
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { createGarage } from '../mode2/garage.js';
+import { createRaceResults } from '../mode2/raceResults.js';
+import { createRallyHud } from '../mode2/rallyHud.js';
 import { createBuilderNavButton } from './builderNav.js';
 import '../styles.css';
+import '../mode2/mode2.css';
 
 test('Builder controls use the live palette for keyboard and pointer states', { tags: ['design-colours'] }, async () => {
   const panel = document.createElement('div');
@@ -49,5 +53,171 @@ test('Builder controls use the live palette for keyboard and pointer states', { 
     expect(getComputedStyle(close).color).toBe('rgb(252, 186, 3)');
   } finally {
     panel.remove();
+  }
+});
+
+test('Mode 2 uses independent semantic race tokens across Garage, HUD and results', { tags: ['design-colours'] }, async () => {
+  const JADE = 'rgb(0, 214, 155)';
+  const FLAMINGO = 'rgb(255, 140, 197)';
+  const YELLOW = 'rgb(252, 186, 3)';
+  const WHITE = 'rgb(239, 242, 241)';
+  const ORE = 'rgb(47, 49, 50)';
+
+  const root = document.createElement('main');
+  root.className = 'mode2';
+  root.dataset.mode2State = 'garage';
+  const garage = createGarage(['sports', 'jeep'], ['WASD', 'Arrows']);
+  const splitField = document.createElement('div');
+  splitField.className = 'mode2__field';
+  const splitPanels = document.createElement('div');
+  splitPanels.className = 'mode2__panels';
+  const hudP1 = createRallyHud(0, 2);
+  const hudP2 = createRallyHud(1, 2);
+  splitPanels.append(hudP1.panel, hudP2.panel);
+  splitField.append(splitPanels);
+
+  const soloField = document.createElement('div');
+  soloField.className = 'mode2__field mode2__field--solo';
+  const soloPanels = document.createElement('div');
+  soloPanels.className = 'mode2__panels';
+  const hudSolo = createRallyHud(0, 2, 12.5);
+  soloPanels.append(hudSolo.panel);
+  const brake = document.createElement('button');
+  brake.type = 'button';
+  brake.className = 'mode2__mobile-button mode2__mobile-button--brake';
+  const goCue = document.createElement('p');
+  goCue.className = 'mode2__start-cue mode2__rally-plate mode2__start-cue--go';
+  goCue.textContent = 'GO!';
+  soloField.append(soloPanels, brake, goCue);
+
+  const leave1 = document.createElement('button');
+  leave1.type = 'button';
+  leave1.className = 'mode2__leave mode2__results-action mode2__rally-plate';
+  leave1.textContent = 'Menu';
+  const win1 = createRaceResults({ seconds: 10, winner: 0, cleared: [2, 1], total: 2 }, leave1);
+  root.append(garage.garage, splitField, soloField, win1.overlay);
+  document.body.append(root);
+
+  try {
+    const tokens = getComputedStyle(root);
+    expect([
+      tokens.getPropertyValue('--light-jade'),
+      tokens.getPropertyValue('--electric-violet'),
+      tokens.getPropertyValue('--hot-pink'),
+      tokens.getPropertyValue('--pool-blue'),
+      tokens.getPropertyValue('--flamingo'),
+      tokens.getPropertyValue('--race-player-1'),
+      tokens.getPropertyValue('--race-player-2'),
+      tokens.getPropertyValue('--race-primary'),
+      tokens.getPropertyValue('--ui-action'),
+    ]).toEqual([
+      '#00d69b', '#5a2bff', '#ff006b', '#07cafd', '#ff8cc5',
+      '#00d69b', '#ff8cc5', '#00d69b', '#fcba03',
+    ]);
+
+    const p1Label = garage.garage.querySelector<HTMLElement>('.mode2__garage-group[data-player="1"] .mode2__garage-player')!;
+    const p2Label = garage.garage.querySelector<HTMLElement>('.mode2__garage-group[data-player="2"] .mode2__garage-player')!;
+    const p1Car = garage.garage.querySelector<HTMLElement>('.mode2__garage-group[data-player="1"] input:checked + .mode2__garage-car')!;
+    const p2Car = garage.garage.querySelector<HTMLElement>('.mode2__garage-group[data-player="2"] input:checked + .mode2__garage-car')!;
+    const p1Badge = hudP1.panel.querySelector<HTMLElement>('.mode2__player')!;
+    const p2Badge = hudP2.panel.querySelector<HTMLElement>('.mode2__player')!;
+    const soloClock = hudSolo.panel.querySelector<HTMLElement>('.mode2__clock')!;
+    const soloBest = hudSolo.panel.querySelector<HTMLElement>('.mode2__best')!;
+    const win1Prog1 = win1.overlay.querySelector<HTMLElement>('.mode2__result-progress[data-player="1"]')!;
+    const win1Prog2 = win1.overlay.querySelector<HTMLElement>('.mode2__result-progress[data-player="2"]')!;
+
+    // Upright player labels with Iron Ore backing stay distinct from skewed primary buttons.
+    for (const [el, colour, style] of [
+      [p1Label, JADE, 'solid'],
+      [p2Label, FLAMINGO, 'double'],
+      [p1Badge, JADE, 'solid'],
+      [p2Badge, FLAMINGO, 'double'],
+      [win1.heading, JADE, 'solid'],
+    ] as const) {
+      const css = getComputedStyle(el);
+      expect(css.backgroundColor).toBe(ORE);
+      expect(css.color).toBe(WHITE);
+      expect(css.borderInlineStartColor).toBe(colour);
+      expect(css.borderInlineStartStyle).toBe(style);
+      expect(getComputedStyle(el, '::before').display).toBe('none');
+    }
+
+    expect(getComputedStyle(p1Car, '::before').backgroundColor).toBe(WHITE);
+    expect(getComputedStyle(p1Car).color).toBe(ORE);
+    expect(getComputedStyle(p1Car, '::after').backgroundColor).toBe(JADE);
+    expect(getComputedStyle(p2Car, '::after').borderBlockStartColor).toBe(FLAMINGO);
+    expect(getComputedStyle(p2Car, '::after').borderBlockEndColor).toBe(FLAMINGO);
+
+    expect(getComputedStyle(soloClock, '::after').backgroundColor).toBe(JADE);
+    expect(getComputedStyle(soloBest).color).toBe('rgb(246, 185, 107)');
+    expect(getComputedStyle(brake, '::after').backgroundColor).toBe('rgb(232, 69, 53)');
+    expect(getComputedStyle(goCue, '::before').backgroundColor).toBe('rgb(76, 212, 176)');
+
+    expect(getComputedStyle(win1Prog1).borderInlineStartColor).toBe(JADE);
+    expect(getComputedStyle(win1Prog1).borderInlineStartStyle).toBe('solid');
+    expect(getComputedStyle(win1Prog2).borderInlineStartColor).toBe(FLAMINGO);
+    expect(getComputedStyle(win1Prog2).borderInlineStartStyle).toBe('double');
+
+    for (const button of [garage.start, win1.rematch]) {
+      expect(getComputedStyle(button, '::before').backgroundColor).toBe(JADE);
+      expect(getComputedStyle(button).color).toBe(ORE);
+    }
+
+    garage.heading.focus();
+    await userEvent.keyboard('{Tab}');
+    expect(getComputedStyle(p1Car).outlineColor).toBe(YELLOW);
+    await userEvent.keyboard('{Tab}');
+    await userEvent.keyboard('{Tab}');
+    expect(document.activeElement).toBe(garage.start);
+    expect(getComputedStyle(garage.start).outlineColor).toBe(YELLOW);
+    expect(getComputedStyle(garage.start, '::before').borderInlineStartColor).toBe(YELLOW);
+    expect(getComputedStyle(garage.start, '::before').backgroundColor).toBe(JADE);
+
+    win1.heading.focus();
+    await userEvent.keyboard('{Tab}');
+    expect(document.activeElement).toBe(win1.rematch);
+    expect(getComputedStyle(win1.rematch).outlineColor).toBe(YELLOW);
+    expect(getComputedStyle(win1.rematch, '::before').borderInlineStartColor).toBe(YELLOW);
+    expect(getComputedStyle(win1.rematch, '::before').backgroundColor).toBe(JADE);
+
+    // Semantic roles change independently of action styling and the other player.
+    root.style.setProperty('--race-player-1', '#5a2bff');
+    for (const el of [p1Label, p1Badge, win1.heading, win1Prog1]) {
+      expect(getComputedStyle(el).borderInlineStartColor).toBe('rgb(90, 43, 255)');
+    }
+    expect(getComputedStyle(p1Car, '::after').backgroundColor).toBe('rgb(90, 43, 255)');
+    expect(getComputedStyle(soloClock, '::after').backgroundColor).toBe('rgb(90, 43, 255)');
+    expect(getComputedStyle(garage.start, '::before').backgroundColor).toBe(JADE);
+    expect(getComputedStyle(win1.rematch, '::before').backgroundColor).toBe(JADE);
+    expect(getComputedStyle(p2Badge).borderInlineStartColor).toBe(FLAMINGO);
+
+    root.style.removeProperty('--race-player-1');
+    root.style.setProperty('--race-primary', '#ff006b');
+    expect(getComputedStyle(garage.start, '::before').backgroundColor).toBe('rgb(255, 0, 107)');
+    expect(getComputedStyle(win1.rematch, '::before').backgroundColor).toBe('rgb(255, 0, 107)');
+    expect(getComputedStyle(p1Badge).borderInlineStartColor).toBe(JADE);
+
+    root.style.removeProperty('--race-primary');
+    win1.overlay.remove();
+    const leave2 = document.createElement('button');
+    leave2.type = 'button';
+    leave2.className = 'mode2__leave mode2__results-action mode2__rally-plate';
+    leave2.textContent = 'Menu';
+    const win2 = createRaceResults({ seconds: 11, winner: 1, cleared: [1, 2], total: 2 }, leave2);
+    root.append(win2.overlay);
+    const win2Prog1 = win2.overlay.querySelector<HTMLElement>('.mode2__result-progress[data-player="1"]')!;
+    const win2Prog2 = win2.overlay.querySelector<HTMLElement>('.mode2__result-progress[data-player="2"]')!;
+    expect(getComputedStyle(win2.heading).borderInlineStartColor).toBe(FLAMINGO);
+    expect(getComputedStyle(win2.heading).borderInlineStartStyle).toBe('double');
+    expect(getComputedStyle(win2Prog1).borderInlineStartColor).toBe(JADE);
+    expect(getComputedStyle(win2Prog2).borderInlineStartColor).toBe(FLAMINGO);
+
+    root.style.setProperty('--race-player-2', '#07cafd');
+    expect(getComputedStyle(p2Badge).borderInlineStartColor).toBe('rgb(7, 202, 253)');
+    expect(getComputedStyle(win2.heading).borderInlineStartColor).toBe('rgb(7, 202, 253)');
+    expect(getComputedStyle(win2Prog2).borderInlineStartColor).toBe('rgb(7, 202, 253)');
+    expect(getComputedStyle(p1Badge).borderInlineStartColor).toBe(JADE);
+  } finally {
+    root.remove();
   }
 });

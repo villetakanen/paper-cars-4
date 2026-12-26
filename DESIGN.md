@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-25T12:16:45Z"
+  by: google/gemini-helium
+  at: "2026-12-26T07:59:07Z"
 verified: []
 ---
 
@@ -22,7 +22,7 @@ The project began with a friend's suggestion to make a *Stunts*-like racer with 
 
 Origami and Japanese designer collectibles inspired the reduction of the chassis to a few primary planes. The bonnet, roofline and shoulders should give each car a distinct character and give its body geometry a credible way to buckle in future crumple work. Keep convincing wheelbase, cabin height and overhangs. Each broad plane should change the silhouette, describe a real panel or catch light where the body would.
 
-Make the body read as painted metal. Glazing, lamps, tyres and trim retain their own materials and detail. Thin pillars, wheels tucked into cut arches, sparse panel seams, restrained factory paints and distinct rear lamp shapes hold up at chase distance. Keep Rally Vermilion and Signal Cobalt available for player identifiers when choosing liveries. The origami and collectible influence stops at the primary chassis geometry. Keep paper grain, cutout edges, folded tabs and hobby-craft detailing out of the cars, town, interface and edit cues. Avoid children's-toy proportions and toy-plastic finishes.
+Make the body read as painted metal. Glazing, lamps, tyres and trim retain their own materials and detail. Thin pillars, wheels tucked into cut arches, sparse panel seams, restrained factory paints and distinct rear lamp shapes hold up at chase distance. Choose liveries independently of player assignments. The origami and collectible influence stops at the primary chassis geometry. Keep paper grain, cutout edges, folded tabs and hobby-craft detailing out of the cars, town, interface and edit cues. Avoid children's-toy proportions and toy-plastic finishes.
 
 Use the AE86 side photo for wheelbase, overhangs and the bonnet-to-hatch line of the sports coupé. The 3D proportional study checks those volumes from other angles. Period illustrations show how to simplify the forms, and Northern Dusk gives the lighting target. Use the [car gallery](src/dev-docs/pages/cars.html) to review the car models.
 
@@ -63,7 +63,7 @@ Builder feedback should read as part of a racing tool laid over a real scene. St
 
 Use the [Builder selection reference](apps/studio/content/interface/references/builder-selection-reference.png) for the grid, contrast and corner treatment. A white perimeter encloses the selected cells. Let the grid lines continue beyond the perimeter and fade into the city. Darken the ground just outside the selection, fading back to normal over roughly one cell. Keep the edit itself visible.
 
-When the player can commit an edit, use action yellow on the anchor cell’s four solid corner triangles, inward edge tint and tool symbol. Size the solid yellow symbol to about two-thirds of the anchor cell, offset towards the lower left with no dark stroke. Show roads with their finished materials beneath the grid. Temporarily hide displaced scenery so the player can see the proposed street. Use a plus for placement and an X for erasing so shape alone distinguishes the actions. Keep the rest of the footprint neutral. Blocked, Incomplete and Unchanged use black and white, with feedback explaining why confirmation is unavailable. Check contrast at Builder distance. Chrome text colours and the world palette serve their own roles. Check candidates against pale paving, grass, cool asphalt and shadow, near buildings and at stacked roads. Keep terrain, existing roads and the proposed edit legible together. If the cue depends on a hue difference, check for a shape or value difference that also conveys its role.
+When the player can commit an edit, use Orange Yellow on the anchor cell’s four solid corner triangles, inward edge tint and tool symbol. Size the solid yellow symbol to about two-thirds of the anchor cell, offset towards the lower left with no dark stroke. Show roads with their finished materials beneath the grid. Temporarily hide displaced scenery so the player can see the proposed street. Use a plus for placement and an X for erasing so shape alone distinguishes the actions. Keep the rest of the footprint neutral. Blocked, Incomplete and Unchanged use black and white, with feedback explaining why confirmation is unavailable. Check contrast at Builder distance. Chrome text colours and the world palette serve their own roles. Check candidates against pale paving, grass, cool asphalt and shadow, near buildings and at stacked roads. Keep terrain, existing roads and the proposed edit legible together. If the cue depends on a hue difference, check for a shape or value difference that also conveys its role.
 
 ## 5. UI Chrome, HUD & Typography System
 
@@ -75,20 +75,17 @@ Use the Paper Cars title screen as the reference for menu composition, typograph
 - **State and contrast.** Use a controlled backdrop, solid fill or a leading-edge accent to clarify control state. Keep foreground text and telemetry in normal blending and provide a clear keyboard focus state. Try the same overlay against the bright horizon and dark streets.
 - **Type.** Use Kanit (`700`–`900`, regular or italic) for display, JetBrains Mono (`600`–`800`, tabular numerals) for telemetry and keycaps, and Plus Jakarta Sans (`400`–`700`) for labels and controls.
 - **Screen hierarchy.** On the launch menu, keep the title and choices over the live world. In Garage, frame the car large, give its silhouette space and let stats support the car choice and start action. During a race, keep progress and time in compact corner readouts. In Builder, keep city controls and the piece dock compact around the full-bleed canvas.
-- **Builder navigation.** Use upright, bare icons for icon-only controls, including Close. The icon itself turns action yellow on hover. Anchor the expanded rail with a labelled Race action on a slanted brand-green plate that fades toward its trailing edge.
+- **Builder navigation.** Use upright, bare icons for icon-only controls, including Close. The icon itself turns Orange Yellow on hover. Anchor the expanded rail with a labelled Race action on a slanted Light Jade plate that fades toward its trailing edge.
+
+See [Colours in Studio](apps/studio/content/art-direction/colours.mdx) for the core palette, interaction examples and race colours. Light Jade carries the brand and primary actions (including Race, Start Stage and Rematch). Reserve Orange Yellow for interaction feedback. As the initial race mapping, separate semantic roles assign Light Jade to Player 1 and solo Time Trial and Flamingo to Player 2; Electric Violet, Hot Pink and Pool Blue remain available in the race palette. Keep player identity independent of action styling, and distinguish numbered player labels from buttons through upright Iron Ore backing, Ceramic White text and leading-edge accent stripes (solid for Player 1 and solo, double for Player 2) so positions and numbers remain legible in greyscale.
 
 | Token | Value | Role |
 | --- | --- | --- |
-| Brand | `#00D69B` | Brand identity |
-| Action | `#FCBA03` | Primary action controls and confirmable edit targets |
-| White | `#EFF2F1` | Selection outlines, symbols and light text |
-| Black | `#2F3132` | Selection captions and ink on bright controls |
-| Midnight Indigo Ink | `#111522` / `rgba(15, 19, 32, 0.68)` | Backdrop, passive surfaces, inverted text |
-| Warm Bone | `#f4efe6` | Text and active plates, with `#cbd5e1` secondary and `#8b96ad` muted |
-| Rally Vermilion | `#e84535` | Player 1 |
+| Iron Ore | `#2f3132` (`--ui-black`) | Ink on bright controls and active plates, player-label plates and dark UI surfaces |
+| Ceramic White | `#eff2f1` (`--ui-white`) | Text and active plates, with `#cbd5e1` secondary and `#8b96ad` muted |
+| Midnight Indigo | `#111522` (`rgb(17 21 34 / 90%)`–`93%`) | Garage scene gradient backdrop |
 | CRT Mint / Verdigris | `#4cd4b0` / `#368a84` | Telemetry and technical status |
 | Sunset Amber | `#f6b96b` | Personal-best and finish highlights |
-| Signal Cobalt | `#4f86f7` | Player 2 |
 | Active Checkpoint Cue | `#d7ff44` | Race bearing chevron and active checkpoint target |
 
 ## 6. Anti-goals

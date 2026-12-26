@@ -5,8 +5,8 @@
   --font-display: 'Kanit', system-ui, sans-serif;
   --font-hud: 'JetBrains Mono', monospace;
   --font-ui: 'Plus Jakarta Sans', system-ui, sans-serif;
-  --rally-ink: #111522;
-  --rally-bone: #f4efe6;
+  --rally-ink: var(--ui-black);
+  --rally-bone: var(--ui-white);
   --rally-mint: #4cd4b0;
   --rally-amber: #f6b96b;
   --rally-lean: -11deg;
@@ -71,12 +71,12 @@
 }
 
 .mode2__leave.mode2__garage-plate:hover {
-  --garage-plate-fill: var(--rally-bone);
-  color: var(--rally-ink);
+  --garage-plate-fill: var(--ui-action);
+  color: var(--ui-black);
 }
 
 .mode2__leave:focus-visible {
-  outline: 2px solid var(--rally-bone);
+  outline: 2px solid var(--ui-action);
   outline-offset: 2px;
 }
 
@@ -162,12 +162,12 @@
 }
 
 .mode2__garage-intro h2:focus-visible {
-  outline: 2px solid var(--rally-bone);
+  outline: 2px solid var(--ui-action);
   outline-offset: 4px;
 }
 
 .mode2__garage-group {
-  --garage-player: var(--rally-red);
+  --garage-player: var(--race-player-1);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -179,7 +179,7 @@
 }
 
 .mode2__garage-group[data-player='2'] {
-  --garage-player: var(--rally-cobalt);
+  --garage-player: var(--race-player-2);
 }
 
 .mode2__garage-group + .mode2__garage-group::after {
@@ -246,13 +246,23 @@
 }
 
 .mode2__garage-player {
-  --garage-plate-fill: var(--garage-player);
   width: fit-content;
   margin: 0 0 0 3px;
-  padding: 3px 12px;
-  color: var(--rally-ink);
+  padding: 3px 12px 3px 10px;
+  border-inline-start: 7px solid var(--garage-player);
+  background: var(--ui-black);
+  color: var(--ui-white);
   font: italic 800 .85rem/1.1 var(--font-display);
   text-transform: uppercase;
+}
+
+.mode2__garage-player::before,
+.mode2__garage-player::after {
+  display: none;
+}
+
+.mode2__garage-group[data-player='2'] .mode2__garage-player {
+  border-inline-start-style: double;
 }
 
 .mode2__garage-details {
@@ -363,20 +373,30 @@
 }
 
 .mode2__garage-option:hover .mode2__garage-car {
-  --garage-plate-fill: #343c52;
+  --garage-plate-fill: #3d4042;
+}
+
+.mode2__garage-option:hover .mode2__garage-car::before {
+  border-inline-start: 4px solid var(--ui-action);
 }
 
 .mode2__garage-option input:checked + .mode2__garage-car {
-  --garage-plate-fill: var(--rally-bone);
-  color: var(--rally-ink);
+  --garage-plate-fill: var(--ui-white);
+  color: var(--ui-black);
 }
 
 .mode2__garage-option input:checked + .mode2__garage-car::after {
   inset-block-start: auto;
-  block-size: 3px;
+  block-size: 4px;
   background: var(--garage-player);
   mix-blend-mode: normal;
   opacity: 1;
+}
+
+.mode2__garage-group[data-player='2'] .mode2__garage-option input:checked + .mode2__garage-car::after {
+  block-size: 6px;
+  background: none;
+  border-block: 2px solid var(--garage-player);
 }
 
 .mode2__garage-footer {
@@ -394,25 +414,29 @@
 }
 
 .mode2__start {
-  --garage-plate-fill: var(--rally-red);
+  --garage-plate-fill: var(--race-primary);
   min-height: 44px;
   margin-inline: 5px;
   padding: 8px 24px;
   border: 0;
   background: none;
-  color: var(--rally-ink);
+  color: var(--ui-black);
   font: italic 900 1.3rem/1.1 var(--font-display);
   text-transform: uppercase;
   cursor: pointer;
 }
 
 .mode2__start:hover {
-  --garage-plate-fill: var(--rally-bone);
+  --garage-plate-fill: var(--race-primary);
+}
+
+.mode2__start:is(:hover, :focus-visible, :active)::before {
+  border-inline-start: 4px solid var(--ui-action);
 }
 
 .mode2__start:focus-visible,
 .mode2__garage-option input:focus-visible + .mode2__garage-car {
-  outline: 2px solid var(--rally-mint);
+  outline: 2px solid var(--ui-action);
   outline-offset: 3px;
 }
 
@@ -468,16 +492,20 @@
 }
 
 .mode2__scheme-options label:hover {
-  --mode2-plate: #31394d;
+  --mode2-plate: #3d4042;
+}
+
+.mode2__scheme-options label:hover::before {
+  border-inline-start: 4px solid var(--ui-action);
 }
 
 .mode2__scheme-options label:has(input:checked) {
-  --mode2-plate: var(--rally-bone);
-  color: var(--rally-ink);
+  --mode2-plate: var(--ui-white);
+  color: var(--ui-black);
 }
 
 .mode2__scheme-options input:focus-visible + span {
-  outline: 2px solid var(--rally-mint);
+  outline: 2px solid var(--ui-action);
   outline-offset: 3px;
 }
 
@@ -503,7 +531,7 @@
 }
 
 .mode2__field:focus-visible {
-  outline: 2px solid #93c5fd;
+  outline: 2px solid var(--ui-action);
   outline-offset: -2px;
 }
 
@@ -536,7 +564,7 @@
 }
 
 .mode2__panel {
-  --hud-player: var(--rally-red);
+  --hud-player: var(--race-player-1);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -548,7 +576,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.mode2__panel[data-player='2'] { --hud-player: var(--rally-cobalt); }
+.mode2__panel[data-player='2'] { --hud-player: var(--race-player-2); }
 
 .mode2__hud-top {
   display: flex;
@@ -601,16 +629,27 @@
 }
 
 .mode2__player {
-  --hud-fill: var(--hud-player);
-  color: var(--rally-ink);
+  padding-inline-start: 9px;
+  border-inline-start: 7px solid var(--hud-player);
+  background: var(--ui-black);
+  color: var(--ui-white);
   font-size: 1.16rem;
+}
+
+.mode2__player::before,
+.mode2__player::after {
+  display: none;
+}
+
+.mode2__panel[data-player='2'] .mode2__player {
+  border-inline-start-style: double;
 }
 
 .mode2__clock { padding-inline: 14px; }
 .mode2__clock::after {
   inset-inline-end: auto;
   inline-size: 4px;
-  background: var(--rally-red);
+  background: var(--hud-player);
   mix-blend-mode: normal;
   opacity: 1;
 }
@@ -686,10 +725,10 @@
   font-size: .75rem;
 }
 .mode2__race-leave:hover {
-  --hud-fill: var(--rally-bone);
-  color: var(--rally-ink);
+  --hud-fill: var(--ui-action);
+  color: var(--ui-black);
 }
-.mode2__race-leave:focus-visible { outline-color: var(--hud-target); }
+.mode2__race-leave:focus-visible { outline-color: var(--ui-action); }
 
 .mode2__sound {
   appearance: none;
@@ -714,10 +753,10 @@
   pointer-events: none;
 }
 .mode2__sound[data-muted='true'] { color: color-mix(in srgb, var(--rally-bone) 68%, transparent); }
-.mode2__sound:hover { color: var(--rally-ink); }
-.mode2__sound:hover::before { background: var(--rally-bone); }
+.mode2__sound:hover { color: var(--ui-black); }
+.mode2__sound:hover::before { background: var(--ui-action); }
 .mode2__sound:focus-visible {
-  outline: 2px solid var(--hud-target, var(--rally-bone));
+  outline: 2px solid var(--ui-action);
   outline-offset: 2px;
 }
 .mode2[data-mode2-state='garage'] .mode2__sound { min-block-size: 44px; }
@@ -752,6 +791,14 @@
 }
 
 @media (forced-colors: active) {
+  .mode2__garage-player,
+  .mode2__player,
+  .mode2__results-title {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    border-inline-start-width: 7px;
+  }
+  .mode2__result-progress { border-inline-start-color: CanvasText; }
   .mode2__rally-plate::before { background: Canvas; }
   .mode2__rally-plate::after { display: none; }
   .mode2__pip { border-block-end: 1px solid GrayText; }
@@ -829,18 +876,27 @@
 }
 
 .mode2__results-title {
-  --hud-fill: var(--rally-bone);
+  --result-winner: var(--ui-white);
   justify-self: start;
   margin-inline-start: 4px;
-  padding: 5px 14px;
-  color: var(--rally-ink);
+  padding: 5px 14px 5px 11px;
+  border-inline-start: 7px solid var(--result-winner);
+  background: var(--ui-black);
+  color: var(--ui-white);
   font: italic 900 clamp(1.4rem, 5vmin, 2.25rem)/1.1 var(--font-display);
   text-transform: uppercase;
 }
+.mode2__results-title::before,
+.mode2__results-title::after {
+  display: none;
+}
 /* The heading receives transition focus; only actionable controls need a focus ring. */
 .mode2__results-title:focus { outline: none; }
-.mode2__results[data-winner='1'] .mode2__results-title { --hud-fill: var(--rally-red); }
-.mode2__results[data-winner='2'] .mode2__results-title { --hud-fill: var(--rally-cobalt); }
+.mode2__results[data-winner='1'] .mode2__results-title { --result-winner: var(--race-player-1); }
+.mode2__results[data-winner='2'] .mode2__results-title {
+  --result-winner: var(--race-player-2);
+  border-inline-start-style: double;
+}
 
 .mode2__results-metrics {
   display: grid;
@@ -859,6 +915,15 @@
 }
 .mode2__result-metric dd { margin: 0; }
 .mode2__result-time dd { font-size: clamp(1.3rem, 4vmin, 2rem); }
+.mode2__result-progress {
+  --result-player: var(--race-player-1);
+  padding-inline-start: 10px;
+  border-inline-start: 6px solid var(--result-player);
+}
+.mode2__result-progress[data-player='2'] {
+  --result-player: var(--race-player-2);
+  border-inline-start-style: double;
+}
 .mode2__results[data-new-best='true'] .mode2__result-best { color: var(--rally-amber); }
 .mode2__result-record { flex-basis: 100%; text-align: end; }
 
@@ -869,27 +934,34 @@
   padding-inline: 5px;
 }
 .mode2__results-action {
-  --hud-fill: #30394f;
+  --hud-fill: #3d4042;
   flex: 1 1 auto;
   min-height: 44px;
   padding: 6px 12px;
   border: 0;
   background: none;
-  color: var(--rally-bone);
+  color: var(--ui-white);
   font: italic 800 1rem/1.1 var(--font-display);
   text-transform: uppercase;
   cursor: pointer;
 }
-.mode2__results-action--primary {
-  --hud-fill: var(--rally-red);
-  color: var(--rally-ink);
-}
 .mode2__results-action:hover {
-  --hud-fill: var(--rally-bone);
-  color: var(--rally-ink);
+  --hud-fill: var(--ui-action);
+  color: var(--ui-black);
+}
+.mode2__results-action--primary {
+  --hud-fill: var(--race-primary);
+  color: var(--ui-black);
+}
+.mode2__results-action--primary:hover {
+  --hud-fill: var(--race-primary);
+  color: var(--ui-black);
+}
+.mode2__results-action--primary:is(:hover, :focus-visible, :active)::before {
+  border-inline-start: 4px solid var(--ui-action);
 }
 .mode2__results-action:focus-visible {
-  outline: 2px solid var(--rally-bone);
+  outline: 2px solid var(--ui-action);
   outline-offset: 2px;
 }
 
@@ -933,7 +1005,7 @@
 }
 
 .mode2__mobile-button:focus-visible {
-  outline: 2px solid var(--rally-mint);
+  outline: 2px solid var(--ui-action);
   outline-offset: 3px;
 }
 
@@ -991,8 +1063,8 @@
 
 .mode2__mobile-button[data-held],
 .mode2__mobile-recenter:active {
-  --mode2-plate: var(--rally-bone);
-  color: var(--rally-ink);
+  --mode2-plate: var(--ui-action);
+  color: var(--ui-black);
 }
 
 .mode2__mobile-recenter {

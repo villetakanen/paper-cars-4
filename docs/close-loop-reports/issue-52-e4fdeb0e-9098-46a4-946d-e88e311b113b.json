@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "run_id": "e4fdeb0e-9098-46a4-946d-e88e311b113b",
+  "recorded_at": "2026-12-26T08:57:32Z",
+  "loop": "Paper Cars #52, colour roles from launch to rematch and local Assemble delivery",
+  "worked": [
+    "Separating the Art Direction contract from Studio examples let the same jade serve a player and a primary action through independent roles.",
+    "I drove both winners and rematches on a short course during the first race delivery. Isolated checkouts let me compare the rerun with the tested version.",
+    "The revised factory recorded all five checks. Both Neon reviewers and the Astra critic completed the rerun without a repair."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I initially inferred the intended primary action from the existing Split-screen styling. The owner wanted the solo shortcut renamed Race.",
+      "effect": "The owner corrected the assignment before dispatch.",
+      "interpretation": "I treated the existing styling as stronger evidence of intent than it warranted."
+    },
+    {
+      "area": "harness",
+      "observation": "The first factory omitted the focused browser checks and Studio build from its review evidence. Reviewers requested them from a worker without shell access. An expanded regression timed out twice.",
+      "effect": "The run exhausted its visit limit. I recovered an earlier passing candidate and repeated verification outside the factory.",
+      "interpretation": "I suspect the separation between available evidence and required checks encouraged unnecessary repairs."
+    },
+    {
+      "area": "harness",
+      "observation": "A generated reviewer prompt contained an unquoted comma in flow-style YAML. The game checks passed while fab-run validate rejected the factory.",
+      "effect": "I quoted the prompt and tested the amended workflow with the real executable and stand-in providers.",
+      "interpretation": "Game checks alone did not exercise the changed workflow definition."
+    },
+    {
+      "area": "harness",
+      "observation": "The Opus review paused at the provider usage limit. The factory plan was pinned to that reviewer.",
+      "effect": "I archived the paused record and repeated the task with Neon from the original baseline. The rerun brought back an outdated design table, so I retained the earlier correction.",
+      "interpretation": null
+    }
+  ]
+}

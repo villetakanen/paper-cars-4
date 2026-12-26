@@ -283,9 +283,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   summaryEl.className = 'entry-menu__summary';
   summaryEl.textContent = 'Build open-grid streets and race across the tracks.';
 
-  const onePlayerButtonEl = createLaunchAction('01', 'Time Trial', 'launch-1-player', instanceId, '1 Player');
+  const onePlayerButtonEl = createLaunchAction('01', 'Race', 'launch-1-player', instanceId, '1 Player');
+  onePlayerButtonEl.classList.add('entry-menu__action--primary');
   const twoPlayerButtonEl = createLaunchAction('02', 'Split-screen', 'launch-2-player', instanceId, '2 Player');
-  twoPlayerButtonEl.classList.add('entry-menu__action--primary');
   const openButtonEl = createLaunchAction('03', 'Track Builder', 'open-city-builder', instanceId);
 
   const entryActionsEl = document.createElement('div');
