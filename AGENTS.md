@@ -42,9 +42,33 @@ Use pnpm for dependency installs and project commands. Use `pnpm exec` for
 local binaries. This takes precedence over npm or npx examples in bundled
 skills.
 
-Work directly by default. Only when explicitly requested to use first-mate or
-conductor mode, follow [first-mate](.agents/skills/first-mate/SKILL.md); mere
-mentions or multi-step requests do not activate it.
+Work directly by default. When explicitly asked for First Mate (including
+"first-made") or conductor mode, follow [first-mate](.agents/skills/first-mate/SKILL.md).
+Mere mentions and multi-step requests do not activate it.
+
+### Feature assembly
+
+First Mate handles conversation and investigation directly or with specialists.
+Use scouts, designers, architects, spec writers and independent reviewers as
+needed. Questions, proposals, planning, spec work and standalone reviews do
+not commission implementation. Clarify unclear requests before coding.
+
+Only for a clear, authorized coding assignment in First Mate mode, after the
+spec checks below, use the same factory command as the human operator.
+
+```sh
+fab-run run --factory workflows/assemble/factory.yaml --scope . --task 'Goal, verified specs, constraints, acceptance checks and authorized changes'
+```
+
+Use a dedicated checkout with dependencies installed. See
+[Assemble](workflows/assemble/README.md) for setup and recovery. The factory
+plans, delegates, verifies and handles corrections. First Mate monitors it,
+answers questions and accepts delivery within delegated authority. Report
+blockers. Never substitute self-coding, direct developer dispatch or a demo
+workflow. This project rule overrides generic delegation and direct edits.
+Keep commits, pushes and merges subject to their own authorization.
+
+### Project guidance
 
 Specs in `specs/` describe expected behaviour; implementation and observation
 establish actual behaviour. Discrepancies require a human decision about which
@@ -175,12 +199,12 @@ See [verification commands and budgets](README.md#verification--build-commands).
 ## Codex Project Workers
 
 Work directly by default. In first-mate mode, coordinate native Codex
-specialists from `.codex/agents/` as needed. Do not use `fab-run`, preset
-workflows or Pi dispatch in Codex.
+specialists from `.codex/agents/` for work outside feature assembly.
+Follow the feature assembly rule above. Do not use Pi dispatch in Codex.
 
 - Use `scout` for reconnaissance and `architect` for proposed designs and plans.
 - Use `spec-writer` and `spec-reviewer` for delegated living spec work.
-- Use `developer` for implementation, `ux-design-neon` for interface design
+- Outside feature assembly use `developer` for implementation, `ux-design-neon` for interface design
   and copy, and `reviewer` for independent code review.
 
 Workers do not delegate. Human verification and product decisions remain

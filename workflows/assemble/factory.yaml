@@ -1,0 +1,64 @@
+schemaVersion: '0.2.0'
+name: Paper Cars Assemble
+repositories: []
+workerDefaults:
+  harness: {type: pc-astra, model: gpt-6.3-astra}
+blueprint:
+  worker: foreman
+  start: {to: plan}
+  stages:
+    plan:
+      worker: foreman
+      prompt: Inspect the checkout and commission the smallest set of independent changes, plus only allowlisted task-specific check IDs needed beyond mandatory check and test:smoke.
+      xFab: {context: [], requireModel: true, retries: 1}
+      to: develop
+    develop:
+      worker: developer
+      prompt: Implement the assigned city work.
+      xFab:
+        context: [plan]
+        requireModel: true
+        scope: src/city
+        parallel:
+          - {worker: developer, scope: src/stage, prompt: Implement the assigned viewport work.}
+          - {worker: developer, scope: src/mode2, prompt: Implement the assigned race work.}
+          - {worker: developer, scope: src/render, prompt: Implement the assigned rendering work.}
+          - {worker: developer, scope: src/dev-docs, prompt: Implement the assigned Studio navigation work.}
+          - {worker: developer, scope: scripts, prompt: Implement the assigned tooling or checks.}
+          - {worker: developer, scope: apps, prompt: Implement the assigned application work.}
+      to: integrate
+    integrate:
+      worker: developer
+      prompt: Implement the remaining or coupled assignment after the parallel join. Preserve approved changes.
+      xFab: {context: [plan, develop], requireModel: true}
+      to: check
+    check:
+      worker: checks
+      prompt: Run mandatory type checking and headless tests plus any plan-selected headless or build checks.
+      xFab: {context: [plan], required: true, requireEvidence: true}
+      to: {completed: smoke, findings: repair}
+    smoke:
+      worker: browser
+      prompt: Verify mandatory Builder and race smoke journeys plus any plan-selected Chromium tag checks.
+      xFab: {context: [plan], required: true, requireEvidence: true}
+      to: {completed: review, findings: repair}
+    review:
+      worker: reviewer
+      prompt: Audit the current cumulative candidate against pre-run files for demonstrated, actionable defects, interactions and regressions within scope. Put only blocking defects in findings; place non-blocking improvements in suggestions. Require proportional tests. Read current files directly when evidence is truncated. Never send developers on shell or evidence-gathering errands; route genuinely missing verification through available checks or decision_required for the operator.
+      xFab:
+        required: true
+        requireModel: true
+        retries: 1
+        parallel:
+          - {worker: reviewer, prompt: "Independently challenge acceptance criteria, candidate diff and proportional test coverage. Look for false positive tests and omitted cases. Put only demonstrated, actionable defects within scope in findings; put advisory ideas in suggestions. Read current files directly when evidence is truncated. Never send developers on shell or evidence-gathering errands; route genuinely missing verification through available checks or decision_required for the operator."}
+      to: {completed: critique, findings: repair}
+    repair:
+      worker: developer
+      prompt: Correct the latest failing stage's demonstrated defects in the integrated checkout, adding proportional tests where appropriate. Keep earlier working changes. Ignore non-blocking advisory suggestions unless needed for the fix. Do not run operator-owned commands or shell errands.
+      xFab: {requireModel: true}
+      to: check
+    critique:
+      worker: critic
+      prompt: Judge the current cumulative candidate against the original assignment and latest verification evidence. Put only remaining demonstrated, actionable defects within scope in findings; put non-blocking advisory suggestions in suggestions. Require proportional tests. Read current files directly when evidence is truncated. Never send developers on shell or evidence-gathering errands; route genuinely missing verification through available checks or decision_required for the operator.
+      xFab: {required: true, requireModel: true, retries: 1}
+      to: {completed: end, findings: repair}
