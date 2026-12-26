@@ -90,9 +90,8 @@ require proportional tests, never send developers on shell or evidence-gathering
 errands, and route genuinely missing verification through available checks or
 `decision_required` for the operator.
 
-The runtime limits stage visits. Run additional checks from `AGENTS.md` not
-covered by the allowlist before acceptance. A completed run is a candidate for
-inspection.
+The runtime limits stage visits. Run any [acceptance checks](../../README.md#verification--build-commands)
+outside the allowlist separately. A completed run is a candidate for inspection.
 
 Use the current pending.candidate token from status. For decision_required
 supply an answer within your authority. For a retryable failure resolve the
