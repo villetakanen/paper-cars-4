@@ -21,8 +21,9 @@ export interface RaceMarker3DEntry {
   readonly marker: PlacedRaceMarker;
   readonly object: THREE.Group;
   readonly worldPosition: WorldPoint3D;
+  readonly deckAnchor: WorldPoint3D;
   readonly labelAnchor: WorldPoint3D;
-  /** Road paint accent used by the race's checkpoint cue. */
+  /** Road paint accent kept per checkpoint so marker materials remain unshared. */
   readonly checkpointAccent: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null;
   /** Seat adaptive roadside props on the placed, rendered terrain. */
   seatStructures(terrain: THREE.Object3D[]): void;
@@ -33,6 +34,8 @@ const CURB_Y = CURB_SURFACE_Y - ROAD_SURFACE_Y;
 const PAINT_LIFT = 0.002;
 const INK = 0x242631;
 const IVORY = 0xfff0cc;
+const CERAMIC_WHITE = 0xeff2f1;
+const LIGHT_JADE = 0x00d69b;
 const VERMILION = 0xbb4833;
 const PETROL = 0x21615b;
 
@@ -309,7 +312,7 @@ function buildStartFinish(
   root: THREE.Group, frame: RoadFrame, seats: SeatStructure[], underBridge: boolean,
 ): number {
   const dark = paint(INK);
-  const light = paint(IVORY);
+  const light = paint(CERAMIC_WHITE);
   const line = groupAt(root, 'start-finish-line', 0, PAINT_LIFT, 0);
   checkers(line, MARKER_WIDTH * 0.91 * frame.scale, 0.112 * frame.scale, dark, light);
 
@@ -353,15 +356,44 @@ function diamond(width: number, depth: number): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
 }
 
-function buildCheckpoint(root: THREE.Group, scale: number) {
+function createCheckpointNumberMaterial(order: number): THREE.MeshBasicMaterial | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.font = 'italic 900 96px Kanit, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#eff2f1';
+  ctx.fillText(String(order).padStart(2, '0'), canvas.width / 2, canvas.height / 2 + 4);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
+}
+
+function buildCheckpoint(root: THREE.Group, scale: number, order: number) {
   const outline = paint(INK);
-  const accent = paint(0x64bed0);
-  const core = paint(IVORY);
+  const accent = paint(LIGHT_JADE);
+  const core = paint(INK);
   // Direction-neutral on purpose: this marks a cell, not a prescribed approach.
   const glyph = groupAt(root, 'checkpoint-road-glyph', 0, PAINT_LIFT, 0);
   paintedMesh(glyph, diamond(MARKER_WIDTH * 0.92 * scale, 0.37 * scale), outline);
-  const surface = paintedMesh(glyph, diamond(MARKER_WIDTH * 0.80 * scale, 0.30 * scale), accent, PAINT_LIFT);
-  paintedMesh(glyph, diamond(MARKER_WIDTH * 0.28 * scale, 0.118 * scale), core, PAINT_LIFT * 2);
+  const surface = paintedMesh(glyph, diamond(MARKER_WIDTH * 0.80 * scale, 0.30 * scale), accent, 0.001);
+  paintedMesh(glyph, diamond(MARKER_WIDTH * 0.62 * scale, 0.24 * scale), core, 0.002);
+  const numberMaterial = createCheckpointNumberMaterial(order);
+  if (numberMaterial) {
+    const label = paintedMesh(
+      glyph,
+      new THREE.PlaneGeometry(0.18 * scale, 0.095 * scale).rotateX(-Math.PI / 2),
+      numberMaterial,
+      0.003,
+    );
+    label.name = 'checkpoint-number';
+    label.userData = { order };
+  }
   return surface;
 }
 
@@ -409,7 +441,8 @@ export function createRaceMarker3D(
   const root = new THREE.Group();
   const rootX = worldPosition.x + frame.offsetX;
   const rootZ = worldPosition.z + frame.offsetZ;
-  root.position.set(rootX, surfaceY + deckHeight(rootX, rootZ), rootZ);
+  const deckAnchor: WorldPoint3D = { x: rootX, y: surfaceY + deckHeight(rootX, rootZ), z: rootZ };
+  root.position.set(deckAnchor.x, deckAnchor.y, deckAnchor.z);
   root.rotation.y = frame.yaw;
   root.userData = { kind: 'race-marker', markerType: marker.type, x: marker.x, z: marker.z,
     elevation: underlyingBlock?.elevation ?? marker.elevation ?? 0,
@@ -419,7 +452,7 @@ export function createRaceMarker3D(
   let checkpointAccent: RaceMarker3DEntry['checkpointAccent'] = null;
   let visualTop: number;
   if (marker.type === 'route-checkpoint') {
-    checkpointAccent = buildCheckpoint(root, frame.scale);
+    checkpointAccent = buildCheckpoint(root, frame.scale, marker.order);
     visualTop = 0.15;
   } else {
     visualTop = marker.type === 'start-finish'
@@ -449,5 +482,5 @@ export function createRaceMarker3D(
       return ground;
     });
   }
-  return { marker, object: root, worldPosition, labelAnchor, checkpointAccent, seatStructures };
+  return { marker, object: root, worldPosition, deckAnchor, labelAnchor, checkpointAccent, seatStructures };
 }

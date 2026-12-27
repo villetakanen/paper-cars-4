@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CityDefinition } from '../city/index.js';
+import { metres } from '../city/scale.js';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
@@ -16,7 +17,6 @@ import { resetCarMotion, updateCarMotion } from './carMotion.js';
 import { createCarGrounding } from './carGrounding.js';
 import {
   createCarModel,
-  drawWithNextCheckpointAccent,
   drawWithRaceBuildingCutaways,
   loadRaceBlocks,
   populateRaceScenery,
@@ -279,18 +279,40 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       // Outline widths are in logical pixels (like Stage and Lookdev), not framebuffer pixels.
       graphicStyle?.setViewportSize(w / dpr, h / dpr);
       drawWithRaceBuildingCutaways(buildings, camera, cars[player]!, () => {
-        drawWithNextCheckpointAccent(drawScenery, car.checkpointsCleared, () => {
-          paneEffects[player]!.render(drawScene, camera, atmosphere);
-        });
+        paneEffects[player]!.render(drawScene, camera, atmosphere);
       });
       const hud = huds[player]!;
       hud.updateProgress(car.checkpointsCleared);
       // Use a horizontal bearing, independent of pitch, projection, and scene occlusion.
       if (view.dataset.mode2State !== 'finished') {
-        const target = course.checkpoints[car.checkpointsCleared] ?? course.start;
+        const nextCheckpoint = course.checkpoints[car.checkpointsCleared];
+        const target = nextCheckpoint ?? course.start;
         const dx = target.x * course.city.cellSize - car.x;
         const dz = target.z * course.city.cellSize - car.z;
         hud.aim(shortestAngleDelta(cameraState.yaw, Math.atan2(dx, -dz)));
+        const targetEntry = nextCheckpoint
+          ? drawScenery.checkpoints.get(car.checkpointsCleared + 1)
+          : drawScenery.startFinish;
+        const anchorX = targetEntry?.deckAnchor.x ?? target.x * course.city.cellSize;
+        const anchorZ = targetEntry?.deckAnchor.z ?? target.z * course.city.cellSize;
+        const anchorY = targetEntry?.deckAnchor.y ?? course.heightProfile.offset(anchorX, anchorZ);
+        const distance = Math.round(metres(Math.hypot(anchorX - car.x, anchorY - car.y, anchorZ - car.z)));
+        viewPoint.set(anchorX, anchorY, anchorZ).applyMatrix4(camera.matrixWorldInverse);
+        const inFront = viewPoint.z < -camera.near;
+        viewPoint.applyMatrix4(camera.projectionMatrix);
+        const paneWidth = w / dpr;
+        const paneHeight = h / dpr;
+        hud.updateMarker(inFront && viewPoint.z <= 1 ? {
+          x: (viewPoint.x * 0.5 + 0.5) * paneWidth,
+          y: (-viewPoint.y * 0.5 + 0.5) * paneHeight,
+          paneWidth,
+          paneHeight,
+          label: nextCheckpoint ? String(car.checkpointsCleared + 1).padStart(2, '0') : 'FINISH',
+          distance,
+          isFinish: !nextCheckpoint,
+        } : null);
+      } else {
+        hud.updateMarker(null);
       }
     }
     if (solo) huds[0]!.updateTime(race.finishSeconds ?? race.elapsedSeconds);
@@ -445,12 +467,13 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     field.append(leave, audio.button);
   }
 
-  function beginCountdown(redrawGrid: boolean): void {
+  function beginCountdown(): void {
     view.dataset.mode2State = 'prestart';
     if (tuningPanel) tuningPanel.panel.hidden = false;
     message.hidden = true;
     for (const hud of huds) hud.reset(best?.seconds);
-    if (redrawGrid) render();
+    // Redraw after hud.reset so the grid marker stays visible throughout countdown before ready resolves.
+    render();
     audio.startEngines(players.map((player) => choices[player]!));
     updateCue();
     lastTime = performance.now();
@@ -490,7 +513,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
           controls.status('');
           for (const button of buttons) button.disabled = false;
           try {
-            beginCountdown(true);
+            beginCountdown();
           } catch (error) {
             failSetup(error);
           }
@@ -504,13 +527,13 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     stageFrame(performance.now());
   }
 
-  function beginRace(fallback: boolean, redrawGrid: boolean): void {
+  function beginRace(fallback: boolean): void {
     if (fallback) {
       tilt?.dispose();
       tilt = undefined;
       scheme = 'touch';
     }
-    if (scheme === 'keyboard') beginCountdown(redrawGrid);
+    if (scheme === 'keyboard') beginCountdown();
     else stageMobile(scheme, fallback);
   }
 
@@ -538,7 +561,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     field.tabIndex = 0;
     field.focus({ preventScroll: true });
     if (scheme === 'keyboard') {
-      beginCountdown(true);
+      beginCountdown();
       return;
     }
     try {
@@ -547,7 +570,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       message.hidden = false;
       render();
       const fallback = motionReady !== undefined && !(await motionReady);
-      if (!disposed) beginRace(fallback, false);
+      if (!disposed) beginRace(fallback);
     } catch (error) {
       if (!disposed) failSetup(error);
     }
@@ -644,7 +667,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       raf = requestAnimationFrame(() => {
         if (isAbandoned()) return;
         try {
-          beginRace(fallback, false);
+          beginRace(fallback);
         } catch (error) {
           failSetup(error);
         }

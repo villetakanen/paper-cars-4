@@ -49,7 +49,10 @@ test('presents the same off-anchor checkpoint and ground-seated pit in Builder a
     const scenery = populateRaceScenery(raceScene, course);
     await loadRaceBlocks(raceScene, course, import.meta.env.BASE_URL, () => false);
     const builderGlyph = builderScene!.getObjectByName('checkpoint-road-glyph')!;
-    const raceGlyph = scenery.checkpointCues.get(1)!.occludedAccent.parent!.parent!;
+    const raceGlyph = scenery.checkpoints.get(1)!.object.getObjectByName('checkpoint-road-glyph')!;
+    const numberMesh = raceGlyph.getObjectByName('checkpoint-number') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
+    expect(numberMesh).toBeDefined();
+    expect(numberMesh!.material.map).toBeInstanceOf(THREE.CanvasTexture);
     const glyphPosition = raceGlyph.getWorldPosition(new THREE.Vector3());
     expect(glyphPosition.toArray()).toEqual(builderGlyph.getWorldPosition(new THREE.Vector3()).toArray());
     // The marker is in the recorded cell, not at the sweeping corner's anchor.

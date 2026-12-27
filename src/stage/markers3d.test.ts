@@ -177,6 +177,9 @@ describe('shared race marker geometry', () => {
             try {
               entry.seatStructures([road]);
               expect(entry.worldPosition).toEqual({ x, z, y: ROAD_SURFACE_Y });
+              expect(entry.deckAnchor).toMatchObject({ y: ROAD_SURFACE_Y });
+              expect(entry.deckAnchor.x).toBeCloseTo(entry.object.position.x);
+              expect(entry.deckAnchor.z).toBeCloseTo(entry.object.position.z);
               expectMarkerGeometry(entry, road, paintName, roofName);
             } finally {
               disposeObject3DResources([entry.object]);
@@ -280,7 +283,9 @@ describe('shared race marker geometry', () => {
     const above = createRaceMarker3D(markedCheckpoint, upper);
     try {
       expect(below.worldPosition.y).toBeCloseTo(3 * HEIGHT_STEP);
+      expect(below.deckAnchor).toEqual({ x: coord.x, y: 3 * HEIGHT_STEP, z: coord.z });
       expect(above.worldPosition.y).toBeCloseTo(7 * HEIGHT_STEP);
+      expect(above.deckAnchor).toEqual({ x: coord.x, y: 7 * HEIGHT_STEP, z: coord.z });
       expect(bounds(below.object).max.y).toBeLessThan(above.worldPosition.y - worldUnits(1.2));
       const line = below.object.getObjectByName('start-finish-line')!;
       expect(bounds(line).getSize(new THREE.Vector3()).z).toBeCloseTo(0.455);
