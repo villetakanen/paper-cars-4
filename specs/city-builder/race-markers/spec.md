@@ -33,9 +33,9 @@ Three marker types can be placed at [Grid](../grid/spec.md) locations:
 
 ### Shared presentation
 
-[Stage](../stage/spec.md) and [Mode 2 racing](../../mode-2/spec.md) use the same physical marker designs on starter and custom courses, styled to fit the warm autumn Kenney scenery and anime-style outlines.
+Per owner decision #53, [Studio](../../studio/spec.md), [Stage](../stage/spec.md), and [Mode 2 racing](../../mode-2/spec.md) use a single production renderer and the same physical marker designs on starter and custom courses, styled to fit the warm autumn Kenney scenery and anime-style outlines.
 
-- Start / Finish uses a checkered 3D gantry and a painted asphalt start/finish line, aligned with the road on the marked tile. The gantry is overhead on uncovered roads. Adapt its form as needed to keep Start / Finish recognizable, including under cover. It is not the separately placeable [Racing Kit start-light gantry](../grid/spec.md#scenarios).
+- Start / Finish uses the shared semicircular Ceramic White and Light Jade banded arch (7 alternating bands with a Light Jade crown) and a full-width painted asphalt checkered line, aligned with the road on the marked tile. The checkered line spans the measured contiguous drivable asphalt edges on the selected deck independently of arch support fitting, using 10 columns and 2 rows of alternating square checks across straight asphalt and adapting safely on bends, partial decks, graded decks, covered decks, and elevated decks without painting outside asphalt or bridging gaps. The arch stands overhead on uncovered roads and lowers its crown beneath bridges while keeping vehicle clearance and keeping Start / Finish recognizable. It is not the separately placeable [Racing Kit start-light gantry](../grid/spec.md#scenarios).
 - Route checkpoints appear as road-integrated markers, not floating labels, and are scaled to the local road width.
 - Repair slots read as trackside service bays, with painted pit-box markings on the asphalt and trackside props or signage that leave the driving lane clear.
 
@@ -105,19 +105,25 @@ Feature: Race markers
     Then the city records the Start / Finish checkpoint, the ordered route checkpoint sequence, and the Repair slot
     And the builder shows each marker's type and each checkpoint's number at its cell without blocking valid placement targets
 
+  Scenario: Share the Start / Finish arch and full-width checkered line across Studio, Builder, and racing
+    Given a course displays Start / Finish on a straight road in Studio, City Builder, or Mode 2 racing
+    When the marker is rendered through the single production renderer
+    Then it uses the shared semicircular white-and-jade arch
+    And its checkered line spans the measured contiguous drivable asphalt width with 10 columns and 2 rows of alternating square checks without painting outside the road or bridging gaps
+
   Scenario: Keep road-aligned markings across views after a road edit
     Given a custom race-ready city has its Start / Finish on an uncovered straight road
     When the player replaces that road with the same piece turned a quarter turn and the cell remains eligible for Start / Finish
-    Then the Start / Finish remains on the same cell and its gantry and painted line align with the new road direction
+    Then the Start / Finish remains on the same cell and its white-and-jade arch and full-width checkered line align with the new road direction
     When the player races the updated city
-    Then the same checkered gantry and painted line are visible at that cell without a floating marker pill
+    Then the same white-and-jade arch and full-width checkered line are visible at that cell without a floating marker pill
 
   Scenario: Keep Start / Finish readable beneath a bridge
     Given a race-ready city has its Start / Finish on an uncovered road
     When the player builds a bridge over the road and keeps the cell eligible for Start / Finish
     Then the city stays race-ready and Start / Finish remains identifiable at the same cell in City Builder
     When the player drives a valid close approach beneath the bridge in a race
-    Then the checkered marker remains recognizable from the chase camera, with its painted line aligned to the lower road
+    Then the white-and-jade arch and full-width checkered line remain recognizable from the chase camera, with the painted line aligned edge-to-edge on the lower road
     And cars can drive beneath the bridge without being obstructed by the marker
 
   Rule: Each marker identifies a road deck within its cell, and each deck in a cell holds at most one marker

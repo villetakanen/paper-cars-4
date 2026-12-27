@@ -12,6 +12,7 @@ import {
   type WorldPoint3D,
 } from '../city/index.js';
 import type { GroundPoint, GroundPolygon } from '../city/catalog.js';
+import { largeBendOrigin } from '../city/elevation.js';
 import { getPlacedRoadOpenings, getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap } from '../city/footprints.js';
 import { createKenneyEdgeMaterial, NOOP_RAYCAST } from '../render/autumnScenery.js';
 import { roadHeightOffset } from '../city/profile.js';
@@ -30,6 +31,9 @@ export interface RaceMarker3DEntry {
 }
 
 const MARKER_WIDTH = 0.5; // Nominal paint width before fitting to the road.
+const START_FINISH_COLS = 10;
+const START_FINISH_ROWS = 2;
+const START_FINISH_ASPECT = START_FINISH_ROWS / START_FINISH_COLS;
 const CURB_Y = CURB_SURFACE_Y - ROAD_SURFACE_Y;
 const PAINT_LIFT = 0.002;
 const INK = 0x242631;
@@ -47,6 +51,7 @@ function enamel(color: number): THREE.MeshStandardMaterial {
 }
 
 function defaultRoadFrame(block: PlacedRoadBlock | undefined) {
+  const defaultLineWidth = MARKER_WIDTH * 0.91;
   return {
     yaw: rotationToYawRadians(block?.rotation ?? 0),
     postX: [-0.31, 0.31] as readonly [number, number],
@@ -54,6 +59,9 @@ function defaultRoadFrame(block: PlacedRoadBlock | undefined) {
     pitPropX: -0.31,
     pitWidth: 0.202,
     pitDepth: 0.38,
+    lineX: 0,
+    lineWidth: defaultLineWidth,
+    lineDepth: defaultLineWidth * START_FINISH_ASPECT,
     scale: 1,
     offsetX: 0,
     offsetZ: 0,
@@ -131,6 +139,130 @@ export function isStartUnderBridge(
   const lowerHeight = height(road);
   return blocks.some(block => block !== road && height(block) > lowerHeight &&
     groundPolygonsOverlap([cell], getPlacedRoadSurface(block)?.polygons ?? []));
+}
+
+function spanAtZ(
+  polys: readonly GroundPolygon[],
+  z: number,
+  seamEps: number,
+): [number, number] | null {
+  const intervals: [number, number][] = [];
+  for (const poly of polys) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let hit = false;
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, az] = poly[i]!;
+      const [bx, bz] = poly[(i + 1) % poly.length]!;
+      if ((az <= z && bz >= z) || (bz <= z && az >= z)) {
+        const dz = bz - az;
+        if (Math.abs(dz) <= 1e-12) {
+          if (Math.abs(az - z) <= 1e-12) {
+            minX = Math.min(minX, ax, bx);
+            maxX = Math.max(maxX, ax, bx);
+            hit = true;
+          }
+        } else {
+          const t = (z - az) / dz;
+          const x = ax + t * (bx - ax);
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+          hit = true;
+        }
+      }
+    }
+    if (hit && maxX - minX > 1e-10) intervals.push([minX, maxX]);
+  }
+  if (!intervals.length) return null;
+  intervals.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const [min, max] of intervals) {
+    const last = merged.at(-1);
+    if (last && min <= last[1] + seamEps) last[1] = Math.max(last[1], max);
+    else merged.push([min, max]);
+  }
+  return merged.find(([min, max]) => min <= 1e-10 && max >= -1e-10) ?? null;
+}
+
+function contiguousSpanInBand(
+  polys: readonly GroundPolygon[],
+  halfDepth: number,
+  seamEps: number,
+): [number, number] | null {
+  const zs = [-halfDepth, halfDepth];
+  for (const poly of polys) {
+    for (const [, vz] of poly) {
+      if (vz > -halfDepth && vz < halfDepth) zs.push(vz);
+    }
+  }
+  let left = -Infinity;
+  let right = Infinity;
+  for (const z of zs) {
+    const span = spanAtZ(polys, z, seamEps);
+    if (!span) return null;
+    left = Math.max(left, span[0]);
+    right = Math.min(right, span[1]);
+    if (right <= left) return null;
+  }
+  return [left, right];
+}
+
+function measureStartFinishLine(
+  localFrame: readonly GroundPolygon[],
+  cellSize: number,
+  fallbackPatch: number,
+): { lineX: number; lineWidth: number; lineDepth: number } {
+  const seamEps = 1e-4 * cellSize;
+  const edgeInset = 5e-5 * cellSize;
+  const insetSpan = (span: readonly [number, number] | null): [number, number] | null => {
+    if (!span) return null;
+    const left = span[0] + edgeInset;
+    const right = span[1] - edgeInset;
+    return right > left ? [left, right] : null;
+  };
+  const atZero = insetSpan(spanAtZ(localFrame, 0, seamEps));
+  if (!atZero) {
+    const width = Math.max(0.001 * cellSize, fallbackPatch * 2);
+    return { lineX: 0, lineWidth: width, lineDepth: width * START_FINISH_ASPECT };
+  }
+  const maxDepth = Math.min(cellSize, (atZero[1] - atZero[0]) * START_FINISH_ASPECT);
+  // Solve for the widest contiguous asphalt band with square checks; never bridge gaps.
+  let lo = 0;
+  let hi = maxDepth;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    const span = insetSpan(contiguousSpanInBand(localFrame, mid / 2 + edgeInset, seamEps));
+    if (span && (span[1] - span[0]) * START_FINISH_ASPECT >= mid) lo = mid;
+    else hi = mid;
+  }
+  let lineDepth = lo;
+  let span = lineDepth > 0
+    ? insetSpan(contiguousSpanInBand(localFrame, lineDepth / 2 + edgeInset, seamEps))
+    : null;
+  if (!span) {
+    // Depth-limited partial deck: keep the band inside asphalt while spanning its contiguous edges.
+    let dLo = 0;
+    let dHi = maxDepth;
+    for (let i = 0; i < 24; i++) {
+      const mid = (dLo + dHi) / 2;
+      if (insetSpan(contiguousSpanInBand(localFrame, mid / 2 + edgeInset, seamEps))) dLo = mid;
+      else dHi = mid;
+    }
+    lineDepth = dLo;
+    span = lineDepth > 0
+      ? insetSpan(contiguousSpanInBand(localFrame, lineDepth / 2 + edgeInset, seamEps))
+      : atZero;
+  }
+  if (!span) {
+    const width = Math.max(0.001 * cellSize, fallbackPatch * 2);
+    return { lineX: 0, lineWidth: width, lineDepth: width * START_FINISH_ASPECT };
+  }
+  const lineWidth = span[1] - span[0];
+  return {
+    lineX: (span[0] + span[1]) / 2,
+    lineWidth,
+    lineDepth: Math.max(0.001 * cellSize, Math.min(lineDepth, lineWidth * START_FINISH_ASPECT)),
+  };
 }
 
 function adaptiveRoadFrame(marker: PlacedRaceMarker, block: PlacedRoadBlock, cellSize: number): RoadFrame {
@@ -226,8 +358,11 @@ function adaptiveRoadFrame(marker: PlacedRaceMarker, block: PlacedRoadBlock, cel
     if (fits(localFrame, 0, 0, (w + 0.004) * scale, (d + 0.004) * scale)) break;
     scale *= 0.85;
   }
+  const startLine = marker.type === 'start-finish'
+    ? measureStartFinishLine(localFrame, cellSize, patch)
+    : { lineX: 0, lineWidth: 0, lineDepth: 0 };
   return {
-    yaw, offsetX, offsetZ, scale, pitX, pitWidth: w, pitDepth: d,
+    yaw, offsetX, offsetZ, scale, pitX, pitWidth: w, pitDepth: d, ...startLine,
     pitPropX: side * (edge + 0.06), postX: [-left - 0.045, right + 0.045], roadsideY: 0,
   };
 }
@@ -273,19 +408,44 @@ function paintRects(group: THREE.Group, rects: readonly PaintRect[], material: T
 }
 
 function checkers(group: THREE.Group, width: number, depth: number, dark: THREE.MeshBasicMaterial, light: THREE.MeshBasicMaterial): void {
-  const cols = 8;
+  const cols = START_FINISH_COLS;
+  const rows = START_FINISH_ROWS;
   const w = width / cols;
-  const d = depth / 2;
+  const d = depth / rows;
   const lightRects: PaintRect[] = [];
   const darkRects: PaintRect[] = [];
-  for (let row = 0; row < 2; row++) {
+  for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const rects = (row + col) % 2 === 0 ? lightRects : darkRects;
-      rects.push([w, d, (col + 0.5) * w - width / 2, (row - 0.5) * d]);
+      rects.push([w, d, (col + 0.5) * w - width / 2, (row + 0.5) * d - depth / 2]);
     }
   }
   paintRects(group, lightRects, light);
   paintRects(group, darkRects, dark);
+}
+
+function conformStartFinishPaintToCurve(
+  root: THREE.Group,
+  block: PlacedRoadBlock,
+  cellSize: number,
+): void {
+  const line = root.getObjectByName('start-finish-line');
+  if (!line) return;
+  root.updateMatrixWorld(true);
+  const world = new THREE.Vector3();
+  line.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const positions = child.geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) {
+      world.fromBufferAttribute(positions, i).applyMatrix4(child.matrixWorld);
+      const targetY = ROAD_SURFACE_Y + roadHeightOffset(block, cellSize, world.x, world.z) + PAINT_LIFT;
+      // applyRoadGrade preserves world XZ and has a unit Y basis, so offsetting local Y hits targetY directly.
+      positions.setY(i, positions.getY(i) + (targetY - world.y));
+    }
+    positions.needsUpdate = true;
+    child.geometry.computeBoundingBox();
+    child.geometry.computeBoundingSphere();
+  });
 }
 
 function outlinedBox(
@@ -307,7 +467,7 @@ function outlinedBox(
 type GroundHeight = (x: number, z: number, halfWidth: number, halfDepth: number) => number;
 type SeatStructure = (heightAt: GroundHeight) => void;
 
-// Proportions matched to apps/studio/racing/paint.ts (ARCH_LOCAL_BOUNDS) and scene.ts (ARCH_SCALE = 0.22).
+// Semicircular arch proportions (7 alternating Ceramic White / Light Jade bands).
 const ARCH_BAND_COUNT = 7; // Symmetric alternating Ceramic White / Light Jade bands with a Light Jade crown.
 const ARCH_SEGMENTS_PER_BAND = 4; // 28 smooth facets across the 180-degree semicircle.
 const ARCH_DEPTH_RATIO = (2 * 0.61875) / 2.76469;
@@ -419,8 +579,8 @@ function buildStartFinish(
 ): number {
   const dark = paint(INK);
   const light = paint(CERAMIC_WHITE);
-  const line = groupAt(root, 'start-finish-line', 0, PAINT_LIFT, 0);
-  checkers(line, MARKER_WIDTH * 0.91 * frame.scale, 0.112 * frame.scale, dark, light);
+  const line = groupAt(root, 'start-finish-line', frame.lineX, PAINT_LIFT, 0);
+  checkers(line, frame.lineWidth, frame.lineDepth, dark, light);
 
   const white = enamel(CERAMIC_WHITE);
   const bandWhite = new THREE.MeshStandardMaterial({
@@ -611,6 +771,9 @@ export function createRaceMarker3D(
   const labelAnchor = new THREE.Vector3(0, visualTop + 0.08, 0);
   applyRoadGrade(root, underlyingBlock, cellSize);
   root.localToWorld(labelAnchor);
+  if (marker.type === 'start-finish' && underlyingBlock?.slope && largeBendOrigin(piece)) {
+    conformStartFinishPaintToCurve(root, underlyingBlock, cellSize);
+  }
   function seatStructures(terrain: THREE.Object3D[]) {
     if (!seats.length) return;
     // Keep a footing on its deck if a verge sample extends past the bridge edge.
