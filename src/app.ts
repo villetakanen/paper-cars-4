@@ -1,5 +1,6 @@
 import './styles.css';
-import { createBuilderNavigation } from './design/builderNav.js';
+import { createBuilderNavigation } from '@design/builderNav.js';
+import { createMenu, createMenuPlate, setMenuOpen } from '@design/menu/menu.js';
 import { version } from '../package.json';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
@@ -283,9 +284,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   summaryEl.className = 'entry-menu__summary';
   summaryEl.textContent = 'Build open-grid streets and race across the tracks.';
 
-  const onePlayerButtonEl = createLaunchAction('01', 'Time Trial', 'launch-1-player', instanceId, '1 Player');
+  const onePlayerButtonEl = createLaunchAction('01', 'Race', 'launch-1-player', instanceId, '1 Player');
+  onePlayerButtonEl.classList.add('entry-menu__action--primary');
   const twoPlayerButtonEl = createLaunchAction('02', 'Split-screen', 'launch-2-player', instanceId, '2 Player');
-  twoPlayerButtonEl.classList.add('entry-menu__action--primary');
   const openButtonEl = createLaunchAction('03', 'Track Builder', 'open-city-builder', instanceId);
 
   const entryActionsEl = document.createElement('div');
@@ -300,7 +301,37 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   entryAlertEl.hidden = true;
 
   menuEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryAlertEl);
-  entryEl.append(backdropEl, menuEl);
+  // The launch menu repeats the choices in the shared drawer and adds the way into Studio.
+  const entryNavigation = createMenu({
+    id: `entry-navigation-${instanceId}`,
+    label: 'Paper Cars menu',
+    testId: 'entry-navigation',
+  });
+  const entryIdentityEl = document.createElement('div');
+  entryIdentityEl.className = 'menu-drawer__identity';
+  const entryNavigationTitleEl = document.createElement('p');
+  entryNavigationTitleEl.className = 'menu-drawer__title';
+  entryNavigationTitleEl.textContent = 'Paper Cars';
+  const entryNavigationMetaEl = document.createElement('p');
+  entryNavigationMetaEl.className = 'menu-drawer__meta';
+  entryNavigationMetaEl.textContent = `v${version}`;
+  entryIdentityEl.append(entryNavigationTitleEl, entryNavigationMetaEl);
+  const entryNavigationPlates = [
+    [createMenuPlate('Split-screen'), twoPlayerButtonEl],
+    [createMenuPlate('Track Builder'), openButtonEl],
+    [createMenuPlate('Race', { primary: true }), onePlayerButtonEl],
+  ] as const;
+  const [splitScreenPlate, builderPlate, racePlate] = entryNavigationPlates.map(([plate]) => plate);
+  entryNavigation.drawer.append(
+    entryIdentityEl,
+    splitScreenPlate!,
+    builderPlate!,
+    createMenuPlate('Studio', { href: '/studio/' }),
+    racePlate!,
+  );
+
+  // The menu button follows the launch choices so Race stays first in keyboard order.
+  entryEl.append(backdropEl, menuEl, entryNavigation.opener, entryNavigation.scrim, entryNavigation.drawer);
   appEl.append(entryEl);
   root.replaceChildren(appEl);
 
@@ -1900,7 +1931,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       mode2Handle = mountMode2(appEl, city, {
         assetBaseUrl: options.assetBaseUrl,
         mode,
-        storage: mode === 'time-trial' ? storage : undefined,
+        storage,
         onLeave: () => {
           mode2Handle = null;
           if (disposed) return;
@@ -1944,6 +1975,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   const onOpenClick = (): void => {
     if (!disposed && !raceStarting && currentView === 'entry') openCityBuilder();
   };
+  function setEntryNavigationOpen(open: boolean, moveFocus = true): void {
+    setMenuOpen(entryNavigation, open);
+    menuEl.inert = open;
+    if (moveFocus) (open ? entryNavigation.close : entryNavigation.opener).focus();
+  }
+  const entryNavigationListeners = new AbortController();
+  const onEntryNavigation = { signal: entryNavigationListeners.signal };
+  entryNavigation.opener.addEventListener('click', () => setEntryNavigationOpen(true), onEntryNavigation);
+  entryNavigation.close.addEventListener('click', () => setEntryNavigationOpen(false), onEntryNavigation);
+  entryNavigation.scrim.addEventListener('click', () => setEntryNavigationOpen(false), onEntryNavigation);
+  entryNavigation.drawer.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.repeat) return;
+    event.preventDefault();
+    setEntryNavigationOpen(false);
+  }, onEntryNavigation);
+  for (const [plate, launchButton] of entryNavigationPlates) {
+    plate.addEventListener('click', () => {
+      setEntryNavigationOpen(false, false);
+      launchButton.focus();
+      launchButton.click();
+    }, onEntryNavigation);
+  }
+
   onePlayerButtonEl.addEventListener('click', onOnePlayerClick);
   twoPlayerButtonEl.addEventListener('click', onTwoPlayerClick);
   openButtonEl.addEventListener('click', onOpenClick);
@@ -1952,6 +2006,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    entryNavigationListeners.abort();
     onePlayerButtonEl.removeEventListener('click', onOnePlayerClick);
     twoPlayerButtonEl.removeEventListener('click', onTwoPlayerClick);
     openButtonEl.removeEventListener('click', onOpenClick);

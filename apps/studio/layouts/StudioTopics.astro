@@ -1,25 +1,23 @@
 ---
-import type { MarkdownHeading } from 'astro';
 import StudioTopicItem from './StudioTopicItem.astro';
 import { studioEntryPath, type TopicGroup } from './topicTree';
 
 interface Props {
   topic: TopicGroup;
   currentPath: string;
-  headings: MarkdownHeading[];
 }
 
-const { topic, currentPath, headings } = Astro.props;
+const { topic, currentPath } = Astro.props;
 ---
 
 {topic.entries.map((entry) => (
-  <StudioTopicItem href={studioEntryPath(entry)} title={entry.data.title} {currentPath} {headings} />
+  <StudioTopicItem href={studioEntryPath(entry)} title={entry.data.title} {currentPath} />
 ))}
 {topic.groups.map((group) => (
   <li class="studio-menu-group">
     <p class="studio-menu-chapter">{group.title}</p>
     <ul>
-      <Astro.self topic={group} {currentPath} {headings} />
+      <Astro.self topic={group} {currentPath} />
     </ul>
   </li>
 ))}

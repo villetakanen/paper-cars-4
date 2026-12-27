@@ -562,6 +562,46 @@ describe('City Builder browser integration', () => {
     await expect.element(legacyLower).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('saves and undoes both approaches when raising a corner beside a crosswalk', async () => {
+    await page.viewport(1024, 600);
+    const city: CityDefinition = {
+      ...smallCity(), id: STARTER_CITY_ID,
+      blocks: [
+        { x: -2, z: 0, pieceId: 'road-straight', rotation: 0 },
+        { x: -1, z: 0, pieceId: 'road-crossing', rotation: 0 },
+        { x: 0, z: 0, pieceId: 'road-bend', rotation: 0 },
+        { x: 0, z: 1, pieceId: 'road-straight', rotation: 90 },
+      ],
+    };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION, cities: [city],
+    }));
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+    const original = app.getActiveCity();
+    await page.getByRole('button', { name: 'Rise', exact: true }).click();
+    const position = projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }, GRID_CELL_SIZE, 0);
+    const canvas = page.getByTestId('city-stage-canvas');
+    await canvas.hover({ position });
+    expect(app.getActiveCity()).toEqual(original);
+    await canvas.click({ position });
+    const raised = app.getActiveCity();
+    expect(raised?.blocks).toMatchObject([
+      { slope: { uphill: 'east', highElevation: 1 } },
+      { elevation: 1, pieceId: 'road-crossing' },
+      { elevation: 1, pieceId: 'road-bend' },
+      { slope: { uphill: 'north', highElevation: 1 } },
+    ]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(app.getActiveCity()).toEqual(original);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    app.dispose();
+    app = mountApp(mountRoot);
+    await app.openCityBuilder().waitForReady();
+    expect(app.getActiveCity()).toEqual(raised);
+  });
+
   it('auto-saves an elevated tile and restores the whole edit through undo and redo', async () => {
     await page.viewport(1024, 600);
     const coord = { x: 0, z: 0 };

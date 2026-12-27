@@ -198,7 +198,6 @@ export function prepareLoadedPieceModel(
   let missingTexture = false;
   const naturePiece = isNatureKitPiece(piece);
   const racingPiece = piece.modelUrl.startsWith(`${RACING_KIT_ASSET_BASE_URL}/`);
-  const preserveGroundColor = piece.id === 'terrain-grass';
 
   model.traverse((child) => {
     if (!(child instanceof THREE.Mesh) || child.userData.roadFixture) {
@@ -217,7 +216,6 @@ export function prepareLoadedPieceModel(
         mat.color.convertSRGBToLinear();
         mat.userData.kenneyRacingSrgbNormalized = true;
       }
-      if (preserveGroundColor) mat.userData.preserveGroundColor = true;
       if (mat.name === piece.glowMaterial) mat.userData.celSurface = 'glow';
     }
   });

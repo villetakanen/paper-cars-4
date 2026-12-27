@@ -204,6 +204,195 @@ test('opens Race, Saved cities and the launch menu from narrow Builder navigatio
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
 });
 
+function parseRgba(colour: string): [number, number, number, number] {
+  const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/.exec(colour);
+  if (rgb && rgb[1] && rgb[2] && rgb[3]) {
+    return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), rgb[4] === undefined ? 1 : Number(rgb[4])];
+  }
+  const srgb = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/.exec(colour);
+  if (srgb && srgb[1] && srgb[2] && srgb[3]) {
+    return [
+      Math.round(Number(srgb[1]) * 255),
+      Math.round(Number(srgb[2]) * 255),
+      Math.round(Number(srgb[3]) * 255),
+      srgb[4] === undefined ? 1 : Number(srgb[4]),
+    ];
+  }
+  throw new Error(`Unexpected CSS colour format: ${colour}`);
+}
+
+test('the launch screen opens the shared menu in place and starts Track Builder from it', { tags: ['design-menu', 'gameplay-builder'], timeout: 20_000 }, async () => {
+  app = mountApp(root);
+  const opener = page.getByRole('button', { name: 'Open Paper Cars menu', exact: true });
+  const drawer = page.getByRole('dialog', { name: 'Paper Cars menu', exact: true });
+  const close = drawer.getByRole('button', { name: 'Close Paper Cars menu', exact: true });
+  await expect.element(opener).toBeVisible();
+  await expect.element(drawer).not.toBeInTheDocument();
+
+  // Race stays first in keyboard order; the menu button follows the launch choices.
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  await userEvent.keyboard('{Tab}');
+  await expect.element(menuButton('1 Player')).toHaveFocus();
+
+  const openerBox = opener.element().getBoundingClientRect();
+  await opener.click();
+  await expect.element(close).toHaveFocus();
+  const closeBox = close.element().getBoundingClientRect();
+  expect([closeBox.x, closeBox.y, closeBox.width, closeBox.height])
+    .toEqual([openerBox.x, openerBox.y, openerBox.width, openerBox.height]);
+  expect(close.element().querySelector('.menu-glyph')).not.toBeNull();
+  expect(getComputedStyle(page.getByTestId('entry-navigation-scrim').element()).backgroundImage)
+    .toContain('linear-gradient');
+  expect(getComputedStyle(page.getByTestId('entry-card').element()).visibility).toBe('hidden');
+  expect([...drawer.element().querySelectorAll('.menu-plate')].map((plate) => plate.textContent))
+    .toEqual(['Split-screen', 'Track Builder', 'Studio', 'Race']);
+  expect(drawer.element().querySelectorAll('.menu-plate--primary')).toHaveLength(1);
+  await expect.element(drawer.getByRole('link', { name: 'Studio', exact: true }))
+    .toHaveAttribute('href', '/studio/');
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(drawer).not.toBeInTheDocument();
+  await expect.element(opener).toHaveFocus();
+  await expect.element(menuButton('1 Player')).toBeVisible();
+
+  await opener.click();
+  const scrim = page.getByTestId('entry-navigation-scrim');
+  const scrimBox = scrim.element().getBoundingClientRect();
+  await scrim.click({ position: { x: scrimBox.width - 16, y: scrimBox.height / 2 } });
+  await expect.element(drawer).not.toBeInTheDocument();
+
+  await opener.click();
+  await drawer.getByRole('button', { name: 'Track Builder', exact: true }).click();
+  await expect.element(navigationToggle()).toBeVisible();
+  expect(app.getView()).toBe('city-builder');
+});
+
+test('launch menu uses the shared palette with Race as the sole primary action', { tags: ['design-colours'] }, async () => {
+  app = mountApp(root);
+  const entryScreen = page.getByTestId('entry-screen').element() as HTMLElement;
+  const actions = page.getByTestId('entry-actions').element() as HTMLElement;
+  const buttons = [...actions.querySelectorAll('button')];
+  const [race, splitScreen, builder] = buttons as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+  await expect.element(menuButton('1 Player')).toBeVisible();
+
+  const tokens = getComputedStyle(entryScreen);
+  expect([
+    tokens.getPropertyValue('--light-jade'),
+    tokens.getPropertyValue('--orange-yellow'),
+    tokens.getPropertyValue('--ceramic-white'),
+    tokens.getPropertyValue('--iron-ore'),
+    tokens.getPropertyValue('--ui-brand'),
+    tokens.getPropertyValue('--ui-feedback'),
+    tokens.getPropertyValue('--ui-white'),
+    tokens.getPropertyValue('--ui-black'),
+  ]).toEqual([
+    '#00d69b',
+    '#fcba03',
+    '#eff2f1',
+    '#2f3132',
+    '#00d69b',
+    '#fcba03',
+    '#eff2f1',
+    '#2f3132',
+  ]);
+
+  expect(buttons).toEqual([
+    menuButton('1 Player').element(),
+    menuButton('2 Player').element(),
+    menuButton('Track Builder').element(),
+  ]);
+  expect(buttons.map((button) => button.dataset.testid)).toEqual([
+    'launch-1-player',
+    'launch-2-player',
+    'open-city-builder',
+  ]);
+  expect(buttons.map((button) => button.querySelector('.entry-menu__label')?.textContent)).toEqual([
+    'Race',
+    'Split-screen',
+    'Track Builder',
+  ]);
+  expect(buttons.map((button) => button.querySelector('.entry-menu__players')?.textContent)).toEqual([
+    '1 Player',
+    '2 Player',
+    undefined,
+  ]);
+  expect(buttons.filter((button) => button.classList.contains('entry-menu__action--primary'))).toEqual([race]);
+
+  const expectSecondaryNeutral = (button: HTMLButtonElement) => {
+    const [r, g, b, a] = parseRgba(getComputedStyle(button, '::before').backgroundColor);
+    expect([r, g, b]).toEqual([47, 49, 50]);
+    expect(a).toBeGreaterThan(0);
+    expect(a).toBeLessThan(1);
+    expect(parseRgba(getComputedStyle(button).color)).toEqual([239, 242, 241, 1]);
+  };
+
+  expect(parseRgba(getComputedStyle(race, '::before').backgroundColor)).toEqual([0, 214, 155, 1]);
+  expect(parseRgba(getComputedStyle(race).color)).toEqual([47, 49, 50, 1]);
+  expect(getComputedStyle(race, '::before').borderInlineStartWidth).toBe('0px');
+  expectSecondaryNeutral(splitScreen);
+  expectSecondaryNeutral(builder);
+
+  await page.getByTestId('launch-1-player').hover();
+  expect(parseRgba(getComputedStyle(race, '::before').backgroundColor)).toEqual([0, 214, 155, 1]);
+  expect(parseRgba(getComputedStyle(race).color)).toEqual([47, 49, 50, 1]);
+  expect(getComputedStyle(race, '::before').borderInlineStartWidth).toBe('4px');
+  expect(parseRgba(getComputedStyle(race, '::before').borderInlineStartColor)).toEqual([252, 186, 3, 1]);
+
+  for (const [testId, button] of [
+    ['launch-2-player', splitScreen],
+    ['open-city-builder', builder],
+  ] as const) {
+    await page.getByTestId(testId).hover();
+    expect(parseRgba(getComputedStyle(button, '::before').backgroundColor)).toEqual([252, 186, 3, 1]);
+    expect(parseRgba(getComputedStyle(button).color)).toEqual([47, 49, 50, 1]);
+  }
+
+  await page.getByRole('heading', { name: 'Paper Cars', exact: true }).hover();
+  (document.activeElement as HTMLElement | null)?.blur?.();
+
+  await userEvent.keyboard('{Tab}');
+  await expect.element(menuButton('1 Player')).toHaveFocus();
+  expect(parseRgba(getComputedStyle(race, '::before').backgroundColor)).toEqual([0, 214, 155, 1]);
+  expect(parseRgba(getComputedStyle(race).color)).toEqual([47, 49, 50, 1]);
+  expect(getComputedStyle(race, '::before').borderInlineStartWidth).toBe('4px');
+  expect(parseRgba(getComputedStyle(race, '::before').borderInlineStartColor)).toEqual([252, 186, 3, 1]);
+  expect(getComputedStyle(race).outlineStyle).toBe('solid');
+  expect(getComputedStyle(race).outlineWidth).toBe('2px');
+  expect(parseRgba(getComputedStyle(race).outlineColor)).toEqual([252, 186, 3, 1]);
+
+  for (const [name, button] of [
+    ['2 Player', splitScreen],
+    ['Track Builder', builder],
+  ] as const) {
+    await userEvent.keyboard('{Tab}');
+    await expect.element(menuButton(name)).toHaveFocus();
+    expect(parseRgba(getComputedStyle(button, '::before').backgroundColor)).toEqual([252, 186, 3, 1]);
+    expect(parseRgba(getComputedStyle(button).color)).toEqual([47, 49, 50, 1]);
+    expect(getComputedStyle(button).outlineStyle).toBe('solid');
+    expect(getComputedStyle(button).outlineWidth).toBe('2px');
+    expect(parseRgba(getComputedStyle(button).outlineColor)).toEqual([252, 186, 3, 1]);
+  }
+
+  for (const button of buttons) button.disabled = true;
+  for (const button of buttons) {
+    expect(getComputedStyle(button).opacity).toBe('0.55');
+    expect(getComputedStyle(button).cursor).toBe('wait');
+  }
+  expect(parseRgba(getComputedStyle(race, '::before').backgroundColor)).toEqual([0, 214, 155, 1]);
+  expect(parseRgba(getComputedStyle(race).color)).toEqual([47, 49, 50, 1]);
+  expect(getComputedStyle(race, '::before').borderInlineStartWidth).toBe('0px');
+  expectSecondaryNeutral(splitScreen);
+  expectSecondaryNeutral(builder);
+
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--light-jade', '#6c70c1');
+  try {
+    expect(parseRgba(getComputedStyle(race, '::before').backgroundColor)).toEqual([108, 112, 193, 1]);
+  } finally {
+    rootStyle.removeProperty('--light-jade');
+  }
+});
+
 test('1 Player starts a solo Time Trial on the clean starter and returns without creating a save', { tags: ['smoke', 'gameplay-circuit'], timeout: 20_000 }, async () => {
   await page.viewport(720, 440);
   app = mountApp(root);
@@ -354,4 +543,23 @@ test('decodes a palette thumbnail after moving it from edge contact into view', 
     toolbar.dispose();
     renderer.dispose();
   }
+});
+
+test('split-screen uses the injected storage for sound settings', { tags: ['gameplay-circuit'] }, async () => {
+  const soundKey = 'paper-cars-4.sound-muted';
+  const initialSound = localStorage.getItem(soundKey);
+  const memory = new Map<string, string>([[soundKey, '1']]);
+  const storage = {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => { memory.set(key, value); },
+  };
+  app = mountApp(root, { storage });
+  activate(menuButton('2 Player'));
+  await expect.element(startButton()).toBeVisible();
+  expect(vi.mocked(mountMode2).mock.lastCall?.[2]?.storage).toBe(storage);
+  const sound = page.getByRole('button', { name: 'Sound off' });
+  await expect.element(sound).toBeVisible();
+  activate(sound);
+  expect(memory.get(soundKey)).toBe('0');
+  expect(localStorage.getItem(soundKey)).toBe(initialSound);
 });

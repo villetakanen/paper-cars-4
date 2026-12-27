@@ -1,5 +1,4 @@
 ---
-import type { MarkdownHeading } from 'astro';
 import type { CollectionEntry } from 'astro:content';
 import StudioMenu from './StudioMenu.astro';
 import { buildTopicTree, studioEntryPath } from './topicTree';
@@ -8,14 +7,13 @@ import './studio.css';
 interface Props {
   title: string;
   entries: CollectionEntry<'studio'>[];
-  headings: MarkdownHeading[];
 }
 
-const { title, entries, headings } = Astro.props;
+const { title, entries } = Astro.props;
 const currentPath = Astro.url.pathname.replace(/\/?$/, '/');
 const currentEntry = entries.find((entry) => studioEntryPath(entry) === currentPath);
 const topics = buildTopicTree(entries);
-const isDistrict = currentPath === '/studio/world/industrial/';
+const isWorkbench = currentEntry?.data.variant === 'workbench';
 ---
 <!doctype html>
 <html lang="en">
@@ -26,14 +24,14 @@ const isDistrict = currentPath === '/studio/world/industrial/';
     <title>{title} · Paper Cars Studio</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Kanit:ital,wght@0,700;1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Kanit:ital,wght@0,700;0,800;0,900;1,700;1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
   </head>
   <body class="studio">
     <a class="studio-skip" href="#studio-main">Skip to content</a>
     <header class="studio-masthead">
       <div class="studio-masthead__inner">
         <div class="studio-masthead__brand">
-          <StudioMenu {topics} {currentPath} {headings} />
+          <StudioMenu {topics} {currentPath} />
           <a class="studio-wordmark" href="/studio/">
             <span>Paper Cars</span>
             <strong>Studio</strong>
@@ -46,7 +44,7 @@ const isDistrict = currentPath === '/studio/world/industrial/';
       </div>
     </header>
     <main class="studio-main" id="studio-main" tabindex="-1">
-      <article class:list={["studio-article", { "studio-article--district": isDistrict }]}>
+      <article class:list={["studio-article", { "studio-article--workbench": isWorkbench }]}>
         {currentEntry && (
           <header class="studio-article__heading">
             <p>{currentEntry.data.chapter.join(' / ')}</p>

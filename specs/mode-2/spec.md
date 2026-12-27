@@ -21,7 +21,7 @@ A low chase view brings drivers closer to the street. Following forward travel r
 
 The countdown gives drivers time to read the grid and a common signal for when control and timing begin. Results close the replay loop over the street they just raced: players can retry the same run directly or go to Garage to change cars. The countdown and results use the Rally Chrome guidance in [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system).
 
-A standalone Chrome specimen lets reviewers compare Garage controls and Rally HUD legibility over a dusk street capture without starting a race or altering the player-facing screens. [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system) guides the specimens.
+A Chrome specimen in [Studio](../studio/spec.md) lets reviewers compare Garage controls and Rally HUD legibility over a dusk street capture without starting a race or altering the player-facing screens. [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system) guides the specimens.
 
 On phones and tablets, tilt steering lets the player steer while keeping their thumbs on the pedals. A neutral angle set to the player’s grip and a preview before the clock starts let them settle into a comfortable position. Touch steering keeps the run available when the browser cannot supply motion input.
 
@@ -106,7 +106,7 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 - Race progression reads the accepted simulated pose and contact state. The simulation tests explicit marker entry against the selected deck's road surface within the marked cell.
 - The live `?tune` panel is available only in the development race. It adjusts handling and surface parameters without changing saved cities or shipped defaults.
 - Each split-screen pane processes and composites its own camera view within its viewport and scissor bounds. Bloom and atmospheric perspective use that pane's scene data and do not bleed across the divider or change the following pane's viewport or scissor.
-- `/chrome.html` is a standalone dev-docs entry served by [its own Astro route](../../src/pages/chrome.astro). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
+- The Chrome specimen is the [Rally Chrome chapter](../../apps/studio/content/interface/chrome.mdx) in Studio. It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
 
 See [Launch ramps](jumps/spec.md) for the authored jump piece and [Vehicle physics](vehicle-physics/spec.md#scenarios) for loss of wheel support at ramps, bumps, and unguarded edges. The marked-deck rule below governs progress regardless of how the car took off.
 
@@ -940,19 +940,19 @@ Feature: Mode 2 racing
 
   Rule: Rally Chrome is available for comparison outside the player-facing game
 
-    Scenario: Find the Chrome specimen through dev docs
-      Given a reviewer has opened Typography or Look-Dev
-      When they follow Chrome in the shared Dev docs tray
-      Then /chrome.html opens with Chrome marked as the current page
-      And the same tray links back to Typography and Look-Dev
+    Scenario: Find the Chrome specimen through Studio
+      Given a reviewer has opened Typography or Look-Dev in Studio
+      When they follow Rally Chrome in the Studio drawer
+      Then the Rally Chrome chapter opens with Rally Chrome marked as the current page
+      And the same drawer links back to Typography and Look-Dev
 
     Scenario: Keep the specimen out of player navigation
       Given a player enters the game through index.html
       When they view any player-facing screen reached from that entry point
-      Then the screen presents neither a Dev docs tray nor a link to /chrome.html
+      Then the screen presents no link to the Rally Chrome chapter
 
     Scenario: Compare Rally Chrome on a dusk street
-      Given a reviewer opens /chrome.html directly
+      Given a reviewer opens the Rally Chrome chapter directly
       When they inspect the specimen
       Then borderless, shadowless parallelogram buttons and tabs show 4°, 8°, and 11° slant samples with unskewed text
       And the specimen shows flat fills, frosted-dusk translucency, and a subtle hard-light backing treatment for comparison

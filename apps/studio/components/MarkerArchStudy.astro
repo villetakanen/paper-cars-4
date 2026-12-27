@@ -1,0 +1,189 @@
+---
+---
+
+<marker-course-study class="marker-workbench studio-study">
+  <div class="marker-workbench__bar">
+    <div class="marker-workbench__controls">
+      <label class="marker-workbench__field" for="marker-course-fixture">
+        <span>Course fixture</span>
+        <select id="marker-course-fixture" data-course-fixture>
+          <option value="open">Open road</option>
+          <option value="stacked">Stacked bridge</option>
+        </select>
+      </label>
+      <button type="button" class="marker-workbench__reset" data-course-reset>Reset course</button>
+    </div>
+    <p class="marker-workbench__status" role="status" aria-live="polite" data-course-status>
+      Loading production course editor…
+    </p>
+  </div>
+
+  <div class="marker-workbench__host" data-course-host>
+    <noscript>
+      The embedded production course editor requires JavaScript.
+    </noscript>
+  </div>
+
+  <dl class="marker-workbench__guide" aria-label="Course workbench controls">
+    <div>
+      <dt>Place markers</dt>
+      <dd>Select <strong>Markers</strong> in the palette (Start / Finish, Route checkpoint or Repair slot), then click an eligible road deck.</dd>
+    </div>
+    <div>
+      <dt>Race</dt>
+      <dd>Open the left rail and click <strong>Race</strong>, pick <strong>Time Trial</strong> or <strong>Split-screen</strong>, then <strong>Start Stage</strong>.</dd>
+    </div>
+    <div>
+      <dt>Solo / P1</dt>
+      <dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to drive · <kbd>L Shift</kbd> / <kbd>Space</kbd> to drift.</dd>
+    </div>
+    <div>
+      <dt>P2 (split-screen)</dt>
+      <dd><kbd>↑</kbd> <kbd>←</kbd> <kbd>↓</kbd> <kbd>→</kbd> to drive · <kbd>R Shift</kbd> / <kbd>Enter</kbd> to drift.</dd>
+    </div>
+  </dl>
+</marker-course-study>
+
+<script>
+  import { MarkerCourseElement } from '../racing/course.js';
+  if (!customElements.get('marker-course-study')) {
+    customElements.define('marker-course-study', MarkerCourseElement);
+  }
+</script>
+
+<style>
+  .marker-workbench {
+    display: block;
+    margin-block: 0 1.75rem;
+    background: var(--studio-panel);
+    border-block: 1px solid var(--studio-rule);
+  }
+
+  .marker-workbench__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem 1rem;
+    padding: .65rem .85rem;
+    border-block-end: 1px solid var(--studio-rule);
+  }
+
+  .marker-workbench__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .55rem .8rem;
+  }
+
+  .marker-workbench__field {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    color: var(--studio-muted);
+    font: 700 .72rem/1 var(--studio-mono);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  .marker-workbench select,
+  .marker-workbench__reset {
+    min-height: 2.35rem;
+    padding: .38rem .75rem;
+    border: 0;
+    border-radius: 0;
+    border-block-end: 2px solid transparent;
+    background: var(--studio-raised);
+    color: var(--studio-text);
+    font: 700 .8rem/1.2 var(--studio-sans);
+    cursor: pointer;
+  }
+
+  .marker-workbench select:hover,
+  .marker-workbench__reset:hover {
+    color: var(--ui-feedback);
+    border-block-end-color: currentColor;
+  }
+
+  .marker-workbench select:focus-visible,
+  .marker-workbench__reset:focus-visible {
+    outline: 2px solid var(--ui-feedback);
+    outline-offset: -2px;
+  }
+
+  .marker-workbench__status {
+    margin: 0;
+    color: var(--studio-muted);
+    font: 600 .72rem/1.35 var(--studio-mono);
+  }
+
+  .marker-workbench__host {
+    position: relative;
+    width: 100%;
+    height: clamp(30rem, calc(100dvh - 15rem), 62rem);
+    background: #0d1118;
+  }
+
+  .marker-workbench__host :global([data-course-frame]) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  .marker-workbench__host noscript {
+    display: block;
+    padding: 1.5rem;
+    color: var(--studio-secondary);
+    font-size: .9rem;
+  }
+
+  .marker-workbench__guide {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .65rem .9rem;
+    margin: 0;
+    padding: .75rem .85rem;
+    border-block-start: 1px solid var(--studio-rule);
+    font-size: .78rem;
+    line-height: 1.4;
+  }
+
+  .marker-workbench__guide dt {
+    margin: 0 0 .2rem;
+    color: var(--studio-link);
+    font: 700 .68rem/1.3 var(--studio-mono);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  .marker-workbench__guide dd {
+    margin: 0;
+    color: var(--studio-secondary);
+  }
+
+  .marker-workbench__guide kbd {
+    display: inline-block;
+    padding: 0 .28rem;
+    border-block-end: 1px solid var(--studio-muted);
+    background: var(--studio-raised);
+    color: var(--studio-text);
+    font: 700 .7rem/1.35 var(--studio-mono);
+  }
+
+  @media (max-width: 60rem) {
+    .marker-workbench__guide {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 34rem) {
+    .marker-workbench__host {
+      height: clamp(22rem, 62dvh, 34rem);
+    }
+
+    .marker-workbench__guide {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

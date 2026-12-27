@@ -1,0 +1,28 @@
+---
+title: Race markers
+chapter: [Racing]
+order: 10
+variant: workbench
+summary: Live isolated production Builder and racing workbench for the shared Light Jade HUD marker, numbered physical checkpoints and checkered Start / Finish.
+generated:
+  by: google/gemini-helium
+  at: '2026-12-27T10:17:54Z'
+verified: []
+---
+
+import MarkerArchStudy from '@studio/components/MarkerArchStudy.astro';
+
+<MarkerArchStudy />
+
+## Fixtures
+
+- [**Open road**](/studio/racing/markers/?fixture=open) places CP1 straight ahead on a clear paved loop with one building beside the return straight, then guides back to Start / Finish.
+- [**Stacked bridge**](/studio/racing/markers/?fixture=stacked) places checkpoints 3 and 4 directly above one another on elevations 7 and 3 of Paper Harbor Commons.
+
+All edits and race state stay in memory for this visit only. Resetting or switching fixtures reloads a clean copy without touching saved cities.
+
+## Source
+
+- [Race HUD & projection](../../../../src/mode2/mountMode2.ts), [HUD marker](../../../../src/mode2/rallyHud.ts) and [styles](../../../../src/mode2/mode2.css).
+- [Physical markers](../../../../src/stage/markers3d.ts) and [race marker rules](../../../../specs/city-builder/race-markers/spec.md).
+- [Mode 2 racing](../../../../specs/mode-2/spec.md) and [toolbar rules](../../../../specs/city-builder/toolbar/spec.md).

@@ -1,4 +1,4 @@
-@import '../../../src/design/colour-tokens.css';
+@import '@design/colour-tokens.css';
 
 .studio {
   color-scheme: dark;
@@ -38,7 +38,7 @@
 }
 
 .studio :where(:focus-visible) {
-  outline: 2px solid var(--ui-action);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 3px;
 }
 
@@ -150,64 +150,97 @@
   font-size: .94rem;
 }
 
-.studio-article :is(h1, h2, h3, h4) {
-  max-width: 48ch;
-  color: var(--studio-text);
-  font-family: var(--studio-display);
-  line-height: 1.12;
-  text-wrap: balance;
-  scroll-margin-top: calc(var(--studio-masthead-height) + 1rem);
-}
-
-.studio-article h1 {
-  margin: 0 0 .45rem;
-  font-size: clamp(2.35rem, 4.65vw, 4.25rem);
-  font-style: italic;
-  font-weight: 900;
-  letter-spacing: -.025em;
-}
-
-.studio-article--district h1 {
-  font-size: clamp(2rem, 3.1vw, 2.8rem);
-  font-weight: 800;
-}
-
-@media (min-width: 64rem) {
-  .studio-main:has(.studio-article--district) {
-    padding-block-start: 1rem;
+/* Article typography stops where a study begins. Each study styles its own contents. */
+.studio-article :where(:not(.studio-study, .studio-study *)) {
+  :is(h1, h2, h3, h4)& {
+    max-width: 48ch;
+    color: var(--studio-text);
+    font-family: var(--studio-display);
+    line-height: 1.12;
+    text-wrap: balance;
+    scroll-margin-top: calc(var(--studio-masthead-height) + 1rem);
   }
 
-  .studio-article--district .studio-article__heading {
-    display: flex;
-    align-items: center;
-    gap: 1.25rem;
-    margin-block-end: 1rem;
+  h1& {
+    margin: 0 0 .45rem;
+    font-size: clamp(2.35rem, 4.65vw, 4.25rem);
+    font-style: italic;
+    font-weight: 900;
+    letter-spacing: -.025em;
   }
 
-  .studio-article--district .studio-article__heading p {
-    display: none;
+  h2& {
+    margin: 2.6rem 0 .55rem;
+    font-size: clamp(1.65rem, 3vw, 2.3rem);
+    font-weight: 700;
   }
 
-  .studio-article--district h1 {
-    margin: 0;
-    flex-shrink: 0;
+  :is(h3, h4)& {
+    margin: 1.8rem 0 .45rem;
+    font-size: 1.32rem;
+    font-weight: 700;
   }
-}
 
-.studio-article h2 {
-  margin: 2.6rem 0 .55rem;
-  font-size: clamp(1.65rem, 3vw, 2.3rem);
-  font-weight: 700;
-}
+  :is(ul, ol)& {
+    padding-inline-start: 1.35rem;
+  }
 
-.studio-article :is(h3, h4) {
-  margin: 1.8rem 0 .45rem;
-  font-size: 1.32rem;
-  font-weight: 700;
-}
+  :is(ul, ol)& > li + li {
+    margin-block-start: .45rem;
+  }
 
-.studio-article--district > :is(p, ul, ol, blockquote, table, details) {
-  max-width: 76ch;
+  a& {
+    color: var(--studio-link);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  blockquote& {
+    margin: 1.25rem 0;
+    padding: .8rem 1rem;
+    border-inline-start: 3px solid var(--studio-link);
+    background: var(--studio-panel);
+  }
+
+  table& {
+    width: 100%;
+    max-width: 62rem;
+    margin-block: 1.4rem;
+    border-collapse: collapse;
+    font-size: .9rem;
+  }
+
+  :is(th, td)& {
+    padding: .65rem .75rem;
+    border-block-end: 1px solid var(--studio-rule);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  th& {
+    color: var(--studio-text);
+    background: var(--studio-panel);
+  }
+
+  :is(code, pre)& {
+    font: 600 .88em/1.55 var(--studio-mono);
+  }
+
+  code& {
+    overflow-wrap: anywhere;
+  }
+
+  pre& {
+    padding: 1rem;
+    overflow-x: auto;
+  }
+
+  img& {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
 }
 
 .studio-article > :is(p, ul, ol, blockquote) {
@@ -219,69 +252,39 @@
   margin-block: 0 1rem;
 }
 
-.studio-article :is(ul, ol) {
-  padding-inline-start: 1.35rem;
-}
-
-.studio-article :is(ul, ol) > li + li {
-  margin-block-start: .45rem;
-}
-
-.studio-article a {
-  color: var(--studio-link);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.studio-article blockquote {
-  margin: 1.25rem 0;
-  padding: .8rem 1rem;
-  border-inline-start: 3px solid var(--studio-link);
-  background: var(--studio-panel);
-}
-
 .studio-article blockquote p:last-child {
   margin-block-end: 0;
 }
 
-.studio-article table {
-  width: 100%;
-  max-width: 62rem;
-  margin-block: 1.4rem;
-  border-collapse: collapse;
-  font-size: .9rem;
+.studio-article--workbench h1 {
+  font-size: clamp(2rem, 3.1vw, 2.8rem);
+  font-weight: 800;
 }
 
-.studio-article :is(th, td) {
-  padding: .65rem .75rem;
-  border-block-end: 1px solid var(--studio-rule);
-  text-align: start;
-  vertical-align: top;
-  overflow-wrap: anywhere;
+@media (min-width: 64rem) {
+  .studio-main:has(.studio-article--workbench) {
+    padding-block-start: 1rem;
+  }
+
+  .studio-article--workbench .studio-article__heading {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    margin-block-end: 1rem;
+  }
+
+  .studio-article--workbench .studio-article__heading p {
+    display: none;
+  }
+
+  .studio-article--workbench h1 {
+    margin: 0;
+    flex-shrink: 0;
+  }
 }
 
-.studio-article th {
-  color: var(--studio-text);
-  background: var(--studio-panel);
-}
-
-.studio-article :is(code, pre) {
-  font: 600 .88em/1.55 var(--studio-mono);
-}
-
-.studio-article code {
-  overflow-wrap: anywhere;
-}
-
-.studio-article pre {
-  padding: 1rem;
-  overflow-x: auto;
-}
-
-.studio-article img {
-  display: block;
-  max-width: 100%;
-  height: auto;
+.studio-article--workbench > :is(p, ul, ol, blockquote, table, details) {
+  max-width: 76ch;
 }
 
 /* The colour swatch headings sit on Studio panels. */

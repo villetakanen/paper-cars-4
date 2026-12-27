@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-25T18:21:14Z"
+  by: google/gemini-helium
+  at: "2026-12-27T17:04:23Z"
 verified: []
 ---
 
@@ -29,14 +29,16 @@ Live references change with the game. When a decision depends on how something l
 
 ### Architecture
 
-Astro pre-renders Studio under `/studio/` using a dedicated layout, styles and browser entry.
+Every build pre-renders Studio alongside the game under `/studio/` using a dedicated layout, styles and browser entry.
 
 | Studio route | Source |
 | --- | --- |
 | `/studio/` | Direct Markdown import of the repository’s [DESIGN.md](../../DESIGN.md) |
 | `/studio/[...slug]/` | One entry from the validated MDX collection, keyed by its relative path |
 
-The same collection supplies the topic tree on both routes. Frontmatter sets titles, labels and order. Studio uses the shared [application drawer](../menu/spec.md) for navigation.
+The same collection supplies the topic tree on both routes. Frontmatter sets titles, labels and order. A chapter can ask for the `workbench` variant, which puts a compact heading above a study that fills the page. Studio uses the shared [application drawer](../menu/spec.md) for navigation.
+
+Every design study is a Studio chapter, including Cars, Look-Dev, Typography and Rally Chrome. The game has no study pages of its own.
 
 ```mermaid
 flowchart TD
@@ -51,13 +53,14 @@ flowchart TD
 
 Studio studies import shared production source directly. The colours chapter uses production tokens and control styles. The industrial study uses production generation, materials, lighting and rendering with deterministic inputs shared with the [workshop test](../../src/render/paintedIndustrial.test.ts).
 
-Live examples backed by fixtures have individual Studio URLs and use shared deterministic fixtures to exercise production code. Browser tests of these examples load the same Studio pages and use the same rendered controls as human readers. The fixture and its inputs define a repeatable starting state for replaying interactions that exposed a failure.
+Live examples backed by fixtures have individual Studio URLs and use shared deterministic fixtures to exercise production code. Browser tests of these examples load the same Studio pages and use the same rendered controls as human readers. They run in the `studio` test project, which starts Studio and drives the pages in Chromium. [Studio tests](../../apps/studio/tests/) The fixture and its inputs define a repeatable starting state for replaying interactions that exposed a failure.
 
 ### Constraints / NFRs
 
-- Studio routes are available in local development and opt-in preview builds. Default builds exclude Studio routes and Studio-only content, code and assets, including leftovers from preview builds. Studio-only resources load only within Studio.
+- Every development server and build—including production—ships Studio alongside the game under `/studio/`, with direct access to every published chapter URL. The game loads no Studio-only content, code or assets. Retired standalone study pages at the site root (`/cars.html`, `/chrome.html`, `/lookdev.html` and `/typography.html`) remain absent on every build and server.
 - Resolve Markdown links relative to the source file to site pages, browser-loadable assets or repository files, preserving fragments.
 - Study controls affect local study state only. Studies cannot write to saved cities or source files.
+- A study styles only its own contents. Article typography stops at the study’s edge, and study styles do not reach the Studio masthead, drawer or article text.
 - Studio documents remain readable without WebGL. Interactive scenes load on demand and release their loops, listeners and GPU resources on removal, navigation or hot replacement. Pending loads cannot mount removed scenes.
 
 ## Scenarios
@@ -77,22 +80,39 @@ Feature: Studio
 
   Rule: Readers can navigate Studio from the application drawer
 
-    Scenario: Find pages and headings from the current page
-      Given a reader opens the design guide or a published article
-      And the index is hidden until the reader opens the menu
-      When the reader opens the drawer
-      Then it links to the design guide and every published article grouped by topic
-      And it marks the current page and lists that page's headings
-
     Scenario: Resume reading after dismissing the drawer
       Given a reader has scrolled down an article and changed a live study input
       When the reader opens the drawer and dismisses it without choosing a destination
       Then the article is at the same reading position and the study retains the input
 
-    Scenario: Jump to a heading within the current page
-      Given a reader has changed a live study input and opened the drawer
-      When the reader follows a heading link
-      Then Studio scrolls to the heading on the current page and the study retains the input
+  Rule: Studio ships alongside the game on every build
+
+    Scenario: Open Studio from the game navigation drawer
+      Given a player opens the Paper Cars menu drawer on the game front page
+      When the player selects Studio
+      Then the site opens /studio/
+
+    Scenario: Open Studio and a chapter directly on any build
+      Given a reader uses local development or any built site
+      When the reader opens /studio/ or a published chapter URL such as /studio/racing/markers/ directly
+      Then the site serves the page and its Studio assets
+
+    Scenario: Game loading stays isolated from Studio resources
+      Given a player loads the game at /
+      When the page finishes loading
+      Then the game requests no Studio-only content, code or assets
+
+    Scenario Outline: Retired standalone study pages remain absent
+      Given a reader uses local development or any built site
+      When the reader requests <page>
+      Then the site reports that the page does not exist
+
+      Examples:
+        | page             |
+        | /cars.html       |
+        | /chrome.html     |
+        | /lookdev.html    |
+        | /typography.html |
 
   Rule: Readers and browser tests can use the same reproducible example
 

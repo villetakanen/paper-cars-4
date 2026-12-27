@@ -63,7 +63,7 @@ along one raised pavement. The study uses the playable city's building
 renderer, storey heights and materials. The starter city seed determines the
 roofs, colours and window counts. The Sports Car provides scale across the
 board. Driver uses the race camera's stationary pose. Compare the views at
-`/lookdev.html#market-corner`.
+`/studio/art-direction/look-dev/#market-corner`.
 
 ## Tile 06 · Foliage
 

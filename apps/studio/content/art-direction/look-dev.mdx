@@ -1,0 +1,26 @@
+---
+title: Look-Dev
+chapter: [Art Direction]
+order: 30
+variant: workbench
+summary: Compare sixteen live samples of the same cel, ink and lighting pipeline before it goes into the game.
+generated:
+  by: anthropic/claude-fable-5-2
+  at: '2026-12-26T19:57:47Z'
+verified: []
+---
+
+import LookDevBoard from '@studio/components/LookDevBoard.astro';
+
+<LookDevBoard />
+
+## Using the board
+
+The specimen board runs the shared renderer on roads, materials, assets, reference frames and a terrain comparison. The tuning bench changes the live graphic preset for this tab only. Export a draft before reloading, because nothing here writes to the game’s defaults.
+
+The live specimens run in development. A built Studio shows this page with a note to start `pnpm dev`.
+
+## Source
+
+- [Design guide](../../../../DESIGN.md#3-environment) for the Northern Dusk lighting and cel treatment.
+- [Shared renderer](../../../../src/render/graphicStyle.ts), the [specimens](../../../../src/lookdev/specimens.ts) and the [asset notes](../../../../src/lookdev/assets/README.md).

@@ -26,7 +26,8 @@ modal interaction. Navigation sits alongside the Builder workspace, outside
 the editing toolbar container. The expanded rail pairs icons with labels and
 uses a scrim to block input to the rest of the interface. Both states overlay the
 [Stage](../stage/spec.md), whose viewport and camera framing are independent
-of navigation.
+of navigation. The menu button, scrim and rail are the shared
+[Menu](../../menu/spec.md), filled with Builder's choices.
 [Material 3 ModalWideNavigationRail](https://developer.android.com/reference/kotlin/androidx/compose/material3/ModalWideNavigationRail.composable)
 
 ## Scenarios
@@ -69,10 +70,10 @@ Feature: Builder navigation
       And the dismissal does not place or erase anything in the city
 
       Examples:
-        | action                   |
-        | activates the Close icon |
-        | presses Escape           |
-        | clicks or taps the scrim |
+        | action                     |
+        | activates the Close button |
+        | presses Escape             |
+        | clicks or taps the scrim   |
 
     Scenario Outline: Follow a navigation action
       Given the player is editing a race-ready city
@@ -89,7 +90,7 @@ Feature: Builder navigation
   Rule: Icon-only controls use bare, upright icons in both rail states
 
     Scenario: Hover over an icon-only control
-      Given an icon-only navigation control is available, including Close when the rail is expanded
+      Given an icon-only navigation control is available, including the menu button in both its states
       When the player hovers over it
       Then the icon turns action yellow and remains bare
 ```

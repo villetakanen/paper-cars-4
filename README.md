@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-25T18:21:58Z"
+  by: google/gemini-helium
+  at: "2026-12-27T17:04:23Z"
 verified: []
 ---
 
@@ -15,7 +15,7 @@ Build tracks and race them in a warm autumn town with solo Time Trial and same-k
 
 ## Development site
 
-Each push to `dev` triggers a build on the Netlify project `paper-cars-4-dev`. Netlify runs `pnpm build` and publishes `dist/` to [pc-dev.villetakanen.com](https://pc-dev.villetakanen.com/). Feature branches leave this site unchanged.
+Each push to `dev` triggers a build on the Netlify project `paper-cars-4-dev`. Netlify runs `pnpm build` and publishes `dist/` to [pc-dev.villetakanen.com](https://pc-dev.villetakanen.com/), which ships the game and Studio together at `/` and `/studio/`. Feature branches leave this site unchanged.
 
 ## Getting Started
 
@@ -33,15 +33,16 @@ pnpm exec playwright install chromium
 
 ## Game and Studio
 
-Run `pnpm dev` and open `http://localhost:5173/` for the game. Open `/studio/` on the same origin to read the live design guide and browse the chapters. [DESIGN.md](DESIGN.md)
+Run `pnpm dev` and open `http://localhost:5173/` for the game. Open `/studio/` directly on the same origin—or select **Studio** from the game menu drawer—to read the live design guide and browse the chapters. [DESIGN.md](DESIGN.md)
 
 - Colours at `/studio/art-direction/colours/`. [Chapter source](apps/studio/content/art-direction/colours.mdx)
 - Industrial streets at `/studio/world/industrial/`. [Chapter source](apps/studio/content/world/industrial.mdx)
 - Menu at `/studio/ux/menu/`. [Chapter source](apps/studio/content/ux/menu.mdx)
+- Race markers at `/studio/racing/markers/`. [Chapter source](apps/studio/content/racing/markers.mdx)
 
-`pnpm build` writes the default game build to `dist/`. Studio is available in development and in opt-in builds. Run `pnpm build:studio` followed by `pnpm preview` to check the built Studio pages and direct chapter links locally. Both builds use `dist/`.
+There is one build path: `pnpm build` writes both the game and Studio to `dist/`, for local preview and production alike. `pnpm build:studio` is an alias for `pnpm build`. Run `pnpm build` followed by `pnpm preview` to check the built game, Studio pages, direct chapter links and retired-page absence locally. The game loads no Studio-only resources, and the retired standalone study pages (`/cars.html`, `/chrome.html`, `/lookdev.html` and `/typography.html`) remain absent on every build and server.
 
-With the server running, run `node scripts/check-studio.mjs http://localhost:5173` against its printed origin to check navigation, the interactive colours example and game isolation. Add `--public` when serving the default build to check that Studio is absent. Run `node scripts/check-menu.mjs http://localhost:5173` to exercise the two independent Builder examples in the Menu article.
+Run `pnpm test:studio` to check Studio in Chromium. It starts its own dev server and covers navigation (including **Racing → Race markers** and its marker course route), the interactive colours example, game resource isolation, retired-page absence, the Menu examples and the industrial, Rally Chrome and Look-Dev studies. Set `STUDIO_URL=http://localhost:4321` to run the same tests against a server or preview you already have running. [Studio tests](apps/studio/tests/)
 
 ### Author a Studio chapter
 
@@ -49,7 +50,7 @@ With the server running, run `node scripts/check-studio.mjs http://localhost:517
 2. Set `title`, `chapter` (a list of topic labels such as `[World]`), numeric `order`, `summary`, `generated` and `verified` in the frontmatter. Use `verified: []` until a human reviews the text. The collection validates these fields and groups the articles in the Studio menu. The current page’s headings appear beneath its title. [Collection schema](src/content.config.ts)
 3. Keep the rationale, expected observations and links to the relevant spec, implementation and tests in the MDX. Use dated stills when a past decision depends on how something looked at the time.
 4. For an interactive example, import an Astro component from `@studio/components/` and render it alongside the explanation. Use shared production code for live references. Load WebGL scenes on demand and release their resources when removed. Give readers steps to reproduce the example and a written explanation that works without WebGL. [Industrial study component](apps/studio/components/IndustrialStudy.astro)
-5. To make a linked TypeScript or CSS file readable directly in Studio before it lands on `dev`, add its repository path to the [preview source allowlist](apps/studio/lib/source-paths.mjs). Other source links open the repository on `dev`.
+5. To make a linked TypeScript or CSS file readable directly in Studio before it lands on `dev`, add its repository path to the [preview source allowlist](apps/studio/lib/source-paths.ts). Other source links open the repository at `COMMIT_REF` when set to a valid 40-hex commit SHA, or on `dev` otherwise.
 
 ## Launch & Manual Verification
 
@@ -132,10 +133,10 @@ cases for affected journeys and add smoke tests at integration.
 | `pnpm test:headless` | All Node tests, including the matrix. |
 | `pnpm test:browser src/raceEntry.browser.test.ts -t 'held Enter'` | Example focused Chromium regression. Omit the name to run the file; omit both filters for all browser tests. |
 | `pnpm test:smoke` | Chromium checks Builder click targeting and marker preservation, solo launch and return, and split-screen driving through the finish. |
-| `pnpm test:industrial [server-url]` | Replay the live industrial fixtures in Chromium. With no URL, start a temporary Studio dev server. |
+| `pnpm test:studio` | Chromium checks of the Studio pages and their studies. Starts a temporary dev server unless `STUDIO_URL` names a running one. |
 | `pnpm test:full` | All headless and browser tests for iteration closure, release or an explicit full run. |
-| `pnpm build` | Typecheck and produce the default game build. Inspect with `pnpm preview`. |
-| `pnpm build:studio` | Typecheck and produce an opt-in build with the game and Studio. Inspect with `pnpm preview`. |
+| `pnpm build` | Typecheck and produce the build with both the game and Studio. Inspect with `pnpm preview`. |
+| `pnpm build:studio` | Alias for `pnpm build`. |
 
 Aim for <3 s fast tests, <20 s ordinary focused verification and <60 s
 integration smoke. Keep the entire unfiltered `pnpm test:full` run under two
@@ -164,9 +165,10 @@ Use a `// @module-tag <tag>` comment for a group shared by the whole file, and
 | `design-markers` | Marker presentation and checkpoint cues |
 | `design-scenery` | Painted scenery rendered in the game |
 
-- Run the industrial study checks with `pnpm test:browser --tagsFilter=design-industrial`.
-  The test opens the Astro article and reports the fixture URL on failure.
-  Use `pnpm test:industrial <server-url>` to replay the checks against a running Studio server or preview.
+- Run the industrial study checks with `pnpm test:studio --tagsFilter=design-industrial`.
+  The test opens the Studio article and reports the page URL on failure.
+  Set `STUDIO_URL=<server-url>` to replay the checks against a running server or preview.
+  The Studio tags are `studio`, `design-chrome`, `design-industrial`, `design-lookdev` and `design-menu`.
 - Circuit coverage runs with `pnpm test:browser --tagsFilter=gameplay-circuit`.
 - For changes affecting both, run `pnpm test:browser --tagsFilter='design-industrial || gameplay-circuit'`.
   Include every affected downstream group when shared code changes.

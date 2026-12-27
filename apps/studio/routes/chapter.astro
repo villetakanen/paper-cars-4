@@ -8,9 +8,9 @@ export async function getStaticPaths() {
 }
 
 const { entry, entries } = Astro.props;
-const { Content, headings } = await render(entry);
+const { Content } = await render(entry);
 ---
 
-<Studio title={entry.data.title} {entries} {headings}>
+<Studio title={entry.data.title} {entries}>
   <Content />
 </Studio>

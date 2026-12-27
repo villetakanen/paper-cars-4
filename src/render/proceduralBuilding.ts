@@ -59,7 +59,6 @@ class Batch {
     geometry.setIndex(this.indices);
     geometry.computeVertexNormals();
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .88 });
-    material.userData.buildingPaint = !surface;
     if (name === 'walls') {
       // A low contact band grounds the concrete without darkening upper floors.
       geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));

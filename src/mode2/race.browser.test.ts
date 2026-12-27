@@ -76,7 +76,7 @@ test('selects Truck after Sports Car by keyboard and starts both players in thei
   }
 }, 20_000);
 
-test('drives both split-screen cars with independent checkpoint cues, finishes, and leaves', { tags: ['smoke', 'gameplay-circuit', 'design-markers'], timeout: 20_000 }, async () => {
+test('drives both split-screen cars with independent checkpoint cues, finishes, and leaves', { tags: ['smoke', 'gameplay-circuit', 'design-markers', 'design-colours'], timeout: 20_000 }, async () => {
   await page.viewport(720, 400);
   const pixelRatio = vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1.4);
   const now = performance.now.bind(performance);
@@ -160,6 +160,10 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
     expect(mode.getRaceState().cars[1]).toEqual(grid.cars[1]);
     expect(p1View.getByText('Next: Start / Finish').element()).toBeVisible();
     expect(p2View.getByText('0 / 2', { exact: true }).element()).toBeVisible();
+    const p1Badge = p1View.element().querySelector<HTMLElement>('.mode2__player')!;
+    const p2Badge = p2View.element().querySelector<HTMLElement>('.mode2__player')!;
+    expect(getComputedStyle(p1Badge).borderInlineStartColor).toBe('rgb(0, 214, 155)');
+    expect(getComputedStyle(p2Badge).borderInlineStartColor).toBe('rgb(255, 140, 197)');
 
     await keyboard('keydown', 'ArrowUp');
     await sendEnter('keyDown');
@@ -173,6 +177,12 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
     expect(readMarker(p1View.element() as HTMLElement).visible).toBe(false);
     expect(readMarker(p2View.element() as HTMLElement).visible).toBe(false);
     expect(mode.getRaceState().winner).toBe(0);
+    expect(getComputedStyle(results.element().querySelector('.mode2__results-title')!).borderInlineStartColor).toBe('rgb(0, 214, 155)');
+    expect(getComputedStyle(results.element().querySelector('.mode2__result-progress[data-player="1"]')!).borderInlineStartColor).toBe('rgb(0, 214, 155)');
+    expect(getComputedStyle(results.element().querySelector('.mode2__result-progress[data-player="2"]')!).borderInlineStartColor).toBe('rgb(255, 140, 197)');
+    const rematchButton = results.getByRole('button', { name: 'Rematch', exact: true }).element() as HTMLElement;
+    expect(getComputedStyle(rematchButton, '::before').backgroundColor).toBe('rgb(0, 214, 155)');
+    expect(getComputedStyle(rematchButton).color).toBe('rgb(47, 49, 50)');
     await keyboard('keyup', 'KeyS');
 
     // Enter held as P2's handbrake must not activate Rematch.
@@ -189,6 +199,10 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
     expect(mode.getRaceState()).toMatchObject({
       cars: grid.cars, elapsedSeconds: 0, finishSeconds: null, winner: null,
     });
+    expect(getComputedStyle(p1Badge).borderInlineStartColor).toBe('rgb(0, 214, 155)');
+    expect(getComputedStyle(p1Badge).borderInlineStartStyle).toBe('solid');
+    expect(getComputedStyle(p2Badge).borderInlineStartColor).toBe('rgb(255, 140, 197)');
+    expect(getComputedStyle(p2Badge).borderInlineStartStyle).toBe('double');
     await expect.poll(() => readMarker(p1View.element() as HTMLElement)).toMatchObject({
       visible: true, number: '01', target: 'checkpoint',
     });

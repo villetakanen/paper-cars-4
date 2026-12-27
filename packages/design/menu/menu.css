@@ -1,0 +1,310 @@
+/*
+ * The shared application menu: one button, one dimming layer and one drawer.
+ * The host supplies what goes inside the drawer and where the button sits.
+ *
+ * The nearest positioned ancestor bounds the menu. A host that is not the
+ * viewport sets --menu-inline-unit and --menu-block-unit to container units.
+ */
+
+.menu-button {
+  --menu-glyph-size: 30px;
+  --menu-glyph-duration: 220ms;
+  --menu-glyph-mark: var(--ui-brand);
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-white);
+  cursor: pointer;
+}
+
+.menu-button:not(:disabled):is(:hover, :active) {
+  --menu-glyph-mark: var(--ui-feedback);
+  color: var(--ui-feedback);
+}
+
+.menu-button:focus-visible {
+  outline: 2px solid var(--ui-feedback);
+  outline-offset: 2px;
+}
+
+.menu-button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* The drawer carries its own copy of the button at the same spot. */
+.menu-button[aria-expanded='true'] {
+  visibility: hidden;
+}
+
+.menu-glyph {
+  --u: calc(var(--menu-glyph-size) / 44);
+  position: relative;
+  display: block;
+  width: var(--menu-glyph-size);
+  height: var(--menu-glyph-size);
+  filter: drop-shadow(0 1px 1px #111522) drop-shadow(0 0 2px #111522);
+  pointer-events: none;
+}
+
+.menu-glyph > span {
+  position: absolute;
+  background: currentColor;
+}
+
+.menu-glyph__top,
+.menu-glyph__bottom {
+  inset-inline: 0;
+  height: calc(12 * var(--u));
+  transition: transform var(--menu-glyph-duration) ease-in-out;
+}
+
+.menu-glyph__top {
+  inset-block-start: calc(1 * var(--u));
+}
+
+.menu-glyph__bottom {
+  inset-block-start: calc(31 * var(--u));
+}
+
+.menu-glyph__middle {
+  inset: 0;
+  clip-path: polygon(
+    0 calc(16 * var(--u)), calc(44 * var(--u)) calc(16 * var(--u)),
+    calc(44 * var(--u)) calc(28 * var(--u)), 0 calc(28 * var(--u)));
+  transition: clip-path var(--menu-glyph-duration) ease-in-out, transform var(--menu-glyph-duration) ease-in-out;
+}
+
+/* Open: two strokes cross and the third folds into the Paper Cars triangle. */
+.menu-button:is([aria-expanded='true'], [data-open='true']) > .menu-glyph {
+  > .menu-glyph__top {
+    transform: translateY(calc(15 * var(--u))) rotate(45deg);
+  }
+
+  > .menu-glyph__bottom {
+    transform: translateY(calc(-15 * var(--u))) rotate(-45deg);
+  }
+
+  > .menu-glyph__middle {
+    background: var(--menu-glyph-mark);
+    clip-path: polygon(
+      calc(34.8 * var(--u)) calc(22 * var(--u)), calc(43.8 * var(--u)) calc(13 * var(--u)),
+      calc(43.8 * var(--u)) calc(31 * var(--u)), calc(34.8 * var(--u)) calc(22 * var(--u)));
+    transform: translateX(calc(2 * var(--u)));
+  }
+}
+
+/* The drawer's copy starts as a hamburger, so the mark folds as the drawer opens. */
+@starting-style {
+  .menu-button[data-open='true'] > .menu-glyph {
+    > :is(.menu-glyph__top, .menu-glyph__bottom) {
+      transform: none;
+    }
+
+    > .menu-glyph__middle {
+      background: currentColor;
+      clip-path: polygon(
+        0 calc(16 * var(--u)), calc(44 * var(--u)) calc(16 * var(--u)),
+        calc(44 * var(--u)) calc(28 * var(--u)), 0 calc(28 * var(--u)));
+      transform: none;
+    }
+  }
+}
+
+/* Solid behind the drawer, fading so the host stays visible beside it. */
+.menu-scrim,
+.menu-dialog::backdrop {
+  background: linear-gradient(90deg,
+    #111522 0,
+    rgb(17 21 34 / 94%) 9rem,
+    rgb(17 21 34 / 70%) min(23rem, calc(78 * var(--menu-inline-unit, 1vw))),
+    rgb(17 21 34 / 20%) min(45rem, calc(100 * var(--menu-inline-unit, 1vw))));
+  transition: opacity var(--menu-fade, 220ms) ease-out;
+}
+
+.menu-scrim {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  touch-action: none;
+}
+
+.menu-scrim[hidden] {
+  display: none;
+}
+
+.menu-drawer {
+  --menu-display: 'Kanit', 'Arial Black', var(--ui-font-sans);
+  --menu-hud: 'JetBrains Mono', ui-monospace, monospace;
+  --menu-gutter: clamp(16px, calc(2.8 * var(--menu-inline-unit, 1vw)), 42px);
+  --menu-pad-start: max(var(--menu-gutter), var(--menu-inset-left, 0px));
+  --menu-pad-top: max(12px, var(--menu-inset-top, 0px));
+  position: absolute;
+  z-index: 4;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - var(--menu-inset-right, 0px) - 36px));
+  padding: var(--menu-pad-top) var(--menu-gutter) max(16px, var(--menu-inset-bottom, 0px)) var(--menu-pad-start);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #f4efe6;
+}
+
+.menu-drawer[hidden] {
+  display: none;
+}
+
+/* The close button stays exactly where the host put the button that opened the drawer. */
+.menu-drawer > .menu-button {
+  inset-inline-start: calc(var(--menu-button-x, var(--menu-pad-start)) - var(--menu-pad-start));
+  inset-block-start: calc(var(--menu-button-y, var(--menu-pad-top)) - var(--menu-pad-top));
+}
+
+.menu-drawer > :not(.menu-button) {
+  transition: opacity var(--menu-fade, 220ms) ease-out, transform var(--menu-fade, 220ms) ease-out;
+}
+
+@starting-style {
+  .menu-scrim:not([hidden]),
+  .menu-dialog[open]::backdrop {
+    opacity: 0;
+  }
+
+  :is(.menu-drawer:not([hidden]), .menu-dialog[open] .menu-drawer) > :not(.menu-button) {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+.menu-drawer__identity {
+  padding-block: clamp(8px, calc(2.4 * var(--menu-block-unit, 1dvh)), 20px)
+    clamp(10px, calc(3 * var(--menu-block-unit, 1dvh)), 24px);
+}
+
+.menu-drawer__title {
+  margin: 0;
+  font: italic 900 clamp(2.1rem, calc(5 * var(--menu-inline-unit, 1vw)), 3.55rem) / 0.94 var(--menu-display);
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.menu-drawer__meta,
+.menu-drawer__label {
+  margin: 0;
+  color: var(--ui-text-secondary, #cbd5e1);
+  font: 700 0.75rem / 1.35 var(--menu-hud);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.menu-drawer__meta {
+  margin-block-start: 10px;
+}
+
+.menu-plate {
+  --plate-fill: rgb(15 19 32 / 82%);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: clamp(10px, calc(2 * var(--menu-inline-unit, 1vw)), 16px);
+  min-height: clamp(48px, calc(9.3 * var(--menu-block-unit, 1dvh)), 56px);
+  padding: 8px clamp(14px, calc(2 * var(--menu-inline-unit, 1vw)), 20px);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: italic 800 clamp(1.2rem, calc(3.8 * var(--menu-inline-unit, 1vw)), 1.65rem) / 1.05 var(--menu-display);
+  text-align: start;
+  text-decoration: none;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.menu-plate::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 5px;
+  pointer-events: none;
+  background: var(--plate-fill);
+  transform: skewX(-10deg);
+}
+
+.menu-plate:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.menu-plate:focus-visible {
+  outline: 2px solid var(--ui-feedback);
+  outline-offset: 2px;
+}
+
+.menu-plate[aria-current='page'] {
+  --plate-fill: var(--ui-feedback);
+  color: #111522;
+}
+
+.menu-plate:not(.menu-plate--primary, :disabled):is(:hover, :focus-visible, :active) {
+  --plate-fill: var(--ui-feedback);
+  color: #111522;
+}
+
+/* The host's main action: Light Jade, fading toward its trailing edge. */
+.menu-plate--primary {
+  --plate-fill: linear-gradient(90deg, var(--ui-cta) 36%, color-mix(in srgb, var(--ui-cta) 38%, transparent));
+  color: #111522;
+}
+
+.menu-drawer > .menu-plate--primary {
+  margin-block-start: auto;
+}
+
+.menu-plate--primary:not(:disabled):is(:hover, :focus-visible, :active)::before {
+  border-inline-start: 4px solid var(--ui-feedback);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-button {
+    --menu-glyph-duration: 0ms;
+  }
+
+  .menu-scrim,
+  .menu-dialog,
+  .menu-drawer {
+    --menu-fade: 0ms;
+  }
+}
+
+@media (forced-colors: active) {
+  .menu-button {
+    --menu-glyph-mark: ButtonText;
+    color: ButtonText;
+  }
+
+  .menu-glyph {
+    filter: none;
+    forced-color-adjust: none;
+  }
+
+  .menu-drawer {
+    background: Canvas;
+  }
+
+  .menu-plate::before {
+    border-block-end: 1px solid ButtonText;
+  }
+}

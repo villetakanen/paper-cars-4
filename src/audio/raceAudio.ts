@@ -59,7 +59,9 @@ export function createRaceAudio(storage?: SoundStorage): RaceAudio {
   button.className = 'mode2__sound';
   let muted = readMuted(storage);
   const showMuted = () => {
-    button.textContent = muted ? 'Sound off' : 'Sound on';
+    // Compact on screen so the Garage header keeps room for the city name.
+    button.textContent = muted ? '♪ Off' : '♪ On';
+    button.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on');
     button.dataset.muted = String(muted);
   };
   showMuted();

@@ -2,6 +2,7 @@
 title: Industrial streets
 chapter: [World]
 order: 10
+variant: workbench
 summary: See how street access and terrain shape an industrial district.
 generated:
   by: openai-codex/gpt-6
@@ -41,4 +42,4 @@ The workshop should register first as a low silhouette with a raised roof plant.
 
 - The [industrial scenery spec](../../../../specs/city-builder/paint-scenery/industrial/spec.md) defines access, frontage and level-ground rules. The [fixture source](../../../../src/city/fixtures/industrial.ts) provides the same lots for the study and its tests.
 - [District generation](../../../../src/city/scenery.ts) chooses the buildings and yards. The [building descriptors](../../../../src/city/buildings.ts) seed paint and dimensions, and the [industrial renderer](../../../../src/render/paintedIndustrial.ts) fits the forms to their assigned footprints.
-- The [scenery tests](../../../../src/city/scenery.test.ts) exercise district generation. The [workshop test](../../../../src/render/paintedIndustrial.test.ts) checks footprint fit and glazing visibility. Run `pnpm test:browser --tagsFilter=design-industrial` to replay the [fixture controls in Chromium](../../../../scripts/check-industrial.mjs).
+- The [scenery tests](../../../../src/city/scenery.test.ts) exercise district generation. The [workshop test](../../../../src/render/paintedIndustrial.test.ts) checks footprint fit and glazing visibility. Run `pnpm test:studio --tagsFilter=design-industrial` to replay the [fixture controls in Chromium](../../../../apps/studio/tests/industrial.test.ts).

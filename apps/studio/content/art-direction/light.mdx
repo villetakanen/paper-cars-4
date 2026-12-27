@@ -1,0 +1,38 @@
+---
+title: Light
+chapter: [Art Direction]
+order: 5
+summary: The Northern Dusk light target, the reference it comes from and a live reading of the game against it.
+generated:
+  by: anthropic/claude-fable-5-2
+  at: '2026-12-26T21:40:00Z'
+verified: []
+---
+
+import LightTarget from '@studio/components/LightTarget.astro';
+
+## Two lights
+
+Northern Dusk has two lights. A low, pale rose sun lights every surface, and a blue-violet sky fills every shadow. No surface gets its own correction. The pink in the reference belongs to the sky and the distance, so white stays close to white in the sun.
+
+The picture is the reference. Below it, the game’s renderer lights seven flat cards, each half in sun and half in the shadow of a low wall. The table reads the rendered frame and compares it with the target.
+
+<LightTarget />
+
+## Reading the cards
+
+From left to right the cards are a white card, Ceramic White, architectural ivory, pavement, asphalt, grass and Light Jade. The near half of each card is in the sun and the far half is in shadow.
+
+- **White in sun** shows the colour of the sun. If it gains saturation, the whole town takes a cast.
+- **White in shadow** shows the colour of the sky fill. It should be blue-violet and light enough to read a road inside it.
+- **Every card** should have a shadow half that is darker and bluer than its sunlit half. A card that breaks this has a correction of its own.
+- **Light Jade** checks that a saturated palette colour keeps its hue.
+- **The sky** readings sit clear of the sun disc and the clouds.
+
+The target bands are a draft taken from the reference and have not been reviewed.
+
+## Source
+
+- [Design guide](../../../../DESIGN.md#3-environment) for the Northern Dusk intent.
+- [Cards, target and readings](../../../../src/render/lightCalibration.ts), lit by the [shared renderer](../../../../src/render/graphicStyle.ts).
+- [Renderer check](../../../../src/render/lightCalibration.browser.test.ts) of the same readings.

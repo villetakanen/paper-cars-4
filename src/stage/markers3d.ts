@@ -36,7 +36,6 @@ const INK = 0x242631;
 const IVORY = 0xfff0cc;
 const CERAMIC_WHITE = 0xeff2f1;
 const LIGHT_JADE = 0x00d69b;
-const VERMILION = 0xbb4833;
 const PETROL = 0x21615b;
 
 function paint(color: number): THREE.MeshBasicMaterial {
@@ -308,6 +307,113 @@ function outlinedBox(
 type GroundHeight = (x: number, z: number, halfWidth: number, halfDepth: number) => number;
 type SeatStructure = (heightAt: GroundHeight) => void;
 
+// Proportions matched to apps/studio/racing/paint.ts (ARCH_LOCAL_BOUNDS) and scene.ts (ARCH_SCALE = 0.22).
+const ARCH_BAND_COUNT = 7; // Symmetric alternating Ceramic White / Light Jade bands with a Light Jade crown.
+const ARCH_SEGMENTS_PER_BAND = 4; // 28 smooth facets across the 180-degree semicircle.
+const ARCH_DEPTH_RATIO = (2 * 0.61875) / 2.76469;
+const ARCH_THICKNESS_RATIO = 0.367;
+const ARCH_BRIDGE_HEIGHT = 0.275; // Clears the minimum 4-step bridge soffit (0.300) by 0.025.
+const ARCH_BRIDGE_INNER_HEIGHT = 0.201; // Clears the tallest vehicle (Truck, 0.145) at the crown.
+const ARCH_FOOT_HEIGHT = 0.028;
+const ARCH_BAND_EMISSIVE_INTENSITY = 0.6;
+
+function createArchBandGeometry(
+  centerX: number,
+  innerX: number,
+  outerX: number,
+  innerY: number,
+  outerY: number,
+  halfDepth: number,
+  startAngle: number,
+  endAngle: number,
+  segments: number,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+
+  const pushVertex = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
+    positions.push(x, y, z);
+    normals.push(nx, ny, nz);
+  };
+
+  const pushQuad = (
+    p0: readonly [number, number, number],
+    p1: readonly [number, number, number],
+    p2: readonly [number, number, number],
+    p3: readonly [number, number, number],
+    n0: readonly [number, number, number],
+    n1: readonly [number, number, number] = n0,
+    n2: readonly [number, number, number] = n0,
+    n3: readonly [number, number, number] = n0,
+  ) => {
+    pushVertex(p0[0], p0[1], p0[2], n0[0], n0[1], n0[2]);
+    pushVertex(p1[0], p1[1], p1[2], n1[0], n1[1], n1[2]);
+    pushVertex(p2[0], p2[1], p2[2], n2[0], n2[1], n2[2]);
+    pushVertex(p0[0], p0[1], p0[2], n0[0], n0[1], n0[2]);
+    pushVertex(p2[0], p2[1], p2[2], n2[0], n2[1], n2[2]);
+    pushVertex(p3[0], p3[1], p3[2], n3[0], n3[1], n3[2]);
+  };
+
+  const ellipseNormal = (angle: number, rx: number, ry: number, sign: 1 | -1): readonly [number, number, number] => {
+    const nx = sign * Math.cos(angle) / rx;
+    const ny = sign * Math.sin(angle) / ry;
+    const len = Math.hypot(nx, ny) || 1;
+    return [nx / len, ny / len, 0];
+  };
+
+  const arcPoint = (angle: number, rx: number, ry: number, z: number): readonly [number, number, number] => [
+    centerX + Math.cos(angle) * rx,
+    Math.max(0, Math.sin(angle)) * ry,
+    z,
+  ];
+
+  for (let i = 0; i < segments; i++) {
+    const a = startAngle + ((endAngle - startAngle) * i) / segments;
+    const b = startAngle + ((endAngle - startAngle) * (i + 1)) / segments;
+    const i0f = arcPoint(a, innerX, innerY, halfDepth);
+    const o0f = arcPoint(a, outerX, outerY, halfDepth);
+    const i1f = arcPoint(b, innerX, innerY, halfDepth);
+    const o1f = arcPoint(b, outerX, outerY, halfDepth);
+    const i0k = arcPoint(a, innerX, innerY, -halfDepth);
+    const o0k = arcPoint(a, outerX, outerY, -halfDepth);
+    const i1k = arcPoint(b, innerX, innerY, -halfDepth);
+    const o1k = arcPoint(b, outerX, outerY, -halfDepth);
+
+    pushQuad(i0f, o0f, o1f, i1f, [0, 0, 1]);
+    pushQuad(i0k, i1k, o1k, o0k, [0, 0, -1]);
+
+    const on0 = ellipseNormal(a, outerX, outerY, 1);
+    const on1 = ellipseNormal(b, outerX, outerY, 1);
+    pushQuad(o0f, o0k, o1k, o1f, on0, on0, on1, on1);
+
+    const in0 = ellipseNormal(a, innerX, innerY, -1);
+    const in1 = ellipseNormal(b, innerX, innerY, -1);
+    pushQuad(i0f, i1f, i1k, i0k, in0, in1, in1, in0);
+  }
+
+  const pushCap = (angle: number, sign: 1 | -1) => {
+    const iF = arcPoint(angle, innerX, innerY, halfDepth);
+    const oF = arcPoint(angle, outerX, outerY, halfDepth);
+    const iK = arcPoint(angle, innerX, innerY, -halfDepth);
+    const oK = arcPoint(angle, outerX, outerY, -halfDepth);
+    const dx = Math.cos(angle) * (outerX - innerX);
+    const dy = Math.sin(angle) * (outerY - innerY);
+    const nx = -sign * dy;
+    const ny = sign * dx;
+    const len = Math.hypot(nx, ny) || 1;
+    const normal: readonly [number, number, number] = [nx / len, ny / len, 0];
+    if (sign === -1) pushQuad(iF, iK, oK, oF, normal);
+    else pushQuad(iF, oF, oK, iK, normal);
+  };
+  pushCap(startAngle, -1);
+  pushCap(endAngle, 1);
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return geometry;
+}
+
 function buildStartFinish(
   root: THREE.Group, frame: RoadFrame, seats: SeatStructure[], underBridge: boolean,
 ): number {
@@ -316,34 +422,77 @@ function buildStartFinish(
   const line = groupAt(root, 'start-finish-line', 0, PAINT_LIFT, 0);
   checkers(line, MARKER_WIDTH * 0.91 * frame.scale, 0.112 * frame.scale, dark, light);
 
-  const red = enamel(VERMILION);
+  const white = enamel(CERAMIC_WHITE);
+  const bandWhite = new THREE.MeshStandardMaterial({
+    color: CERAMIC_WHITE,
+    emissive: CERAMIC_WHITE,
+    emissiveIntensity: ARCH_BAND_EMISSIVE_INTENSITY,
+    roughness: 0.85,
+  });
+  const bandJade = new THREE.MeshStandardMaterial({
+    color: LIGHT_JADE,
+    emissive: LIGHT_JADE,
+    emissiveIntensity: ARCH_BAND_EMISSIVE_INTENSITY,
+    roughness: 0.85,
+  });
+  const footing = enamel(INK);
   const edge = createKenneyEdgeMaterial('road');
   const gantry = groupAt(root, 'start-finish-gantry', 0, frame.roadsideY, 0);
-  const base = underBridge ? 0.17 : 0.34;
+  gantry.userData = { shape: 'semicircular-arch', bandCount: ARCH_BAND_COUNT, underBridge };
+
   const beamCenter = (frame.postX[0] + frame.postX[1]) / 2;
-  const beamWidth = frame.postX[1] - frame.postX[0] + 0.064;
-  const checksWidth = Math.min(0.57, beamWidth - 0.05);
-  const height = 0.105;
-  const depth = 0.126;
-  const footing = enamel(INK);
-  for (const x of frame.postX) {
-    const post = outlinedBox(gantry, [0.038, base, 0.048], [x, base / 2, 0], red, edge);
-    const foot = outlinedBox(gantry, [0.058, 0.04, 0.072], [x, 0.02, 0], footing, edge);
+  const innerHalfSpan = (frame.postX[1] - frame.postX[0]) / 2;
+  const thickness = Math.max(0.085, Math.min(0.165, innerHalfSpan * ARCH_THICKNESS_RATIO));
+  const outerHalfSpan = innerHalfSpan + thickness;
+  const outerHeight = underBridge ? ARCH_BRIDGE_HEIGHT : outerHalfSpan;
+  const innerHeight = underBridge ? ARCH_BRIDGE_INNER_HEIGHT : innerHalfSpan;
+  const depth = Math.min(0.28, outerHalfSpan * ARCH_DEPTH_RATIO);
+  const halfDepth = depth / 2;
+
+  for (let bandIndex = 0; bandIndex < ARCH_BAND_COUNT; bandIndex++) {
+    const startAngle = (Math.PI * bandIndex) / ARCH_BAND_COUNT;
+    const endAngle = (Math.PI * (bandIndex + 1)) / ARCH_BAND_COUNT;
+    const isJade = bandIndex % 2 === 1;
+    const bandGeometry = createArchBandGeometry(
+      beamCenter, innerHalfSpan, outerHalfSpan, innerHeight, outerHeight,
+      halfDepth, startAngle, endAngle, ARCH_SEGMENTS_PER_BAND,
+    );
+    const bandMesh = new THREE.Mesh(bandGeometry, isJade ? bandJade : bandWhite);
+    bandMesh.name = `arch-band-${bandIndex}`;
+    bandMesh.userData = { bandIndex, color: isJade ? 'jade' : 'white' };
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(bandGeometry, 32), edge);
+    edges.raycast = NOOP_RAYCAST;
+    bandMesh.add(edges);
+    gantry.add(bandMesh);
+  }
+
+  const footWidth = thickness + 0.016;
+  const footDepth = depth + 0.016;
+  for (const side of [-1, 1] as const) {
+    const footX = beamCenter + side * (innerHalfSpan + thickness / 2);
+    const foot = outlinedBox(gantry, [footWidth, ARCH_FOOT_HEIGHT, footDepth], [footX, ARCH_FOOT_HEIGHT / 2, 0], footing, edge);
+    foot.name = 'arch-foot';
+    const riser = outlinedBox(gantry, [thickness, 1, depth], [footX, ARCH_FOOT_HEIGHT / 2, 0], white, edge);
+    riser.name = 'arch-leg-riser';
+    riser.scale.y = 0.001;
+    riser.visible = false;
     seats.push((heightAt) => {
-      const ground = Math.min(base, heightAt(x, 0, 0.029, 0.036) - gantry.position.y);
-      post.position.y = (ground + base) / 2;
-      post.scale.y = (base - ground) / base;
-      foot.position.y = ground + 0.02;
+      const ground = Math.min(0.04, heightAt(footX, 0, footWidth / 2, footDepth / 2) - gantry.position.y);
+      const footTop = ground + ARCH_FOOT_HEIGHT;
+      foot.position.y = ground + ARCH_FOOT_HEIGHT / 2;
+      if (footTop < 0) {
+        const drop = -footTop;
+        riser.visible = true;
+        riser.position.y = footTop / 2;
+        riser.scale.y = drop;
+      } else {
+        riser.visible = false;
+        riser.position.y = ground + ARCH_FOOT_HEIGHT / 2;
+        riser.scale.y = 0.001;
+      }
     });
   }
-  outlinedBox(gantry, [beamWidth, height, depth], [beamCenter, base + height / 2, 0], red, edge);
-  checkers(groupAt(gantry, 'header-top', beamCenter, base + height + PAINT_LIFT, 0), checksWidth, 0.092, dark, light);
-  for (const side of [-1, 1]) {
-    const face = groupAt(gantry, 'header-face', beamCenter, base + height / 2, side * (depth / 2 + PAINT_LIFT));
-    face.rotation.x = side * Math.PI / 2;
-    checkers(face, checksWidth, 0.077, dark, light);
-  }
-  return gantry.position.y + base + height;
+  return gantry.position.y + outerHeight;
 }
 
 function diamond(width: number, depth: number): THREE.ShapeGeometry {

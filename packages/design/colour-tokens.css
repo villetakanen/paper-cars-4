@@ -1,0 +1,41 @@
+/*
+ * Two unrelated colour sets live here. Usage rules are documented in
+ * apps/studio/content/art-direction/colours.mdx.
+ */
+:root {
+  /*
+   * 1. Interface palette. Four named colours for menus, HUD and Builder chrome.
+   * Stylesheets write the ui roles below, never these names or their hex values.
+   */
+  --ceramic-white: #eff2f1;
+  --iron-ore: #2f3132;
+  --light-jade: #00d69b;
+  --orange-yellow: #fcba03;
+
+  /* Light text, icons and outlines. */
+  --ui-white: var(--ceramic-white);
+  /* Ink on bright fills, and backing plates. */
+  --ui-black: var(--iron-ore);
+  /* Brand identity. */
+  --ui-brand: var(--light-jade);
+  /* The one action that outranks the others on a screen. */
+  --ui-cta: var(--ui-brand);
+  /* The item the player is on, has selected or can commit. */
+  --ui-feedback: var(--orange-yellow);
+
+  /*
+   * 2. Car identity colours. Not a palette. Five equal, hand-picked colours that
+   * mark whose car, HUD or result something is. A colour's number is not a player
+   * number. The game assigns one to each player and exposes it as the player
+   * colour property, which is the only thing identity styling reads.
+   */
+  --race-colour-1: var(--light-jade);
+  --race-colour-2: #5a2bff;
+  --race-colour-3: #ff006b;
+  --race-colour-4: #07cafd;
+  --race-colour-5: #ff8cc5;
+
+  /* Not part of either set and not yet declared as one. */
+  --rally-red: #e84535;
+  --rally-cobalt: #4f86f7;
+}
