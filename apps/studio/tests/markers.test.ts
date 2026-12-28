@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import type { FrameLocator, Locator, Page, Request } from 'playwright';
 import { test } from 'vitest';
+import { DEFAULT_MARKER_HUD_CONFIG } from '../../../src/mode2/rallyHud.ts';
 import { withStudioPage } from './studioPage.ts';
 
 type FixtureId = 'open' | 'stacked';
@@ -10,6 +11,7 @@ type FixtureId = 'open' | 'stacked';
 type ProbeWindow = Window & {
   __markerLifecycleProbe?: string;
   __markerNode?: Element | null;
+  __tiltPermissionCalls?: number;
 };
 
 type RequestTracker = {
@@ -43,7 +45,7 @@ function createRequestTracker(page: Page, baseURL: string): RequestTracker {
   page.on('requestfinished', settle);
   page.on('requestfailed', settle);
 
-  const waitForIdle = async (quietMs = 1_500, timeoutMs = 30_000) => {
+  const waitForIdle = async (quietMs = 800, timeoutMs = 30_000) => {
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
     while (Date.now() < deadline) {
@@ -96,52 +98,81 @@ async function withMarkerPage(check: (context: MarkerPageContext) => Promise<voi
   });
 }
 
-async function waitForChapterBuilder(
+async function waitForChapterInspect(
   course: Locator,
   expectedCity: string,
   expectedFixture: FixtureId,
   waitForIdle: () => Promise<void>,
-): Promise<{ frame: FrameLocator; stage: Locator }> {
-  await course.getByRole('status').filter({ hasText: 'Production Builder ready' }).waitFor();
+): Promise<{ frame: FrameLocator; mode2: Locator }> {
+  await course.page().locator('marker-course-study[data-course-state="ready"]').waitFor({ timeout: 30_000 });
+  await course.locator('[data-course-status]').filter({ hasText: 'Inspect ready' }).waitFor();
   const iframe = course.locator('[data-course-frame]');
   assert.equal(await iframe.count(), 1);
   assert.match(await iframe.getAttribute('src') ?? '', new RegExp(`[?&]fixture=${expectedFixture}(?:&|$)`));
   const frame = course.frameLocator('[data-course-frame]');
-  const stage = frame.getByTestId('city-stage');
-  await stage.waitFor();
-  await stage.locator('[data-testid="stage-status"]').waitFor({ state: 'hidden' });
-  assert.equal(await stage.count(), 1);
-  assert.equal(await frame.getByTestId('city-name').textContent(), expectedCity);
+  const mode2 = frame.locator('.mode2[data-mode2-state="inspect"]');
+  await mode2.waitFor({ timeout: 30_000 });
+  assert.equal(await mode2.getAttribute('data-city-name'), expectedCity);
+  await frame.locator('.mode2__canvas').waitFor({ state: 'visible' });
   await waitForIdle();
-  return { frame, stage };
+  return { frame, mode2 };
 }
 
-async function waitForStandaloneBuilder(
-  page: Page,
+async function waitForBuilderInFrame(
+  course: Locator,
+  frame: FrameLocator,
   expectedCity: string,
   waitForIdle: () => Promise<void>,
 ): Promise<Locator> {
-  const stage = page.getByTestId('city-stage');
-  await stage.waitFor();
+  await course.locator('[data-course-status]').filter({ hasText: 'Builder ready' }).waitFor({ timeout: 30_000 });
+  const stage = frame.getByTestId('city-stage');
+  await stage.waitFor({ timeout: 30_000 });
   await stage.locator('[data-testid="stage-status"]').waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('#marker-course-root > *').count(), 1);
-  assert.equal(await stage.count(), 1);
-  assert.equal(await page.getByTestId('city-name').textContent(), expectedCity);
+  assert.equal(await frame.getByTestId('city-name').textContent(), expectedCity);
   await waitForIdle();
   return stage;
 }
 
-async function assertUsableMarkerMode(
-  scope: Page | FrameLocator,
-  stage: Locator,
+async function waitForStandaloneInspect(
+  page: Page,
+  expectedCity: string,
   waitForIdle: () => Promise<void>,
-): Promise<void> {
-  await scope.getByRole('button', { name: 'Repair slot', exact: true }).click();
-  assert.equal(await stage.getAttribute('data-placement-mode'), 'marker');
-  // Clicking 'Repair slot' scrolls the workbench tray to the bottom, queueing async
-  // IntersectionObserver + setTimeout(..., 0) tree GLB thumbnail fetches. Wait unconditionally
-  // so those requests have time to start and settle before resets, navigation, or teardown.
+): Promise<Locator> {
+  const mode2 = page.locator('.mode2[data-mode2-state="inspect"]');
+  await mode2.waitFor({ timeout: 30_000 });
+  assert.equal(await page.locator('#marker-course-root > *').count(), 1);
+  assert.equal(await mode2.getAttribute('data-city-name'), expectedCity);
+  await page.locator('.mode2__canvas').waitFor({ state: 'visible' });
   await waitForIdle();
+  return mode2;
+}
+
+async function parseDistanceFromLocator(distance: Locator): Promise<number> {
+  const text = (await distance.textContent()) ?? '';
+  const match = text.match(/(\d+)\s*m/);
+  assert(match, `Expected numeric metre distance, got "${text}"`);
+  return Number(match[1]);
+}
+
+async function parseDistanceMetres(frame: FrameLocator): Promise<number> {
+  return parseDistanceFromLocator(frame.locator('.mode2__marker-distance'));
+}
+
+async function waitForDistanceChange(distance: Locator, before: number, label: string): Promise<number> {
+  return distance.evaluate(
+    (el, [prev, desc]) => new Promise<number>((resolve, reject) => {
+      const deadline = Date.now() + 8_000;
+      const check = () => {
+        const match = (el.textContent ?? '').match(/(\d+)\s*m/);
+        const current = match ? Number(match[1]) : NaN;
+        if (Number.isFinite(current) && current !== prev) resolve(current);
+        else if (Date.now() > deadline) reject(new Error(`${desc} did not change from ${prev}m`));
+        else requestAnimationFrame(check);
+      };
+      check();
+    }),
+    [before, label] as const,
+  );
 }
 
 async function placeOpenRoadCheckpoint(page: Page, frame: FrameLocator, stage: Locator): Promise<void> {
@@ -175,8 +206,6 @@ async function placeOpenRoadCheckpoint(page: Page, frame: FrameLocator, stage: L
   const startPos = await readMarkerScreenPos(startMarker);
   const cp1Pos = await readMarkerScreenPos(cp1Marker);
 
-  // Probe the clear straight road between CP1 (0, -6) and Start / Finish (0, 0).
-  // Downward offsets account for marker label anchors sitting slightly above the asphalt plane.
   let placedCell: string | null = null;
   let targetPoint: { x: number; y: number } | null = null;
   for (const dy of [0, 6, 12, -6]) {
@@ -207,227 +236,296 @@ async function placeOpenRoadCheckpoint(page: Page, frame: FrameLocator, stage: L
   assert.match(await stage.getByTestId('stage-legend').textContent() ?? '', /Route Checkpoints \(2 in order, any route\)/);
 }
 
-test('auto-loads the isolated production marker workbench, resets, switches fixtures, and isolates storage', { timeout: 90_000 }, () =>
-  withMarkerPage(async ({ page, open, waitForIdle, waitIfActive }) => {
+test('auto-loads live production Inspect without Garage, suppresses prose, styles dynamic chips, supports markers/views/occlusion/states, and stays responsive', { timeout: 90_000 }, () =>
+  withMarkerPage(async ({ page, open, waitForIdle }) => {
     await open('/studio/racing/markers/');
     const course = page.locator('marker-course-study');
-    const storageBefore = await page.evaluate(() => JSON.stringify(localStorage));
 
-    // Root uses Studio study isolation and drops the old standalone art demo and proposal sketch.
+    // Workbench isolates itself and omits legacy studies, chapter summary, guide, footer, and article prose.
     assert.match(await course.getAttribute('class') ?? '', /\bstudio-study\b/);
     assert.equal(await page.locator('marker-arch-study').count(), 0);
     assert.equal(await page.locator('marker-proposal-study').count(), 0);
+    assert.equal(await page.locator('.studio-article__heading > div').count(), 0);
+    assert.equal(await page.locator('.marker-workbench__guide').count(), 0);
+    assert.equal(await page.locator('article h2').filter({ hasText: /^(Fixtures|Source)$/ }).count(), 0);
+    assert.equal(await page.locator('footer').count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Open Studio menu', exact: true }).isVisible(), true);
 
-    // Concise real controls are visible on the workbench page.
-    const guideText = (await course.locator('.marker-workbench__guide').textContent()) ?? '';
-    assert.match(guideText, /Start \/ Finish/);
-    assert.match(guideText, /Route checkpoint/);
-    assert.match(guideText, /Repair slot/);
-    assert.match(guideText, /Time Trial/);
-    assert.match(guideText, /Split-screen/);
-    assert.match(guideText, /W\s+A\s+S\s+D/);
-    assert.match(guideText, /↑\s+←\s+↓\s+→/);
+    // Enters live production Inspect directly without clicking through Garage.
+    const { frame, mode2 } = await waitForChapterInspect(course, 'Open road', 'open', waitForIdle);
+    assert.equal(await frame.locator('.mode2__garage').count(), 0);
+    assert.equal(await course.getAttribute('data-course-mode'), 'inspect');
 
-    // Direct auto-load of the default Open road fixture without clicking an open button.
-    const fixtureSelect = course.getByLabel('Course fixture');
+    // Unrelated race HUD chrome is hidden in Inspect while the projected cue stays visible.
+    for (const selector of [
+      '.mode2__hud-top',
+      '.mode2__controls',
+      '.mode2__start-cue',
+      '.mode2__race-leave',
+      '.mode2__sound',
+      '.mode2__leave',
+    ]) {
+      const hiddenDisplays = await frame.locator(selector).evaluateAll(
+        (els) => els.map((el) => getComputedStyle(el).display),
+      );
+      assert(hiddenDisplays.every((display) => display === 'none'), `Expected ${selector} hidden in Inspect, got ${JSON.stringify(hiddenDisplays)}`);
+    }
+
+    // Keyboard focus on workbench controls resolves --ui-feedback outline.
     const resetButton = course.getByRole('button', { name: 'Reset course' });
-    assert.equal(await fixtureSelect.inputValue(), 'open');
-    let { frame, stage } = await waitForChapterBuilder(course, 'Open road', 'open', waitForIdle);
-
-    // Keyboard focus on the workbench controls uses a resolved --ui-feedback outline.
-    await fixtureSelect.focus();
-    await page.keyboard.press('Tab');
+    await resetButton.focus();
     const focusStyle = await resetButton.evaluate((el) => {
       const style = getComputedStyle(el);
       return { outlineStyle: style.outlineStyle, outlineColor: style.outlineColor };
     });
     assert.deepEqual(focusStyle, { outlineStyle: 'solid', outlineColor: 'rgb(252, 186, 3)' });
 
-    // Marker placement mode activates and clears cleanly on reset while retaining the fixture.
-    await assertUsableMarkerMode(frame, stage, waitForIdle);
-    await resetButton.click();
-    ({ frame, stage } = await waitForChapterBuilder(course, 'Open road', 'open', waitForIdle));
-    assert.notEqual(await stage.getAttribute('data-placement-mode'), 'marker');
-
-    // Stacked bridge fixture updates the URL, retains selection on reset, and isolates storage.
-    await waitIfActive();
-    await fixtureSelect.selectOption('stacked');
-    ({ frame, stage } = await waitForChapterBuilder(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle));
-    assert.equal(new URL(page.url()).searchParams.get('fixture'), 'stacked');
-    await assertUsableMarkerMode(frame, stage, waitForIdle);
-    await resetButton.click();
-    ({ frame, stage } = await waitForChapterBuilder(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle));
-    assert.equal(await fixtureSelect.inputValue(), 'stacked');
-    assert.equal(new URL(page.url()).searchParams.get('fixture'), 'stacked');
-    assert.notEqual(await stage.getAttribute('data-placement-mode'), 'marker');
-
-    // Switching back to Open road keeps a single Builder and leaves player storage untouched.
-    await waitIfActive();
-    await fixtureSelect.selectOption('open');
-    await waitForChapterBuilder(course, 'Open road', 'open', waitForIdle);
-    assert.equal(new URL(page.url()).searchParams.get('fixture'), 'open');
-    assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), storageBefore, 'Course edits must not touch the player library');
-  }));
-
-test('supports chapter fixture links, direct URLs, fallback, URL preservation, Back, and persisted restoration', { timeout: 90_000 }, () =>
-  withMarkerPage(async ({ page, open, waitForIdle, waitIfActive }) => {
-    // Direct URL selects the requested fixture and exposes visible fixture links.
-    await open('/studio/racing/markers/?fixture=stacked');
-    const course = page.locator('marker-course-study');
-    const fixtureSelect = course.getByLabel('Course fixture');
-    const storageBefore = await page.evaluate(() => JSON.stringify(localStorage));
-
-    assert.equal(await fixtureSelect.inputValue(), 'stacked');
-    await waitForChapterBuilder(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle);
-
-    const openLink = page.getByRole('link', { name: 'Open road', exact: true });
-    const stackedLink = page.getByRole('link', { name: 'Stacked bridge', exact: true });
-    assert.equal(await openLink.isVisible(), true);
-    assert.equal(await stackedLink.isVisible(), true);
-    assert.equal(await openLink.getAttribute('href'), '/studio/racing/markers/?fixture=open');
-    assert.equal(await stackedLink.getAttribute('href'), '/studio/racing/markers/?fixture=stacked');
-
-    // Following a visible fixture link updates the route and browser Back restores the prior fixture.
-    await waitIfActive();
-    await openLink.click();
-    await page.waitForURL((url) => url.pathname === '/studio/racing/markers/' && url.searchParams.get('fixture') === 'open');
-    assert.equal(await fixtureSelect.inputValue(), 'open');
-    await waitForChapterBuilder(course, 'Open road', 'open', waitForIdle);
-
-    await waitIfActive();
-    await page.goBack();
-    await page.waitForURL((url) => url.pathname === '/studio/racing/markers/' && url.searchParams.get('fixture') === 'stacked');
-    assert.equal(await fixtureSelect.inputValue(), 'stacked');
-    let { frame, stage } = await waitForChapterBuilder(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle);
-    await assertUsableMarkerMode(frame, stage, waitForIdle);
-
-    // Invalid fixture queries fall back to Open road; switching preserves unrelated query params and hash.
-    await open('/studio/racing/markers/?fixture=invalid&keep=1#fixtures');
-    assert.equal(await fixtureSelect.inputValue(), 'open');
-    await waitForChapterBuilder(course, 'Open road', 'open', waitForIdle);
-    let currentUrl = new URL(page.url());
-    assert.equal(currentUrl.searchParams.get('fixture'), 'invalid');
-    assert.equal(currentUrl.searchParams.get('keep'), '1');
-    assert.equal(currentUrl.hash, '#fixtures');
-
-    await waitIfActive();
-    await fixtureSelect.selectOption('stacked');
-    await waitForChapterBuilder(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle);
-    currentUrl = new URL(page.url());
-    assert.equal(currentUrl.searchParams.get('fixture'), 'stacked');
-    assert.equal(currentUrl.searchParams.get('keep'), '1');
-    assert.equal(currentUrl.hash, '#fixtures');
-
-    // Explicit persisted pagehide/pageshow restoration without a full reload restores one usable Builder.
-    await waitIfActive();
-    await page.evaluate(() => {
-      (window as ProbeWindow).__markerLifecycleProbe = 'same-document';
-      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
-    });
-    assert.equal(await course.locator('[data-course-frame]').count(), 0);
-    assert.match(await course.getByRole('status').textContent() ?? '', /Course editor paused\./);
-    await waitIfActive();
-
-    await page.evaluate(() => {
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
-    });
-    assert.equal(await course.locator('[data-course-frame]').count(), 0);
-    await waitIfActive();
-
-    await page.evaluate(() => {
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-    });
-    ({ frame, stage } = await waitForChapterBuilder(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle));
-    assert.equal(await page.evaluate(() => (window as ProbeWindow).__markerLifecycleProbe), 'same-document');
-
-    // Repeated persisted pageshow while already mounted must not replace or duplicate the iframe.
-    const keptSameFrame = await page.evaluate(() => {
-      const probe = window as ProbeWindow;
-      const before = document.querySelector('[data-course-frame]');
-      probe.__markerNode = before;
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-      const after = document.querySelector('[data-course-frame]');
-      return after !== null && after === before && after.isConnected;
-    });
-    assert.equal(keptSameFrame, true);
-    assert.equal(await course.locator('[data-course-frame]').count(), 1);
-    assert.equal(await stage.count(), 1);
-    await assertUsableMarkerMode(frame, stage, waitForIdle);
-    assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), storageBefore, 'Course edits must not touch the player library');
-  }));
-
-test('supports standalone course direct URLs, fallback, Back, and persisted restoration', { timeout: 90_000 }, () =>
-  withMarkerPage(async ({ page, open, waitForIdle, waitIfActive }) => {
-    // Invalid query falls back to Open road on the standalone course route.
-    await open('/studio/_marker-course/?fixture=invalid');
-    const storageBefore = await page.evaluate(() => JSON.stringify(localStorage));
-    await waitForStandaloneBuilder(page, 'Open road', waitForIdle);
-
-    // Direct URL opens Stacked bridge.
-    await open('/studio/_marker-course/?fixture=stacked');
-    await waitForStandaloneBuilder(page, 'Paper Harbor · Stacked bridge', waitForIdle);
-
-    // Explicit persisted pagehide/pageshow restoration without a full reload mounts one fresh usable Builder.
-    await waitIfActive();
-    await page.evaluate(() => {
-      const probe = window as ProbeWindow;
-      probe.__markerLifecycleProbe = 'same-document';
-      probe.__markerNode = document.querySelector('[data-testid="city-stage"]');
-      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
-    });
-    assert.equal(await page.locator('#marker-course-root > *').count(), 0);
-    assert.equal(await page.getByTestId('city-stage').count(), 0);
-    await waitIfActive();
-
-    await page.evaluate(() => {
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
-    });
-    assert.equal(await page.getByTestId('city-stage').count(), 0);
-    await waitIfActive();
-
-    await page.evaluate(() => {
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-    });
-    let stage = await waitForStandaloneBuilder(page, 'Paper Harbor · Stacked bridge', waitForIdle);
-    const restoredState = await page.evaluate(() => {
-      const probe = window as ProbeWindow;
+    // Dynamically created target chips match static view button styling and selected contrast.
+    const cp1Chip = course.getByRole('button', { name: 'CP 01', exact: true });
+    const startChip = course.getByRole('button', { name: 'Start / Finish', exact: true });
+    const chaseChip = course.getByRole('button', { name: 'Chase', exact: true });
+    const readChipStyle = (loc: Locator) => loc.evaluate((el) => {
+      const style = getComputedStyle(el);
       return {
-        probe: probe.__markerLifecycleProbe,
-        oldDisconnected: probe.__markerNode?.isConnected === false,
+        appearance: style.appearance,
+        backgroundColor: style.backgroundColor,
+        color: style.color,
+        minHeight: style.minHeight,
       };
     });
-    assert.deepEqual(restoredState, { probe: 'same-document', oldDisconnected: true });
+    assert.deepEqual(await readChipStyle(cp1Chip), await readChipStyle(chaseChip));
+    const unselectedStartStyle = await readChipStyle(startChip);
+    assert.notEqual(unselectedStartStyle.backgroundColor, (await readChipStyle(cp1Chip)).backgroundColor);
 
-    // Repeated persisted pageshow while already mounted must not replace or duplicate the Builder.
-    const keptSameStage = await page.evaluate(() => {
-      const probe = window as ProbeWindow;
-      const before = document.querySelector('[data-testid="city-stage"]');
-      probe.__markerNode = before;
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-      const after = document.querySelector('[data-testid="city-stage"]');
-      return after !== null && after === before && after.isConnected;
+    // CP 01 starts active with projected beam, label, number, and distance.
+    const beam = frame.locator('.mode2__marker-beam');
+    const label = frame.locator('.mode2__marker-label');
+    const markerNumber = frame.locator('.mode2__marker-number');
+    const markerDistance = frame.locator('.mode2__marker-distance');
+    assert.equal(await beam.isVisible(), true);
+    assert.equal(await label.isVisible(), true);
+    assert.equal(await markerDistance.isVisible(), true);
+    assert.equal(await markerNumber.textContent(), '01');
+
+    // Active / Inactive state toggles the real projected HUD cue.
+    await course.getByRole('button', { name: 'Inactive', exact: true }).click();
+    await beam.waitFor({ state: 'hidden' });
+    await label.waitFor({ state: 'hidden' });
+    await course.locator('[data-cue-state="inactive"][aria-pressed="true"]').waitFor();
+    await course.getByRole('button', { name: 'Active', exact: true }).click();
+    await beam.waitFor({ state: 'visible' });
+    await label.waitFor({ state: 'visible' });
+    await course.locator('[data-cue-state="active"][aria-pressed="true"]').waitFor();
+
+    // Camera views update live framing while keeping the car-relative distance from Chase.
+    const chaseDist = await parseDistanceMetres(frame);
+    await course.getByRole('button', { name: 'Near', exact: true }).click();
+    await frame.locator('.mode2[data-inspect-view="near"]').waitFor();
+    await course.locator('[data-inspect-view="near"][aria-pressed="true"]').waitFor();
+    const nearDist = await parseDistanceMetres(frame);
+    assert.equal(nearDist, chaseDist, `Expected Near distance (${nearDist}m) to equal Chase (${chaseDist}m)`);
+    await course.getByRole('button', { name: 'Far', exact: true }).click();
+    await frame.locator('.mode2[data-inspect-view="far"]').waitFor();
+    await course.locator('[data-inspect-view="far"][aria-pressed="true"]').waitFor();
+    const farDist = await parseDistanceMetres(frame);
+    assert.equal(farDist, chaseDist, `Expected Far distance (${farDist}m) to equal Chase (${chaseDist}m)`);
+
+    await course.getByRole('button', { name: 'Side', exact: true }).click();
+    await frame.locator('.mode2[data-inspect-view="side"]').waitFor();
+    await course.locator('[data-inspect-view="side"][aria-pressed="true"]').waitFor();
+    const sideDist = await parseDistanceMetres(frame);
+    assert.equal(sideDist, chaseDist, `Expected Side distance (${sideDist}m) to equal Chase (${chaseDist}m)`);
+    await chaseChip.click();
+    await frame.locator('.mode2[data-inspect-view="chase"]').waitFor();
+    await course.locator('[data-inspect-view="chase"][aria-pressed="true"]').waitFor();
+
+    // Genuine building occlusion hides the physical marker while keeping projected HUD visible.
+    await course.getByRole('button', { name: 'Occluded', exact: true }).click();
+    await frame.locator('.mode2[data-inspect-view="occluded"][data-inspect-occluded="true"]').waitFor();
+    await course.locator('[data-occlusion-note][data-occluded="true"]').waitFor({ state: 'visible' });
+    assert.equal(await beam.isVisible(), true);
+    assert.equal(await label.isVisible(), true);
+    const occludedDist = await parseDistanceMetres(frame);
+    assert.equal(occludedDist, chaseDist, `Expected Occluded distance (${occludedDist}m) to equal Chase (${chaseDist}m)`);
+
+    // Keyboard activation of a dynamic target chip preserves focus and visible focus ring.
+    await startChip.focus();
+    await page.keyboard.press('Enter');
+    await frame.locator('.mode2[data-inspect-target="start-finish"]').waitFor();
+    await course.locator('[data-marker-type="start-finish"][aria-pressed="true"]').waitFor();
+    const retainedStartFocus = await startChip.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        focused: document.activeElement === el,
+        outlineStyle: style.outlineStyle,
+        outlineColor: style.outlineColor,
+      };
     });
-    assert.equal(keptSameStage, true);
-    assert.equal(await page.locator('#marker-course-root > *').count(), 1);
-    assert.equal(await stage.count(), 1);
-    await assertUsableMarkerMode(page, stage, waitForIdle);
+    assert.deepEqual(retainedStartFocus, {
+      focused: true,
+      outlineStyle: 'solid',
+      outlineColor: 'rgb(252, 186, 3)',
+    });
+    await chaseChip.click();
+    await frame.locator('.mode2[data-inspect-view="chase"]').waitFor();
+    await course.locator('[data-inspect-view="chase"][aria-pressed="true"]').waitFor();
+    assert.equal(await markerNumber.textContent(), 'FINISH');
+    assert.equal(await label.getAttribute('data-target'), 'start-finish');
 
-    // Browser Back returns to the prior standalone URL with fallback Open road and one usable Builder.
-    await page.goBack();
-    await page.waitForURL((url) => url.pathname === '/studio/_marker-course/' && url.searchParams.get('fixture') === 'invalid');
-    stage = await waitForStandaloneBuilder(page, 'Open road', waitForIdle);
-    await assertUsableMarkerMode(page, stage, waitForIdle);
-    assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), storageBefore, 'Course edits must not touch the player library');
+    await course.getByRole('button', { name: 'Repair', exact: true }).click();
+    await frame.locator('.mode2[data-inspect-target="repair-slot-1"]').waitFor();
+    await course.locator('[data-cue-state="active"]:disabled').waitFor();
+    await beam.waitFor({ state: 'hidden' });
+    assert.equal(await mode2.isVisible(), true);
+
+    // Mobile viewport keeps the live canvas visible without horizontal overflow.
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await frame.locator('.mode2__canvas').isVisible(), true);
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    );
+    assert.equal(hasOverflow, false, 'Workbench should not overflow horizontally at 390px');
   }));
 
-test('places a checkpoint on Open road via visible controls, launches Time Trial, checks HUD, isolates storage, and resets', { timeout: 90_000 }, () =>
+test('tunes projected HUD live across Inspect, Drive, and Split-screen, copies reusable config fallback, and resets defaults', { timeout: 90_000 }, () =>
+  withMarkerPage(async ({ page, open, waitForIdle }) => {
+    await open('/studio/racing/markers/');
+    const course = page.locator('marker-course-study');
+    const { frame } = await waitForChapterInspect(course, 'Open road', 'open', waitForIdle);
+
+    const beam = frame.locator('.mode2__marker-beam');
+    const number = frame.locator('.mode2__marker-number');
+    const distance = frame.locator('.mode2__marker-distance');
+    const panel = frame.locator('.mode2__panel').first();
+    const colorPicker = course.getByLabel('Jade colour');
+    const colorOutput = course.locator('[data-tune-value="jadeColor"]');
+
+    const readHudStyles = async (target: Locator) => target.evaluate((el) => {
+      const b = el.querySelector('.mode2__marker-beam')!;
+      const n = el.querySelector('.mode2__marker-number')!;
+      const d = el.querySelector('.mode2__marker-distance')!;
+      return {
+        inlineWidth: (el as HTMLElement).style.getPropertyValue('--marker-beam-width'),
+        inlineOpacity: (el as HTMLElement).style.getPropertyValue('--marker-beam-opacity'),
+        inlineColor: (el as HTMLElement).style.getPropertyValue('--marker-color'),
+        opacity: getComputedStyle(b).opacity,
+        width: getComputedStyle(b).width,
+        color: getComputedStyle(b).backgroundColor,
+        labelSize: getComputedStyle(n).fontSize,
+        distanceSize: getComputedStyle(d).fontSize,
+        distanceDisplay: getComputedStyle(d).display,
+      };
+    });
+
+    // DEFAULT_MARKER_HUD_CONFIG is always applied as the single source of truth.
+    assert.equal(DEFAULT_MARKER_HUD_CONFIG.jadeColor, 'var(--ui-brand)');
+    assert.equal(await colorPicker.inputValue(), '#00d69b');
+    assert.equal(await colorOutput.textContent(), DEFAULT_MARKER_HUD_CONFIG.jadeColor);
+    const defaultStyles = await readHudStyles(panel);
+    assert.equal(defaultStyles.inlineWidth, DEFAULT_MARKER_HUD_CONFIG.beamWidth);
+    assert.equal(defaultStyles.inlineOpacity, String(DEFAULT_MARKER_HUD_CONFIG.beamOpacity));
+    assert.equal(defaultStyles.inlineColor, DEFAULT_MARKER_HUD_CONFIG.jadeColor);
+    assert.equal(defaultStyles.opacity, String(DEFAULT_MARKER_HUD_CONFIG.beamOpacity));
+    assert.equal(defaultStyles.color, 'rgb(0, 214, 155)');
+    assert.equal(await panel.getAttribute('data-marker-distance'), null);
+    assert.notEqual(defaultStyles.distanceDisplay, 'none');
+
+    // Tune every projected HUD parameter and verify immediate visual application.
+    await course.getByLabel('Beam opacity').fill('0.9');
+    await course.getByLabel('Beam width').fill('128');
+    await colorPicker.fill('#ff5500');
+    await course.getByLabel('Label size').fill('48');
+    await course.getByLabel('Distance size').fill('20');
+    await course.getByLabel('Show distance').uncheck();
+
+    await frame.locator('.mode2__panel[data-marker-distance="hidden"]').first().waitFor();
+    assert.equal(await colorOutput.textContent(), '#ff5500');
+    const readComputed = async (target: Locator) => {
+      const styles = await readHudStyles(target);
+      return {
+        opacity: styles.opacity,
+        width: styles.width,
+        color: styles.color,
+        labelSize: styles.labelSize,
+        distanceSize: styles.distanceSize,
+        distanceDisplay: styles.distanceDisplay,
+      };
+    };
+    const expectedTuned = {
+      opacity: '0.9',
+      width: '128px',
+      color: 'rgb(255, 85, 0)',
+      labelSize: '48px',
+      distanceSize: '20px',
+      distanceDisplay: 'none',
+    };
+    assert.deepEqual(await readComputed(panel), expectedTuned);
+
+    // Tuning survives switching camera views, Drive, and Split-screen (both panes).
+    await course.getByRole('button', { name: 'Far', exact: true }).click();
+    await frame.locator('.mode2[data-inspect-view="far"]').waitFor();
+    assert.deepEqual(await readComputed(panel), expectedTuned);
+
+    await course.getByRole('button', { name: 'Drive', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Drive ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="prestart"], .mode2[data-mode2-state="playing"]').waitFor({ timeout: 30_000 });
+    assert.deepEqual(await readComputed(panel), expectedTuned);
+
+    await course.getByRole('button', { name: 'Split-screen', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Split-screen ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="prestart"], .mode2[data-mode2-state="playing"]').waitFor({ timeout: 30_000 });
+    assert.equal(await frame.locator('.mode2__panel').count(), 2);
+    assert.deepEqual(await readComputed(frame.locator('.mode2__panel').nth(0)), expectedTuned);
+    assert.deepEqual(await readComputed(frame.locator('.mode2__panel').nth(1)), expectedTuned);
+
+    // Returning from Split-screen to Inspect remounts solo Inspect and keeps tuning.
+    await course.getByRole('button', { name: 'Inspect', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Inspect ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="inspect"]').waitFor({ timeout: 30_000 });
+    assert.equal(await frame.locator('.mode2__panel').count(), 1);
+    assert.deepEqual(await readComputed(frame.locator('.mode2__panel').first()), expectedTuned);
+
+    // Force clipboard failure to exercise the selectable reusable config fallback.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: () => Promise.reject(new Error('Clipboard unavailable')) },
+      });
+    });
+    await course.getByRole('button', { name: 'Copy config' }).click();
+    const fallback = course.locator('[data-config-fallback]');
+    await fallback.waitFor({ state: 'visible' });
+    const parsed = JSON.parse(await fallback.inputValue()) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(parsed).sort(), Object.keys(DEFAULT_MARKER_HUD_CONFIG).sort());
+    assert.equal(parsed.beamOpacity, 0.9);
+    assert.equal(parsed.beamWidth, '128px');
+    assert.equal(parsed.jadeColor, '#ff5500');
+    assert.equal(parsed.labelFontSize, '48px');
+    assert.equal(parsed.distanceFontSize, '20px');
+    assert.equal(parsed.distanceVisible, false);
+
+    // Reset defaults restores the exact initial computed and applied DEFAULT_MARKER_HUD_CONFIG styles.
+    await course.getByRole('button', { name: 'Reset defaults' }).click();
+    await fallback.waitFor({ state: 'hidden' });
+    await course.locator('[data-course-status]').filter({ hasText: 'Defaults restored' }).waitFor();
+    await frame.locator('.mode2__panel:not([data-marker-distance])').first().waitFor();
+    assert.equal(await colorPicker.inputValue(), '#00d69b');
+    assert.equal(await colorOutput.textContent(), DEFAULT_MARKER_HUD_CONFIG.jadeColor);
+    const resetStyles = await readHudStyles(frame.locator('.mode2__panel').first());
+    assert.deepEqual(resetStyles, defaultStyles);
+    assert.equal(await beam.first().isVisible(), true);
+    assert.equal(await number.first().isVisible(), true);
+    assert.equal(await distance.first().isVisible(), true);
+  }));
+
+test('edits Open road in real Builder, drives with keyboard in Drive and Split-screen, restores driving focus after tuning without trapping keyboard access, isolates storage, and resets', { timeout: 120_000 }, () =>
   withMarkerPage(async ({ page, open, waitForIdle, waitIfActive }) => {
     await open('/studio/racing/markers/');
     const course = page.locator('marker-course-study');
     const resetButton = course.getByRole('button', { name: 'Reset course' });
-    let { frame, stage } = await waitForChapterBuilder(course, 'Open road', 'open', waitForIdle);
+    let { frame } = await waitForChapterInspect(course, 'Open road', 'open', waitForIdle);
 
-    // Seed a sentinel in browser storage so isolation is checked against existing saved data.
+    // Seed sentinels so memory-only isolation is proven against existing browser storage.
     const storageBefore = await page.evaluate(() => {
       localStorage.setItem('paper-cars-4.saved-cities', '{"sentinel":"keep"}');
       return {
@@ -443,42 +541,381 @@ test('places a checkpoint on Open road via visible controls, launches Time Trial
       assert.deepEqual(storageNow, storageBefore, context);
     };
 
-    // Original Open road fixture starts with one checkpoint at (0, -6).
+    // Open real City Builder and place a real second checkpoint.
+    await course.getByRole('button', { name: 'Build', exact: true }).click();
+    const stage = await waitForBuilderInFrame(course, frame, 'Open road', waitForIdle);
     assert.equal(await stage.locator('[data-testid="stage-marker"][data-marker-type="route-checkpoint"]').count(), 1);
     await placeOpenRoadCheckpoint(page, frame, stage);
     await assertStorageUnchanged('Placing a checkpoint must not modify saved browser storage');
 
-    // Launch Race -> Time Trial -> Start Stage through visible controls.
-    // Wait unconditionally because placeOpenRoadCheckpoint clicks into Race Markers, which can scroll tree thumbnails into view.
-    await waitForIdle();
-    await frame.getByRole('button', { name: 'Open Builder navigation', exact: true }).click();
-    await frame.getByRole('button', { name: 'Race', exact: true }).click();
-    await frame.getByRole('dialog', { name: 'Choose race mode' }).getByRole('button', { name: 'Time Trial', exact: true }).click();
-    await frame.getByRole('button', { name: 'Start Stage', exact: true }).waitFor();
-    // Wait for Mode 2 chunk and Garage preview GLBs (including tree-oak-fall.glb) before starting the race.
-    await waitForIdle();
-    await frame.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    // Return to Inspect and verify the newly authored CP 02 appears immediately.
+    await waitIfActive();
+    await course.getByRole('button', { name: 'Inspect', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Inspect ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="inspect"]').waitFor({ timeout: 30_000 });
+    await course.getByRole('button', { name: 'CP 02', exact: true }).waitFor({ state: 'visible' });
 
+    // Switch to Drive and drive forward with real keyboard input after countdown.
+    await course.getByRole('button', { name: 'Drive', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Drive ready' }).waitFor({ timeout: 30_000 });
     await frame.locator('.mode2[data-mode2-state="prestart"], .mode2[data-mode2-state="playing"]').waitFor({ timeout: 30_000 });
-    await waitForIdle();
-    const nextObjective = frame.locator('.mode2__next');
-    const checkpointCount = frame.locator('.mode2__count');
-    assert.equal(await nextObjective.isVisible(), true);
-    assert.equal(await nextObjective.textContent(), 'Next: checkpoint 1 of 2');
-    assert.equal(await checkpointCount.textContent(), '0 / 2');
-    await assertStorageUnchanged('Launching Time Trial must not modify saved browser storage');
+    assert.equal(await frame.locator('.mode2__next').textContent(), 'Next: checkpoint 1 of 2');
+    assert.equal(await frame.locator('.mode2__count').textContent(), '0 / 2');
 
-    // Resetting restores the original one-checkpoint Open road fixture and leaves storage untouched.
+    await frame.locator('.mode2[data-mode2-state="playing"]').waitFor({ timeout: 15_000 });
+    const startDist = await parseDistanceMetres(frame);
+    const iframeEl = course.locator('[data-course-frame]');
+    await iframeEl.focus();
+    await frame.locator('.mode2__field').focus();
+    await page.keyboard.down('KeyW');
+    try {
+      await waitForDistanceChange(
+        frame.locator('.mode2__marker-distance'),
+        startDist,
+        'Car distance under held KeyW',
+      );
+    } finally {
+      await page.keyboard.up('KeyW');
+    }
+    await assertStorageUnchanged('Driving must not modify saved browser storage');
+
+    // Keyboard adjustment in tuning panel keeps focus without trapping; Escape and pointer toggles return focus to driving.
+    const opacityInput = course.getByLabel('Beam opacity');
+    await opacityInput.focus();
+    const opacityBefore = Number(await opacityInput.inputValue());
+    await page.keyboard.press('ArrowRight');
+    assert(Number(await opacityInput.inputValue()) > opacityBefore, 'Expected ArrowRight to adjust opacity');
+    assert.equal(await opacityInput.evaluate((el) => document.activeElement === el), true, 'Keyboard tuning must not steal focus mid-adjustment');
+    await page.keyboard.press('Escape');
+    assert.equal(await iframeEl.evaluate((el) => document.activeElement === el), true, 'Escape from tuning should return focus to the driving frame');
+
+    await course.getByLabel('Show distance').click();
+    assert.equal(await iframeEl.evaluate((el) => document.activeElement === el), true, 'Pointer tuning toggle should return focus to the driving frame');
+    await course.getByLabel('Show distance').click();
+    await course.getByRole('button', { name: 'Reset defaults' }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Defaults restored' }).waitFor();
+
+    // Switch to Split-screen, verify both real panes reflect the edited 2-checkpoint course, and drive both players.
+    await course.getByRole('button', { name: 'Split-screen', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Split-screen ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="prestart"], .mode2[data-mode2-state="playing"]').waitFor({ timeout: 30_000 });
+    assert.equal(await frame.locator('.mode2__panel').count(), 2);
+    assert.equal(await frame.locator('.mode2__count').nth(0).textContent(), '0 / 2');
+    assert.equal(await frame.locator('.mode2__count').nth(1).textContent(), '0 / 2');
+    await frame.locator('.mode2[data-mode2-state="playing"]').waitFor({ timeout: 15_000 });
+    const p1Distance = frame.locator('.mode2__panel[data-player="1"] .mode2__marker-distance');
+    const p2Distance = frame.locator('.mode2__panel[data-player="2"] .mode2__marker-distance');
+    await p1Distance.waitFor({ state: 'visible' });
+    await p2Distance.waitFor({ state: 'visible' });
+    const p1StartDist = await parseDistanceFromLocator(p1Distance);
+    await iframeEl.focus();
+    await frame.locator('.mode2__field').focus();
+    await page.keyboard.down('KeyW');
+    try {
+      await waitForDistanceChange(p1Distance, p1StartDist, 'Player 1 distance under held KeyW');
+    } finally {
+      await page.keyboard.up('KeyW');
+    }
+    const p2StartDist = await parseDistanceFromLocator(p2Distance);
+    await page.keyboard.down('ArrowUp');
+    try {
+      await waitForDistanceChange(p2Distance, p2StartDist, 'Player 2 distance under held ArrowUp');
+    } finally {
+      await page.keyboard.up('ArrowUp');
+    }
+    await assertStorageUnchanged('Split-screen must not modify saved browser storage');
+
+    // Reset course restores the original 1-checkpoint Open road fixture in live Inspect.
     await waitIfActive();
     await resetButton.click();
-    ({ frame, stage } = await waitForChapterBuilder(course, 'Open road', 'open', waitForIdle));
-    assert.equal(await stage.locator('[data-testid="stage-marker"][data-marker-type="route-checkpoint"]').count(), 1);
-    const restoredCp = stage.locator('[data-testid="stage-marker"][data-marker-type="route-checkpoint"][data-checkpoint-order="1"]');
-    assert.equal(await restoredCp.getAttribute('data-grid-x'), '0');
-    assert.equal(await restoredCp.getAttribute('data-grid-z'), '-6');
-    assert.equal(await stage.locator('[data-testid="stage-marker"][data-checkpoint-order="2"]').count(), 0);
-    assert.match(await stage.getByTestId('stage-legend').textContent() ?? '', /Route Checkpoints \(1 in order, any route\)/);
+    ({ frame } = await waitForChapterInspect(course, 'Open road', 'open', waitForIdle));
+    assert.equal(await course.getByRole('button', { name: 'CP 01', exact: true }).isVisible(), true);
+    assert.equal(await course.getByRole('button', { name: 'CP 02', exact: true }).count(), 0);
     await assertStorageUnchanged('Resetting the course must not modify saved browser storage');
+  }));
+
+test('uses touch without tilt prompt on coarse pointers, accelerates with touch Gas, and disposes controls on return to Inspect', { timeout: 90_000 }, () =>
+  withMarkerPage(async ({ page, open, waitForIdle }) => {
+    await page.addInitScript(() => {
+      const origMatchMedia = window.matchMedia.bind(window);
+      const probe = window as ProbeWindow;
+      probe.__tiltPermissionCalls = 0;
+      const doe = (window as Window & { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }).DeviceOrientationEvent;
+      if (doe) {
+        Object.defineProperty(doe, 'requestPermission', {
+          configurable: true,
+          value: () => {
+            probe.__tiltPermissionCalls = (probe.__tiltPermissionCalls ?? 0) + 1;
+            return Promise.resolve('granted');
+          },
+        });
+      }
+      window.matchMedia = (query: string) => {
+        if (query === '(pointer: coarse)') {
+          return {
+            matches: true,
+            media: query,
+            onchange: null,
+            addListener: () => {},
+            removeListener: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+          } as MediaQueryList;
+        }
+        return origMatchMedia(query);
+      };
+    });
+
+    await open('/studio/racing/markers/');
+    const course = page.locator('marker-course-study');
+    const { frame } = await waitForChapterInspect(course, 'Open road', 'open', waitForIdle);
+    assert.equal(await frame.locator('.mode2__mobile').count(), 0);
+
+    await course.getByRole('button', { name: 'Drive', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Drive ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="prestart"], .mode2[data-mode2-state="playing"]').waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2__mobile[data-controls="touch"]').waitFor({ state: 'visible' });
+    const tiltCalls = await frame.locator('.mode2').evaluate(() => (window as ProbeWindow).__tiltPermissionCalls ?? 0);
+    assert.equal(tiltCalls, 0, 'Coarse-pointer workbench must not request tilt permission');
+
+    await frame.locator('.mode2[data-mode2-state="playing"]').waitFor({ timeout: 15_000 });
+    const gasButton = frame.locator('.mode2__mobile-button--gas');
+    await frame.locator('.mode2__mobile-button--gas:enabled').waitFor();
+    await gasButton.scrollIntoViewIfNeeded();
+    const touchDistance = frame.locator('.mode2__marker-distance');
+    await touchDistance.waitFor({ state: 'visible' });
+    const touchStartDist = await parseDistanceFromLocator(touchDistance);
+    const gasBox = await gasButton.boundingBox();
+    assert(gasBox && gasBox.width > 0 && gasBox.height > 0, 'Touch Gas button must have a visible bounding box');
+    const touchX = Math.round(gasBox.x + gasBox.width / 2);
+    const touchY = Math.round(gasBox.y + gasBox.height / 2);
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+      await gasButton.evaluate((el) => {
+        const target = el as HTMLElement & { __lastPointerType?: string };
+        target.__lastPointerType = undefined;
+        target.addEventListener('pointerdown', (event) => {
+          target.__lastPointerType = event.pointerType;
+        }, { once: true });
+      });
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: touchX, y: touchY, id: 1 }],
+      });
+      try {
+        await frame.locator('.mode2__mobile-button--gas[data-held]').waitFor();
+        const pointerType = await gasButton.evaluate(
+          (el) => (el as HTMLElement & { __lastPointerType?: string }).__lastPointerType,
+        );
+        assert.equal(pointerType, 'touch', 'Expected Gas button to receive genuine touch pointer input');
+        await waitForDistanceChange(touchDistance, touchStartDist, 'Car distance under held touch Gas');
+      } finally {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchEnd',
+          touchPoints: [],
+        });
+      }
+      await frame.locator('.mode2__mobile-button--gas:not([data-held])').waitFor();
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
+
+    await course.getByRole('button', { name: 'Inspect', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Inspect ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="inspect"]').waitFor({ timeout: 30_000 });
+    assert.equal(await frame.locator('.mode2__mobile').count(), 0, 'Returning to Inspect must dispose touch controls');
+  }));
+
+test('disables mode buttons during transitions and settles rapid Split-screen → Drive → Inspect without a detached race', { timeout: 90_000 }, () =>
+  withMarkerPage(async ({ page, open, waitForIdle }) => {
+    await open('/studio/racing/markers/');
+    const course = page.locator('marker-course-study');
+    const { frame } = await waitForChapterInspect(course, 'Open road', 'open', waitForIdle);
+
+    // Switching from Inspect to Split-screen disables mode buttons synchronously until ready.
+    const disabledDuringSwitch = await course.evaluate((el) => {
+      const split = el.querySelector<HTMLButtonElement>('[data-workbench-mode="split-screen"]');
+      if (!split) return null;
+      split.click();
+      return [...el.querySelectorAll<HTMLButtonElement>('[data-workbench-mode]')].every((btn) => btn.disabled);
+    });
+    assert.equal(disabledDuringSwitch, true, 'Mode buttons must stay disabled while a mode transition is in flight');
+    await course.locator('[data-course-status]').filter({ hasText: 'Split-screen ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="prestart"], .mode2[data-mode2-state="playing"]').waitFor({ timeout: 30_000 });
+    assert.equal(await frame.locator('.mode2__panel').count(), 2);
+    const enabledAfterSwitch = await course.evaluate(
+      (el) => [...el.querySelectorAll<HTMLButtonElement>('[data-workbench-mode]')].every((btn) => !btn.disabled),
+    );
+    assert.equal(enabledAfterSwitch, true, 'Mode buttons must re-enable after Split-screen settles');
+
+    // Trigger overlapping Drive → Inspect messages directly so Inspect arrives while Drive is mounting.
+    await course.locator('[data-course-frame]').evaluate(async (el) => {
+      const win = (el as HTMLIFrameElement).contentWindow;
+      if (!win) throw new Error('Missing course frame window');
+      win.postMessage({ type: 'marker-course-set-mode', mode: 'drive' }, location.origin);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      win.postMessage({ type: 'marker-course-set-mode', mode: 'inspect' }, location.origin);
+    });
+
+    await page.waitForFunction(() => {
+      const el = document.querySelector('marker-course-study');
+      return el?.getAttribute('data-course-mode') === 'inspect'
+        && el.querySelector('[data-course-status]')?.textContent?.trim() === 'Inspect ready';
+    }, undefined, { timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="inspect"]').waitFor({ timeout: 30_000 });
+    assert.equal(await frame.locator('.mode2__panel').count(), 1);
+
+    // Let several animation frames pass and confirm no pending Drive mount starts a countdown or race loop.
+    await page.waitForTimeout(300);
+    assert.equal(await course.getAttribute('data-course-mode'), 'inspect');
+    assert.equal(await frame.locator('.mode2').getAttribute('data-mode2-state'), 'inspect');
+    const cueDisplay = await frame.locator('.mode2__start-cue').evaluate((el) => getComputedStyle(el).display);
+    assert.equal(cueDisplay, 'none', 'Start cue must stay hidden in Inspect after overlapping mode switches');
+  }));
+
+test('supports chapter fixture links, direct stacked URL, fallback, URL preservation, Back, and persisted restoration', { timeout: 90_000 }, () =>
+  withMarkerPage(async ({ page, open, waitForIdle, waitIfActive }) => {
+    await open('/studio/racing/markers/?fixture=stacked');
+    const course = page.locator('marker-course-study');
+    const storageBefore = await page.evaluate(() => JSON.stringify(localStorage));
+
+    const openLink = page.getByRole('link', { name: 'Open road', exact: true });
+    const stackedLink = page.getByRole('link', { name: 'Stacked bridge', exact: true });
+    assert.equal(await openLink.isVisible(), true);
+    assert.equal(await stackedLink.isVisible(), true);
+    assert.equal(await openLink.getAttribute('href'), '/studio/racing/markers/?fixture=open');
+    assert.equal(await stackedLink.getAttribute('href'), '/studio/racing/markers/?fixture=stacked');
+    assert.equal(await stackedLink.getAttribute('aria-current'), 'true');
+
+    // Stacked bridge exposes both overlapping checkpoint elevations.
+    let { frame } = await waitForChapterInspect(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle);
+    assert.equal(await course.getByRole('button', { name: 'CP 03 · e7', exact: true }).isVisible(), true);
+    assert.equal(await course.getByRole('button', { name: 'CP 04 · e3', exact: true }).isVisible(), true);
+    await course.getByRole('button', { name: 'CP 04 · e3', exact: true }).click();
+    await frame.locator('.mode2[data-inspect-target="route-checkpoint-4"]').waitFor();
+    await course.locator('[data-marker-type="route-checkpoint"][data-marker-index="4"][aria-pressed="true"]').waitFor();
+    await course.getByRole('button', { name: 'Side', exact: true }).click();
+    await frame.locator('.mode2[data-inspect-view="side"]').waitFor();
+    await course.locator('[data-inspect-view="side"][aria-pressed="true"]').waitFor();
+
+    // Following a visible fixture link updates the URL and Back restores Stacked bridge.
+    await waitIfActive();
+    await openLink.click();
+    await page.waitForURL((url) => url.pathname === '/studio/racing/markers/' && url.searchParams.get('fixture') === 'open');
+    await waitForChapterInspect(course, 'Open road', 'open', waitForIdle);
+
+    await waitIfActive();
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === '/studio/racing/markers/' && url.searchParams.get('fixture') === 'stacked');
+    await waitForChapterInspect(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle);
+
+    // Invalid fixture falls back to Open road; switching preserves unrelated query params and hash.
+    await open('/studio/racing/markers/?fixture=invalid&keep=1#fixtures');
+    await waitForChapterInspect(course, 'Open road', 'open', waitForIdle);
+    let currentUrl = new URL(page.url());
+    assert.equal(currentUrl.searchParams.get('fixture'), 'invalid');
+    assert.equal(currentUrl.searchParams.get('keep'), '1');
+    assert.equal(currentUrl.hash, '#fixtures');
+
+    await waitIfActive();
+    await stackedLink.click();
+    await waitForChapterInspect(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle);
+    currentUrl = new URL(page.url());
+    assert.equal(currentUrl.searchParams.get('fixture'), 'stacked');
+    assert.equal(currentUrl.searchParams.get('keep'), '1');
+    assert.equal(currentUrl.hash, '#fixtures');
+
+    // Explicit persisted pagehide/pageshow restoration without reload restores one live Inspect iframe.
+    await waitIfActive();
+    await page.evaluate(() => {
+      (window as ProbeWindow).__markerLifecycleProbe = 'same-document';
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    });
+    assert.equal(await course.locator('[data-course-frame]').count(), 0);
+    assert.match(await course.locator('[data-course-status]').textContent() ?? '', /Course editor paused\./);
+    await waitIfActive();
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+    });
+    assert.equal(await course.locator('[data-course-frame]').count(), 0);
+    await waitIfActive();
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    ({ frame } = await waitForChapterInspect(course, 'Paper Harbor · Stacked bridge', 'stacked', waitForIdle));
+    assert.equal(await page.evaluate(() => (window as ProbeWindow).__markerLifecycleProbe), 'same-document');
+
+    const keptSameFrame = await page.evaluate(() => {
+      const probe = window as ProbeWindow;
+      const before = document.querySelector('[data-course-frame]');
+      probe.__markerNode = before;
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      const after = document.querySelector('[data-course-frame]');
+      return after !== null && after === before && after.isConnected;
+    });
+    assert.equal(keptSameFrame, true);
+    assert.equal(await course.locator('[data-course-frame]').count(), 1);
+    assert.equal(await frame.locator('.mode2[data-mode2-state="inspect"]').count(), 1);
+    assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), storageBefore, 'Course edits must not touch the player library');
+  }));
+
+test('supports standalone course direct URLs, fallback, Back, and persisted restoration', { timeout: 90_000 }, () =>
+  withMarkerPage(async ({ page, open, waitForIdle, waitIfActive }) => {
+    await open('/studio/_marker-course/?fixture=invalid');
+    const storageBefore = await page.evaluate(() => JSON.stringify(localStorage));
+    await waitForStandaloneInspect(page, 'Open road', waitForIdle);
+
+    await open('/studio/_marker-course/?fixture=stacked');
+    await waitForStandaloneInspect(page, 'Paper Harbor · Stacked bridge', waitForIdle);
+
+    await waitIfActive();
+    await page.evaluate(() => {
+      const probe = window as ProbeWindow;
+      probe.__markerLifecycleProbe = 'same-document';
+      probe.__markerNode = document.querySelector('.mode2');
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    });
+    assert.equal(await page.locator('#marker-course-root > *').count(), 0);
+    await waitIfActive();
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+    });
+    assert.equal(await page.locator('.mode2').count(), 0);
+    await waitIfActive();
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await waitForStandaloneInspect(page, 'Paper Harbor · Stacked bridge', waitForIdle);
+    const restoredState = await page.evaluate(() => {
+      const probe = window as ProbeWindow;
+      return {
+        probe: probe.__markerLifecycleProbe,
+        oldDisconnected: probe.__markerNode?.isConnected === false,
+      };
+    });
+    assert.deepEqual(restoredState, { probe: 'same-document', oldDisconnected: true });
+
+    const keptSameNode = await page.evaluate(() => {
+      const probe = window as ProbeWindow;
+      const before = document.querySelector('.mode2');
+      probe.__markerNode = before;
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      const after = document.querySelector('.mode2');
+      return after !== null && after === before && after.isConnected;
+    });
+    assert.equal(keptSameNode, true);
+    assert.equal(await page.locator('#marker-course-root > *').count(), 1);
+
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === '/studio/_marker-course/' && url.searchParams.get('fixture') === 'invalid');
+    await waitForStandaloneInspect(page, 'Open road', waitForIdle);
+    assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), storageBefore, 'Course edits must not touch the player library');
   }));
 
 test('disposes a ready standalone course and its window listeners when its root is removed', { timeout: 90_000 }, () =>
@@ -538,7 +975,7 @@ test('disposes a ready standalone course and its window listeners when its root 
     });
 
     await open('/studio/_marker-course/?fixture=open');
-    await waitForStandaloneBuilder(page, 'Open road', waitForIdle);
+    await waitForStandaloneInspect(page, 'Open road', waitForIdle);
 
     const countActive = () => page.evaluate(() => {
       const tracked = (window as ListenerProbeWindow).__markerTrackedListeners ?? [];
@@ -549,7 +986,8 @@ test('disposes a ready standalone course and its window listeners when its root 
         dispose: active('marker-course-dispose'),
         pagehide: active('pagehide'),
         pageshow: active('pageshow'),
-        resize: active('resize'),
+        message: active('message'),
+        keydown: active('keydown'),
       };
     });
 
@@ -557,9 +995,9 @@ test('disposes a ready standalone course and its window listeners when its root 
     assert.equal(beforeRemoval.dispose, 1);
     assert.equal(beforeRemoval.pagehide, 1);
     assert.equal(beforeRemoval.pageshow, 1);
-    assert(beforeRemoval.resize >= 1, 'Expected active Builder window resize listener before removal');
+    assert.equal(beforeRemoval.message, 1);
+    assert(beforeRemoval.keydown >= 1, 'Expected active Mode 2 keydown listener before removal');
 
-    // Remove the ready root directly without dispatching pagehide or marker-course-dispose.
     await waitIfActive();
     await page.evaluate(() => {
       const root = document.querySelector('#marker-course-root');
@@ -567,7 +1005,7 @@ test('disposes a ready standalone course and its window listeners when its root 
       root?.remove();
     });
 
-    await page.waitForFunction((resizeBefore: number) => {
+    await page.waitForFunction((keydownBefore: number) => {
       const detachedRoot = (window as ProbeWindow).__markerNode;
       const tracked = (window as ListenerProbeWindow).__markerTrackedListeners ?? [];
       const active = (type: string) => tracked.filter(
@@ -580,16 +1018,22 @@ test('disposes a ready standalone course and its window listeners when its root 
         && active('marker-course-dispose') === 0
         && active('pagehide') === 0
         && active('pageshow') === 0
-        && active('resize') < resizeBefore;
-    }, beforeRemoval.resize);
+        && active('message') === 0
+        && active('keydown') < keydownBefore;
+    }, beforeRemoval.keydown);
 
     const afterRemoval = await countActive();
     assert.deepEqual(
-      { dispose: afterRemoval.dispose, pagehide: afterRemoval.pagehide, pageshow: afterRemoval.pageshow },
-      { dispose: 0, pagehide: 0, pageshow: 0 },
+      {
+        dispose: afterRemoval.dispose,
+        pagehide: afterRemoval.pagehide,
+        pageshow: afterRemoval.pageshow,
+        message: afterRemoval.message,
+      },
+      { dispose: 0, pagehide: 0, pageshow: 0, message: 0 },
     );
-    assert(afterRemoval.resize < beforeRemoval.resize, 'Expected Builder resize listener to be removed on disposal');
-    assert.equal(await page.getByTestId('city-stage').count(), 0);
+    assert(afterRemoval.keydown < beforeRemoval.keydown, 'Expected Mode 2 keydown listener to be removed on disposal');
+    assert.equal(await page.locator('.mode2').count(), 0);
 
     // Persisted pageshow after root removal must not remount or re-register listeners.
     await waitIfActive();
@@ -607,7 +1051,8 @@ test('disposes a ready standalone course and its window listeners when its root 
         dispose: active('marker-course-dispose'),
         pagehide: active('pagehide'),
         pageshow: active('pageshow'),
-        resize: active('resize'),
+        message: active('message'),
+        keydown: active('keydown'),
       };
     });
     assert.deepEqual(afterPageshow, {
@@ -615,8 +1060,197 @@ test('disposes a ready standalone course and its window listeners when its root 
       dispose: 0,
       pagehide: 0,
       pageshow: 0,
-      resize: afterRemoval.resize,
+      message: 0,
+      keydown: afterRemoval.keydown,
     });
-    assert.equal(await page.getByTestId('city-stage').count(), 0);
+    assert.equal(await page.locator('.mode2').count(), 0);
     await waitForIdle();
+  }));
+
+test('Builder Race chooser launches Time Trial and Split-screen with tuning, no Garage, synced parent mode, and matching reused Drive aria-label', { timeout: 120_000 }, () =>
+  withMarkerPage(async ({ page, open, waitForIdle, waitIfActive }) => {
+    await open('/studio/racing/markers/');
+    const course = page.locator('marker-course-study');
+    const { frame } = await waitForChapterInspect(course, 'Open road', 'open', waitForIdle);
+
+    const readComputedHud = async (target: Locator) => target.evaluate((el) => {
+      const b = el.querySelector('.mode2__marker-beam')!;
+      const n = el.querySelector('.mode2__marker-number')!;
+      const d = el.querySelector('.mode2__marker-distance')!;
+      return {
+        opacity: getComputedStyle(b).opacity,
+        width: getComputedStyle(b).width,
+        color: getComputedStyle(b).backgroundColor,
+        labelSize: getComputedStyle(n).fontSize,
+        distanceSize: getComputedStyle(d).fontSize,
+        distanceDisplay: getComputedStyle(d).display,
+      };
+    });
+    const modeButtonsEnabled = () => course.evaluate(
+      (el) => [...el.querySelectorAll<HTMLButtonElement>('[data-workbench-mode]')].every((btn) => !btn.disabled),
+    );
+    const chooseFromBuilder = async (choice: 'Time Trial' | 'Split-screen') => {
+      await frame.getByRole('button', { name: 'Open Builder navigation', exact: true }).click();
+      await frame.getByRole('button', { name: 'Race', exact: true }).click();
+      const chooser = frame.getByRole('dialog', { name: 'Choose race mode' });
+      await chooser.waitFor({ state: 'visible' });
+      await chooser.getByRole('button', { name: choice, exact: true }).click();
+    };
+
+    const expectedTuned = {
+      opacity: '0.85',
+      width: '96px',
+      color: 'rgb(255, 85, 0)',
+      labelSize: '42px',
+      distanceSize: '18px',
+      distanceDisplay: 'none',
+    };
+
+    // Tune projected HUD via real workbench controls before entering Builder.
+    await course.getByLabel('Beam opacity').fill('0.85');
+    await course.getByLabel('Beam width').fill('96');
+    await course.getByLabel('Jade colour').fill('#ff5500');
+    await course.getByLabel('Label size').fill('42');
+    await course.getByLabel('Distance size').fill('18');
+    await course.getByLabel('Show distance').uncheck();
+    await frame.locator('.mode2__panel[data-marker-distance="hidden"]').first().waitFor();
+    assert.deepEqual(await readComputedHud(frame.locator('.mode2__panel').first()), expectedTuned);
+
+    // Builder Race → Time Trial retains city and tuning, skips Garage, and synchronizes parent mode.
+    await course.getByRole('button', { name: 'Build', exact: true }).click();
+    await waitForBuilderInFrame(course, frame, 'Open road', waitForIdle);
+    await chooseFromBuilder('Time Trial');
+    await course.locator('[data-course-status]').filter({ hasText: 'Drive ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="prestart"], .mode2[data-mode2-state="playing"]').waitFor({ timeout: 30_000 });
+    assert.equal(await course.getAttribute('data-course-mode'), 'drive');
+    assert.equal(await course.locator('[data-workbench-mode="drive"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await modeButtonsEnabled(), true);
+    assert.equal(await frame.locator('.mode2__garage').count(), 0);
+    assert.equal(await frame.locator('.mode2').getAttribute('data-city-name'), 'Open road');
+    const freshTimeTrialLabel = await frame.locator('.mode2').getAttribute('aria-label');
+    assert.equal(freshTimeTrialLabel, 'Open road · Time Trial');
+    assert.deepEqual(await readComputedHud(frame.locator('.mode2__panel').first()), expectedTuned);
+
+    // Returning to Inspect and reusing Drive restores the exact fresh Time Trial accessible label.
+    await waitIfActive();
+    await course.getByRole('button', { name: 'Inspect', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Inspect ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="inspect"]').waitFor({ timeout: 30_000 });
+    assert.equal(await frame.locator('.mode2').getAttribute('aria-label'), 'Open road · Marker inspection');
+
+    await course.getByRole('button', { name: 'Drive', exact: true }).click();
+    await course.locator('[data-course-status]').filter({ hasText: 'Drive ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="prestart"], .mode2[data-mode2-state="playing"]').waitFor({ timeout: 30_000 });
+    assert.equal(await course.getAttribute('data-course-mode'), 'drive');
+    assert.equal(await frame.locator('.mode2__garage').count(), 0);
+    assert.equal(await frame.locator('.mode2').getAttribute('aria-label'), freshTimeTrialLabel);
+    assert.deepEqual(await readComputedHud(frame.locator('.mode2__panel').first()), expectedTuned);
+
+    // Builder Race → Split-screen retains city and tuning on both panes, skips Garage, and synchronizes parent mode.
+    await waitIfActive();
+    await course.getByRole('button', { name: 'Build', exact: true }).click();
+    await waitForBuilderInFrame(course, frame, 'Open road', waitForIdle);
+    await chooseFromBuilder('Split-screen');
+    await course.locator('[data-course-status]').filter({ hasText: 'Split-screen ready' }).waitFor({ timeout: 30_000 });
+    await frame.locator('.mode2[data-mode2-state="prestart"], .mode2[data-mode2-state="playing"]').waitFor({ timeout: 30_000 });
+    assert.equal(await course.getAttribute('data-course-mode'), 'split-screen');
+    assert.equal(await course.locator('[data-workbench-mode="split-screen"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await modeButtonsEnabled(), true);
+    assert.equal(await frame.locator('.mode2__garage').count(), 0);
+    assert.equal(await frame.locator('.mode2').getAttribute('data-city-name'), 'Open road');
+    assert.equal(await frame.locator('.mode2').getAttribute('aria-label'), 'Open road · Split-screen race');
+    assert.equal(await frame.locator('.mode2__panel').count(), 2);
+    assert.deepEqual(await readComputedHud(frame.locator('.mode2__panel').nth(0)), expectedTuned);
+    assert.deepEqual(await readComputedHud(frame.locator('.mode2__panel').nth(1)), expectedTuned);
+  }));
+
+test('portrait coarse-pointer Build → Drive → Inspect completes without rotation or countdown and preserves the Time Trial accessible label', { timeout: 90_000 }, () =>
+  withStudioPage({ width: 390, height: 844 }, async ({ page, baseURL, open }) => {
+    const tracker = createRequestTracker(page, baseURL);
+    try {
+      await page.addInitScript(() => {
+        const origMatchMedia = window.matchMedia.bind(window);
+        const probe = window as ProbeWindow;
+        probe.__tiltPermissionCalls = 0;
+        const doe = (window as Window & { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }).DeviceOrientationEvent;
+        if (doe) {
+          Object.defineProperty(doe, 'requestPermission', {
+            configurable: true,
+            value: () => {
+              probe.__tiltPermissionCalls = (probe.__tiltPermissionCalls ?? 0) + 1;
+              return Promise.resolve('granted');
+            },
+          });
+        }
+        window.matchMedia = (query: string) => {
+          if (query === '(pointer: coarse)') {
+            return {
+              matches: true,
+              media: query,
+              onchange: null,
+              addListener: () => {},
+              removeListener: () => {},
+              addEventListener: () => {},
+              removeEventListener: () => {},
+              dispatchEvent: () => false,
+            } as MediaQueryList;
+          }
+          return origMatchMedia(query);
+        };
+      });
+
+      await open('/studio/racing/markers/');
+      const course = page.locator('marker-course-study');
+      const { frame } = await waitForChapterInspect(course, 'Open road', 'open', tracker.waitForIdle);
+      const isLandscape = await frame.locator('.mode2').evaluate(
+        () => window.matchMedia('(orientation: landscape)').matches,
+      );
+      assert.equal(isLandscape, false, 'Expected portrait iframe viewport at 390×844');
+
+      const modeButtonsEnabled = () => course.evaluate(
+        (el) => [...el.querySelectorAll<HTMLButtonElement>('[data-workbench-mode]')].every((btn) => !btn.disabled),
+      );
+
+      // Build → Drive settles in staging with the rotation prompt and no countdown.
+      await course.getByRole('button', { name: 'Build', exact: true }).click();
+      await waitForBuilderInFrame(course, frame, 'Open road', tracker.waitForIdle);
+      await course.getByRole('button', { name: 'Drive', exact: true }).click();
+      await course.locator('[data-course-status]').filter({ hasText: 'Drive ready' }).waitFor({ timeout: 30_000 });
+      await frame.locator('.mode2[data-mode2-state="staging"]').waitFor({ timeout: 30_000 });
+      assert.equal(await course.getAttribute('data-course-mode'), 'drive');
+      assert.equal(await modeButtonsEnabled(), true);
+      assert.equal(await frame.locator('.mode2').getAttribute('aria-label'), 'Open road · Time Trial');
+      assert.equal(await frame.locator('.mode2__mobile[data-controls="touch"]').isVisible(), true);
+      assert.equal(await frame.locator('.mode2__mobile-status').textContent(), 'Rotate your device to landscape.');
+      assert.equal(await frame.locator('.mode2__mobile-button--gas').isDisabled(), true);
+      assert.equal(await frame.locator('.mode2__start-cue').textContent(), '');
+      assert.equal(
+        await frame.locator('.mode2').evaluate(() => (window as ProbeWindow).__tiltPermissionCalls ?? 0),
+        0,
+        'Portrait workbench must not request tilt permission',
+      );
+
+      // Drive → Inspect completes without rotating or starting a countdown and disposes touch controls.
+      await course.getByRole('button', { name: 'Inspect', exact: true }).click();
+      await course.locator('[data-course-status]').filter({ hasText: 'Inspect ready' }).waitFor({ timeout: 30_000 });
+      await frame.locator('.mode2[data-mode2-state="inspect"]').waitFor({ timeout: 30_000 });
+      assert.equal(await course.getAttribute('data-course-mode'), 'inspect');
+      assert.equal(await modeButtonsEnabled(), true);
+      assert.equal(await frame.locator('.mode2__mobile').count(), 0);
+      assert.equal(await frame.locator('.mode2').getAttribute('aria-label'), 'Open road · Marker inspection');
+
+      // Reused Inspect → Drive in portrait restores the Time Trial label and still returns cleanly to Inspect.
+      await course.getByRole('button', { name: 'Drive', exact: true }).click();
+      await course.locator('[data-course-status]').filter({ hasText: 'Drive ready' }).waitFor({ timeout: 30_000 });
+      await frame.locator('.mode2[data-mode2-state="staging"]').waitFor({ timeout: 30_000 });
+      assert.equal(await frame.locator('.mode2').getAttribute('aria-label'), 'Open road · Time Trial');
+      assert.equal(await frame.locator('.mode2__mobile-status').textContent(), 'Rotate your device to landscape.');
+      await course.getByRole('button', { name: 'Inspect', exact: true }).click();
+      await course.locator('[data-course-status]').filter({ hasText: 'Inspect ready' }).waitFor({ timeout: 30_000 });
+      await frame.locator('.mode2[data-mode2-state="inspect"]').waitFor({ timeout: 30_000 });
+      assert.equal(await frame.locator('.mode2__mobile').count(), 0);
+      await tracker.waitIfActive();
+    } finally {
+      tracker.dispose();
+    }
   }));

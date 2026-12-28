@@ -14,6 +14,7 @@ const currentPath = Astro.url.pathname.replace(/\/?$/, '/');
 const currentEntry = entries.find((entry) => studioEntryPath(entry) === currentPath);
 const topics = buildTopicTree(entries);
 const isWorkbench = currentEntry?.data.variant === 'workbench';
+const isMarkerWorkbench = currentEntry?.id === 'racing/markers';
 ---
 <!doctype html>
 <html lang="en">
@@ -43,13 +44,13 @@ const isWorkbench = currentEntry?.data.variant === 'workbench';
         </a>
       </div>
     </header>
-    <main class="studio-main" id="studio-main" tabindex="-1">
-      <article class:list={["studio-article", { "studio-article--workbench": isWorkbench }]}>
+    <main class:list={["studio-main", { "studio-main--tool": isMarkerWorkbench }]} id="studio-main" tabindex="-1">
+      <article class:list={["studio-article", { "studio-article--workbench": isWorkbench, "studio-article--tool": isMarkerWorkbench }]}>
         {currentEntry && (
           <header class="studio-article__heading">
-            <p>{currentEntry.data.chapter.join(' / ')}</p>
+            {!isMarkerWorkbench && <p>{currentEntry.data.chapter.join(' / ')}</p>}
             <h1>{title}</h1>
-            <div>{currentEntry.data.summary}</div>
+            {!isMarkerWorkbench && <div>{currentEntry.data.summary}</div>}
           </header>
         )}
         <slot />
@@ -57,3 +58,34 @@ const isWorkbench = currentEntry?.data.variant === 'workbench';
     </main>
   </body>
 </html>
+
+<style>
+  .studio-main--tool {
+    width: 100%;
+    max-width: none;
+    padding: .5rem var(--studio-gutter) .65rem;
+  }
+
+  .studio-article--tool .studio-article__heading {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-block-end: .45rem;
+  }
+
+  .studio-article--tool h1 {
+    margin: 0;
+    font-size: clamp(1.25rem, 2vw, 1.65rem);
+    line-height: 1.05;
+  }
+
+  @media (max-width: 47rem) {
+    .studio-main--tool {
+      padding: .4rem .65rem .6rem;
+    }
+
+    .studio-article--tool .studio-article__heading {
+      margin-block-end: .35rem;
+    }
+  }
+</style>

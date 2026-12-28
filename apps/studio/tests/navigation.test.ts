@@ -195,16 +195,17 @@ test('the game opens Studio, the drawer reaches every chapter, retired pages sta
 
     const waitForMarkerCourse = async () => {
       const course = page.locator('marker-course-study');
-      await course.getByRole('status').filter({ hasText: 'Production Builder ready' }).waitFor();
+      await page.locator('marker-course-study[data-course-state="ready"]').waitFor();
+      await course.locator('[data-course-status]').filter({ hasText: 'Inspect ready' }).waitFor();
+      assert.equal(await page.locator('.studio-article__heading > div').count(), 0,
+        'Visible summary should be suppressed on the marker workbench');
       const iframe = course.locator('[data-course-frame]');
       assert.equal(await iframe.count(), 1);
       assert.match(await iframe.getAttribute('src') ?? '', /^\/studio\/_marker-course\/\?fixture=open$/);
       const frame = course.frameLocator('[data-course-frame]');
-      const stage = frame.getByTestId('city-stage');
-      await stage.waitFor();
-      await stage.locator('[data-testid="stage-status"]').waitFor({ state: 'hidden' });
-      // Wait for trailing same-origin requests across all frames (including
-      // queued iframe palette GLB/texture fetches) to drain and stay quiet.
+      await frame.locator('.mode2[data-mode2-state="inspect"]').waitFor();
+      await frame.locator('.mode2__canvas').waitFor({ state: 'visible' });
+      // Wait for trailing same-origin requests across all frames to drain and stay quiet.
       await waitForSameOriginIdle();
     };
 

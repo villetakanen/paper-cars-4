@@ -583,10 +583,10 @@
 /* Stay out of stacking contexts on panel/panels so hard-light blends with the canvas. */
 .mode2__marker-beam {
   position: absolute;
-  width: clamp(5px, 0.8vmin, 8px);
-  margin-left: calc(clamp(5px, 0.8vmin, 8px) * -0.5);
-  background: var(--ui-brand);
-  opacity: 0.68;
+  width: var(--marker-beam-width);
+  margin-left: calc(var(--marker-beam-width) * -0.5);
+  background: var(--marker-color);
+  opacity: var(--marker-beam-opacity);
   mix-blend-mode: hard-light;
   -webkit-mask-image: linear-gradient(
     to top,
@@ -613,7 +613,7 @@
   height: 6px;
   margin-left: -3px;
   border-radius: 50%;
-  background: var(--ui-brand);
+  background: var(--marker-color);
 }
 
 .mode2__marker-label {
@@ -631,23 +631,31 @@
 }
 
 .mode2__marker-number {
-  font: italic 900 clamp(1.75rem, 4.2vmin, 2.75rem)/0.9 var(--font-display);
+  font: italic 900 var(--marker-label-size)/0.9 var(--font-display);
   letter-spacing: 0.02em;
   text-shadow: 0 1px 4px rgb(17 21 34 / 76%), 0 0 12px rgb(17 21 34 / 48%);
 }
 
 .mode2__marker-label[data-target='start-finish'] .mode2__marker-number {
-  font-size: clamp(1.25rem, 3vmin, 1.9rem);
+  font-size: var(--marker-finish-label-size);
 }
 
 .mode2__marker-distance {
-  font: 700 clamp(0.72rem, 1.5vmin, 0.92rem)/1.1 var(--font-hud);
+  font: 700 var(--marker-distance-size)/1.1 var(--font-hud);
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 3px rgb(17 21 34 / 82%), 0 0 8px rgb(17 21 34 / 52%);
 }
 
+.mode2__panel[data-marker-distance='hidden'] .mode2__marker-distance {
+  display: none;
+}
+
 .mode2__marker-beam[hidden],
 .mode2__marker-label[hidden] {
+  display: none;
+}
+
+.mode2[data-mode2-state="inspect"] :is(.mode2__hud-top,.mode2__controls,.mode2__start-cue,.mode2__race-leave,.mode2__sound,.mode2__leave) {
   display: none;
 }
 
