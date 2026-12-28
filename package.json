@@ -8,9 +8,9 @@
     "node": "^22.23.4 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
-    "dev": "PAPER_CARS_STUDIO=1 astro dev",
+    "dev": "astro dev",
     "build": "pnpm typecheck && astro build",
-    "build:studio": "pnpm typecheck && PAPER_CARS_STUDIO=1 astro build",
+    "build:studio": "pnpm build",
     "preview": "astro preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "check": "pnpm typecheck && pnpm test:fast",

@@ -3,18 +3,15 @@ import { defineConfig } from 'astro/config';
 import { aliases } from './aliases.ts';
 import { studioLinks } from './apps/studio/lib/markdown-links.ts';
 
-const studioEnabled = process.env.PAPER_CARS_STUDIO === '1';
-
 export default defineConfig({
-  build: { format: studioEnabled ? 'directory' : 'file' },
+  build: { format: 'directory' },
   devToolbar: { enabled: false },
   server: { host: 'localhost', port: 5173 },
   vite: {
     resolve: { alias: aliases },
-    define: { 'import.meta.env.PAPER_CARS_STUDIO': JSON.stringify(studioEnabled ? '1' : '') },
     server: { strictPort: true },
   },
-  integrations: studioEnabled ? [
+  integrations: [
     {
       name: 'paper-cars-studio',
       hooks: {
@@ -27,6 +24,7 @@ export default defineConfig({
             ['/studio/[...slug]/', 'chapter.astro'],
             ['/studio/_assets/[...path]', 'asset.ts'],
             ['/studio/_source/[...path]', 'source.ts'],
+            ['/studio/_marker-course/', 'marker-course.astro'],
           ] as const) {
             injectRoute({ pattern, entrypoint: new URL(`./apps/studio/routes/${page}`, import.meta.url) });
           }
@@ -34,5 +32,5 @@ export default defineConfig({
       },
     },
     mdx(),
-  ] : [],
+  ],
 });

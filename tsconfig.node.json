@@ -11,8 +11,7 @@
     ".astro/types.d.ts",
     "apps/studio/lib",
     "apps/studio/routes",
-    "apps/studio/tests",
-    "workflows"
+    "apps/studio/tests"
   ],
   "exclude": []
 }

@@ -21,6 +21,19 @@ const city: CityDefinition = {
   },
 };
 
+function readMarker(view: HTMLElement) {
+  const label = view.querySelector<HTMLElement>('.mode2__marker-label');
+  const beam = view.querySelector<HTMLElement>('.mode2__marker-beam');
+  const distance = view.querySelector('.mode2__marker-distance')?.textContent ?? '';
+  return {
+    visible: Boolean(label && !label.hidden && beam && !beam.hidden),
+    number: view.querySelector('.mode2__marker-number')?.textContent ?? '',
+    distance,
+    metres: /^\d+ m$/.test(distance) ? Number.parseInt(distance, 10) : NaN,
+    target: label?.dataset.target ?? '',
+  };
+}
+
 function keyboard(type: 'keydown' | 'keyup', ...codes: string[]): Promise<void> {
   return userEvent.keyboard(codes.map((code) => type === 'keydown' ? `[${code}>]` : `[/${code}]`).join(''));
 }
@@ -73,8 +86,9 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
   document.body.append(root);
   const left = vi.fn();
   const mode = mountMode2(root, city, { onLeave: left });
-  const targets: number[][] = [];
-  let sawIndependentCue = false;
+  let sawIndependentHud = false;
+  let sawDecreasingCp1 = false;
+  let sawOccludedAccent = false;
   const panes: Array<{ viewport: number[]; scissor: number[]; scissorEnabled: boolean }> = [];
   let bufferHeight = 0;
   const viewport = new THREE.Vector4();
@@ -91,13 +105,9 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
         scissorEnabled: gl.isEnabled(gl.SCISSOR_TEST),
       };
     }
-    const checkpoints = scene.children.filter((marker) => marker.userData.markerType === 'route-checkpoint');
-    if (checkpoints.length === 0) return;
-    targets[pane] = checkpoints
-      .filter((marker) => marker.getObjectByName('checkpoint-occluded-accent')!.visible)
-      .map((marker) => marker.userData.order as number);
-    if (pane === 1 && targets[0]?.[0] === 2 && targets[1]?.[0] === 1) sawIndependentCue = true;
+    if (scene.getObjectByName('checkpoint-occluded-accent')) sawOccludedAccent = true;
   });
+  let observer: MutationObserver | undefined;
   try {
     const p1 = page.getByRole('radiogroup', { name: 'Player 1', exact: true });
     const p2 = page.getByRole('radiogroup', { name: 'Player 2', exact: true });
@@ -106,10 +116,29 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
     (p2.getByRole('radio', { name: 'Jeep' }).element() as HTMLInputElement).click();
     (page.getByRole('button', { name: 'Start Stage', exact: true }).element() as HTMLButtonElement).click();
     expect(await mode.ready).toBe(true);
+    const p1View = page.getByRole('region', { name: 'Player 1 view' });
+    const p2View = page.getByRole('region', { name: 'Player 2 view' });
     const grid = mode.getRaceState();
     expect(grid.cars.map((car) => car?.archetype)).toEqual(['jeep', 'jeep']);
     expect(grid.prestartRemainingSeconds).toBeGreaterThan(0);
-    expect(targets).toEqual([[1], [1]]);
+    expect(sawOccludedAccent).toBe(false);
+    // Marker stays visible immediately at mode.ready during the keyboard countdown.
+    const p1GridMarker = readMarker(p1View.element() as HTMLElement);
+    const p2GridMarker = readMarker(p2View.element() as HTMLElement);
+    expect(p1GridMarker).toMatchObject({ visible: true, number: '01', target: 'checkpoint' });
+    expect(p1GridMarker.distance).toMatch(/^\d+ m$/);
+    expect(p1GridMarker.metres).toBeGreaterThan(0);
+    expect(p2GridMarker).toMatchObject({ visible: true, number: '01', target: 'checkpoint' });
+    expect(p2GridMarker.distance).toMatch(/^\d+ m$/);
+    const checkHud = () => {
+      const m1 = readMarker(p1View.element() as HTMLElement);
+      const m2 = readMarker(p2View.element() as HTMLElement);
+      if (m1.visible && m1.number === '01' && m1.metres < p1GridMarker.metres) sawDecreasingCp1 = true;
+      if (m1.visible && m1.number === '02' && m2.visible && m2.number === '01') sawIndependentHud = true;
+    };
+    observer = new MutationObserver(checkHud);
+    observer.observe(p1View.element(), { subtree: true, childList: true, characterData: true, attributes: true });
+    observer.observe(p2View.element(), { subtree: true, childList: true, characterData: true, attributes: true });
     const leftPane = [0, 0, 504, bufferHeight];
     const rightPane = [504, 0, 503, bufferHeight];
     expect(panes).toEqual([leftPane, rightPane].map((bounds) => ({
@@ -120,11 +149,15 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
     countdownOffset = 3000;
     await expect.poll(() => mode.getRaceState().cars.map((car) => car?.checkpointsCleared), { timeout: 5000 })
       .toEqual([2, 0]);
-    expect(targets).toEqual([[], [1]]);
-    expect(sawIndependentCue).toBe(true);
+    expect(sawDecreasingCp1).toBe(true);
+    expect(sawIndependentHud).toBe(true);
+    expect(sawOccludedAccent).toBe(false);
+    // Wait until Start / Finish at z = 0 is actually behind P1's chase camera before checking hidden.
+    await expect.poll(() => mode.getCameraPoses()[0]!.position.z, { timeout: 5000 }).toBeLessThan(0);
+    await expect.poll(() => readMarker(p1View.element() as HTMLElement).visible, { timeout: 5000 }).toBe(false);
+    expect(p1View.element().querySelector<HTMLElement>('.mode2__objective')?.hidden).toBe(false);
+    expect(readMarker(p2View.element() as HTMLElement)).toMatchObject({ visible: true, number: '01', target: 'checkpoint' });
     expect(mode.getRaceState().cars[1]).toEqual(grid.cars[1]);
-    const p1View = page.getByRole('region', { name: 'Player 1 view' });
-    const p2View = page.getByRole('region', { name: 'Player 2 view' });
     expect(p1View.getByText('Next: Start / Finish').element()).toBeVisible();
     expect(p2View.getByText('0 / 2', { exact: true }).element()).toBeVisible();
     const p1Badge = p1View.element().querySelector<HTMLElement>('.mode2__player')!;
@@ -141,6 +174,8 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
 
     const results = page.getByRole('region', { name: 'Race results', exact: true });
     await expect.element(results.getByRole('heading', { name: 'Player 1 wins', exact: true }), { timeout: 5000 }).toHaveFocus();
+    expect(readMarker(p1View.element() as HTMLElement).visible).toBe(false);
+    expect(readMarker(p2View.element() as HTMLElement).visible).toBe(false);
     expect(mode.getRaceState().winner).toBe(0);
     expect(getComputedStyle(results.element().querySelector('.mode2__results-title')!).borderInlineStartColor).toBe('rgb(0, 214, 155)');
     expect(getComputedStyle(results.element().querySelector('.mode2__result-progress[data-player="1"]')!).borderInlineStartColor).toBe('rgb(0, 214, 155)');
@@ -168,10 +203,14 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
     expect(getComputedStyle(p1Badge).borderInlineStartStyle).toBe('solid');
     expect(getComputedStyle(p2Badge).borderInlineStartColor).toBe('rgb(255, 140, 197)');
     expect(getComputedStyle(p2Badge).borderInlineStartStyle).toBe('double');
+    await expect.poll(() => readMarker(p1View.element() as HTMLElement)).toMatchObject({
+      visible: true, number: '01', target: 'checkpoint',
+    });
     await leaveByKeyboard('Space');
     expect(left).toHaveBeenCalledOnce();
     expect(root.children).toHaveLength(0);
   } finally {
+    observer?.disconnect();
     await sendEnter('keyUp');
     await keyboard('keyup', 'KeyW', 'ArrowUp', 'KeyS');
     draw.mockRestore();
@@ -180,6 +219,72 @@ test('drives both split-screen cars with independent checkpoint cues, finishes, 
     mode.dispose();
     root.remove();
     await page.viewport(1280, 800);
+  }
+});
+
+test('hands off to a visible FINISH marker with decreasing metres after clearing the final checkpoint', { tags: ['design-markers', 'gameplay-circuit'], timeout: 20_000 }, async () => {
+  const finishCourse: CityDefinition = {
+    id: 'finish-handoff',
+    name: 'Finish Handoff',
+    cellSize: 1,
+    blocks: [-1, 0, 1, 2, 3, 4].map((z) => ({ x: 0, z, pieceId: 'road-straight', rotation: 90 })),
+    markers: {
+      startFinish: { x: 0, z: 0 },
+      routeCheckpoints: [{ x: 0, z: 1 }],
+      repairSlots: [{ x: 0, z: -1 }],
+    },
+  };
+  const now = performance.now.bind(performance);
+  let countdownOffset = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + countdownOffset);
+  const root = document.createElement('div');
+  document.body.append(root);
+  const mode = mountMode2(root, finishCourse, { mode: 'time-trial', onLeave: () => {} });
+  let observer: MutationObserver | undefined;
+  let peakFinishMetres = 0;
+  let sawDecreasingFinish = false;
+  try {
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    expect(await mode.ready).toBe(true);
+    const view = page.getByRole('region', { name: 'Player 1 view' });
+    // Reverse south over CP1 while still facing north so Start / Finish is directly ahead on handoff.
+    await keyboard('keydown', 'KeyS');
+    countdownOffset = 3000;
+    await expect.poll(() => mode.getRaceState().cars[0].checkpointsCleared, { timeout: 5000 }).toBe(1);
+    await expect.poll(() => mode.getRaceState().cars[0].z, { timeout: 5000 }).toBeGreaterThan(1.5);
+    await expect.poll(() => readMarker(view.element() as HTMLElement), { timeout: 5000 }).toMatchObject({
+      visible: true, number: 'FINISH', target: 'start-finish',
+    });
+    const finishMarker = readMarker(view.element() as HTMLElement);
+    expect(finishMarker.distance).toMatch(/^\d+ m$/);
+    expect(finishMarker.metres).toBeGreaterThan(0);
+    peakFinishMetres = finishMarker.metres;
+    expect(view.getByText('Next: Start / Finish').element()).toBeVisible();
+
+    observer = new MutationObserver(() => {
+      const current = readMarker(view.element() as HTMLElement);
+      if (!current.visible || current.number !== 'FINISH' || current.target !== 'start-finish' || !Number.isFinite(current.metres)) {
+        return;
+      }
+      if (current.metres > peakFinishMetres) {
+        peakFinishMetres = current.metres;
+      } else if (current.metres < peakFinishMetres) {
+        sawDecreasingFinish = true;
+      }
+    });
+    observer.observe(view.element(), { subtree: true, childList: true, characterData: true, attributes: true });
+
+    await keyboard('keyup', 'KeyS');
+    await keyboard('keydown', 'KeyW');
+    await expect.poll(() => mode.getRaceState().finishSeconds, { timeout: 5000 }).not.toBeNull();
+    expect(sawDecreasingFinish).toBe(true);
+    expect(readMarker(view.element() as HTMLElement).visible).toBe(false);
+  } finally {
+    observer?.disconnect();
+    await keyboard('keyup', 'KeyS', 'KeyW');
+    clock.mockRestore();
+    mode.dispose();
+    root.remove();
   }
 });
 

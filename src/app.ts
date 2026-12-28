@@ -30,6 +30,7 @@ import { isLargeBend } from './city/elevation.js';
 import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
 import type { Mode2Handle, Mode2Options } from './mode2/mountMode2.js';
+import type { MarkerHudConfig } from './mode2/rallyHud.js';
 import {
   createRoadPiecesToolbar,
   isEraseTool,
@@ -66,6 +67,16 @@ export interface MountAppOptions extends MountCityStageOptions {
   readonly storage?: CityLibraryStorage;
   /** Optional single-city factory override for isolated Stage tests when `storage` is omitted. */
   readonly createCity?: () => CityDefinition;
+  /** Optional hook replacing the default game launch from Builder's race chooser. */
+  readonly onBuilderRace?: (mode: 'time-trial' | 'split-screen', city: CityDefinition) => void;
+}
+
+export interface OpenRaceOptions {
+  readonly mode?: 'time-trial' | 'split-screen';
+  readonly skipGarage?: boolean;
+  readonly inspect?: boolean;
+  readonly hudConfig?: Partial<MarkerHudConfig>;
+  readonly onLeave?: () => void;
 }
 
 export interface AppController {
@@ -75,6 +86,8 @@ export interface AppController {
   getActiveCity(): CityDefinition | null;
   getSelectedPieceId(): RoadBlockPieceId | null;
   openCityBuilder(): CityStageHandle;
+  openRace?(options?: OpenRaceOptions): Promise<Mode2Handle | null>;
+  getMode2?(): Mode2Handle | null;
   dispose(): void;
 }
 
@@ -301,7 +314,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   entryAlertEl.hidden = true;
 
   menuEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryAlertEl);
-  // The launch menu repeats the choices in the shared drawer and adds the way into Studio where it is built.
+  // The launch menu repeats the choices in the shared drawer and adds the way into Studio.
   const entryNavigation = createMenu({
     id: `entry-navigation-${instanceId}`,
     label: 'Paper Cars menu',
@@ -322,11 +335,13 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     [createMenuPlate('Race', { primary: true }), onePlayerButtonEl],
   ] as const;
   const [splitScreenPlate, builderPlate, racePlate] = entryNavigationPlates.map(([plate]) => plate);
-  entryNavigation.drawer.append(entryIdentityEl, splitScreenPlate!, builderPlate!);
-  if (import.meta.env.PAPER_CARS_STUDIO === '1') {
-    entryNavigation.drawer.append(createMenuPlate('Studio', { href: '/studio/' }));
-  }
-  entryNavigation.drawer.append(racePlate!);
+  entryNavigation.drawer.append(
+    entryIdentityEl,
+    splitScreenPlate!,
+    builderPlate!,
+    createMenuPlate('Studio', { href: '/studio/' }),
+    racePlate!,
+  );
 
   // The menu button follows the launch choices so Race stays first in keyboard order.
   entryEl.append(backdropEl, menuEl, entryNavigation.opener, entryNavigation.scrim, entryNavigation.drawer);
@@ -444,21 +459,26 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     if (stageHandle) {
       return stageHandle;
     }
+    const implicitReturnCity = returnCity ?? (mode2Handle ? getSessionLibrary().get(lastOpenedCityId) : undefined);
+    if (mode2Handle) {
+      mode2Handle.dispose();
+      mode2Handle = null;
+    }
 
     let initialStorageError: string | null = null;
     let missingReturnCity = false;
     try {
       library = getSessionLibrary();
       const savedCities = library.list();
-      const reopenedCity = returnCity && savedCities.find((city) => city.id === returnCity.id);
-      missingReturnCity = returnCity !== undefined && reopenedCity === undefined;
+      const reopenedCity = implicitReturnCity && savedCities.find((city) => city.id === implicitReturnCity.id);
+      missingReturnCity = implicitReturnCity !== undefined && reopenedCity === undefined;
       setOpenedCity(
         reopenedCity ?? savedCities.find((city) => city.id === STARTER_CITY_ID)
           ?? savedCities[0] ?? createStarterCity(),
       );
     } catch (cause) {
       library = null;
-      setOpenedCity(returnCity ?? createStarterCity());
+      setOpenedCity(implicitReturnCity ?? createStarterCity());
       initialStorageError = formatErrorMessage(cause);
     }
 
@@ -1482,6 +1502,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         showAppError('Cannot start race: The requested city is no longer open.');
         return;
       }
+      if (options.onBuilderRace) {
+        let city: CityDefinition;
+        try {
+          city = readRaceCity(cityId);
+        } catch (cause) {
+          showAppError(`Cannot start race: ${formatErrorMessage(cause)}`);
+          return;
+        }
+        options.onBuilderRace(mode, city);
+        return;
+      }
       void startRace('city-builder', cityId, mode, focusTarget, navigationButtons, showAppError, syncWorkspaceInteraction);
     };
     bindClick(soloModeButtonEl, () => launchFromBuilder('time-trial'));
@@ -1929,7 +1960,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       mode2Handle = mountMode2(appEl, city, {
         assetBaseUrl: options.assetBaseUrl,
         mode,
-        storage: mode === 'time-trial' ? storage : undefined,
+        storage,
         onLeave: () => {
           mode2Handle = null;
           if (disposed) return;
@@ -2016,6 +2047,52 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     mode2Handle = null;
   }
 
+  async function openRace(raceOptions: OpenRaceOptions = {}): Promise<Mode2Handle | null> {
+    if (disposed || raceStarting) return null;
+    const session = getSessionLibrary();
+    const cities = session.list();
+    const cityId = activeCity?.id
+      ?? (session.get(lastOpenedCityId) ? lastOpenedCityId : cities[0]?.id)
+      ?? lastOpenedCityId;
+    const city = readRaceCity(cityId);
+    raceStarting = true;
+    try {
+      const { mountMode2 } = await import('./mode2/mountMode2.js');
+      if (disposed) return null;
+      const latestCity = readRaceCity(city.id);
+      if (mode2Handle) {
+        mode2Handle.dispose();
+        mode2Handle = null;
+      }
+      if (currentView === 'city-builder') teardownBuilder();
+      else if (currentView === 'entry') stopEntryBackdrop();
+      mode2Handle = mountMode2(appEl, latestCity, {
+        assetBaseUrl: options.assetBaseUrl,
+        mode: raceOptions.mode ?? 'time-trial',
+        storage,
+        skipGarage: raceOptions.skipGarage,
+        inspect: raceOptions.inspect,
+        hudConfig: raceOptions.hudConfig,
+        onLeave: () => {
+          mode2Handle = null;
+          if (disposed) return;
+          openCityBuilder(latestCity);
+          raceOptions.onLeave?.();
+        },
+      });
+      if (!raceOptions.skipGarage) {
+        appEl.querySelector('.mode2__garage-intro')?.prepend(createShellLogo('p'));
+        appEl.querySelector('.mode2__leave')?.classList.add('shell-action');
+      }
+      currentView = 'race';
+      appEl.dataset.view = 'race';
+      setOpenedCity(latestCity);
+      return mode2Handle;
+    } finally {
+      raceStarting = false;
+    }
+  }
+
   return {
     element: appEl,
     getView(): AppView {
@@ -2031,6 +2108,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       return selectedTool !== null && isPieceTool(selectedTool) ? selectedTool : null;
     },
     openCityBuilder,
+    openRace,
+    getMode2(): Mode2Handle | null {
+      return mode2Handle;
+    },
     dispose,
   };
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CityDefinition } from '../city/index.js';
+import { metres } from '../city/scale.js';
 import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
@@ -16,7 +17,6 @@ import { resetCarMotion, updateCarMotion } from './carMotion.js';
 import { createCarGrounding } from './carGrounding.js';
 import {
   createCarModel,
-  drawWithNextCheckpointAccent,
   drawWithRaceBuildingCutaways,
   loadRaceBlocks,
   populateRaceScenery,
@@ -45,7 +45,15 @@ import {
 import { createGarage, type CarChoices, type ControlScheme } from './garage.js';
 import { mountGaragePreviews } from './garagePreview.js';
 import { createMobileControls } from './mobileControls.js';
-import { CONTROLS, createRallyHud, element } from './rallyHud.js';
+import {
+  applyMarkerHudConfig,
+  CONTROLS,
+  createRallyHud,
+  element,
+  resolveMarkerHudConfig,
+  type MarkerHudConfig,
+  type MarkerProjection,
+} from './rallyHud.js';
 import { createRaceResults } from './raceResults.js';
 import { createTilt } from './tilt.js';
 import { createLocalBest, formatRaceTime, type BestStorage } from './timeTrial.js';
@@ -53,11 +61,43 @@ import { createTyreEffects } from './tyreEffects.js';
 import { createRaceAudio } from '../audio/raceAudio.js';
 import './mode2.css';
 
+export type Mode2InspectView = 'chase' | 'near' | 'far' | 'side' | 'occluded';
+
+export interface Mode2InspectTarget {
+  readonly type: 'start-finish' | 'route-checkpoint' | 'repair-slot';
+  /** 1-based index for route checkpoints or repair slots. */
+  readonly index?: number;
+}
+
+export interface Mode2InspectTargetInfo extends Mode2InspectTarget {
+  readonly label: string;
+  readonly elevation?: number;
+}
+
+export interface Mode2InspectState {
+  readonly active: boolean;
+  readonly target: Mode2InspectTarget;
+  readonly view: Mode2InspectView;
+  readonly cueActive: boolean;
+  readonly occluded: boolean;
+  readonly availableTargets: readonly Mode2InspectTargetInfo[];
+}
+
+export interface Mode2InspectUpdate {
+  readonly active?: boolean;
+  readonly target?: Mode2InspectTarget;
+  readonly view?: Mode2InspectView;
+  readonly cueActive?: boolean;
+}
+
 export interface Mode2Options {
   readonly onLeave: () => void;
   readonly assetBaseUrl?: string;
   readonly mode?: 'time-trial' | 'split-screen';
   readonly storage?: BestStorage;
+  readonly skipGarage?: boolean;
+  readonly inspect?: boolean;
+  readonly hudConfig?: Partial<MarkerHudConfig>;
 }
 
 type PlayerViews<T> = readonly [T, T?];
@@ -68,6 +108,10 @@ export interface Mode2Handle {
   getRaceState(): RaceState;
   getCameraStates(): PlayerViews<FollowCameraState>;
   getCameraPoses(): PlayerViews<FollowCameraPose>;
+  setHudConfig?(config: Partial<MarkerHudConfig> | null): void;
+  getHudConfig?(): MarkerHudConfig;
+  setInspect?(next: Mode2InspectUpdate): Mode2InspectState | null;
+  getInspectState?(): Mode2InspectState | null;
   dispose(): void;
 }
 
@@ -99,11 +143,13 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const best = solo ? createLocalBest(course.city.id, options.storage) : undefined;
   const bestText = () => `Local best: ${best?.seconds != null ? formatRaceTime(best.seconds) : '—'}`;
   const garage = createGarage(defaults, players.map((player) => CONTROLS[player].hint), solo ? bestText() : undefined, options.storage);
+  let hudConfig: MarkerHudConfig = resolveMarkerHudConfig(options.hudConfig);
   let choices = defaults;
   let race = createRaceState(course, choices);
   let cameraStates = initialCameras(race);
   const view = element('main', 'mode2');
-  view.dataset.mode2State = 'garage';
+  view.dataset.mode2State = options.skipGarage ? 'loading' : 'garage';
+  if (options.skipGarage || options.inspect) view.dataset.cityName = course.city.name;
   const header = element('header', 'mode2__header');
   const title = element('div', 'mode2__title');
   title.append(
@@ -123,17 +169,27 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   field.setAttribute('role', 'group');
   let canvas: HTMLCanvasElement | undefined;
   const panels = element('div', 'mode2__panels');
-  const huds = players.map((player) => createRallyHud(player, course.checkpoints.length, best?.seconds));
+  const huds = players.map((player) => {
+    const hud = createRallyHud(player, course.checkpoints.length, best?.seconds);
+    applyMarkerHudConfig(hud.panel, hudConfig);
+    return hud;
+  });
   panels.append(...huds.map(({ panel }) => panel));
   const message = element('p', 'mode2__message', 'Setting up the tabletop…');
   message.setAttribute('role', 'status');
   const cue = element('p', 'mode2__start-cue mode2__rally-plate');
   cue.setAttribute('role', 'status');
   field.append(panels, message, cue);
-  view.append(header, garage.garage);
+  if (options.skipGarage) {
+    view.append(field);
+  } else {
+    view.append(header, garage.garage);
+  }
   root.replaceChildren(view);
-  garage.heading.focus({ preventScroll: true });
-  let disposePreviews: (() => void) | undefined = mountGaragePreviews(garage.previews);
+  if (!options.skipGarage) garage.heading.focus({ preventScroll: true });
+  let disposePreviews: (() => void) | undefined = options.skipGarage
+    ? undefined
+    : mountGaragePreviews(garage.previews);
   function releasePreviews(): void {
     disposePreviews?.();
     disposePreviews = undefined;
@@ -141,6 +197,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   let scene: THREE.Scene | undefined;
   const cars: THREE.Group[] = [];
+  const carShadows: THREE.Object3D[] = [];
   const cameras: THREE.PerspectiveCamera[] = [];
   const paneEffects: ReturnType<typeof createPostProcessing>[] = [];
   const pressed = new Set<string>();
@@ -149,6 +206,14 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   let scenery: RaceScenery | undefined;
   let tyreEffects: ReturnType<typeof createTyreEffects> | undefined;
   let buildings: readonly RaceBuildingOccluder[] = [];
+  let buildingsLoaded = false;
+  let repairObjects: THREE.Object3D[] = [];
+  let inspectActive = false;
+  let inspectTarget: Mode2InspectTarget = { type: 'route-checkpoint', index: 1 };
+  let inspectView: Mode2InspectView = 'chase';
+  let inspectCueActive = true;
+  let inspectOccluded = false;
+  let inspectTargets: Mode2InspectTargetInfo[] = [];
   let raf = 0;
   let lastTime = 0;
   let disposed = false;
@@ -205,6 +270,34 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     return Boolean(tilt) && view.dataset.mode2State === 'prestart' && race.prestartRemainingSeconds > 0;
   }
 
+  function projectMarkerToHud(
+    anchor: { x: number; y: number; z: number },
+    measureFrom: { x: number; y: number; z: number },
+    camera: THREE.PerspectiveCamera,
+    paneWidth: number,
+    paneHeight: number,
+    label: string,
+    isFinish: boolean,
+  ): MarkerProjection | null {
+    viewPoint.set(anchor.x, anchor.y, anchor.z).applyMatrix4(camera.matrixWorldInverse);
+    const inFront = viewPoint.z < -camera.near;
+    viewPoint.applyMatrix4(camera.projectionMatrix);
+    if (!inFront || viewPoint.z > 1) return null;
+    return {
+      x: (viewPoint.x * 0.5 + 0.5) * paneWidth,
+      y: (-viewPoint.y * 0.5 + 0.5) * paneHeight,
+      paneWidth,
+      paneHeight,
+      label,
+      distance: Math.round(metres(Math.hypot(
+        anchor.x - measureFrom.x,
+        anchor.y - measureFrom.y,
+        anchor.z - measureFrom.z,
+      ))),
+      isFinish,
+    };
+  }
+
   function getViewPose(player: PlayerIndex): FollowCameraPose {
     const car = race.cars[player]!;
     const pose = getRaceCameraPose(cameraStates[player]!, car,
@@ -217,6 +310,273 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       position: { x: x + forwardX * 0.35 - forwardZ * 0.55, y: y + 0.22, z: z + forwardZ * 0.35 + forwardX * 0.55 },
       target: { x, y: y + 0.20, z },
       fov: pose.fov,
+    };
+  }
+
+  function sameInspectTarget(a: Mode2InspectTarget, b: Mode2InspectTarget): boolean {
+    return a.type === b.type && (a.index ?? 0) === (b.index ?? 0);
+  }
+
+  function resolveInspectObject(target: Mode2InspectTarget): {
+    object: THREE.Object3D;
+    anchor: { x: number; y: number; z: number };
+    label: string;
+    isFinish: boolean;
+  } | null {
+    const drawScenery = scenery;
+    if (!drawScenery) return null;
+    if (target.type === 'start-finish' && drawScenery.startFinish) {
+      return {
+        object: drawScenery.startFinish.object,
+        anchor: drawScenery.startFinish.deckAnchor,
+        label: 'FINISH',
+        isFinish: true,
+      };
+    }
+    if (target.type === 'route-checkpoint') {
+      const index = target.index ?? 1;
+      const entry = drawScenery.checkpoints.get(index);
+      if (entry) {
+        return {
+          object: entry.object,
+          anchor: entry.deckAnchor,
+          label: String(index).padStart(2, '0'),
+          isFinish: false,
+        };
+      }
+    }
+    if (target.type === 'repair-slot') {
+      const index = (target.index ?? 1) - 1;
+      const object = repairObjects[index];
+      if (object) {
+        return {
+          object,
+          anchor: { x: object.position.x, y: object.position.y, z: object.position.z },
+          label: 'REPAIR',
+          isFinish: false,
+        };
+      }
+    }
+    return null;
+  }
+
+  function buildInspectTargets(): Mode2InspectTargetInfo[] {
+    const list: Mode2InspectTargetInfo[] = [];
+    if (scenery?.startFinish) {
+      const elevation = scenery.startFinish.marker.elevation;
+      list.push({ type: 'start-finish', label: 'Start / Finish', ...(elevation !== undefined ? { elevation } : {}) });
+    }
+    const checkpoints = [...(scenery?.checkpoints.entries() ?? [])].sort(([a], [b]) => a - b);
+    const cellCounts = new Map<string, number>();
+    for (const [, entry] of checkpoints) {
+      const key = `${entry.marker.x},${entry.marker.z}`;
+      cellCounts.set(key, (cellCounts.get(key) ?? 0) + 1);
+    }
+    for (const [order, entry] of checkpoints) {
+      const key = `${entry.marker.x},${entry.marker.z}`;
+      const stacked = (cellCounts.get(key) ?? 0) > 1;
+      const elevation = entry.marker.elevation ?? entry.object.userData?.elevation;
+      const suffix = stacked && typeof elevation === 'number' ? ` · e${elevation}` : '';
+      list.push({
+        type: 'route-checkpoint',
+        index: order,
+        label: `CP ${String(order).padStart(2, '0')}${suffix}`,
+        ...(typeof elevation === 'number' ? { elevation } : {}),
+      });
+    }
+    repairObjects.forEach((object, idx) => {
+      const elevation = object.userData?.elevation;
+      list.push({
+        type: 'repair-slot',
+        index: idx + 1,
+        label: repairObjects.length > 1 ? `Repair ${idx + 1}` : 'Repair',
+        ...(typeof elevation === 'number' ? { elevation } : {}),
+      });
+    });
+    return list;
+  }
+
+  function chooseDefaultInspectTarget(targets: readonly Mode2InspectTargetInfo[]): Mode2InspectTarget {
+    const checkpoints = [...(scenery?.checkpoints.entries() ?? [])].sort(([a], [b]) => a - b);
+    const seenCells = new Map<string, number>();
+    for (const [order, entry] of checkpoints) {
+      const key = `${entry.marker.x},${entry.marker.z}`;
+      if (seenCells.has(key)) {
+        const firstOrder = seenCells.get(key)!;
+        const firstElev = Number(scenery?.checkpoints.get(firstOrder)?.marker.elevation ?? 0);
+        const curElev = Number(entry.marker.elevation ?? 0);
+        return { type: 'route-checkpoint', index: curElev >= firstElev ? order : firstOrder };
+      }
+      seenCells.set(key, order);
+    }
+    const first = targets.find((t) => t.type === 'route-checkpoint') ?? targets[0];
+    return first ? { type: first.type, ...(first.index !== undefined ? { index: first.index } : {}) }
+      : { type: 'start-finish' };
+  }
+
+  function isOpaqueMeshHit(hit: THREE.Intersection): boolean {
+    if (!(hit.object instanceof THREE.Mesh)) return false;
+    const materials: THREE.Material | THREE.Material[] = hit.object.material;
+    const mat = Array.isArray(materials) ? materials[hit.face?.materialIndex ?? 0] : materials;
+    return !!mat?.visible && mat.depthWrite && mat.depthTest && mat.colorWrite;
+  }
+
+  function computeOccludedPose(
+    anchor: { x: number; y: number; z: number },
+    isFinish: boolean,
+  ): FollowCameraPose | null {
+    if (!buildings.length) return null;
+    const aimY = anchor.y + (isFinish ? 0.18 : 0.08);
+    const targetVec = new THREE.Vector3(anchor.x, aimY, anchor.z);
+    const boxCenter = new THREE.Vector3();
+    const boxSize = new THREE.Vector3();
+    const raycaster = new THREE.Raycaster();
+    const dir = new THREE.Vector3();
+    const hits: THREE.Intersection[] = [];
+    let bestPose: FollowCameraPose | null = null;
+    let bestScore = Infinity;
+
+    for (const occluder of buildings) {
+      occluder.bounds.getCenter(boxCenter);
+      occluder.bounds.getSize(boxSize);
+      const dx = boxCenter.x - anchor.x;
+      const dz = boxCenter.z - anchor.z;
+      const bDist = Math.hypot(dx, dz);
+      if (bDist < 0.35 || bDist > 9 || boxSize.y < 0.2) continue;
+      const ux = dx / bDist;
+      const uz = dz / bDist;
+      const halfSpan = 0.5 * (Math.abs(ux) * boxSize.x + Math.abs(uz) * boxSize.z);
+      const eyeHeights = [
+        Math.max(anchor.y + 0.14, Math.min(occluder.bounds.max.y - 0.06, boxCenter.y)),
+        Math.max(anchor.y + 0.18, occluder.bounds.min.y + 0.22),
+      ];
+      for (const extra of [0.85, 1.35, 1.95]) {
+        const camDist = bDist + halfSpan + extra;
+        const cx = anchor.x + ux * camDist;
+        const cz = anchor.z + uz * camDist;
+        for (const cy of eyeHeights) {
+          const camPos = new THREE.Vector3(cx, cy, cz);
+          const distToTarget = camPos.distanceTo(targetVec);
+          if (distToTarget < 0.6) continue;
+          dir.subVectors(targetVec, camPos).normalize();
+          raycaster.set(camPos, dir);
+          raycaster.near = 0.05;
+          raycaster.far = distToTarget - 0.05;
+          hits.length = 0;
+          raycaster.intersectObjects([...occluder.surfaces], false, hits);
+          if (!hits.some((hit) => hit.distance < raycaster.far && isOpaqueMeshHit(hit))) continue;
+          const score = Math.abs(bDist - 3.2) + extra * 0.4;
+          if (score < bestScore) {
+            bestScore = score;
+            bestPose = {
+              position: { x: cx, y: cy, z: cz },
+              target: { x: anchor.x, y: aimY, z: anchor.z },
+              fov: CAMERA_CLOSE_FOV,
+            };
+          }
+        }
+      }
+    }
+    return bestPose;
+  }
+
+  function getInspectPose(target: Mode2InspectTarget, mode: Mode2InspectView): {
+    pose: FollowCameraPose;
+    occluded: boolean;
+    carPose: { x: number; y: number; z: number; yaw: number } | null;
+    measureFrom: { x: number; y: number; z: number };
+  } | null {
+    const resolved = resolveInspectObject(target);
+    if (!resolved) return null;
+    const { anchor, object, isFinish } = resolved;
+    const baseYaw = object.rotation.y;
+    let fx = Math.sin(baseYaw);
+    let fz = -Math.cos(baseYaw);
+    const refPoint = target.type === 'start-finish' ? course.checkpoints[0] : course.start;
+    if (refPoint) {
+      const refX = refPoint.x * course.city.cellSize;
+      const refZ = refPoint.z * course.city.cellSize;
+      const dirX = target.type === 'start-finish' ? refX - anchor.x : anchor.x - refX;
+      const dirZ = target.type === 'start-finish' ? refZ - anchor.z : anchor.z - refZ;
+      if (dirX * fx + dirZ * fz < 0) {
+        fx = -fx;
+        fz = -fz;
+      }
+    }
+    const rx = -fz;
+    const rz = fx;
+    const approachYaw = Math.atan2(fx, -fz);
+    const aimY = anchor.y + (isFinish ? 0.18 : 0.08);
+    // Measure from the target's Chase car origin in every Inspect view, even when the car is hidden.
+    const carX = anchor.x - fx * 0.72;
+    const carZ = anchor.z - fz * 0.72;
+    const carY = course.heightProfile.offset(carX, carZ, anchor.y);
+    const measureFrom = { x: carX, y: carY, z: carZ };
+    if (mode === 'occluded') {
+      const occludedPose = computeOccludedPose(anchor, isFinish);
+      if (occludedPose) return { pose: occludedPose, occluded: true, carPose: null, measureFrom };
+    }
+    if (mode === 'near') {
+      return {
+        pose: {
+          position: { x: anchor.x - fx * 0.85, y: anchor.y + (isFinish ? 0.34 : 0.24), z: anchor.z - fz * 0.85 },
+          target: { x: anchor.x, y: aimY, z: anchor.z },
+          fov: 45,
+        },
+        occluded: false,
+        carPose: null,
+        measureFrom,
+      };
+    }
+    if (mode === 'far' || mode === 'occluded') {
+      return {
+        pose: {
+          position: { x: anchor.x - fx * 3.1, y: anchor.y + 0.62, z: anchor.z - fz * 3.1 },
+          target: { x: anchor.x, y: aimY, z: anchor.z },
+          fov: CAMERA_CLOSE_FOV,
+        },
+        occluded: false,
+        carPose: null,
+        measureFrom,
+      };
+    }
+    if (mode === 'side') {
+      return {
+        pose: {
+          position: {
+            x: anchor.x + rx * 1.45 - fx * 0.32,
+            y: anchor.y + (isFinish ? 0.38 : 0.28),
+            z: anchor.z + rz * 1.45 - fz * 0.32,
+          },
+          target: { x: anchor.x, y: aimY, z: anchor.z },
+          fov: 46,
+        },
+        occluded: false,
+        carPose: null,
+        measureFrom,
+      };
+    }
+    return {
+      pose: {
+        position: { x: anchor.x - fx * 1.42, y: Math.max(anchor.y, carY) + 0.266, z: anchor.z - fz * 1.42 },
+        target: { x: anchor.x, y: aimY, z: anchor.z },
+        fov: CAMERA_CLOSE_FOV,
+      },
+      occluded: false,
+      carPose: { x: carX, y: carY, z: carZ, yaw: approachYaw },
+      measureFrom,
+    };
+  }
+
+  function snapshotInspectState(): Mode2InspectState | null {
+    if (!solo || !scenery || !renderer || !buildingsLoaded) return null;
+    return {
+      active: inspectActive,
+      target: { ...inspectTarget },
+      view: inspectView,
+      cueActive: inspectTarget.type !== 'repair-slot' && inspectCueActive,
+      occluded: inspectOccluded,
+      availableTargets: inspectTargets.map((item) => ({ ...item })),
     };
   }
 
@@ -247,8 +607,79 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       const car = race.cars[0];
       updateCarMotion(cars[0]!, car, { ...car, steeringLevel: tilt.read() }, 0);
     }
+    if (inspectActive && solo) {
+      const camera = cameras[0]!;
+      const resolved = resolveInspectObject(inspectTarget);
+      const framed = getInspectPose(inspectTarget, inspectView);
+      const hud = huds[0]!;
+      if (resolved && framed) {
+        inspectOccluded = framed.occluded;
+        view.dataset.inspectView = inspectView;
+        view.dataset.inspectOccluded = String(framed.occluded);
+        view.dataset.inspectTarget = inspectTarget.type === 'start-finish'
+          ? 'start-finish'
+          : `${inspectTarget.type}-${inspectTarget.index ?? 1}`;
+        const carModel = cars[0]!;
+        const shadow = carShadows[0];
+        if (framed.carPose) {
+          carModel.visible = true;
+          if (shadow) shadow.visible = true;
+          groundCars[0]!({
+            ...race.cars[0],
+            x: framed.carPose.x,
+            y: framed.carPose.y,
+            z: framed.carPose.z,
+            heading: framed.carPose.yaw,
+            grounded: true,
+            pitch: 0,
+            roll: 0,
+            compression: 0,
+          });
+        } else {
+          carModel.visible = false;
+          if (shadow) shadow.visible = false;
+        }
+        const aspect = bufferWidth / bufferHeight;
+        if (camera.aspect !== aspect || camera.fov !== framed.pose.fov) {
+          camera.aspect = aspect;
+          camera.fov = framed.pose.fov;
+          camera.updateProjectionMatrix();
+        }
+        camera.position.set(framed.pose.position.x, framed.pose.position.y, framed.pose.position.z);
+        camera.lookAt(framed.pose.target.x, framed.pose.target.y, framed.pose.target.z);
+        camera.updateMatrixWorld();
+        const targetDepth = -viewPoint
+          .set(resolved.anchor.x, resolved.anchor.y, resolved.anchor.z)
+          .applyMatrix4(camera.matrixWorldInverse).z;
+        const atmosphere = chaseAtmosphere(Math.max(0.5, targetDepth), defaultGraphicPreset.skyHorizon, course.city.cellSize);
+        paneBounds.set(0, 0, bufferWidth, bufferHeight).addScalar(0.25).divideScalar(dpr);
+        drawRenderer.setViewport(paneBounds);
+        drawRenderer.setScissor(paneBounds);
+        graphicStyle?.setViewportSize(bufferWidth / dpr, bufferHeight / dpr);
+        drawWithRaceBuildingCutaways(buildings, camera, carModel, () => {
+          paneEffects[0]!.render(drawScene, camera, atmosphere);
+        });
+        if (inspectCueActive && inspectTarget.type !== 'repair-slot') {
+          hud.updateMarker(projectMarkerToHud(
+            resolved.anchor,
+            framed.measureFrom,
+            camera,
+            bufferWidth / dpr,
+            bufferHeight / dpr,
+            resolved.label,
+            resolved.isFinish,
+          ));
+        } else {
+          hud.updateMarker(null);
+        }
+      }
+      return;
+    }
     for (const player of players) {
       const car = race.cars[player]!;
+      cars[player]!.visible = true;
+      const shadow = carShadows[player];
+      if (shadow) shadow.visible = true;
       groundCars[player]!(car);
     }
     for (const player of players) {
@@ -279,18 +710,34 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       // Outline widths are in logical pixels (like Stage and Lookdev), not framebuffer pixels.
       graphicStyle?.setViewportSize(w / dpr, h / dpr);
       drawWithRaceBuildingCutaways(buildings, camera, cars[player]!, () => {
-        drawWithNextCheckpointAccent(drawScenery, car.checkpointsCleared, () => {
-          paneEffects[player]!.render(drawScene, camera, atmosphere);
-        });
+        paneEffects[player]!.render(drawScene, camera, atmosphere);
       });
       const hud = huds[player]!;
       hud.updateProgress(car.checkpointsCleared);
       // Use a horizontal bearing, independent of pitch, projection, and scene occlusion.
       if (view.dataset.mode2State !== 'finished') {
-        const target = course.checkpoints[car.checkpointsCleared] ?? course.start;
+        const nextCheckpoint = course.checkpoints[car.checkpointsCleared];
+        const target = nextCheckpoint ?? course.start;
         const dx = target.x * course.city.cellSize - car.x;
         const dz = target.z * course.city.cellSize - car.z;
         hud.aim(shortestAngleDelta(cameraState.yaw, Math.atan2(dx, -dz)));
+        const targetEntry = nextCheckpoint
+          ? drawScenery.checkpoints.get(car.checkpointsCleared + 1)
+          : drawScenery.startFinish;
+        const anchorX = targetEntry?.deckAnchor.x ?? target.x * course.city.cellSize;
+        const anchorZ = targetEntry?.deckAnchor.z ?? target.z * course.city.cellSize;
+        const anchorY = targetEntry?.deckAnchor.y ?? course.heightProfile.offset(anchorX, anchorZ);
+        hud.updateMarker(projectMarkerToHud(
+          { x: anchorX, y: anchorY, z: anchorZ },
+          car,
+          camera,
+          w / dpr,
+          h / dpr,
+          nextCheckpoint ? String(car.checkpointsCleared + 1).padStart(2, '0') : 'FINISH',
+          !nextCheckpoint,
+        ));
+      } else {
+        hud.updateMarker(null);
       }
     }
     if (solo) huds[0]!.updateTime(race.finishSeconds ?? race.elapsedSeconds);
@@ -397,7 +844,11 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     graphicStyle = undefined;
     scenery = undefined;
     buildings = [];
+    buildingsLoaded = false;
+    repairObjects = [];
+    inspectTargets = [];
     cars.length = 0;
+    carShadows.length = 0;
     groundCars.length = 0;
     cameras.length = 0;
     for (const effects of paneEffects) effects.dispose();
@@ -445,12 +896,13 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     field.append(leave, audio.button);
   }
 
-  function beginCountdown(redrawGrid: boolean): void {
+  function beginCountdown(): void {
     view.dataset.mode2State = 'prestart';
     if (tuningPanel) tuningPanel.panel.hidden = false;
     message.hidden = true;
     for (const hud of huds) hud.reset(best?.seconds);
-    if (redrawGrid) render();
+    // Redraw after hud.reset so the grid marker stays visible throughout countdown before ready resolves.
+    render();
     audio.startEngines(players.map((player) => choices[player]!));
     updateCue();
     lastTime = performance.now();
@@ -490,7 +942,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
           controls.status('');
           for (const button of buttons) button.disabled = false;
           try {
-            beginCountdown(true);
+            beginCountdown();
           } catch (error) {
             failSetup(error);
           }
@@ -502,15 +954,16 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     }
 
     stageFrame(performance.now());
+    if (!disposed && options.skipGarage && view.dataset.mode2State === 'staging') settleReady(true);
   }
 
-  function beginRace(fallback: boolean, redrawGrid: boolean): void {
+  function beginRace(fallback: boolean): void {
     if (fallback) {
       tilt?.dispose();
       tilt = undefined;
       scheme = 'touch';
     }
-    if (scheme === 'keyboard') beginCountdown(redrawGrid);
+    if (scheme === 'keyboard') beginCountdown();
     else stageMobile(scheme, fallback);
   }
 
@@ -538,7 +991,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     field.tabIndex = 0;
     field.focus({ preventScroll: true });
     if (scheme === 'keyboard') {
-      beginCountdown(true);
+      beginCountdown();
       return;
     }
     try {
@@ -547,7 +1000,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       message.hidden = false;
       render();
       const fallback = motionReady !== undefined && !(await motionReady);
-      if (!disposed) beginRace(fallback, false);
+      if (!disposed) beginRace(fallback);
     } catch (error) {
       if (!disposed) failSetup(error);
     }
@@ -578,7 +1031,11 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   async function startRace(): Promise<void> {
     if (disposed || view.dataset.mode2State !== 'garage') return;
     choices = garage.choices();
-    scheme = solo ? garage.scheme() : 'keyboard';
+    scheme = !solo
+      ? 'keyboard'
+      : options.skipGarage
+        ? (window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard')
+        : garage.scheme();
     releasePreviews();
     view.dataset.mode2State = 'loading';
     view.setAttribute('aria-label', `${course.city.name} · ${solo ? 'Time Trial' : 'Split-screen race'}`);
@@ -621,6 +1078,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         groundCars.push(createCarGrounding(car, shadow, course.heightProfile.offset));
         car.add(createCarGlowRig(bounds, { tailHalos: false }));
         cars.push(car);
+        carShadows.push(shadow);
         launchScene.add(car, shadow);
         cameras.push(new THREE.PerspectiveCamera(CAMERA_CLOSE_FOV, 1, 0.1, 80));
       }
@@ -629,12 +1087,30 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       graphicStyle.configureRenderer(renderer);
       for (const _ of players) paneEffects.push(createPostProcessing(renderer));
       scenery = populateRaceScenery(launchScene, course, graphicStyle);
+      repairObjects = launchScene.children.filter(
+        (child) => child.userData?.kind === 'race-marker' && child.userData?.markerType === 'repair-slot',
+      );
+      inspectTargets = buildInspectTargets();
+      inspectTarget = chooseDefaultInspectTarget(inspectTargets);
       tyreEffects = createTyreEffects(launchScene, cars, course.sampleGround, course.heightProfile.offset);
       const isAbandoned = () => disposed || scene !== launchScene;
       const loadedBuildings = await loadRaceBlocks(launchScene, course,
         options.assetBaseUrl ?? import.meta.env.BASE_URL, isAbandoned, graphicStyle);
       if (isAbandoned()) return;
       buildings = loadedBuildings;
+      buildingsLoaded = true;
+      if (options.inspect && solo) {
+        inspectActive = true;
+        inspectView = 'chase';
+        inspectCueActive = true;
+        view.dataset.mode2State = 'inspect';
+        view.setAttribute('aria-label', `${course.city.name} · Marker inspection`);
+        message.hidden = true;
+        render();
+        resize.observe(field);
+        settleReady(true);
+        return;
+      }
       render();
       resize.observe(field);
       const fallback = motionReady !== undefined && !(await motionReady);
@@ -644,7 +1120,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       raf = requestAnimationFrame(() => {
         if (isAbandoned()) return;
         try {
-          beginRace(fallback, false);
+          beginRace(fallback);
         } catch (error) {
           failSetup(error);
         }
@@ -655,14 +1131,91 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     }
   }
 
+  async function startFromSkipGarage(): Promise<void> {
+    if (disposed) return;
+    // Defer by a microtask so callers receive the handle before setup settles.
+    await Promise.resolve();
+    if (disposed) return;
+    view.dataset.mode2State = 'garage';
+    await startRace();
+  }
+  if (options.skipGarage) void startFromSkipGarage();
+
+  function setHudConfig(next: Partial<MarkerHudConfig> | null): void {
+    hudConfig = next
+      ? resolveMarkerHudConfig({
+          beamOpacity: next.beamOpacity ?? hudConfig.beamOpacity,
+          beamWidth: next.beamWidth ?? hudConfig.beamWidth,
+          jadeColor: next.jadeColor ?? hudConfig.jadeColor,
+          labelFontSize: next.labelFontSize ?? hudConfig.labelFontSize,
+          finishLabelFontSize: next.finishLabelFontSize ?? hudConfig.finishLabelFontSize,
+          distanceFontSize: next.distanceFontSize ?? hudConfig.distanceFontSize,
+          distanceVisible: next.distanceVisible ?? hudConfig.distanceVisible,
+        })
+      : resolveMarkerHudConfig(null);
+    for (const hud of huds) applyMarkerHudConfig(hud.panel, hudConfig);
+    if (!disposed && renderer && (inspectActive || view.dataset.mode2State === 'prestart' || view.dataset.mode2State === 'staging')) render();
+  }
+
+  function setInspect(next: Mode2InspectUpdate): Mode2InspectState | null {
+    if (disposed || !solo || !scenery || !renderer || !buildingsLoaded) return null;
+    if (next.target && inspectTargets.some((item) => sameInspectTarget(item, next.target!))) {
+      inspectTarget = { ...next.target };
+    }
+    if (next.view) inspectView = next.view;
+    if (next.cueActive !== undefined) inspectCueActive = next.cueActive;
+    if (next.active === false && inspectActive) {
+      inspectActive = false;
+      inspectOccluded = false;
+      delete view.dataset.inspectView;
+      delete view.dataset.inspectOccluded;
+      delete view.dataset.inspectTarget;
+      cancelAnimationFrame(raf);
+      releaseControls();
+      clearInput();
+      race = createRaceState(course, choices);
+      cameraStates = initialCameras(race);
+      for (const car of cars) resetCarMotion(car);
+      tyreEffects?.reset();
+      showRaceLeave();
+      field.tabIndex = 0;
+      field.focus({ preventScroll: true });
+      view.setAttribute('aria-label', `${course.city.name} · Time Trial`);
+      beginRace(false);
+      return snapshotInspectState();
+    }
+    if (next.active === true && !inspectActive) {
+      cancelAnimationFrame(raf);
+      audio.stopEngines();
+      releaseControls();
+      clearInput();
+      results?.overlay.remove();
+      results = undefined;
+      inspectActive = true;
+      view.dataset.mode2State = 'inspect';
+      view.setAttribute('aria-label', `${course.city.name} · Marker inspection`);
+      message.hidden = true;
+    }
+    if (inspectActive) render();
+    return snapshotInspectState();
+  }
+
   return {
     get ready() { return ready; },
     getRaceState: () => race,
     getCameraStates: () => [...cameraStates],
     getCameraPoses: () => {
+      if (inspectActive) {
+        const framed = getInspectPose(inspectTarget, inspectView);
+        if (framed) return [framed.pose];
+      }
       const first = getViewPose(0);
       return race.cars[1] ? [first, getViewPose(1)] : [first];
     },
+    setHudConfig,
+    getHudConfig: () => ({ ...hudConfig }),
+    setInspect,
+    getInspectState: () => snapshotInspectState(),
     dispose,
   };
 }

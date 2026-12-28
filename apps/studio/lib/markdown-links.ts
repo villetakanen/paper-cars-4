@@ -5,6 +5,12 @@ import { contentDirectory, encodePath, repositoryRoot, studioAssetType } from '.
 import { studioSourcePaths } from './source-paths.ts';
 
 const repository = 'https://github.com/villetakanen/paper-cars-4';
+const commitRefPattern = /^[0-9a-f]{40}$/i;
+
+function sourceRef(): string {
+  const commitRef = process.env.COMMIT_REF;
+  return commitRef && commitRefPattern.test(commitRef) ? commitRef : 'dev';
+}
 
 // The fields of Astro's Markdown nodes and plugin context that link resolution reads.
 interface LinkNode {
@@ -42,7 +48,7 @@ function resolveLink(node: LinkNode, context: LinkContext): void {
     // Let Astro process inline local images outside the Studio asset directories.
     if (node.type === 'image') return;
     const kind = statSync(file, { throwIfNoEntry: false })?.isDirectory() ? 'tree' : 'blob';
-    href = `${repository}/${kind}/dev/${encoded}`;
+    href = `${repository}/${kind}/${sourceRef()}/${encoded}`;
   }
   context.setField(node, 'url', `${href}${target.search}${target.hash}`);
 }

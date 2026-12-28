@@ -12,6 +12,7 @@ import {
   type WorldPoint3D,
 } from '../city/index.js';
 import type { GroundPoint, GroundPolygon } from '../city/catalog.js';
+import { largeBendOrigin } from '../city/elevation.js';
 import { getPlacedRoadOpenings, getPlacedRoadSurface, groundContainsPoint, groundPolygonsOverlap } from '../city/footprints.js';
 import { createKenneyEdgeMaterial, NOOP_RAYCAST } from '../render/autumnScenery.js';
 import { roadHeightOffset } from '../city/profile.js';
@@ -21,19 +22,24 @@ export interface RaceMarker3DEntry {
   readonly marker: PlacedRaceMarker;
   readonly object: THREE.Group;
   readonly worldPosition: WorldPoint3D;
+  readonly deckAnchor: WorldPoint3D;
   readonly labelAnchor: WorldPoint3D;
-  /** Road paint accent used by the race's checkpoint cue. */
+  /** Road paint accent kept per checkpoint so marker materials remain unshared. */
   readonly checkpointAccent: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null;
   /** Seat adaptive roadside props on the placed, rendered terrain. */
   seatStructures(terrain: THREE.Object3D[]): void;
 }
 
 const MARKER_WIDTH = 0.5; // Nominal paint width before fitting to the road.
+const START_FINISH_COLS = 10;
+const START_FINISH_ROWS = 2;
+const START_FINISH_ASPECT = START_FINISH_ROWS / START_FINISH_COLS;
 const CURB_Y = CURB_SURFACE_Y - ROAD_SURFACE_Y;
 const PAINT_LIFT = 0.002;
 const INK = 0x242631;
 const IVORY = 0xfff0cc;
-const VERMILION = 0xbb4833;
+const CERAMIC_WHITE = 0xeff2f1;
+const LIGHT_JADE = 0x00d69b;
 const PETROL = 0x21615b;
 
 function paint(color: number): THREE.MeshBasicMaterial {
@@ -45,6 +51,7 @@ function enamel(color: number): THREE.MeshStandardMaterial {
 }
 
 function defaultRoadFrame(block: PlacedRoadBlock | undefined) {
+  const defaultLineWidth = MARKER_WIDTH * 0.91;
   return {
     yaw: rotationToYawRadians(block?.rotation ?? 0),
     postX: [-0.31, 0.31] as readonly [number, number],
@@ -52,6 +59,9 @@ function defaultRoadFrame(block: PlacedRoadBlock | undefined) {
     pitPropX: -0.31,
     pitWidth: 0.202,
     pitDepth: 0.38,
+    lineX: 0,
+    lineWidth: defaultLineWidth,
+    lineDepth: defaultLineWidth * START_FINISH_ASPECT,
     scale: 1,
     offsetX: 0,
     offsetZ: 0,
@@ -129,6 +139,130 @@ export function isStartUnderBridge(
   const lowerHeight = height(road);
   return blocks.some(block => block !== road && height(block) > lowerHeight &&
     groundPolygonsOverlap([cell], getPlacedRoadSurface(block)?.polygons ?? []));
+}
+
+function spanAtZ(
+  polys: readonly GroundPolygon[],
+  z: number,
+  seamEps: number,
+): [number, number] | null {
+  const intervals: [number, number][] = [];
+  for (const poly of polys) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let hit = false;
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, az] = poly[i]!;
+      const [bx, bz] = poly[(i + 1) % poly.length]!;
+      if ((az <= z && bz >= z) || (bz <= z && az >= z)) {
+        const dz = bz - az;
+        if (Math.abs(dz) <= 1e-12) {
+          if (Math.abs(az - z) <= 1e-12) {
+            minX = Math.min(minX, ax, bx);
+            maxX = Math.max(maxX, ax, bx);
+            hit = true;
+          }
+        } else {
+          const t = (z - az) / dz;
+          const x = ax + t * (bx - ax);
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+          hit = true;
+        }
+      }
+    }
+    if (hit && maxX - minX > 1e-10) intervals.push([minX, maxX]);
+  }
+  if (!intervals.length) return null;
+  intervals.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const [min, max] of intervals) {
+    const last = merged.at(-1);
+    if (last && min <= last[1] + seamEps) last[1] = Math.max(last[1], max);
+    else merged.push([min, max]);
+  }
+  return merged.find(([min, max]) => min <= 1e-10 && max >= -1e-10) ?? null;
+}
+
+function contiguousSpanInBand(
+  polys: readonly GroundPolygon[],
+  halfDepth: number,
+  seamEps: number,
+): [number, number] | null {
+  const zs = [-halfDepth, halfDepth];
+  for (const poly of polys) {
+    for (const [, vz] of poly) {
+      if (vz > -halfDepth && vz < halfDepth) zs.push(vz);
+    }
+  }
+  let left = -Infinity;
+  let right = Infinity;
+  for (const z of zs) {
+    const span = spanAtZ(polys, z, seamEps);
+    if (!span) return null;
+    left = Math.max(left, span[0]);
+    right = Math.min(right, span[1]);
+    if (right <= left) return null;
+  }
+  return [left, right];
+}
+
+function measureStartFinishLine(
+  localFrame: readonly GroundPolygon[],
+  cellSize: number,
+  fallbackPatch: number,
+): { lineX: number; lineWidth: number; lineDepth: number } {
+  const seamEps = 1e-4 * cellSize;
+  const edgeInset = 5e-5 * cellSize;
+  const insetSpan = (span: readonly [number, number] | null): [number, number] | null => {
+    if (!span) return null;
+    const left = span[0] + edgeInset;
+    const right = span[1] - edgeInset;
+    return right > left ? [left, right] : null;
+  };
+  const atZero = insetSpan(spanAtZ(localFrame, 0, seamEps));
+  if (!atZero) {
+    const width = Math.max(0.001 * cellSize, fallbackPatch * 2);
+    return { lineX: 0, lineWidth: width, lineDepth: width * START_FINISH_ASPECT };
+  }
+  const maxDepth = Math.min(cellSize, (atZero[1] - atZero[0]) * START_FINISH_ASPECT);
+  // Solve for the widest contiguous asphalt band with square checks; never bridge gaps.
+  let lo = 0;
+  let hi = maxDepth;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    const span = insetSpan(contiguousSpanInBand(localFrame, mid / 2 + edgeInset, seamEps));
+    if (span && (span[1] - span[0]) * START_FINISH_ASPECT >= mid) lo = mid;
+    else hi = mid;
+  }
+  let lineDepth = lo;
+  let span = lineDepth > 0
+    ? insetSpan(contiguousSpanInBand(localFrame, lineDepth / 2 + edgeInset, seamEps))
+    : null;
+  if (!span) {
+    // Depth-limited partial deck: keep the band inside asphalt while spanning its contiguous edges.
+    let dLo = 0;
+    let dHi = maxDepth;
+    for (let i = 0; i < 24; i++) {
+      const mid = (dLo + dHi) / 2;
+      if (insetSpan(contiguousSpanInBand(localFrame, mid / 2 + edgeInset, seamEps))) dLo = mid;
+      else dHi = mid;
+    }
+    lineDepth = dLo;
+    span = lineDepth > 0
+      ? insetSpan(contiguousSpanInBand(localFrame, lineDepth / 2 + edgeInset, seamEps))
+      : atZero;
+  }
+  if (!span) {
+    const width = Math.max(0.001 * cellSize, fallbackPatch * 2);
+    return { lineX: 0, lineWidth: width, lineDepth: width * START_FINISH_ASPECT };
+  }
+  const lineWidth = span[1] - span[0];
+  return {
+    lineX: (span[0] + span[1]) / 2,
+    lineWidth,
+    lineDepth: Math.max(0.001 * cellSize, Math.min(lineDepth, lineWidth * START_FINISH_ASPECT)),
+  };
 }
 
 function adaptiveRoadFrame(marker: PlacedRaceMarker, block: PlacedRoadBlock, cellSize: number): RoadFrame {
@@ -224,8 +358,11 @@ function adaptiveRoadFrame(marker: PlacedRaceMarker, block: PlacedRoadBlock, cel
     if (fits(localFrame, 0, 0, (w + 0.004) * scale, (d + 0.004) * scale)) break;
     scale *= 0.85;
   }
+  const startLine = marker.type === 'start-finish'
+    ? measureStartFinishLine(localFrame, cellSize, patch)
+    : { lineX: 0, lineWidth: 0, lineDepth: 0 };
   return {
-    yaw, offsetX, offsetZ, scale, pitX, pitWidth: w, pitDepth: d,
+    yaw, offsetX, offsetZ, scale, pitX, pitWidth: w, pitDepth: d, ...startLine,
     pitPropX: side * (edge + 0.06), postX: [-left - 0.045, right + 0.045], roadsideY: 0,
   };
 }
@@ -271,19 +408,44 @@ function paintRects(group: THREE.Group, rects: readonly PaintRect[], material: T
 }
 
 function checkers(group: THREE.Group, width: number, depth: number, dark: THREE.MeshBasicMaterial, light: THREE.MeshBasicMaterial): void {
-  const cols = 8;
+  const cols = START_FINISH_COLS;
+  const rows = START_FINISH_ROWS;
   const w = width / cols;
-  const d = depth / 2;
+  const d = depth / rows;
   const lightRects: PaintRect[] = [];
   const darkRects: PaintRect[] = [];
-  for (let row = 0; row < 2; row++) {
+  for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const rects = (row + col) % 2 === 0 ? lightRects : darkRects;
-      rects.push([w, d, (col + 0.5) * w - width / 2, (row - 0.5) * d]);
+      rects.push([w, d, (col + 0.5) * w - width / 2, (row + 0.5) * d - depth / 2]);
     }
   }
   paintRects(group, lightRects, light);
   paintRects(group, darkRects, dark);
+}
+
+function conformStartFinishPaintToCurve(
+  root: THREE.Group,
+  block: PlacedRoadBlock,
+  cellSize: number,
+): void {
+  const line = root.getObjectByName('start-finish-line');
+  if (!line) return;
+  root.updateMatrixWorld(true);
+  const world = new THREE.Vector3();
+  line.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const positions = child.geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) {
+      world.fromBufferAttribute(positions, i).applyMatrix4(child.matrixWorld);
+      const targetY = ROAD_SURFACE_Y + roadHeightOffset(block, cellSize, world.x, world.z) + PAINT_LIFT;
+      // applyRoadGrade preserves world XZ and has a unit Y basis, so offsetting local Y hits targetY directly.
+      positions.setY(i, positions.getY(i) + (targetY - world.y));
+    }
+    positions.needsUpdate = true;
+    child.geometry.computeBoundingBox();
+    child.geometry.computeBoundingSphere();
+  });
 }
 
 function outlinedBox(
@@ -305,42 +467,192 @@ function outlinedBox(
 type GroundHeight = (x: number, z: number, halfWidth: number, halfDepth: number) => number;
 type SeatStructure = (heightAt: GroundHeight) => void;
 
+// Semicircular arch proportions (7 alternating Ceramic White / Light Jade bands).
+const ARCH_BAND_COUNT = 7; // Symmetric alternating Ceramic White / Light Jade bands with a Light Jade crown.
+const ARCH_SEGMENTS_PER_BAND = 4; // 28 smooth facets across the 180-degree semicircle.
+const ARCH_DEPTH_RATIO = (2 * 0.61875) / 2.76469;
+const ARCH_THICKNESS_RATIO = 0.367;
+const ARCH_BRIDGE_HEIGHT = 0.275; // Clears the minimum 4-step bridge soffit (0.300) by 0.025.
+const ARCH_BRIDGE_INNER_HEIGHT = 0.201; // Clears the tallest vehicle (Truck, 0.145) at the crown.
+const ARCH_FOOT_HEIGHT = 0.028;
+const ARCH_BAND_EMISSIVE_INTENSITY = 0.6;
+
+function createArchBandGeometry(
+  centerX: number,
+  innerX: number,
+  outerX: number,
+  innerY: number,
+  outerY: number,
+  halfDepth: number,
+  startAngle: number,
+  endAngle: number,
+  segments: number,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+
+  const pushVertex = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
+    positions.push(x, y, z);
+    normals.push(nx, ny, nz);
+  };
+
+  const pushQuad = (
+    p0: readonly [number, number, number],
+    p1: readonly [number, number, number],
+    p2: readonly [number, number, number],
+    p3: readonly [number, number, number],
+    n0: readonly [number, number, number],
+    n1: readonly [number, number, number] = n0,
+    n2: readonly [number, number, number] = n0,
+    n3: readonly [number, number, number] = n0,
+  ) => {
+    pushVertex(p0[0], p0[1], p0[2], n0[0], n0[1], n0[2]);
+    pushVertex(p1[0], p1[1], p1[2], n1[0], n1[1], n1[2]);
+    pushVertex(p2[0], p2[1], p2[2], n2[0], n2[1], n2[2]);
+    pushVertex(p0[0], p0[1], p0[2], n0[0], n0[1], n0[2]);
+    pushVertex(p2[0], p2[1], p2[2], n2[0], n2[1], n2[2]);
+    pushVertex(p3[0], p3[1], p3[2], n3[0], n3[1], n3[2]);
+  };
+
+  const ellipseNormal = (angle: number, rx: number, ry: number, sign: 1 | -1): readonly [number, number, number] => {
+    const nx = sign * Math.cos(angle) / rx;
+    const ny = sign * Math.sin(angle) / ry;
+    const len = Math.hypot(nx, ny) || 1;
+    return [nx / len, ny / len, 0];
+  };
+
+  const arcPoint = (angle: number, rx: number, ry: number, z: number): readonly [number, number, number] => [
+    centerX + Math.cos(angle) * rx,
+    Math.max(0, Math.sin(angle)) * ry,
+    z,
+  ];
+
+  for (let i = 0; i < segments; i++) {
+    const a = startAngle + ((endAngle - startAngle) * i) / segments;
+    const b = startAngle + ((endAngle - startAngle) * (i + 1)) / segments;
+    const i0f = arcPoint(a, innerX, innerY, halfDepth);
+    const o0f = arcPoint(a, outerX, outerY, halfDepth);
+    const i1f = arcPoint(b, innerX, innerY, halfDepth);
+    const o1f = arcPoint(b, outerX, outerY, halfDepth);
+    const i0k = arcPoint(a, innerX, innerY, -halfDepth);
+    const o0k = arcPoint(a, outerX, outerY, -halfDepth);
+    const i1k = arcPoint(b, innerX, innerY, -halfDepth);
+    const o1k = arcPoint(b, outerX, outerY, -halfDepth);
+
+    pushQuad(i0f, o0f, o1f, i1f, [0, 0, 1]);
+    pushQuad(i0k, i1k, o1k, o0k, [0, 0, -1]);
+
+    const on0 = ellipseNormal(a, outerX, outerY, 1);
+    const on1 = ellipseNormal(b, outerX, outerY, 1);
+    pushQuad(o0f, o0k, o1k, o1f, on0, on0, on1, on1);
+
+    const in0 = ellipseNormal(a, innerX, innerY, -1);
+    const in1 = ellipseNormal(b, innerX, innerY, -1);
+    pushQuad(i0f, i1f, i1k, i0k, in0, in1, in1, in0);
+  }
+
+  const pushCap = (angle: number, sign: 1 | -1) => {
+    const iF = arcPoint(angle, innerX, innerY, halfDepth);
+    const oF = arcPoint(angle, outerX, outerY, halfDepth);
+    const iK = arcPoint(angle, innerX, innerY, -halfDepth);
+    const oK = arcPoint(angle, outerX, outerY, -halfDepth);
+    const dx = Math.cos(angle) * (outerX - innerX);
+    const dy = Math.sin(angle) * (outerY - innerY);
+    const nx = -sign * dy;
+    const ny = sign * dx;
+    const len = Math.hypot(nx, ny) || 1;
+    const normal: readonly [number, number, number] = [nx / len, ny / len, 0];
+    if (sign === -1) pushQuad(iF, iK, oK, oF, normal);
+    else pushQuad(iF, oF, oK, iK, normal);
+  };
+  pushCap(startAngle, -1);
+  pushCap(endAngle, 1);
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return geometry;
+}
+
 function buildStartFinish(
   root: THREE.Group, frame: RoadFrame, seats: SeatStructure[], underBridge: boolean,
 ): number {
   const dark = paint(INK);
-  const light = paint(IVORY);
-  const line = groupAt(root, 'start-finish-line', 0, PAINT_LIFT, 0);
-  checkers(line, MARKER_WIDTH * 0.91 * frame.scale, 0.112 * frame.scale, dark, light);
+  const light = paint(CERAMIC_WHITE);
+  const line = groupAt(root, 'start-finish-line', frame.lineX, PAINT_LIFT, 0);
+  checkers(line, frame.lineWidth, frame.lineDepth, dark, light);
 
-  const red = enamel(VERMILION);
+  const white = enamel(CERAMIC_WHITE);
+  const bandWhite = new THREE.MeshStandardMaterial({
+    color: CERAMIC_WHITE,
+    emissive: CERAMIC_WHITE,
+    emissiveIntensity: ARCH_BAND_EMISSIVE_INTENSITY,
+    roughness: 0.85,
+  });
+  const bandJade = new THREE.MeshStandardMaterial({
+    color: LIGHT_JADE,
+    emissive: LIGHT_JADE,
+    emissiveIntensity: ARCH_BAND_EMISSIVE_INTENSITY,
+    roughness: 0.85,
+  });
+  const footing = enamel(INK);
   const edge = createKenneyEdgeMaterial('road');
   const gantry = groupAt(root, 'start-finish-gantry', 0, frame.roadsideY, 0);
-  const base = underBridge ? 0.17 : 0.34;
+  gantry.userData = { shape: 'semicircular-arch', bandCount: ARCH_BAND_COUNT, underBridge };
+
   const beamCenter = (frame.postX[0] + frame.postX[1]) / 2;
-  const beamWidth = frame.postX[1] - frame.postX[0] + 0.064;
-  const checksWidth = Math.min(0.57, beamWidth - 0.05);
-  const height = 0.105;
-  const depth = 0.126;
-  const footing = enamel(INK);
-  for (const x of frame.postX) {
-    const post = outlinedBox(gantry, [0.038, base, 0.048], [x, base / 2, 0], red, edge);
-    const foot = outlinedBox(gantry, [0.058, 0.04, 0.072], [x, 0.02, 0], footing, edge);
+  const innerHalfSpan = (frame.postX[1] - frame.postX[0]) / 2;
+  const thickness = Math.max(0.085, Math.min(0.165, innerHalfSpan * ARCH_THICKNESS_RATIO));
+  const outerHalfSpan = innerHalfSpan + thickness;
+  const outerHeight = underBridge ? ARCH_BRIDGE_HEIGHT : outerHalfSpan;
+  const innerHeight = underBridge ? ARCH_BRIDGE_INNER_HEIGHT : innerHalfSpan;
+  const depth = Math.min(0.28, outerHalfSpan * ARCH_DEPTH_RATIO);
+  const halfDepth = depth / 2;
+
+  for (let bandIndex = 0; bandIndex < ARCH_BAND_COUNT; bandIndex++) {
+    const startAngle = (Math.PI * bandIndex) / ARCH_BAND_COUNT;
+    const endAngle = (Math.PI * (bandIndex + 1)) / ARCH_BAND_COUNT;
+    const isJade = bandIndex % 2 === 1;
+    const bandGeometry = createArchBandGeometry(
+      beamCenter, innerHalfSpan, outerHalfSpan, innerHeight, outerHeight,
+      halfDepth, startAngle, endAngle, ARCH_SEGMENTS_PER_BAND,
+    );
+    const bandMesh = new THREE.Mesh(bandGeometry, isJade ? bandJade : bandWhite);
+    bandMesh.name = `arch-band-${bandIndex}`;
+    bandMesh.userData = { bandIndex, color: isJade ? 'jade' : 'white' };
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(bandGeometry, 32), edge);
+    edges.raycast = NOOP_RAYCAST;
+    bandMesh.add(edges);
+    gantry.add(bandMesh);
+  }
+
+  const footWidth = thickness + 0.016;
+  const footDepth = depth + 0.016;
+  for (const side of [-1, 1] as const) {
+    const footX = beamCenter + side * (innerHalfSpan + thickness / 2);
+    const foot = outlinedBox(gantry, [footWidth, ARCH_FOOT_HEIGHT, footDepth], [footX, ARCH_FOOT_HEIGHT / 2, 0], footing, edge);
+    foot.name = 'arch-foot';
+    const riser = outlinedBox(gantry, [thickness, 1, depth], [footX, ARCH_FOOT_HEIGHT / 2, 0], white, edge);
+    riser.name = 'arch-leg-riser';
+    riser.scale.y = 0.001;
+    riser.visible = false;
     seats.push((heightAt) => {
-      const ground = Math.min(base, heightAt(x, 0, 0.029, 0.036) - gantry.position.y);
-      post.position.y = (ground + base) / 2;
-      post.scale.y = (base - ground) / base;
-      foot.position.y = ground + 0.02;
+      const ground = Math.min(0.04, heightAt(footX, 0, footWidth / 2, footDepth / 2) - gantry.position.y);
+      const footTop = ground + ARCH_FOOT_HEIGHT;
+      foot.position.y = ground + ARCH_FOOT_HEIGHT / 2;
+      if (footTop < 0) {
+        const drop = -footTop;
+        riser.visible = true;
+        riser.position.y = footTop / 2;
+        riser.scale.y = drop;
+      } else {
+        riser.visible = false;
+        riser.position.y = ground + ARCH_FOOT_HEIGHT / 2;
+        riser.scale.y = 0.001;
+      }
     });
   }
-  outlinedBox(gantry, [beamWidth, height, depth], [beamCenter, base + height / 2, 0], red, edge);
-  checkers(groupAt(gantry, 'header-top', beamCenter, base + height + PAINT_LIFT, 0), checksWidth, 0.092, dark, light);
-  for (const side of [-1, 1]) {
-    const face = groupAt(gantry, 'header-face', beamCenter, base + height / 2, side * (depth / 2 + PAINT_LIFT));
-    face.rotation.x = side * Math.PI / 2;
-    checkers(face, checksWidth, 0.077, dark, light);
-  }
-  return gantry.position.y + base + height;
+  return gantry.position.y + outerHeight;
 }
 
 function diamond(width: number, depth: number): THREE.ShapeGeometry {
@@ -353,15 +665,44 @@ function diamond(width: number, depth: number): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
 }
 
-function buildCheckpoint(root: THREE.Group, scale: number) {
+function createCheckpointNumberMaterial(order: number): THREE.MeshBasicMaterial | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.font = 'italic 900 96px Kanit, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#eff2f1';
+  ctx.fillText(String(order).padStart(2, '0'), canvas.width / 2, canvas.height / 2 + 4);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
+}
+
+function buildCheckpoint(root: THREE.Group, scale: number, order: number) {
   const outline = paint(INK);
-  const accent = paint(0x64bed0);
-  const core = paint(IVORY);
+  const accent = paint(LIGHT_JADE);
+  const core = paint(INK);
   // Direction-neutral on purpose: this marks a cell, not a prescribed approach.
   const glyph = groupAt(root, 'checkpoint-road-glyph', 0, PAINT_LIFT, 0);
   paintedMesh(glyph, diamond(MARKER_WIDTH * 0.92 * scale, 0.37 * scale), outline);
-  const surface = paintedMesh(glyph, diamond(MARKER_WIDTH * 0.80 * scale, 0.30 * scale), accent, PAINT_LIFT);
-  paintedMesh(glyph, diamond(MARKER_WIDTH * 0.28 * scale, 0.118 * scale), core, PAINT_LIFT * 2);
+  const surface = paintedMesh(glyph, diamond(MARKER_WIDTH * 0.80 * scale, 0.30 * scale), accent, 0.001);
+  paintedMesh(glyph, diamond(MARKER_WIDTH * 0.62 * scale, 0.24 * scale), core, 0.002);
+  const numberMaterial = createCheckpointNumberMaterial(order);
+  if (numberMaterial) {
+    const label = paintedMesh(
+      glyph,
+      new THREE.PlaneGeometry(0.18 * scale, 0.095 * scale).rotateX(-Math.PI / 2),
+      numberMaterial,
+      0.003,
+    );
+    label.name = 'checkpoint-number';
+    label.userData = { order };
+  }
   return surface;
 }
 
@@ -409,7 +750,8 @@ export function createRaceMarker3D(
   const root = new THREE.Group();
   const rootX = worldPosition.x + frame.offsetX;
   const rootZ = worldPosition.z + frame.offsetZ;
-  root.position.set(rootX, surfaceY + deckHeight(rootX, rootZ), rootZ);
+  const deckAnchor: WorldPoint3D = { x: rootX, y: surfaceY + deckHeight(rootX, rootZ), z: rootZ };
+  root.position.set(deckAnchor.x, deckAnchor.y, deckAnchor.z);
   root.rotation.y = frame.yaw;
   root.userData = { kind: 'race-marker', markerType: marker.type, x: marker.x, z: marker.z,
     elevation: underlyingBlock?.elevation ?? marker.elevation ?? 0,
@@ -419,7 +761,7 @@ export function createRaceMarker3D(
   let checkpointAccent: RaceMarker3DEntry['checkpointAccent'] = null;
   let visualTop: number;
   if (marker.type === 'route-checkpoint') {
-    checkpointAccent = buildCheckpoint(root, frame.scale);
+    checkpointAccent = buildCheckpoint(root, frame.scale, marker.order);
     visualTop = 0.15;
   } else {
     visualTop = marker.type === 'start-finish'
@@ -429,6 +771,9 @@ export function createRaceMarker3D(
   const labelAnchor = new THREE.Vector3(0, visualTop + 0.08, 0);
   applyRoadGrade(root, underlyingBlock, cellSize);
   root.localToWorld(labelAnchor);
+  if (marker.type === 'start-finish' && underlyingBlock?.slope && largeBendOrigin(piece)) {
+    conformStartFinishPaintToCurve(root, underlyingBlock, cellSize);
+  }
   function seatStructures(terrain: THREE.Object3D[]) {
     if (!seats.length) return;
     // Keep a footing on its deck if a verge sample extends past the bridge edge.
@@ -449,5 +794,5 @@ export function createRaceMarker3D(
       return ground;
     });
   }
-  return { marker, object: root, worldPosition, labelAnchor, checkpointAccent, seatStructures };
+  return { marker, object: root, worldPosition, deckAnchor, labelAnchor, checkpointAccent, seatStructures };
 }

@@ -245,8 +245,10 @@ test('the launch screen opens the shared menu in place and starts Track Builder 
     .toContain('linear-gradient');
   expect(getComputedStyle(page.getByTestId('entry-card').element()).visibility).toBe('hidden');
   expect([...drawer.element().querySelectorAll('.menu-plate')].map((plate) => plate.textContent))
-    .toEqual(['Split-screen', 'Track Builder', 'Race']);
+    .toEqual(['Split-screen', 'Track Builder', 'Studio', 'Race']);
   expect(drawer.element().querySelectorAll('.menu-plate--primary')).toHaveLength(1);
+  await expect.element(drawer.getByRole('link', { name: 'Studio', exact: true }))
+    .toHaveAttribute('href', '/studio/');
 
   await userEvent.keyboard('{Escape}');
   await expect.element(drawer).not.toBeInTheDocument();
@@ -541,4 +543,23 @@ test('decodes a palette thumbnail after moving it from edge contact into view', 
     toolbar.dispose();
     renderer.dispose();
   }
+});
+
+test('split-screen uses the injected storage for sound settings', { tags: ['gameplay-circuit'] }, async () => {
+  const soundKey = 'paper-cars-4.sound-muted';
+  const initialSound = localStorage.getItem(soundKey);
+  const memory = new Map<string, string>([[soundKey, '1']]);
+  const storage = {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => { memory.set(key, value); },
+  };
+  app = mountApp(root, { storage });
+  activate(menuButton('2 Player'));
+  await expect.element(startButton()).toBeVisible();
+  expect(vi.mocked(mountMode2).mock.lastCall?.[2]?.storage).toBe(storage);
+  const sound = page.getByRole('button', { name: 'Sound off' });
+  await expect.element(sound).toBeVisible();
+  activate(sound);
+  expect(memory.get(soundKey)).toBe('0');
+  expect(localStorage.getItem(soundKey)).toBe(initialSound);
 });

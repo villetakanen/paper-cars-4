@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-25T18:21:14Z"
+  by: google/gemini-helium
+  at: "2026-12-27T17:04:23Z"
 verified: []
 ---
 
@@ -29,7 +29,7 @@ Live references change with the game. When a decision depends on how something l
 
 ### Architecture
 
-Astro pre-renders Studio under `/studio/` using a dedicated layout, styles and browser entry.
+Every build pre-renders Studio alongside the game under `/studio/` using a dedicated layout, styles and browser entry.
 
 | Studio route | Source |
 | --- | --- |
@@ -57,7 +57,7 @@ Live examples backed by fixtures have individual Studio URLs and use shared dete
 
 ### Constraints / NFRs
 
-- Studio routes are available in local development and opt-in preview builds. Default builds exclude Studio routes and Studio-only content, code and assets, including leftovers from preview builds. Studio-only resources load only within Studio.
+- Every development server and build—including production—ships Studio alongside the game under `/studio/`, with direct access to every published chapter URL. The game loads no Studio-only content, code or assets. Retired standalone study pages at the site root (`/cars.html`, `/chrome.html`, `/lookdev.html` and `/typography.html`) remain absent on every build and server.
 - Resolve Markdown links relative to the source file to site pages, browser-loadable assets or repository files, preserving fragments.
 - Study controls affect local study state only. Studies cannot write to saved cities or source files.
 - A study styles only its own contents. Article typography stops at the study’s edge, and study styles do not reach the Studio masthead, drawer or article text.
@@ -85,10 +85,34 @@ Feature: Studio
       When the reader opens the drawer and dismisses it without choosing a destination
       Then the article is at the same reading position and the study retains the input
 
-    Scenario: The default build has no study pages
-      Given a reader uses the default build
-      When the reader requests /studio/, a study chapter or a study page at the site root such as /chrome.html
+  Rule: Studio ships alongside the game on every build
+
+    Scenario: Open Studio from the game navigation drawer
+      Given a player opens the Paper Cars menu drawer on the game front page
+      When the player selects Studio
+      Then the site opens /studio/
+
+    Scenario: Open Studio and a chapter directly on any build
+      Given a reader uses local development or any built site
+      When the reader opens /studio/ or a published chapter URL such as /studio/racing/markers/ directly
+      Then the site serves the page and its Studio assets
+
+    Scenario: Game loading stays isolated from Studio resources
+      Given a player loads the game at /
+      When the page finishes loading
+      Then the game requests no Studio-only content, code or assets
+
+    Scenario Outline: Retired standalone study pages remain absent
+      Given a reader uses local development or any built site
+      When the reader requests <page>
       Then the site reports that the page does not exist
+
+      Examples:
+        | page             |
+        | /cars.html       |
+        | /chrome.html     |
+        | /lookdev.html    |
+        | /typography.html |
 
   Rule: Readers and browser tests can use the same reproducible example
 

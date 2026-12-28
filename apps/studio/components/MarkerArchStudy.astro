@@ -1,340 +1,434 @@
 ---
-import { defaultState, lightingOptions, studyViews } from '../racing/state.js';
+import { DEFAULT_MARKER_HUD_CONFIG, parseMarkerCssPx } from '../../../src/mode2/rallyHud.js';
+
+const defaultWidthValue = parseMarkerCssPx(DEFAULT_MARKER_HUD_CONFIG.beamWidth);
+const defaultWidthText = DEFAULT_MARKER_HUD_CONFIG.beamWidth.endsWith('px')
+  ? DEFAULT_MARKER_HUD_CONFIG.beamWidth
+  : 'auto';
+const defaultLabelValue = parseMarkerCssPx(DEFAULT_MARKER_HUD_CONFIG.labelFontSize);
+const defaultLabelText = DEFAULT_MARKER_HUD_CONFIG.labelFontSize.endsWith('px')
+  ? DEFAULT_MARKER_HUD_CONFIG.labelFontSize
+  : 'auto';
+const defaultDistanceValue = parseMarkerCssPx(DEFAULT_MARKER_HUD_CONFIG.distanceFontSize);
+const defaultDistanceText = DEFAULT_MARKER_HUD_CONFIG.distanceFontSize.endsWith('px')
+  ? DEFAULT_MARKER_HUD_CONFIG.distanceFontSize
+  : 'auto';
+const defaultColorInputValue = /^#[0-9a-f]{6}$/i.test(DEFAULT_MARKER_HUD_CONFIG.jadeColor)
+  ? DEFAULT_MARKER_HUD_CONFIG.jadeColor
+  : undefined;
 ---
 
-<marker-arch-study id="arch-study" data-state="idle">
-  <div class="marker-bench" role="region" aria-label="Start / Finish arch lighting comparison">
-    <div class="marker-controls">
-      <fieldset class="marker-controls__group marker-controls__lighting">
-        <legend>Lighting</legend>
-        <div class="marker-controls__buttons">
-          {lightingOptions.map((option) => (
-            <button
-              type="button"
-              data-lighting={option.id}
-              aria-pressed={option.id === defaultState.lighting ? 'true' : 'false'}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+<marker-course-study class="marker-workbench studio-study" data-course-state="loading" data-course-mode="inspect" data-course-fixture="open">
+  <div class="marker-workbench__bar" role="toolbar" aria-label="Marker workbench controls">
+    <nav class="marker-workbench__group" aria-label="Course fixture">
+      <a class="marker-workbench__seg" href="/studio/racing/markers/?fixture=open" data-fixture-link="open">Open road</a>
+      <a class="marker-workbench__seg" href="/studio/racing/markers/?fixture=stacked" data-fixture-link="stacked">Stacked bridge</a>
+    </nav>
 
-      <fieldset class="marker-controls__group marker-controls__views">
-        <legend>View</legend>
-        <div class="marker-controls__buttons">
-          {studyViews.map(({ id, label }) => (
-            <button
-              type="button"
-              data-view={id}
-              aria-pressed={id === defaultState.view ? 'true' : 'false'}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+    <div class="marker-workbench__group" role="group" aria-label="Workbench mode">
+      <button type="button" class="marker-workbench__seg" data-workbench-mode="inspect" aria-pressed="true" disabled>Inspect</button>
+      <button type="button" class="marker-workbench__seg" data-workbench-mode="drive" aria-pressed="false" disabled>Drive</button>
+      <button type="button" class="marker-workbench__seg" data-workbench-mode="split-screen" aria-pressed="false" disabled>Split-screen</button>
+      <button type="button" class="marker-workbench__seg" data-workbench-mode="build" aria-pressed="false" disabled>Build</button>
     </div>
 
-    <figure class="marker-scene">
-      <div class="marker-scene__tag" aria-hidden="true">
-        <span data-tag-view>Builder</span>
-        <strong data-tag-lighting>{lightingOptions[0]?.label}</strong>
-      </div>
-      <div class="marker-scene__viewport" data-viewport aria-busy="false">
-        <div class="marker-arch-label" data-arch-label aria-hidden="true" hidden>START / FINISH</div>
-        <div class="marker-scene__placeholder" data-placeholder>
-          <p data-preview-message>Loading live lighting comparison…</p>
-          <button type="button" data-launch hidden>Retry live view</button>
-          <noscript>
-            The live WebGL preview requires JavaScript. Both lighting choices are described below.
-          </noscript>
-        </div>
-      </div>
-
-      <figcaption class="marker-scene__caption">
-        <p data-lighting-description>{lightingOptions[0]?.summary}</p>
-        <p class="marker-scene__status" data-status role="status" aria-live="polite">
-          Showing {lightingOptions[0]?.label} in Builder view.
-        </p>
-      </figcaption>
-    </figure>
-
-    <ul class="marker-fallback" aria-label="Lighting comparison summary">
-      {lightingOptions.map((option) => (
-        <li>
-          <strong>{option.label}</strong>
-          <p>{option.summary}</p>
-        </li>
-      ))}
-    </ul>
+    <div class="marker-workbench__actions">
+      <button type="button" class="marker-workbench__btn" data-course-reset>Reset course</button>
+      <p class="marker-workbench__status" role="status" aria-live="polite" data-course-status>
+        Loading marker workbench…
+      </p>
+    </div>
   </div>
-</marker-arch-study>
+
+  <div class="marker-workbench__body">
+    <div class="marker-workbench__host" data-course-host>
+      <noscript>
+        The marker workbench requires JavaScript.
+      </noscript>
+    </div>
+
+    <aside class="marker-workbench__rail" aria-label="Marker inspection and HUD tuning">
+      <section class="marker-workbench__section" data-inspect-section aria-label="Inspect">
+        <h2 class="marker-workbench__heading">Marker</h2>
+        <div class="marker-workbench__chips" data-marker-targets role="group" aria-label="Marker target"></div>
+
+        <h2 class="marker-workbench__heading">View</h2>
+        <div class="marker-workbench__chips" role="group" aria-label="Camera view">
+          <button type="button" class="marker-workbench__chip" data-inspect-view="chase" aria-pressed="true">Chase</button>
+          <button type="button" class="marker-workbench__chip" data-inspect-view="near" aria-pressed="false">Near</button>
+          <button type="button" class="marker-workbench__chip" data-inspect-view="far" aria-pressed="false">Far</button>
+          <button type="button" class="marker-workbench__chip" data-inspect-view="side" aria-pressed="false">Side</button>
+          <button type="button" class="marker-workbench__chip" data-inspect-view="occluded" aria-pressed="false">Occluded</button>
+        </div>
+        <p class="marker-workbench__note" data-occlusion-note hidden></p>
+
+        <h2 class="marker-workbench__heading">State</h2>
+        <div class="marker-workbench__chips" role="group" aria-label="Marker state">
+          <button type="button" class="marker-workbench__chip" data-cue-state="active" aria-pressed="true">Active</button>
+          <button type="button" class="marker-workbench__chip" data-cue-state="inactive" aria-pressed="false">Inactive</button>
+        </div>
+      </section>
+
+      <section class="marker-workbench__section" data-tuning-section aria-label="Projected HUD tuning">
+        <h2 class="marker-workbench__heading">HUD</h2>
+
+        <div class="marker-workbench__slider">
+          <label for="marker-tune-opacity">Beam opacity</label>
+          <output data-tune-value="beamOpacity" for="marker-tune-opacity">{DEFAULT_MARKER_HUD_CONFIG.beamOpacity.toFixed(2)}</output>
+          <input id="marker-tune-opacity" type="range" min="0" max="1" step="0.01" value={String(DEFAULT_MARKER_HUD_CONFIG.beamOpacity)} data-tune="beamOpacity" />
+        </div>
+
+        <div class="marker-workbench__slider">
+          <label for="marker-tune-width">Beam width</label>
+          <output data-tune-value="beamWidth" for="marker-tune-width">{defaultWidthText}</output>
+          <input id="marker-tune-width" type="range" min="1" max="128" step="1" value={defaultWidthValue} data-tune="beamWidth" />
+        </div>
+
+        <div class="marker-workbench__color">
+          <label for="marker-tune-color">Jade colour</label>
+          <span class="marker-workbench__color-control">
+            <output data-tune-value="jadeColor" for="marker-tune-color">{DEFAULT_MARKER_HUD_CONFIG.jadeColor}</output>
+            <input id="marker-tune-color" type="color" value={defaultColorInputValue} data-tune="jadeColor" />
+          </span>
+        </div>
+
+        <div class="marker-workbench__slider">
+          <label for="marker-tune-label">Label size</label>
+          <output data-tune-value="labelFontSize" for="marker-tune-label">{defaultLabelText}</output>
+          <input id="marker-tune-label" type="range" min="12" max="96" step="1" value={defaultLabelValue} data-tune="labelFontSize" />
+        </div>
+
+        <div class="marker-workbench__slider">
+          <label for="marker-tune-distance">Distance size</label>
+          <output data-tune-value="distanceFontSize" for="marker-tune-distance">{defaultDistanceText}</output>
+          <input id="marker-tune-distance" type="range" min="8" max="48" step="1" value={defaultDistanceValue} data-tune="distanceFontSize" />
+        </div>
+
+        <label class="marker-workbench__toggle" for="marker-tune-distance-visible">
+          <input id="marker-tune-distance-visible" type="checkbox" checked={DEFAULT_MARKER_HUD_CONFIG.distanceVisible} data-tune="distanceVisible" />
+          <span>Show distance</span>
+        </label>
+
+        <div class="marker-workbench__tune-actions">
+          <button type="button" class="marker-workbench__btn" data-tune-reset>Reset defaults</button>
+          <button type="button" class="marker-workbench__btn marker-workbench__btn--primary" data-tune-copy>Copy config</button>
+        </div>
+
+        <label class="marker-workbench__fallback" data-config-fallback-wrap hidden>
+          <span>Config JSON</span>
+          <textarea rows="8" readonly data-config-fallback spellcheck="false"></textarea>
+        </label>
+      </section>
+    </aside>
+  </div>
+</marker-course-study>
 
 <script>
-  import { MarkerArchStudyElement } from '../racing/controller.js';
-  if (!customElements.get('marker-arch-study')) {
-    customElements.define('marker-arch-study', MarkerArchStudyElement);
+  import { MarkerCourseElement } from '../racing/course.js';
+  if (!customElements.get('marker-course-study')) {
+    customElements.define('marker-course-study', MarkerCourseElement);
   }
 </script>
 
 <style>
-  marker-arch-study {
-    display: block;
-    margin-block: 0 2.2rem;
-    scroll-margin-top: 5rem;
-  }
-
-  .marker-bench {
+  .marker-workbench {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: clamp(32rem, calc(100dvh - 7.5rem), 72rem);
     background: var(--studio-panel);
-    border-block: 1px solid var(--studio-rule);
+    border: 1px solid var(--studio-rule);
+    color: var(--studio-text);
   }
 
-  .marker-controls {
+  .marker-workbench__bar {
     display: flex;
     flex-wrap: wrap;
-    align-items: end;
-    justify-content: space-between;
-    gap: .65rem 1rem;
-    padding: .65rem .75rem;
+    align-items: center;
+    gap: .45rem .65rem;
+    padding: .45rem .6rem;
+    background: var(--studio-ink);
+    border-block-end: 1px solid var(--studio-rule);
   }
 
-  .marker-controls fieldset {
-    padding: 0;
-    margin: 0;
-    min-inline-size: 0;
-    border: 0;
-  }
-
-  .marker-controls legend,
-  .marker-scene__tag span {
-    font: 700 .68rem/1.35 var(--studio-mono);
-    letter-spacing: .07em;
-    text-transform: uppercase;
-  }
-
-  .marker-controls legend {
-    color: var(--studio-muted);
-    padding-block-end: .35rem;
-  }
-
-  .marker-controls__buttons {
-    display: flex;
+  .marker-workbench__group {
+    display: inline-flex;
     flex-wrap: wrap;
-    gap: .25rem;
+    gap: 2px;
+    padding: 2px;
+    background: var(--studio-panel);
+    border: 1px solid var(--studio-rule);
   }
 
-  .marker-controls button,
-  .marker-scene__placeholder button {
+  .marker-workbench__seg,
+  .marker-workbench__btn,
+  .marker-workbench :global(.marker-workbench__chip) {
+    appearance: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 2.55rem;
-    padding: .4rem .75rem;
+    min-height: 2rem;
+    padding: .25rem .6rem;
     border: 0;
-    border-block-end: 2px solid transparent;
     border-radius: 0;
+    background: transparent;
+    color: var(--studio-secondary);
+    font: 700 .74rem/1.15 var(--studio-sans);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .marker-workbench :global(.marker-workbench__chip) {
+    min-height: 1.85rem;
+    padding: .2rem .5rem;
+    background: var(--studio-raised);
+    font-size: .7rem;
+  }
+
+  .marker-workbench__seg:hover,
+  .marker-workbench__btn:hover,
+  .marker-workbench :global(.marker-workbench__chip:hover) {
     background: var(--studio-raised);
     color: var(--studio-text);
-    font: 700 .78rem/1.2 var(--studio-sans);
-    cursor: pointer;
+  }
+
+  .marker-workbench__seg[aria-current='true'],
+  .marker-workbench__seg[aria-pressed='true'],
+  .marker-workbench :global(.marker-workbench__chip[aria-pressed='true']),
+  .marker-workbench :global(.marker-workbench__chip[aria-pressed='true']:hover) {
+    background: var(--ui-white);
+    color: var(--ui-black);
+  }
+
+  .marker-workbench__btn {
+    background: var(--studio-raised);
+    color: var(--studio-text);
+  }
+
+  .marker-workbench__btn--primary {
+    background: var(--ui-brand);
+    color: var(--ui-black);
+  }
+
+  .marker-workbench__btn--primary:hover {
+    background: var(--ui-brand);
+    color: var(--ui-black);
+    outline: 2px solid var(--ui-feedback);
+    outline-offset: -2px;
+  }
+
+  .marker-workbench__seg:disabled,
+  .marker-workbench :global(.marker-workbench__chip:disabled) {
+    opacity: .42;
+    cursor: not-allowed;
+  }
+
+  .marker-workbench :global(:is(a, button, input, textarea):focus-visible) {
+    outline: 2px solid var(--ui-feedback);
+    outline-offset: -2px;
+  }
+
+  .marker-workbench__actions {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    margin-inline-start: auto;
+  }
+
+  .marker-workbench__status {
+    margin: 0;
+    color: var(--studio-muted);
+    font: 600 .7rem/1.2 var(--studio-mono);
     white-space: nowrap;
   }
 
-  .marker-controls button:hover:not(:disabled),
-  .marker-scene__placeholder button:hover:not(:disabled) {
-    color: var(--ui-feedback);
-  }
-
-  .marker-controls button[aria-pressed='true'] {
-    color: var(--studio-link);
-    border-block-end-color: currentColor;
-    background: #193132;
-  }
-
-  .marker-scene {
-    margin: 0;
-  }
-
-  .marker-scene__viewport {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
+  .marker-workbench__body {
     display: grid;
-    place-items: center;
-    min-height: 19rem;
-    height: clamp(20rem, 100dvh - 24rem, 44rem);
-    background: #0c111a;
+    grid-template-columns: minmax(0, 1fr) 16rem;
+    min-height: 0;
   }
 
-  .marker-scene__viewport :global(canvas) {
+  .marker-workbench__host {
+    position: relative;
+    min-width: 0;
+    height: clamp(28rem, calc(100dvh - 10.75rem), 68rem);
+    background: #0d1118;
+  }
+
+  .marker-workbench__host :global([data-course-frame]) {
     position: absolute;
     inset: 0;
+    display: block;
     width: 100%;
     height: 100%;
+    border: 0;
+  }
+
+  .marker-workbench__host noscript {
     display: block;
-  }
-
-  .marker-arch-label {
-    position: absolute;
-    z-index: 2;
-    isolation: isolate;
-    display: inline-flex;
-    align-items: center;
-    padding: .308em 1.346em;
-    color: var(--ui-brand);
-    font: italic 900 1.5rem/1 var(--studio-display);
-    letter-spacing: .04em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    pointer-events: none;
-    user-select: none;
-  }
-
-  .marker-arch-label::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    transform: skewX(-11deg);
-    background:
-      linear-gradient(
-        90deg,
-        transparent 0,
-        transparent .24em,
-        var(--ui-brand) .24em,
-        var(--ui-brand) .48em,
-        transparent .48em,
-        transparent .64em,
-        var(--ui-white) .64em,
-        var(--ui-white) .8em,
-        transparent .8em,
-        transparent calc(100% - .8em),
-        var(--ui-white) calc(100% - .8em),
-        var(--ui-white) calc(100% - .64em),
-        transparent calc(100% - .64em),
-        transparent calc(100% - .48em),
-        var(--ui-brand) calc(100% - .48em),
-        var(--ui-brand) calc(100% - .24em),
-        transparent calc(100% - .24em)
-      ),
-      var(--studio-ink);
-  }
-
-  .marker-scene__placeholder {
-    position: relative;
-    z-index: 1;
-    max-width: 28rem;
-    padding: 1.25rem;
-    text-align: center;
+    padding: 1rem;
     color: var(--studio-secondary);
-    font-size: .88rem;
+    font-size: .85rem;
   }
 
-  .marker-scene__placeholder noscript {
-    display: block;
-    margin-block-start: .5rem;
+  .marker-workbench__rail {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    max-height: clamp(28rem, calc(100dvh - 10.75rem), 68rem);
+    padding: .65rem;
+    border-inline-start: 1px solid var(--studio-rule);
+    background: var(--studio-panel);
+    overflow-y: auto;
   }
 
-  .marker-scene__placeholder:has(noscript):not(:has([data-launch]:not([hidden]))) p {
-    margin-bottom: 0;
+  .marker-workbench__section {
+    display: grid;
+    gap: .45rem;
   }
 
-  .marker-scene__tag {
+  .marker-workbench__section + .marker-workbench__section {
+    padding-block-start: .7rem;
+    border-block-start: 1px solid var(--studio-rule);
+  }
+
+  .marker-workbench__heading {
+    margin: .15rem 0 0;
+    color: var(--studio-muted);
+    font: 700 .64rem/1.2 var(--studio-mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .marker-workbench__chips {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: .2rem .65rem;
-    padding: .42rem .75rem;
-    border-block: 1px solid var(--studio-rule);
-    border-inline-start: 2px solid var(--ui-brand);
-    background: #111522;
-    color: var(--studio-text);
-    font-size: .79rem;
-    line-height: 1.3;
+    gap: 3px;
   }
 
-  .marker-scene__tag span {
-    color: var(--studio-link);
-  }
-
-  .marker-scene__caption {
-    display: grid;
-    gap: .28rem;
-    padding: .68rem .75rem;
-    border-block-end: 1px solid var(--studio-rule);
-    font-size: .84rem;
-    line-height: 1.48;
-  }
-
-  .marker-bench .marker-scene__caption p {
+  .marker-workbench__note {
     margin: 0;
-    max-width: 78ch;
-  }
-
-  .marker-scene__status {
     color: var(--studio-muted);
-    font: 600 .72rem/1.4 var(--studio-mono);
+    font: 600 .66rem/1.25 var(--studio-mono);
   }
 
-  .marker-bench .marker-fallback {
+  .marker-workbench__note[data-occluded='true'] {
+    color: var(--ui-brand);
+  }
+
+  .marker-workbench__slider {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: .15rem .5rem;
+    color: var(--studio-secondary);
+    font: 600 .72rem/1.2 var(--studio-sans);
+  }
+
+  .marker-workbench__slider output,
+  .marker-workbench__color output {
+    color: var(--ui-brand);
+    font: 700 .68rem/1.2 var(--studio-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .marker-workbench__slider input[type='range'] {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin: 0;
+    accent-color: var(--ui-brand);
+    cursor: pointer;
+  }
+
+  .marker-workbench__color {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    color: var(--studio-secondary);
+    font: 600 .72rem/1.2 var(--studio-sans);
+  }
+
+  .marker-workbench__color-control {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+  }
+
+  .marker-workbench__color input[type='color'] {
+    width: 1.85rem;
+    height: 1.4rem;
+    padding: 0;
+    border: 1px solid var(--studio-rule);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .marker-workbench__toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    color: var(--studio-secondary);
+    font: 600 .72rem/1.2 var(--studio-sans);
+    cursor: pointer;
+  }
+
+  .marker-workbench__toggle input {
+    margin: 0;
+    accent-color: var(--ui-brand);
+    cursor: pointer;
+  }
+
+  .marker-workbench__tune-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: .75rem;
-    margin: 0;
-    padding: .75rem;
-    list-style: none;
+    gap: .35rem;
+    margin-block-start: .2rem;
   }
 
-  .marker-bench .marker-fallback li {
-    margin: 0;
-    padding: .6rem .65rem;
-    background: var(--studio-raised);
-    font-size: .78rem;
-    line-height: 1.45;
-  }
-
-  .marker-fallback strong {
-    display: block;
-    color: var(--studio-text);
-    font-size: .8rem;
-    margin-block-end: .2rem;
-  }
-
-  .marker-bench .marker-fallback p {
-    margin: 0;
+  .marker-workbench__fallback {
+    display: grid;
+    gap: .25rem;
     color: var(--studio-muted);
+    font: 700 .64rem/1.2 var(--studio-mono);
+    text-transform: uppercase;
   }
 
-  @media (max-width: 52rem) {
-    .marker-scene__viewport {
-      height: clamp(18rem, 48dvh, 26rem);
+  .marker-workbench__fallback textarea {
+    width: 100%;
+    padding: .4rem;
+    border: 1px solid var(--studio-rule);
+    background: var(--studio-ink);
+    color: var(--studio-text);
+    font: 600 .64rem/1.35 var(--studio-mono);
+    resize: vertical;
+  }
+
+  @media (max-width: 60rem) {
+    .marker-workbench {
+      min-height: 0;
     }
 
-    .marker-arch-label {
-      padding: .3em 1.4em;
-      font-size: 1.25rem;
+    .marker-workbench__actions {
+      margin-inline-start: 0;
+      width: 100%;
+      justify-content: space-between;
     }
 
-    .marker-controls__lighting {
-      inline-size: 100%;
-    }
-
-    .marker-controls__lighting .marker-controls__buttons {
-      display: grid;
+    .marker-workbench__body {
       grid-template-columns: 1fr;
     }
 
-    .marker-controls button {
-      justify-content: flex-start;
+    .marker-workbench__host {
+      min-height: 0;
+      height: clamp(19rem, 52dvh, 28rem);
     }
 
-    .marker-controls__views button {
-      justify-content: center;
-    }
-
-    .marker-bench .marker-fallback {
-      grid-template-columns: 1fr;
+    .marker-workbench__rail {
+      max-height: none;
+      border-inline-start: 0;
+      border-block-start: 1px solid var(--studio-rule);
+      overflow-y: visible;
     }
   }
 </style>
