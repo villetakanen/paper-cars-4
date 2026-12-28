@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "run_id": "d9899932-1407-4ccf-bf12-7c43eb7272dd",
+  "recorded_at": "2026-12-28T11:02:28Z",
+  "loop": "Paper Cars 4 issue #53 race markers and Studio workbench",
+  "worked": [
+    "Using the game renderer and HUD in Studio let me inspect and drive the same markers, including the full-width start line.",
+    "On dev I changed the beam to 64 px and measured the same width while driving. I also captured views behind a building and under the bridge.",
+    "Checking the Builder race chooser and portrait touch flow separately caught problems the main Drive button did not expose."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "The user repeatedly had to restate the simple line, number and distance design and explain the purpose of Studio.",
+      "effect": "We spent several rounds discussing alternatives after the visual direction was settled.",
+      "interpretation": "I suspect I treated settled design choices as open questions. I cannot attribute that to any specific instruction."
+    },
+    {
+      "area": "project",
+      "observation": "The Studio start line and Starter City did not initially match.",
+      "effect": "Seeing the line in Studio did not establish that players could see it in the race.",
+      "interpretation": "Separate rendering paths appear to have allowed the examples to diverge."
+    },
+    {
+      "area": "harness",
+      "observation": "Several workbench runs timed out or exhausted development or critique visits.",
+      "effect": "I needed multiple runs before the reviewed workbench could be applied.",
+      "interpretation": null
+    },
+    {
+      "area": "project",
+      "observation": "The outer toolbar can still show Builder ready during a race launch from the inner chooser.",
+      "effect": "The indicator can briefly lag behind the requested mode. The tested transitions settled on the correct mode.",
+      "interpretation": "The parent appears to receive the completed mode without a corresponding loading notification."
+    }
+  ]
+}
