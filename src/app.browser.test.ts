@@ -789,8 +789,10 @@ describe('City Builder browser integration', () => {
     ]);
     expect(new Set(choices.map((choice) => choice.querySelector('path')?.getAttribute('d'))).size).toBe(3);
     await page.viewport(375, 420);
+    const railRect = page.getByTestId('builder-navigation-rail').element().getBoundingClientRect();
     const flyoutRect = flyout.element().getBoundingClientRect();
     const trayRect = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+    expect(flyoutRect.top).toBeGreaterThan(railRect.bottom);
     expect(flyoutRect.bottom).toBeLessThan(trayRect.top);
     expect(flyoutRect.right).toBeLessThan(window.innerWidth);
     await page.viewport(1024, 600);

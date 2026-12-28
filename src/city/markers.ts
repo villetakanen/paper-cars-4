@@ -9,6 +9,7 @@ import { isElevation, isValidBlockHeight, sameBlockHeight, type BlockHeight } fr
 import {
   applyBlockPlacementPlan,
   blockOverlapReason,
+  copyNormalizedBlock,
   eraseBlockAt,
   getGroundBlockAt,
   gridCoordKey,
@@ -23,7 +24,7 @@ import {
 import { createHeightProfile, type HeightProfile } from './profile.js';
 import { planCityBlockPlacement } from './roadPlacement.js';
 import { sameScenery, type SceneryCell } from './scenery.js';
-import { sameTerrain, type TerrainTile } from './terrain.js';
+import { copyTerrainTile, sameTerrain, type TerrainTile } from './terrain.js';
 import { createCourseGeometry, findMarkerRoads, findRoadsInCell, supportsEveryStart } from '../mode2/courseGeometry.js';
 
 export type RaceMarkerType = 'start-finish' | 'route-checkpoint' | 'repair-slot';
@@ -236,27 +237,204 @@ function targetRoadForPlacement(
     ? road : undefined;
 }
 
-/** Place on an unmarked eligible cell, preserving existing route checkpoint order. */
+export type RaceMarkerEditOperation = 'place' | 'remove' | 'replace';
+
+export interface RaceMarkerEditPlan {
+  readonly state: 'ready';
+  readonly type: RaceMarkerType;
+  readonly coord: MarkerCoord;
+  readonly road: PlacedRoadBlock;
+  readonly operation: RaceMarkerEditOperation;
+  readonly markers: CityMarkers;
+  readonly added: PlacedRaceMarker | null;
+  readonly removed: readonly PlacedRaceMarker[];
+}
+
+export type RaceMarkerEditProposal =
+  | RaceMarkerEditPlan
+  | {
+      readonly state: 'blocked' | 'incomplete';
+      readonly type: RaceMarkerType;
+      readonly coord: MarkerCoord;
+      readonly reason: string;
+    };
+
+function ineligibilityReason(type: RaceMarkerType): string {
+  switch (type) {
+    case 'start-finish':
+      return 'Start / Finish requires safe starting poses for every car choice.';
+    case 'route-checkpoint':
+      return 'Route checkpoint requires usable road for car-centre entry.';
+    case 'repair-slot':
+      return 'Choose a drivable road deck at the selected height.';
+  }
+}
+
+const markerPlanSources = new WeakMap<RaceMarkerEditPlan, CityDefinition>();
+
+function cloneCitySnapshot(city: CityDefinition): CityDefinition {
+  return {
+    id: city.id,
+    name: city.name,
+    cellSize: city.cellSize,
+    blocks: city.blocks.map(copyNormalizedBlock),
+    markers: cloneNormalizedMarkers(city.markers),
+    ...(city.terrain === undefined ? {} : { terrain: city.terrain.map((tile) => copyTerrainTile(tile, tile.corners, tile.paint)) }),
+    ...(city.scenery === undefined ? {} : { scenery: city.scenery.map(({ x, z, use }) => ({ x, z, use })) }),
+    ...(city.scenerySeed === undefined ? {} : { scenerySeed: city.scenerySeed }),
+  };
+}
+
+function createReadyMarkerPlan(city: CityDefinition, plan: RaceMarkerEditPlan): RaceMarkerEditPlan {
+  markerPlanSources.set(plan, cloneCitySnapshot(city));
+  return plan;
+}
+
+/** Propose an atomic race-marker edit shared by preview assessment and commit. */
+export function planRaceMarkerEdit(
+  city: CityDefinition,
+  type: RaceMarkerType,
+  coord: MarkerCoord,
+): RaceMarkerEditProposal {
+  if (!isMarkerCoord(coord)) {
+    return {
+      state: 'blocked',
+      type,
+      coord,
+      reason: 'Choose a valid grid cell and road height.',
+    };
+  }
+  const normalizedCoord = normalizeMarkerCoord(coord);
+  if (normalizedCoord.elevation === undefined && hasAmbiguousMarkerDecks(city.blocks, normalizedCoord)) {
+    return {
+      state: 'incomplete',
+      type,
+      coord: normalizedCoord,
+      reason: 'This cell has multiple road decks. Choose a road height.',
+    };
+  }
+
+  const geometry = markerGeometry(city);
+  const road = resolvedRoad(geometry, normalizedCoord);
+  if (!road) {
+    return {
+      state: 'blocked',
+      type,
+      coord: normalizedCoord,
+      reason: geometry.roadsInCell(normalizedCoord).length > 0
+        ? 'Choose a road height that matches a deck in this cell.'
+        : 'Choose a drivable road deck at the selected height.',
+    };
+  }
+
+  const key = markerCoordKey(normalizedCoord, road);
+  const placed = listCityMarkers(city.markers);
+  let ambiguousExisting = false;
+  let existing: PlacedRaceMarker | undefined;
+  for (const marker of placed) {
+    if (!sameGridCoord(marker, normalizedCoord)) continue;
+    const support = resolvedRoad(geometry, marker);
+    if (marker.elevation === undefined && !support) {
+      ambiguousExisting = true;
+      break;
+    }
+    if (markerCoordKey(marker, support) === key) {
+      existing = marker;
+    }
+  }
+  if (ambiguousExisting) {
+    return {
+      state: 'blocked',
+      type,
+      coord: normalizedCoord,
+      reason: 'Resolve the existing marker without a road height before editing this crossing.',
+    };
+  }
+
+  const elevation = normalizedCoord.elevation ?? (road.slope || road.elevation ? road.elevation : undefined);
+  const target = normalizeMarkerCoord({ ...normalizedCoord, elevation });
+
+  if (existing && existing.type === type) {
+    return createReadyMarkerPlan(city, {
+      state: 'ready',
+      type,
+      coord: target,
+      road,
+      operation: 'remove',
+      markers: clearMarkerAt(city.markers, existing),
+      added: null,
+      removed: [existing],
+    });
+  }
+
+  if (type !== 'repair-slot' && !isEligible(geometry, target, type)) {
+    return {
+      state: 'blocked',
+      type,
+      coord: normalizedCoord,
+      reason: ineligibilityReason(type),
+    };
+  }
+
+  let nextMarkers = existing ? clearMarkerAt(city.markers, existing) : cloneNormalizedMarkers(city.markers);
+  const removed: PlacedRaceMarker[] = [];
+
+  if (type === 'start-finish' && nextMarkers.startFinish !== null) {
+    removed.push({ ...nextMarkers.startFinish, type: 'start-finish' });
+    nextMarkers = { ...nextMarkers, startFinish: null };
+  }
+  if (existing) {
+    removed.push(existing);
+  }
+
+  let added: PlacedRaceMarker;
+  switch (type) {
+    case 'start-finish':
+      nextMarkers = { ...nextMarkers, startFinish: target };
+      added = { ...target, type: 'start-finish' };
+      break;
+    case 'route-checkpoint': {
+      const routeCheckpoints = [...nextMarkers.routeCheckpoints, target];
+      nextMarkers = { ...nextMarkers, routeCheckpoints };
+      added = { ...target, type: 'route-checkpoint', order: routeCheckpoints.length };
+      break;
+    }
+    case 'repair-slot':
+      nextMarkers = { ...nextMarkers, repairSlots: [...nextMarkers.repairSlots, target] };
+      added = { ...target, type: 'repair-slot' };
+      break;
+  }
+
+  return createReadyMarkerPlan(city, {
+    state: 'ready',
+    type,
+    coord: target,
+    road,
+    operation: existing ? 'replace' : 'place',
+    markers: nextMarkers,
+    added,
+    removed,
+  });
+}
+
+/** Commit a ready race-marker proposal without mutating the supplied city. */
+export function applyRaceMarkerEdit(
+  city: CityDefinition,
+  proposal: RaceMarkerEditProposal,
+): CityDefinition | undefined {
+  if (proposal.state !== 'ready') return undefined;
+  const source = markerPlanSources.get(proposal);
+  if (!source || !areCityDefinitionsEqual(city, source)) return undefined;
+  return { ...city, markers: cloneNormalizedMarkers(proposal.markers) };
+}
+
+/** Apply a marker toggle, replacement, relocation, or placement on the selected deck. */
 export function placeRaceMarker(
   city: CityDefinition,
   type: RaceMarkerType,
   coord: MarkerCoord,
 ): CityDefinition | undefined {
-  const road = targetRoadForPlacement(city.blocks, city.markers, coord, type, city.id, city.terrain);
-  if (!road) return undefined;
-  const elevation = coord.elevation ?? (road.slope || road.elevation ? road.elevation : undefined);
-  const target = normalizeMarkerCoord({ ...coord, elevation });
-  switch (type) {
-    case 'start-finish':
-      return { ...city, markers: { ...city.markers, startFinish: target } };
-    case 'route-checkpoint':
-      return {
-        ...city,
-        markers: { ...city.markers, routeCheckpoints: [...city.markers.routeCheckpoints, target] },
-      };
-    case 'repair-slot':
-      return { ...city, markers: { ...city.markers, repairSlots: [...city.markers.repairSlots, target] } };
-  }
+  return applyRaceMarkerEdit(city, planRaceMarkerEdit(city, type, coord));
 }
 
 export function cloneNormalizedMarkers(markers: CityMarkers): CityMarkers {

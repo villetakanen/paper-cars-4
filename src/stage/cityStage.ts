@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   DEFAULT_BLOCK_ROTATION,
-  canPlaceMarkerAt,
   cloneCityDefinition,
   generateBuildingDescriptor,
   getGridBounds,
@@ -15,7 +14,7 @@ import {
   isDrivableBlock,
   isValidBlockRotation,
   listCityMarkers,
-  roadForMarker,
+  planRaceMarkerEdit,
   sameGridCoord,
   type BlockRotation,
   type BuildingBlockPieceId,
@@ -25,6 +24,7 @@ import {
   type MarkerCoord,
   type PlacedRaceMarker,
   type PlacedRoadBlock,
+  type RaceMarkerEditPlan,
   type RaceMarkerType,
   type RoadBlockPieceId,
   type WorldPoint3D,
@@ -50,7 +50,7 @@ import {
   tabletopViewInsets,
   type TabletopSafeArea,
 } from './assets.js';
-import { selectCells, type Selection, type SelectionModel, type SelectionState } from './selection.js';
+import { assessMarkerSelection, selectCells, type Selection, type SelectionModel, type SelectionState } from './selection.js';
 import { bindNavigationInput } from './navigationInput.js';
 import { distanceToFrameTarget, navigateTabletopCamera } from './tabletopNavigation.js';
 import {
@@ -157,6 +157,8 @@ export interface MountCityStageOptions {
    * Marker mode reports the marked cell and any explicitly selected deck.
    */
   readonly onTargetCell?: (coord: MarkerCoord, edit?: CityStageBlockEdit) => void;
+  /** Invoked with the proposed marker edit when confirming a Ready marker selection. */
+  readonly onMarkerEdit?: (plan: RaceMarkerEditPlan) => void;
   /** Submit the terrain stroke, any rejection reason, and the exact proposed edit on release. */
   readonly onSculpt?: (stroke: SculptStroke, reason?: string, plan?: SculptPlan) => void;
   /** Called when a primary-button edit stroke starts. */
@@ -229,8 +231,8 @@ type PointerTargetStatus = 'idle' | 'free' | 'occupied';
 
 type PointerTargetResolution =
   | { readonly kind: 'free'; readonly coord: MarkerCoord; readonly edit?: CityStageBlockEdit; readonly road?: PlacedRoadBlock;
-      readonly scenery?: CityDefinition }
-  | { readonly kind: 'occupied'; readonly coord: GridCoord | null; readonly reason?: string; readonly state?: 'incomplete' | 'unchanged' }
+      readonly scenery?: CityDefinition; readonly markerPlan?: RaceMarkerEditPlan }
+  | { readonly kind: 'occupied'; readonly coord: GridCoord | null; readonly reason?: string; readonly state?: 'blocked' | 'incomplete' | 'unchanged' }
   | { readonly kind: 'off-grid' }
   | { readonly kind: 'blocked' };
 
@@ -483,6 +485,15 @@ export function mountCityStage(
   let hoveredFreeCoord: GridCoord | null = null;
   let hoveredInvalidCoord: GridCoord | null = null;
   let hoveredEdit: CityStageBlockEdit | undefined;
+  let markerHover: {
+    city: CityDefinition;
+    type: RaceMarkerType;
+    x: number;
+    z: number;
+    elevation: number | undefined;
+    resolution: PointerTargetResolution;
+  } | undefined;
+  let hoveredMarkerPlan: RaceMarkerEditPlan | undefined;
   let inspectedRoad: PlacedRoadBlock | undefined;
   let hoverPointer: { x: number; y: number } | null = null;
   let markerPlacementType: RaceMarkerType = 'repair-slot';
@@ -640,8 +651,11 @@ export function mountCityStage(
   const previewMarkerBadges: MarkerBadgeEntry[] = [];
   const previewMarkersGroup = new THREE.Group();
   previewMarkersGroup.name = 'preview-markers';
+  let previewMarkerPlan: RaceMarkerEditPlan | undefined;
+  let previewMarkerStep: number | null = null;
   const restorePreviewDeck: (() => void)[] = [];
   const fadedPreviewMaterials = new Map<THREE.Material, THREE.Material>();
+  const previewRemovedMaterials: THREE.Material[] = [];
   const generatedBlocks = new Map<string, GeneratedBuildingInstance>();
   let lastSuppressedRoots: readonly THREE.Object3D[] = [];
 
@@ -1119,6 +1133,10 @@ export function mountCityStage(
     const removed = plan?.removed?.length ?? 0;
     const consequence = (removed ? ` · Removes ${removed} piece${removed === 1 ? '' : 's'}` : '')
       + (joins ? ` · Updates ${joins} adjoining road${joins === 1 ? '' : 's'}` : '');
+    if (placementMode === 'marker' && hoveredMarkerPlan) {
+      placementTextEl.textContent = assessMarkerSelection(hoveredMarkerPlan, touchSelected && selectionState === 'ready').feedback;
+      return;
+    }
     if (touchSelected && selectionState === 'ready') {
       placementTextEl.textContent = (replaced ? `Tap again to replace ${replaced}` : 'Tap the same cell again to confirm') + consequence;
       return;
@@ -1137,14 +1155,14 @@ export function mountCityStage(
         ? replaced ? `Click to replace ${replaced}` : 'Click to place'
         : hoveredEdit?.kind === 'erase' ? 'Click to erase'
           : inspectedRoad ? placementMode === 'marker' ? 'Click to place marker' : getRoadBlockPiece(inspectedRoad.pieceId)?.label
-            : placementMode === 'marker' ? 'Choose an unmarked road tile' : undefined;
+            : placementMode === 'marker' ? 'Choose a road tile to place, replace, or remove' : undefined;
       placementTextEl.textContent = `Road Step ${deck} (${metres(deck * HEIGHT_STEP)} m)${exit}${action ? ` · ${action}` : ''}${consequence}`;
       return;
     }
     if (placementMode === 'marker') {
       placementTextEl.textContent = targetStatus === 'free' && hoveredFreeCoord !== null
         ? `Road tile (${hoveredFreeCoord.x}, ${hoveredFreeCoord.z}) · Click to place marker`
-        : 'Choose an unmarked road tile to place a marker';
+        : 'Choose a road tile to place, replace, or remove a marker';
       return;
     }
     if (placementMode === 'paint') {
@@ -1261,6 +1279,8 @@ export function mountCityStage(
     resourcesReleased = true;
 
     clearRoadDeckFade();
+    clearProposedMarkers();
+    markerHover = undefined;
     clearTerrainPreview();
     clearActiveGhostInstance();
     clearSceneryPreview();
@@ -1455,11 +1475,18 @@ export function mountCityStage(
       if (selection && selectionState && placementGridGroup.visible && hoverReticleGroup.visible) {
         const label = previewPieceId && usesPiecePlacement(placementMode)
           ? previewLabel : undefined;
+        const markerAssessment = placementMode === 'marker' && hoveredMarkerPlan
+          ? assessMarkerSelection(hoveredMarkerPlan, touchSelected && selectionState === 'ready')
+          : undefined;
+        const toolMark = placementMode === 'erase'
+          || (placementMode === 'scenery' && sceneryTool === 'clear-scenery')
+          || markerAssessment?.toolMark === 'x'
+          ? 'x' : 'plus';
         focus.show(camera, viewportWidth, viewportHeight, safeArea, selection,
           [hoverReticleGroup, ...extraReticles.filter(tile => tile.visible)], selectionState,
           label ? previewRotation : null, label ?? placementMode ?? '',
           placementTextEl.textContent, hoverReticleFollowsTerrain ? terrainAnchor : undefined,
-          placementMode === 'erase' || (placementMode === 'scenery' && sceneryTool === 'clear-scenery') ? 'x' : 'plus');
+          toolMark);
       } else focus.hide();
       lastSuppressedRoots = suppressedRoots;
     } finally {
@@ -1705,6 +1732,139 @@ export function mountCityStage(
     }
   }
 
+  function clearProposedMarkers(): void {
+    const hadPreview = previewMarkerPlan !== undefined
+      || previewMarkersGroup.children.length > 0
+      || previewMarkerBadges.length > 0
+      || restorePreviewDeck.length > 0
+      || fadedPreviewMaterials.size > 0
+      || previewRemovedMaterials.length > 0;
+    previewMarkerPlan = undefined;
+    previewMarkerStep = null;
+    for (const restore of restorePreviewDeck) restore();
+    restorePreviewDeck.length = 0;
+    for (const material of fadedPreviewMaterials.values()) material.dispose();
+    fadedPreviewMaterials.clear();
+    for (const material of previewRemovedMaterials) material.dispose();
+    previewRemovedMaterials.length = 0;
+    if (previewMarkersGroup.children.length > 0) {
+      disposeObject3DResources([previewMarkersGroup]);
+      previewMarkersGroup.clear();
+    }
+    for (const { element } of previewMarkerBadges) element.remove();
+    previewMarkerBadges.length = 0;
+    markersGroup.visible = true;
+    for (const { element } of markerBadges) element.style.display = '';
+    delete stageEl.dataset.previewMarkerOperation;
+    delete stageEl.dataset.previewMarkerType;
+    delete stageEl.dataset.previewMarkerAdded;
+    delete stageEl.dataset.previewMarkerRemoved;
+    if (hadPreview && renderer) renderer.shadowMap.needsUpdate = true;
+  }
+
+  function fadeRemovedMarkerRoot(root: THREE.Object3D): void {
+    const fade = (source: THREE.Material): THREE.Material => {
+      const faded = source.clone();
+      faded.onBeforeRender = source.onBeforeRender;
+      faded.onBeforeCompile = source.onBeforeCompile;
+      faded.customProgramCacheKey = source.customProgramCacheKey;
+      faded.transparent = true;
+      faded.opacity *= 0.32;
+      faded.depthWrite = false;
+      previewRemovedMaterials.push(faded);
+      return faded;
+    };
+    root.traverse((part) => {
+      part.raycast = () => {};
+      if (!(part instanceof THREE.Mesh || part instanceof THREE.LineSegments)) return;
+      const { material, castShadow } = part;
+      restorePreviewDeck.push(() => {
+        part.material = material;
+        part.castShadow = castShadow;
+      });
+      part.castShadow = false;
+      part.material = Array.isArray(material) ? material.map(fade) : fade(material);
+    });
+  }
+
+  function showMarkerEditPreview(plan: RaceMarkerEditPlan): void {
+    const step = selectedRoadStep();
+    if (previewMarkerPlan === plan && previewMarkerStep === step) return;
+    clearProposedMarkers();
+    previewMarkerPlan = plan;
+    previewMarkerStep = step;
+
+    const proposedCity: CityDefinition = { ...activeCity, markers: plan.markers };
+    const roadAt = createMarkerRoadQuery(activeCity.blocks);
+    const addedRoad = plan.added ? roadAt(plan.added) : undefined;
+    const isAddedMarker = (marker: PlacedRaceMarker): boolean =>
+      plan.added !== null && sameGridCoord(marker, plan.added) && roadAt(marker) === addedRoad;
+    const isHiddenOnStep = (marker: PlacedRaceMarker, road: PlacedRoadBlock | undefined): boolean => {
+      const markerStep = road?.elevation ?? 0;
+      return step !== null && (markerStep > step
+        || (markerStep !== step && hasAmbiguousMarkerDecks(activeCity.blocks, marker)));
+    };
+
+    const markers = listCityMarkers(proposedCity.markers);
+    const supports = markerSupports(proposedCity, markers);
+    addMarkerModels(proposedCity, markers, supports, previewMarkersGroup, previewMarkerBadges);
+    for (const { entry3D, element } of previewMarkerBadges) {
+      if (isAddedMarker(entry3D.marker)) {
+        entry3D.object.userData.previewRole = 'added';
+        element.dataset.previewRole = 'added';
+      } else {
+        element.dataset.previewRole = 'unchanged';
+      }
+      if (isHiddenOnStep(entry3D.marker, supports.get(markerKey(entry3D.marker)))) {
+        element.style.visibility = 'hidden';
+      }
+    }
+
+    const removedRoots: THREE.Object3D[] = [];
+    for (const removed of plan.removed) {
+      if (isAddedMarker(removed)) continue;
+      const road = roadAt(removed);
+      const entry3D = createRaceMarker3D(
+        removed, road, activeCity.cellSize,
+        isStartUnderBridge(removed, road, activeCity.cellSize, activeCity.blocks),
+      );
+      entry3D.object.userData.block = road;
+      entry3D.object.userData.previewRole = 'removed';
+      previewMarkersGroup.add(entry3D.object);
+      removedRoots.push(entry3D.object);
+
+      const element = createMarkerBadgeElement(removed);
+      element.dataset.testid = 'stage-marker-preview';
+      element.dataset.previewRole = 'removed';
+      element.classList.add('stage-marker--preview-removed');
+      element.setAttribute('aria-label', `Will remove ${element.getAttribute('aria-label') ?? ''}`);
+      if (isHiddenOnStep(removed, road)) element.style.visibility = 'hidden';
+      markersOverlayEl.append(element);
+      previewMarkerBadges.push({ entry3D, element, screenX: 0, screenY: 0 });
+    }
+
+    const streets = blocksGroup.children.filter((root) => isDrivableBlock(root.userData.block));
+    streets.push(terrainGroup);
+    for (const root of streets) root.updateWorldMatrix(true, true);
+    for (const { entry3D } of previewMarkerBadges) entry3D.seatStructures(streets);
+
+    if (step !== null) {
+      const nonRemoved = previewMarkersGroup.children.filter((root) => root.userData.previewRole !== 'removed');
+      fadeRoadRoots(nonRemoved, step, restorePreviewDeck, fadedPreviewMaterials);
+    }
+    for (const root of removedRoots) fadeRemovedMarkerRoot(root);
+
+    markersGroup.visible = false;
+    for (const { element } of markerBadges) element.style.display = 'none';
+    projectMarkerBadges(previewMarkerBadges);
+
+    stageEl.dataset.previewMarkerOperation = plan.operation;
+    stageEl.dataset.previewMarkerType = plan.type;
+    stageEl.dataset.previewMarkerAdded = plan.added ? JSON.stringify(plan.added) : '';
+    stageEl.dataset.previewMarkerRemoved = JSON.stringify(plan.removed);
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
+
   function showProposedMarkers(city: CityDefinition): void {
     const markers = listCityMarkers(city.markers);
     const supports = markerSupports(city, markers);
@@ -1821,14 +1981,17 @@ export function mountCityStage(
   }
 
   function clearHoverState(shouldRender: boolean): void {
-    const hadVisibleHover = hoverReticleGroup.visible || placementPreviewGroup.visible || sceneryPreview !== undefined;
+    const hadVisibleHover = hoverReticleGroup.visible || placementPreviewGroup.visible
+      || sceneryPreview !== undefined || previewMarkerPlan !== undefined || previewMarkersGroup.children.length > 0;
     clearSceneryPreview();
+    clearProposedMarkers();
     if (terrainPreview?.name === ELEVATION_PREVIEW || terrainPreview?.name === 'paint-preview') clearTerrainPreview();
-    const hadStatus = targetStatus !== 'idle' || hoveredFreeCoord !== null;
+    const hadStatus = targetStatus !== 'idle' || hoveredFreeCoord !== null || hoveredInvalidCoord !== null;
     setSelection(null);
     hoveredFreeCoord = null;
     hoveredInvalidCoord = null;
     hoveredEdit = undefined;
+    hoveredMarkerPlan = undefined;
     inspectedRoad = undefined;
     targetStatus = 'idle';
     placementReason = undefined;
@@ -1900,20 +2063,12 @@ export function mountCityStage(
     sculptPreviewText = undefined;
     elevationPreviewPlan = undefined;
     if (!terrainPreview) {
+      clearProposedMarkers();
       if (hadFeedback) syncPlacementOverlayUI();
       return;
     }
     clearSceneryPreview();
-    for (const restore of restorePreviewDeck) restore();
-    restorePreviewDeck.length = 0;
-    for (const material of fadedPreviewMaterials.values()) material.dispose();
-    fadedPreviewMaterials.clear();
-    disposeObject3DResources([previewMarkersGroup]);
-    previewMarkersGroup.clear();
-    for (const { element } of previewMarkerBadges) element.remove();
-    previewMarkerBadges.length = 0;
-    markersGroup.visible = true;
-    for (const { element } of markerBadges) element.style.display = '';
+    clearProposedMarkers();
     if (previewProfile) {
       clearProposedBlocks();
       placementPreviewGroup.visible = false;
@@ -2046,6 +2201,7 @@ export function mountCityStage(
   function applyCanonicalCity(nextCity: CityDefinition, revision: number): void {
     clearTerrainPreview();
     clearRoadDeckFade();
+    markerHover = undefined;
     if (nextCity.id !== activeCity.id || nextCity.cellSize !== activeCity.cellSize) navigationFitDistance = null;
     activeCity = nextCity;
     heightProfile = createHeightProfile(activeCity);
@@ -2067,6 +2223,7 @@ export function mountCityStage(
     syncPlacementGrid();
     syncPlacementOverlayUI();
     const tileEdit = placementMode === 'sculpt' && isTileElevationTool(sculptTool);
+    if (!tileEdit && placementMode === 'marker') hoverPointer = null;
     applyCameraAndProjection(measureViewport(), tileEdit);
     if (tileEdit && hoverPointer) refreshHoverTarget();
     renderFrame(true);
@@ -2305,9 +2462,7 @@ export function mountCityStage(
       return { kind: 'free', coord: terrainCell };
     }
     if (placementMode === 'marker') {
-      return owner && !isDrivableBlock(owner)
-        ? { kind: 'occupied', coord: snapped }
-        : resolveMarkerTarget(snapped);
+      return resolveMarkerTarget(snapped);
     }
 
     if (hasStackedRoads(snapped) || hasStackedRoads(owner)) {
@@ -2379,13 +2534,39 @@ export function mountCityStage(
 
   function resolveMarkerTarget(coord: MarkerCoord | null): PointerTargetResolution {
     if (!coord) return { kind: 'off-grid' };
-    if (coord.elevation === undefined && hasAmbiguousMarkerDecks(activeCity.blocks, coord)) {
-      return { kind: 'occupied', coord, state: 'incomplete', reason: 'Choose a road height to place a marker on this crossing.' };
+    if (
+      markerHover?.city === activeCity
+      && markerHover.type === markerPlacementType
+      && markerHover.x === coord.x
+      && markerHover.z === coord.z
+      && markerHover.elevation === coord.elevation
+    ) {
+      return markerHover.resolution;
     }
-    if (!canPlaceMarkerAt(activeCity.blocks, activeCity.markers, coord, markerPlacementType, activeCity.id, activeCity.terrain)) {
-      return { kind: 'occupied', coord };
-    }
-    return { kind: 'free', coord, road: roadForMarker(activeCity, coord) };
+    const proposal = planRaceMarkerEdit(activeCity, markerPlacementType, coord);
+    const assessment = assessMarkerSelection(proposal);
+    const resolution: PointerTargetResolution = !assessment.plan
+      ? {
+        kind: 'occupied',
+        coord: proposal.coord,
+        state: assessment.state === 'incomplete' || assessment.state === 'unchanged' ? assessment.state : 'blocked',
+        reason: assessment.feedback,
+      }
+      : {
+        kind: 'free',
+        coord: assessment.plan.coord,
+        road: assessment.plan.road,
+        markerPlan: assessment.plan,
+      };
+    markerHover = {
+      city: activeCity,
+      type: markerPlacementType,
+      x: coord.x,
+      z: coord.z,
+      elevation: coord.elevation,
+      resolution,
+    };
+    return resolution;
   }
 
   function sculptAssessment(plan: ReturnType<typeof planSculpt>): SelectionState {
@@ -2433,6 +2614,7 @@ export function mountCityStage(
       const previousEdit = hoveredEdit;
       const previousRoad = inspectedRoad;
       hoveredEdit = resolution.edit;
+      hoveredMarkerPlan = resolution.markerPlan;
       inspectedRoad = resolution.road;
       const previousPlan = previousEdit?.kind === 'place' ? previousEdit.plan : undefined;
       const plan = hoveredEdit?.kind === 'place' ? hoveredEdit.plan : undefined;
@@ -2442,6 +2624,7 @@ export function mountCityStage(
         ? planHoveredSculpt(resolution.coord) : undefined;
       const samePreview = placementMode === 'sculpt' ? elevationPlan === elevationPreviewPlan
         : placementMode === 'roads' ? plan === previousPlan && plan === roadPreviewPlan
+        : placementMode === 'marker' ? hoveredMarkerPlan !== undefined && hoveredMarkerPlan === previewMarkerPlan && previewMarkerStep === selectedRoadStep()
         : placementPreviewGroup.visible === expectedGhostVisible;
       const unchanged = unchangedSelection &&
         targetStatus === 'free' &&
@@ -2464,6 +2647,7 @@ export function mountCityStage(
         showSceneryPreview(resolution.scenery);
       }
       if (placementMode === 'sculpt' && !stroke) showElevationPreview(elevationPlan);
+      if (placementMode === 'marker' && resolution.markerPlan) showMarkerEditPreview(resolution.markerPlan);
       hoveredFreeCoord = resolution.coord;
       hoveredInvalidCoord = null;
       targetStatus = 'free';
@@ -2486,9 +2670,12 @@ export function mountCityStage(
         return;
       }
 
+      const hadMarkerPreview = previewMarkerPlan !== undefined || previewMarkersGroup.children.length > 0;
+      hoveredMarkerPlan = undefined;
+      if (placementMode === 'marker') clearProposedMarkers();
       if (placementMode === 'paint') clearTerrainPreview();
       if (placementMode === 'scenery') clearSceneryPreview();
-      const wasHoverVisible = hoverReticleGroup.visible || placementPreviewGroup.visible;
+      const wasHoverVisible = hoverReticleGroup.visible || placementPreviewGroup.visible || hadMarkerPreview;
       hoveredFreeCoord = null;
       hoveredInvalidCoord = coord;
       hoveredEdit = undefined;
@@ -2512,8 +2699,10 @@ export function mountCityStage(
   function reportTarget(resolution: PointerTargetResolution): void {
     if (resolution.kind !== 'free') return;
     const { x, z, elevation } = resolution.coord;
-    if (placementMode === 'marker' && elevation !== undefined) options.onTargetCell?.({ x, z, elevation });
-    else if (resolution.edit) options.onTargetCell?.({ x, z }, resolution.edit);
+    if (placementMode === 'marker' && resolution.markerPlan) {
+      options.onMarkerEdit?.(resolution.markerPlan);
+      options.onTargetCell?.(elevation !== undefined ? { x, z, elevation } : { x, z });
+    } else if (resolution.edit) options.onTargetCell?.({ x, z }, resolution.edit);
     else options.onTargetCell?.({ x, z });
   }
 
@@ -3144,6 +3333,7 @@ export function mountCityStage(
   function setMarkerPlacementType(type: RaceMarkerType): void {
     if (type !== markerPlacementType) {
       markerPlacementType = type;
+      markerHover = undefined;
       if (placementMode === 'marker') resetTarget();
     }
   }

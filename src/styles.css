@@ -667,6 +667,10 @@ body {
   border-radius: 2px;
 }
 
+.builder-tool-strip__slot:nth-child(n+5) .builder-tool-strip__flyout {
+  inset: auto auto 0 calc(100% + 6px);
+}
+
 .builder-tool-strip .builder-tool-strip__choice {
   display: flex;
   align-items: center;
@@ -706,18 +710,31 @@ body {
   }
 }
 
-@media (max-height: 480px) {
+@media (max-height: 520px) {
   .builder-tool-strip__trigger {
-    height: 38px;
+    /* Fit all 5 slots above the 42dvh tray and below the 50px rail (8px + 50px + 6px = 64px). */
+    height: clamp(28px, calc(11.6dvh - 18.4px), 44px);
   }
+}
 
+@media (max-height: 480px) {
   .builder-tool-strip .builder-tool-strip__choice {
     min-height: 38px;
   }
 
+  .builder-tool-strip .builder-tool-strip__trigger .builder-tool-strip__layered-icon {
+    width: 24px;
+    height: 24px;
+  }
+
   .builder-tool-strip__slot:nth-child(n+3) .builder-tool-strip__flyout {
-    inset: auto auto -4px calc(100% + 6px);
+    inset: auto auto 0 calc(100% + 6px);
     grid-auto-flow: row;
+  }
+
+  .builder-tool-strip__slot:nth-child(3) .builder-tool-strip__flyout {
+    inset: 50% auto auto calc(100% + 6px);
+    transform: translateY(-50%);
   }
 }
 

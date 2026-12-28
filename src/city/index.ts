@@ -82,6 +82,7 @@ export {
 } from './grid.js';
 
 export {
+  applyRaceMarkerEdit,
   areCityDefinitionsEqual,
   areCityLayoutsEqual,
   canPlaceMarkerAt,
@@ -93,6 +94,7 @@ export {
   listCityMarkers,
   placeCityBlock,
   placeRaceMarker,
+  planRaceMarkerEdit,
   roadForMarker,
   validateCityMarkerPrerequisites,
   type CityDefinition,
@@ -102,6 +104,9 @@ export {
   type CityValidationResult,
   type MarkerCoord,
   type PlacedRaceMarker,
+  type RaceMarkerEditOperation,
+  type RaceMarkerEditPlan,
+  type RaceMarkerEditProposal,
   type RaceMarkerType,
 } from './markers.js';
 
