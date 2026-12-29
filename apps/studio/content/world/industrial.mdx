@@ -1,0 +1,45 @@
+---
+title: Industrial streets
+chapter: [World]
+order: 10
+variant: workbench
+summary: See how street access and terrain shape an industrial district.
+generated:
+  by: openai-codex/gpt-6
+  at: '2026-12-25T13:15:00Z'
+verified: []
+---
+
+import DistrictStudy from '@studio/components/DistrictStudy.astro';
+import IndustrialStudy from '@studio/components/IndustrialStudy.astro';
+
+<DistrictStudy />
+
+## Develop from the street
+
+Industrial paint reserves land for development. A ground-level street determines where the buildings open. At Builder scale, look for the contrast between the smaller frontage and the deeper warehouses. In Chase, look for doors, glazing and loading bays that identify the working side of a building as you approach it.
+
+Use **Pin baseline** to save the selected layout and **Show baseline** to alternate between it and the current layout. Both use the current seed, camera mode and footprint setting. No road, Bridge, Street and Cross street keep the same framing. Other lot sizes reframe automatically. The URL records your choices. **Reset** returns to No road at seed **42**, with Builder selected and footprints hidden.
+
+| Compare at seed 42 | What to look for |
+| --- | --- |
+| [No road](?fixture=bare&seed=42&view=builder#district) → [Bridge](?fixture=bridge&seed=42&view=builder#district) → [Street](?fixture=street&seed=42&view=builder#district) | Gravel and materials occupy the unused lot. The bridge adds a road above it. Workshops and warehouses appear when a street meets it at ground level. |
+| [Street](?fixture=street&seed=42&view=builder#district) → [Cross street](?fixture=corner&seed=42&view=builder#district) | Entrances follow the second street along the side of the district. |
+| [Road first](?fixture=road-first&seed=42&view=builder#district) ↔ [Paint first](?fixture=paint-first&seed=42&view=builder#district) | The same seed and finished layout give the same buildings and yards in either edit order. |
+| [Level lot](?fixture=flat&seed=42&view=builder&footprint=1#district) ↔ [Raised lot](?fixture=raised&seed=42&view=builder&footprint=1#district) | The terrain rise limits where the generator can place a level warehouse footprint. |
+| Wide district in [Builder](?fixture=wide&seed=42&view=builder#district) and [Chase](?fixture=wide&seed=42&view=chase#district) | Rooflines and deeper lots help you read the district from above. At street height, compare shutters, canopies and warm glazing along the frontage. |
+
+## Read a workshop at street height
+
+The workshop should register first as a low silhouette with a raised roof plant. At street height the canopy, shutter bays and glazed corner identify its entrance. Small vents and pipes reward a closer look. Both views use [Northern Dusk lighting and the game’s cel treatment](../../../../src/render/graphicStyle.ts).
+
+<IndustrialStudy>
+  <p>Load the workshop at seed 42. Turn on Footprint in Builder view and look for the slab around the two bays and glazed corner. Turn the frontage 90° east to see the wide elevation and its glazing move to the other street. Switch to Chase to inspect the approach at street height.</p>
+  <p>Try seeds 12, 42 and 87 with the same view and rotation. The building style and parcel stay fixed so you can compare variations in the workshop itself.</p>
+</IndustrialStudy>
+
+## Source and verification
+
+- The [industrial scenery spec](../../../../specs/city-builder/paint-scenery/industrial/spec.md) defines access, frontage and level-ground rules. The [fixture source](../../../../src/city/fixtures/industrial.ts) provides the same lots for the study and its tests.
+- [District generation](../../../../src/city/scenery.ts) chooses the buildings and yards. The [building descriptors](../../../../src/city/buildings.ts) seed paint and dimensions, and the [industrial renderer](../../../../src/render/paintedIndustrial.ts) fits the forms to their assigned footprints.
+- The [scenery tests](../../../../src/city/scenery.test.ts) exercise district generation. The [workshop test](../../../../src/render/paintedIndustrial.test.ts) checks footprint fit and glazing visibility. Run `pnpm test:studio --tagsFilter=design-industrial` to replay the [fixture controls in Chromium](../../../../apps/studio/tests/industrial.test.ts).

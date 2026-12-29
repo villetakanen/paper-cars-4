@@ -1,3 +1,5 @@
+// @module-tag design-lighting
+
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import {

@@ -1,0 +1,75 @@
+---
+import colourTokens from '@design/colour-tokens.css?raw';
+
+interface Props {
+  /** `name` is for colours that have one. Without it the token itself is the heading. */
+  tokens: { property: string; name?: string; usage: string }[];
+}
+
+const { tokens } = Astro.props;
+const declarations = new Map<string, string>();
+for (const match of colourTokens.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
+  if (match[1] && match[2]) declarations.set(match[1], match[2].trim());
+}
+
+function hexValue(property: string, seen = new Set<string>()): string {
+  if (seen.has(property)) throw new Error(`Cyclic production colour token ${property}`);
+  const value = declarations.get(property);
+  if (!value) throw new Error(`Missing production colour token ${property}`);
+  if (/^#[\da-f]{6}$/i.test(value)) return value.toUpperCase();
+  const reference = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value)?.[1];
+  if (reference) {
+    seen.add(property);
+    return hexValue(reference, seen);
+  }
+  throw new Error(`Unsupported production colour token value for ${property}: ${value}`);
+}
+---
+<dl class="colour-swatches">
+  {tokens.map(({ property, name, usage }) => (
+    <div class="colour-swatches__item">
+      <div class="colour-swatches__sample" style={`background-color: var(${property})`} aria-hidden="true"></div>
+      <dt>{name ?? <code>{property}</code>}</dt>
+      <dd>{name && <><code>{property}</code>{' '}</>}<code>{hexValue(property)}</code></dd>
+      <dd>{usage}</dd>
+    </div>
+  ))}
+</dl>
+
+<style>
+  .colour-swatches {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: .8rem;
+    margin: 1.15rem 0 1.7rem;
+  }
+
+  .colour-swatches__item {
+    min-width: 0;
+    padding: .6rem .7rem .75rem;
+    border: 1px solid var(--studio-rule);
+    background: var(--studio-panel);
+  }
+
+  .colour-swatches__sample {
+    min-height: 3.8rem;
+    margin-block-end: .65rem;
+    border: 1px solid rgb(17 21 34 / 15%);
+  }
+
+  dt {
+    color: var(--studio-ink);
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--studio-muted);
+    font-size: .79rem;
+  }
+
+  dd + dd {
+    margin-block-start: .45rem;
+  }
+</style>

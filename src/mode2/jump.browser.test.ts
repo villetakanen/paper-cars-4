@@ -7,7 +7,7 @@ import { projectGridCellToViewport } from '../stage/index.js';
 import { JUMP_CITY } from './jump.fixture.js';
 import { mountMode2 } from './mountMode2.js';
 
-test('places a rotated Launch Ramp from the City Builder palette and reopens it', { timeout: 20_000 }, async () => {
+test('places a rotated Launch Ramp from the City Builder palette and reopens it', { tags: ['gameplay-builder'], timeout: 20_000 }, async () => {
   await page.viewport(1024, 600);
   const root = document.createElement('div');
   document.body.append(root);
@@ -42,7 +42,7 @@ test('places a rotated Launch Ramp from the City Builder palette and reopens it'
 });
 
 for (const mode of ['time-trial', 'split-screen'] as const) {
-  test(`drives the launch ramp in ${mode}`, { timeout: 20_000 }, async () => {
+  test(`drives the launch ramp in ${mode}`, { tags: ['gameplay-driving'], timeout: 20_000 }, async () => {
     await page.viewport(768, 480);
     const root = document.createElement('div');
     document.body.append(root);

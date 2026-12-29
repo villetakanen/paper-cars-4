@@ -1,16 +1,17 @@
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Kanit:ital,wght@0,700;0,800;1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import '../../packages/design/colour-tokens.css';
 
 .mode2 {
   --font-display: 'Kanit', system-ui, sans-serif;
   --font-hud: 'JetBrains Mono', monospace;
   --font-ui: 'Plus Jakarta Sans', system-ui, sans-serif;
-  --rally-ink: #111522;
-  --rally-bone: #f4efe6;
-  --rally-red: #e84535;
+  --rally-ink: var(--ui-black);
+  --rally-bone: var(--ui-white);
   --rally-mint: #4cd4b0;
   --rally-amber: #f6b96b;
-  --rally-cobalt: #4f86f7;
   --rally-lean: -11deg;
+  /* Identity colour assignment: Player 1 and solo wear colour 1. */
+  --player-colour: var(--race-colour-1);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -18,6 +19,12 @@
   min-height: 340px;
   background: #0d1118;
   color: #f3f5f8;
+}
+
+/* Player 2 wears colour 5. Identity styling below reads --player-colour only. */
+.mode2 [data-player='2'],
+.mode2__results[data-winner='2'] .mode2__results-title {
+  --player-colour: var(--race-colour-5);
 }
 
 .mode2:not([data-mode2-state='garage']) {
@@ -72,12 +79,12 @@
 }
 
 .mode2__leave.mode2__garage-plate:hover {
-  --garage-plate-fill: var(--rally-bone);
-  color: var(--rally-ink);
+  --garage-plate-fill: var(--ui-feedback);
+  color: var(--ui-black);
 }
 
 .mode2__leave:focus-visible {
-  outline: 2px solid var(--rally-bone);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
 }
 
@@ -163,12 +170,11 @@
 }
 
 .mode2__garage-intro h2:focus-visible {
-  outline: 2px solid var(--rally-bone);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 4px;
 }
 
 .mode2__garage-group {
-  --garage-player: var(--rally-red);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -177,10 +183,6 @@
   justify-content: space-between;
   min-inline-size: 0;
   padding: var(--garage-top) var(--garage-gutter) var(--garage-bottom);
-}
-
-.mode2__garage-group[data-player='2'] {
-  --garage-player: var(--rally-cobalt);
 }
 
 .mode2__garage-group + .mode2__garage-group::after {
@@ -247,13 +249,23 @@
 }
 
 .mode2__garage-player {
-  --garage-plate-fill: var(--garage-player);
   width: fit-content;
   margin: 0 0 0 3px;
-  padding: 3px 12px;
-  color: var(--rally-ink);
+  padding: 3px 12px 3px 10px;
+  border-inline-start: 7px solid var(--player-colour);
+  background: var(--ui-black);
+  color: var(--ui-white);
   font: italic 800 .85rem/1.1 var(--font-display);
   text-transform: uppercase;
+}
+
+.mode2__garage-player::before,
+.mode2__garage-player::after {
+  display: none;
+}
+
+.mode2__garage-group[data-player='2'] .mode2__garage-player {
+  border-inline-start-style: double;
 }
 
 .mode2__garage-details {
@@ -364,20 +376,30 @@
 }
 
 .mode2__garage-option:hover .mode2__garage-car {
-  --garage-plate-fill: #343c52;
+  --garage-plate-fill: #3d4042;
+}
+
+.mode2__garage-option:hover .mode2__garage-car::before {
+  border-inline-start: 4px solid var(--ui-feedback);
 }
 
 .mode2__garage-option input:checked + .mode2__garage-car {
-  --garage-plate-fill: var(--rally-bone);
-  color: var(--rally-ink);
+  --garage-plate-fill: var(--ui-white);
+  color: var(--ui-black);
 }
 
 .mode2__garage-option input:checked + .mode2__garage-car::after {
   inset-block-start: auto;
-  block-size: 3px;
-  background: var(--garage-player);
+  block-size: 4px;
+  background: var(--player-colour);
   mix-blend-mode: normal;
   opacity: 1;
+}
+
+.mode2__garage-group[data-player='2'] .mode2__garage-option input:checked + .mode2__garage-car::after {
+  block-size: 6px;
+  background: none;
+  border-block: 2px solid var(--player-colour);
 }
 
 .mode2__garage-footer {
@@ -395,25 +417,29 @@
 }
 
 .mode2__start {
-  --garage-plate-fill: var(--rally-red);
+  --garage-plate-fill: var(--ui-cta);
   min-height: 44px;
   margin-inline: 5px;
   padding: 8px 24px;
   border: 0;
   background: none;
-  color: var(--rally-ink);
+  color: var(--ui-black);
   font: italic 900 1.3rem/1.1 var(--font-display);
   text-transform: uppercase;
   cursor: pointer;
 }
 
 .mode2__start:hover {
-  --garage-plate-fill: var(--rally-bone);
+  --garage-plate-fill: var(--ui-cta);
+}
+
+.mode2__start:is(:hover, :focus-visible, :active)::before {
+  border-inline-start: 4px solid var(--ui-feedback);
 }
 
 .mode2__start:focus-visible,
 .mode2__garage-option input:focus-visible + .mode2__garage-car {
-  outline: 2px solid var(--rally-mint);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 3px;
 }
 
@@ -469,16 +495,20 @@
 }
 
 .mode2__scheme-options label:hover {
-  --mode2-plate: #31394d;
+  --mode2-plate: #3d4042;
+}
+
+.mode2__scheme-options label:hover::before {
+  border-inline-start: 4px solid var(--ui-feedback);
 }
 
 .mode2__scheme-options label:has(input:checked) {
-  --mode2-plate: var(--rally-bone);
-  color: var(--rally-ink);
+  --mode2-plate: var(--ui-white);
+  color: var(--ui-black);
 }
 
 .mode2__scheme-options input:focus-visible + span {
-  outline: 2px solid var(--rally-mint);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 3px;
 }
 
@@ -504,7 +534,7 @@
 }
 
 .mode2__field:focus-visible {
-  outline: 2px solid #93c5fd;
+  outline: 2px solid var(--ui-feedback);
   outline-offset: -2px;
 }
 
@@ -529,7 +559,7 @@
 .mode2__field {
   --hud-inset: clamp(10px, 2vmin, 18px);
   --hud-scrim: rgb(17 21 34 / 92%);
-  --hud-target: #d7ff44;
+  --hud-target: var(--ui-brand);
 }
 
 .mode2:is([data-mode2-state='loading'], [data-mode2-state='error']) .mode2__panels {
@@ -537,7 +567,8 @@
 }
 
 .mode2__panel {
-  --hud-player: var(--rally-red);
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -549,9 +580,88 @@
   font-variant-numeric: tabular-nums;
 }
 
-.mode2__panel[data-player='2'] { --hud-player: var(--rally-cobalt); }
+/* Stay out of stacking contexts on panel/panels so hard-light blends with the canvas. */
+.mode2__marker-beam {
+  position: absolute;
+  width: var(--marker-beam-width);
+  margin-left: calc(var(--marker-beam-width) * -0.5);
+  background: var(--marker-color);
+  opacity: var(--marker-beam-opacity);
+  mix-blend-mode: hard-light;
+  -webkit-mask-image: linear-gradient(
+    to top,
+    rgb(0 0 0 / 100%) 0%,
+    rgb(0 0 0 / 88%) 72%,
+    rgb(0 0 0 / 35%) 100%
+  );
+  mask-image: linear-gradient(
+    to top,
+    rgb(0 0 0 / 100%) 0%,
+    rgb(0 0 0 / 88%) 72%,
+    rgb(0 0 0 / 35%) 100%
+  );
+  pointer-events: none;
+  user-select: none;
+}
+
+.mode2__marker-beam::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--marker-color);
+}
+
+.mode2__marker-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  transform: translate(-50%, -100%);
+  color: var(--ui-white);
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.mode2__marker-number {
+  font: italic 900 var(--marker-label-size)/0.9 var(--font-display);
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 4px rgb(17 21 34 / 76%), 0 0 12px rgb(17 21 34 / 48%);
+}
+
+.mode2__marker-label[data-target='start-finish'] .mode2__marker-number {
+  font-size: var(--marker-finish-label-size);
+}
+
+.mode2__marker-distance {
+  font: 700 var(--marker-distance-size)/1.1 var(--font-hud);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgb(17 21 34 / 82%), 0 0 8px rgb(17 21 34 / 52%);
+}
+
+.mode2__panel[data-marker-distance='hidden'] .mode2__marker-distance {
+  display: none;
+}
+
+.mode2__marker-beam[hidden],
+.mode2__marker-label[hidden] {
+  display: none;
+}
+
+.mode2[data-mode2-state="inspect"] :is(.mode2__hud-top,.mode2__controls,.mode2__start-cue,.mode2__race-leave,.mode2__sound,.mode2__leave) {
+  display: none;
+}
 
 .mode2__hud-top {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -559,6 +669,7 @@
   gap: 4px 10px;
 }
 
+.mode2__hud-lead,
 .mode2__times,
 .mode2__target {
   display: grid;
@@ -566,8 +677,44 @@
   min-inline-size: 0;
 }
 
+.mode2__hud-lead,
 .mode2__times { justify-items: start; }
 .mode2__target { justify-items: end; margin-inline-start: auto; }
+
+@media (min-width: 500px) {
+  .mode2__field--solo .mode2__hud-lead {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+}
+
+.mode2__speed {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.35em;
+  padding: 4px 10px;
+  color: var(--rally-bone);
+  font: 700 clamp(0.85rem, 2.2vmin, 1.15rem)/1.1 var(--font-hud);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mode2__speed-value {
+  display: inline-block;
+  min-inline-size: 3ch;
+  text-align: end;
+  font-weight: 800;
+}
+
+.mode2__speed-unit {
+  color: #cbd5e1;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
 
 .mode2__rally-plate {
   position: relative;
@@ -602,16 +749,27 @@
 }
 
 .mode2__player {
-  --hud-fill: var(--hud-player);
-  color: var(--rally-ink);
+  padding-inline-start: 9px;
+  border-inline-start: 7px solid var(--player-colour);
+  background: var(--ui-black);
+  color: var(--ui-white);
   font-size: 1.16rem;
+}
+
+.mode2__player::before,
+.mode2__player::after {
+  display: none;
+}
+
+.mode2__panel[data-player='2'] .mode2__player {
+  border-inline-start-style: double;
 }
 
 .mode2__clock { padding-inline: 14px; }
 .mode2__clock::after {
   inset-inline-end: auto;
   inline-size: 4px;
-  background: var(--rally-red);
+  background: var(--player-colour);
   mix-blend-mode: normal;
   opacity: 1;
 }
@@ -648,6 +806,8 @@
 }
 
 .mode2__controls {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-self: flex-start;
@@ -660,6 +820,26 @@
 
 /* The one Leave button shares the bottom edge of the last pane. */
 .mode2__panel:last-child .mode2__controls { max-inline-size: calc(100% - 104px); }
+
+@media (min-width: 420px) {
+  /* Keep stacked speed clear of top-left projected markers; anchor along the lower controls row. */
+  .mode2__field--stacked .mode2__hud-top { position: static; }
+  .mode2__field--stacked .mode2__player,
+  .mode2__field--stacked .mode2__target {
+    position: relative;
+    z-index: 1;
+  }
+  .mode2__field--stacked .mode2__speed {
+    position: absolute;
+    z-index: 1;
+    inset-block-end: var(--hud-inset);
+    inset-inline-end: var(--hud-inset);
+  }
+  .mode2__field--stacked .mode2__panel:first-child .mode2__controls { max-inline-size: calc(100% - 104px); }
+  .mode2__field--stacked .mode2__panel:last-child .mode2__speed { inset-inline-end: calc(var(--hud-inset) + 114px); }
+  .mode2__field--stacked .mode2__panel:last-child .mode2__controls { max-inline-size: calc(100% - 214px); }
+}
+
 .mode2__key-group { white-space: nowrap; }
 .mode2__key-group kbd {
   display: inline-block;
@@ -674,8 +854,10 @@
 @media (max-height: 260px) {
   /* Make room for a wrapped key guide without shrinking its type or either view. */
   .mode2__field--stacked .mode2__panel { padding-block: 6px; gap: 4px; }
+  .mode2__field--stacked .mode2__hud-lead { gap: 2px 6px; }
   .mode2__field--stacked .mode2__target { gap: 2px; }
   .mode2__field--stacked .mode2__hud-top .mode2__rally-plate { padding-block: 2px; }
+  .mode2__field--stacked .mode2__speed { inset-block-end: 6px; }
   .mode2__field--stacked .mode2__controls { column-gap: 6px; padding-block: 2px; }
 }
 
@@ -687,10 +869,10 @@
   font-size: .75rem;
 }
 .mode2__race-leave:hover {
-  --hud-fill: var(--rally-bone);
-  color: var(--rally-ink);
+  --hud-fill: var(--ui-feedback);
+  color: var(--ui-black);
 }
-.mode2__race-leave:focus-visible { outline-color: var(--hud-target); }
+.mode2__race-leave:focus-visible { outline-color: var(--ui-feedback); }
 
 .mode2__sound {
   appearance: none;
@@ -715,10 +897,10 @@
   pointer-events: none;
 }
 .mode2__sound[data-muted='true'] { color: color-mix(in srgb, var(--rally-bone) 68%, transparent); }
-.mode2__sound:hover { color: var(--rally-ink); }
-.mode2__sound:hover::before { background: var(--rally-bone); }
+.mode2__sound:hover { color: var(--ui-black); }
+.mode2__sound:hover::before { background: var(--ui-feedback); }
 .mode2__sound:focus-visible {
-  outline: 2px solid var(--hud-target, var(--rally-bone));
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
 }
 .mode2[data-mode2-state='garage'] .mode2__sound { min-block-size: 44px; }
@@ -753,6 +935,14 @@
 }
 
 @media (forced-colors: active) {
+  .mode2__garage-player,
+  .mode2__player,
+  .mode2__results-title {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    border-inline-start-width: 7px;
+  }
+  .mode2__result-progress { border-inline-start-color: CanvasText; }
   .mode2__rally-plate::before { background: Canvas; }
   .mode2__rally-plate::after { display: none; }
   .mode2__pip { border-block-end: 1px solid GrayText; }
@@ -830,18 +1020,26 @@
 }
 
 .mode2__results-title {
-  --hud-fill: var(--rally-bone);
+  --result-winner: var(--ui-white);
   justify-self: start;
   margin-inline-start: 4px;
-  padding: 5px 14px;
-  color: var(--rally-ink);
+  padding: 5px 14px 5px 11px;
+  border-inline-start: 7px solid var(--result-winner);
+  background: var(--ui-black);
+  color: var(--ui-white);
   font: italic 900 clamp(1.4rem, 5vmin, 2.25rem)/1.1 var(--font-display);
   text-transform: uppercase;
 }
+.mode2__results-title::before,
+.mode2__results-title::after {
+  display: none;
+}
 /* The heading receives transition focus; only actionable controls need a focus ring. */
 .mode2__results-title:focus { outline: none; }
-.mode2__results[data-winner='1'] .mode2__results-title { --hud-fill: var(--rally-red); }
-.mode2__results[data-winner='2'] .mode2__results-title { --hud-fill: var(--rally-cobalt); }
+.mode2__results[data-winner] .mode2__results-title { --result-winner: var(--player-colour); }
+.mode2__results[data-winner='2'] .mode2__results-title {
+  border-inline-start-style: double;
+}
 
 .mode2__results-metrics {
   display: grid;
@@ -860,6 +1058,13 @@
 }
 .mode2__result-metric dd { margin: 0; }
 .mode2__result-time dd { font-size: clamp(1.3rem, 4vmin, 2rem); }
+.mode2__result-progress {
+  padding-inline-start: 10px;
+  border-inline-start: 6px solid var(--player-colour);
+}
+.mode2__result-progress[data-player='2'] {
+  border-inline-start-style: double;
+}
 .mode2__results[data-new-best='true'] .mode2__result-best { color: var(--rally-amber); }
 .mode2__result-record { flex-basis: 100%; text-align: end; }
 
@@ -870,27 +1075,34 @@
   padding-inline: 5px;
 }
 .mode2__results-action {
-  --hud-fill: #30394f;
+  --hud-fill: #3d4042;
   flex: 1 1 auto;
   min-height: 44px;
   padding: 6px 12px;
   border: 0;
   background: none;
-  color: var(--rally-bone);
+  color: var(--ui-white);
   font: italic 800 1rem/1.1 var(--font-display);
   text-transform: uppercase;
   cursor: pointer;
 }
-.mode2__results-action--primary {
-  --hud-fill: var(--rally-red);
-  color: var(--rally-ink);
-}
 .mode2__results-action:hover {
-  --hud-fill: var(--rally-bone);
-  color: var(--rally-ink);
+  --hud-fill: var(--ui-feedback);
+  color: var(--ui-black);
+}
+.mode2__results-action--primary {
+  --hud-fill: var(--ui-cta);
+  color: var(--ui-black);
+}
+.mode2__results-action--primary:hover {
+  --hud-fill: var(--ui-cta);
+  color: var(--ui-black);
+}
+.mode2__results-action--primary:is(:hover, :focus-visible, :active)::before {
+  border-inline-start: 4px solid var(--ui-feedback);
 }
 .mode2__results-action:focus-visible {
-  outline: 2px solid var(--rally-bone);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
 }
 
@@ -934,7 +1146,7 @@
 }
 
 .mode2__mobile-button:focus-visible {
-  outline: 2px solid var(--rally-mint);
+  outline: 2px solid var(--ui-feedback);
   outline-offset: 3px;
 }
 
@@ -992,8 +1204,8 @@
 
 .mode2__mobile-button[data-held],
 .mode2__mobile-recenter:active {
-  --mode2-plate: var(--rally-bone);
-  color: var(--rally-ink);
+  --mode2-plate: var(--ui-feedback);
+  color: var(--ui-black);
 }
 
 .mode2__mobile-recenter {

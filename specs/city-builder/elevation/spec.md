@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T06:50:54Z"
+  at: "2026-12-27T07:12:56Z"
 verified: []
 ---
 
@@ -9,15 +9,15 @@ verified: []
 
 ## Context
 
-Moving a built tile changes how it meets the surrounding city. Elevation preserves the shape of the tile and the relative heights of contents that can move with it. Roads stay in the layout. Scenery can be removed when it cannot remain compatible after the move. Road exits can form approaches, while the sides of raised roads form cliffs.
+Moving a built tile changes how it meets the surrounding city. Elevation preserves the shape of the tile and the relative heights of contents that can move with it. Streets stay driveable across existing joins so players can change their elevation without rebuilding the route. Players can use road placement to build separate decks or leave an opening for a jump. Scenery can be removed when it cannot remain compatible after the move.
 
-[City builder](../spec.md) · [Elevate terrain](../elevate-terrain/spec.md) · [Grid](../grid/spec.md)
+[City builder](../spec.md) · [Elevate terrain](../elevate-terrain/spec.md) · [Grid](../grid/spec.md) · [Road placement](../road-placement/spec.md)
 
 ## Blueprint
 
 Measure elevation in whole notches from 0 through 20 inclusive. Convert to in-game metres by multiplying by 1.5. The base is 0 m and the highest level is 30 m.
 
-Resolve a move and its immediate neighbours as one edit. Compare the absolute height difference at each border. For a piece spanning multiple tiles, evaluate each border at the tile where it occurs. Only an exit can lead to a road ramp. Distinguish automatic ramps from manually authored slopes so that changing an approach can remove an automatic ramp without flattening a manual one.
+For a piece spanning multiple tiles, evaluate each border at the tile where it occurs. A single road grade spans at most three notches. Automatic grades retain their original level separately from manually authored slopes.
 
 A large bend has two exit nodes. Use their elevations to grade the deck along the curve. At each position along the curve, the full width of the road has the same elevation. Recalculate the cut wherever the surrounding terrain intersects the resulting deck.
 
@@ -45,17 +45,17 @@ Feature: Elevation
 
   Scenario Outline: Grade a large bend between its two exits
     Given a large bend has one exit at notch <first>
-    When an elevation change puts the other exit at notch <second>
-    Then the road through the bend <result>
-    And the same rule applies in either driving direction
+    And its other exit is at notch <second>
+    When the player drives from the first exit to the second
+    Then the road <result>
+    And the same deck is driveable in reverse
 
     Examples:
-      | first | second | result                                       |
-      | 4     | 4      | stays level at notch 4                       |
-      | 4     | 5      | rises one notch along the curve              |
-      | 4     | 7      | rises three notches along the curve          |
-      | 4     | 2      | descends two notches along the curve         |
-      | 4     | 8      | cannot form a continuous ramp across the gap |
+      | first | second | result                                |
+      | 4     | 4      | stays level at notch 4                |
+      | 4     | 5      | rises one notch along the curve       |
+      | 4     | 7      | rises three notches along the curve   |
+      | 4     | 2      | descends two notches along the curve  |
 
   Scenario: Raise an existing hillside bend without changing its grade
     Given a large bend cuts through a hillside with both exits at notch 4
@@ -109,49 +109,100 @@ Feature: Elevation
     Then edges with a remaining difference of four or more notches retain their vertical faces
     And the hill meets the ends of those faces without gaps
 
-  Scenario Outline: Resolve a road exit
-    Given a road exit faces an aligned approach with room for a ramp
-    When the height difference is <difference> notches
-    Then the exit has <result>
-
-    Examples:
-      | difference | result                                   |
-      | 0          | a level connection                       |
-      | 1          | an automatic ramp spanning one notch     |
-      | 2          | an automatic ramp spanning two notches   |
-      | 3          | an automatic ramp spanning three notches |
-      | 4          | a road end at a cliff with no ramp       |
-      | 5          | a road end at a cliff with no ramp       |
-
-  Scenario: Leave an open end when a ramp cannot fit
-    Given a road exit and its approach differ by one to three notches
-    And the adjoining geometry cannot form a ramp
-    When the elevation changes
-    Then the move succeeds with the road ending at the gap
-    And the upper road remains open as a jump
-
   Scenario: Form a cliff along the side of a road
     Given a road border has no exit
     When the ground across that border differs by one notch or more
     Then a cliff forms along the border and no ramp appears
 
-  Scenario: Adjust only immediate approaches and restore them when level
-    Given a level street at notch 0 runs across five straight road tiles
-    When the middle tile rises to notch 1
-    Then the middle road stays level at notch 1
-    And the two adjacent roads become ramps leading up to it
-    And the two outermost roads stay level at notch 0
-    When the middle tile returns to notch 0
-    Then both automatic ramps return to flat roads
+  Rule: Whole-tile Rise and Lower preserve existing road joins
 
-  Scenario Outline: Reject the entire move if any height would exceed the limits
-    Given <constraint>
-    When the player requests one notch <direction> for the tile
-    Then the move is rejected with a height-limit explanation
-    And all terrain, contents and approaches remain unchanged
+    Every pair of road exits joined before a move stays joined across its
+    full width and driveable in both directions. Keep the requested tile
+    movement and the shapes and orientations of the roads. Grade immediate
+    approaches where they can absorb the change and extend the adjustment
+    along joined roads as far as needed. Keep compatible roads and terrain
+    outside the required adjustment at their original heights.
 
-    Examples:
-      | constraint                                     | direction |
-      | a terrain corner is already at notch 0         | down      |
-      | the upper end of a ramp is already at notch 20 | up        |
+    Scenario Outline: Grade immediate approaches and restore them when level
+      Given a level street at notch 0 runs across five straight road tiles
+      When the player uses Rise <height> times on the middle tile
+      Then the middle road stays level at notch <height>
+      And the two adjacent roads become ramps spanning <height> notches
+      And the two outermost roads stay level at notch 0
+      When the player lowers the middle tile back to notch 0
+      Then both automatic ramps return to level roads
+
+      Examples:
+        | height |
+        | 1      |
+        | 2      |
+        | 3      |
+
+    Scenario Outline: Distribute a grade across more than one approach tile
+      Given a level street at notch 0 runs across seven straight road tiles
+      When the player uses Rise <height> times on the middle tile
+      Then the middle road is level at notch <height>
+      And every original join remains continuous
+      And no ramp spans more than three notches
+      And the two outermost roads stay level at notch 0
+
+      Examples:
+        | height |
+        | 4      |
+        | 5      |
+
+    Scenario: Raise the starter corner beside a pedestrian crossing
+      Given the starter city's Corner at (3,-3) joins the pedestrian crossing to the west and the straight to the south
+      When the player uses Rise on the Corner
+      Then the Corner and the pedestrian crossing each rise one notch and stay level
+      And the crossing's west approach and the Corner's south approach connect at their new heights
+      And the original joins at the far ends of the adjusted approaches stay driveable
+
+    Scenario: Grade both straight approaches to a single-tile Corner
+      Given a level single-tile Corner at notch 1 joins a straight road on each side
+      And each straight continues into a level street at notch 1
+      When the player uses Lower on the Corner
+      Then both Corner exits are at notch 0
+      And the two adjacent straights slope down to the Corner
+      And the far end of each approach still joins its level street at notch 1
+
+    Scenario: Continue an adjustment through consecutive level-only pieces
+      Given the adjoining section of a street contains several consecutive pieces that must stay level
+      And the street continues to a straight that can absorb the change
+      When the player raises or lowers a tile at the start of that section
+      Then the level-only pieces shift in the same direction as needed to keep their joins
+      And the grade reaches the straight and joins the rest of the street at its original height
+
+    Scenario: Move a road connected to a manually authored approach
+      Given a manually authored straight ramp runs from notch 1 to notch 2
+      And the level road at its high end is the target of Rise
+      And a valid adjustment can keep the ramp and its uphill direction
+      When the player raises the level road to notch 3
+      Then the ramp joins it at notch 3 and keeps its connection to the lower approach
+      And the ramp remains manually authored and slopes uphill toward the raised road
+
+    Scenario: Preserve an existing gap and an open jump exit
+      Given a street has an upper exit facing a separate lower road and an open launch ramp exit
+      When the player uses Rise or Lower on a road joined to that street
+      Then the already-joined exits remain connected
+      And the two separate routes remain separate
+      And the launch ramp exit remains open
+
+    Scenario Outline: Reject the entire move when the requested translation exceeds the height limits
+      Given <constraint>
+      When the player requests one notch <direction> for the tile
+      Then the move is rejected with a height-limit explanation
+      And all terrain, contents and approaches remain unchanged
+
+      Examples:
+        | constraint                                     | direction |
+        | a terrain corner is already at notch 0         | down      |
+        | the upper end of a ramp is already at notch 20 | up        |
+
+    Scenario: Reject a move when no valid adjustment can keep the joins
+      Given a requested translation is within the height limits
+      And every way to preserve the existing joins would violate a hard constraint such as required road clearance
+      When the player attempts the move
+      Then Builder explains the blocking constraint
+      And the terrain, roads, scenery, markers, saved city and edit history remain unchanged
 ```

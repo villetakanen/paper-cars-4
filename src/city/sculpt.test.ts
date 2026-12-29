@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CAR_ARCHETYPES } from '../mode2/cars.js';
 import { BRIDGE_VEHICLE_CLEARANCE, createBridgeSpans } from './bridge.js';
+import { isDrivableBlock, validateRoadNetworkConnectivity } from './grid.js';
 import { createHeightProfile, HEIGHT_STEP, type HeightProfile } from './profile.js';
 import type { CityDefinition } from './markers.js';
 import { planSculpt } from './sculpt.js';
@@ -325,7 +326,12 @@ describe('whole-tile elevation', () => {
     expect(plan.blocks).toEqual([]);
   });
 
-  it('grades both immediate approaches through three notches, leaves a gap at four and restores both', () => {
+  function expectSameConnections(before: CityDefinition, after: CityDefinition) {
+    const network = (city: CityDefinition) => validateRoadNetworkConnectivity(city.blocks);
+    expect(network(after)).toEqual(network(before));
+  }
+
+  it('grades immediate approaches through three notches, distributes at four and restores all when lowered', () => {
     const street = {
       ...empty,
       blocks: [-2, -1, 0, 1, 2].map(z => ({ ...at(0, z), pieceId: 'road-straight', rotation: 90 } as const)),
@@ -337,19 +343,47 @@ describe('whole-tile elevation', () => {
     ] as const) {
       const plan = planSculpt(city, { tool, cells: [at(0)], height: 0 });
       expect(plan.reason).toBeUndefined();
-      expect(plan.blocks[0]).toBe(street.blocks[0]);
-      expect(plan.blocks[4]).toBe(street.blocks[4]);
+      const next = { ...city, ...plan };
+      expectSameConnections(city, next);
       expect(plan.blocks[2]).toEqual({ ...street.blocks[2], elevation: height });
-      const graded = height > 0 && height < 4;
-      expect(plan.blocks[1]?.slope).toEqual(graded
-        ? { highElevation: height, uphill: 'south', automaticBaseElevation: 0 } : undefined);
-      expect(plan.blocks[3]?.slope).toEqual(graded
-        ? { highElevation: height, uphill: 'north', automaticBaseElevation: 0 } : undefined);
-      city = { ...city, ...plan };
+      if (height === 0) {
+        expect(plan.blocks.every(block => block.slope === undefined && (block.elevation ?? 0) === 0)).toBe(true);
+      } else if (height <= 3) {
+        for (const index of [0, 4]) {
+          expect(plan.blocks[index]?.slope).toBeUndefined();
+          expect(plan.blocks[index]?.elevation ?? 0).toBe(0);
+        }
+        expect(plan.blocks[1]?.slope).toEqual({ highElevation: height, uphill: 'south', automaticBaseElevation: 0 });
+        expect(plan.blocks[3]?.slope).toEqual({ highElevation: height, uphill: 'north', automaticBaseElevation: 0 });
+      } else {
+        expect(plan.blocks[0]?.slope).toEqual({ highElevation: 1, uphill: 'south', automaticBaseElevation: 0 });
+        expect(plan.blocks[1]?.slope).toEqual({ highElevation: 4, uphill: 'south', automaticBaseElevation: 0 });
+        expect(plan.blocks[3]?.slope).toEqual({ highElevation: 4, uphill: 'north', automaticBaseElevation: 0 });
+        expect(plan.blocks[4]?.slope).toEqual({ highElevation: 1, uphill: 'north', automaticBaseElevation: 0 });
+      }
+      city = next;
     }
   });
 
-  it('leaves a cliff at aligned road ends when the adjoining piece cannot supply a ramp', () => {
+  it.each([4, 5])('distributes a %i-notch rise across a seven-tile street without breaking joins', (target) => {
+    const street = {
+      ...empty,
+      blocks: [-3, -2, -1, 0, 1, 2, 3].map(z => ({ ...at(0, z), pieceId: 'road-straight', rotation: 90 } as const)),
+    };
+    let city: CityDefinition = street;
+    for (let step = 1; step <= target; step += 1) {
+      const plan = planSculpt(city, { tool: 'elevate', cells: [at(0)], height: 0 });
+      expect(plan.reason).toBeUndefined();
+      const next = { ...city, ...plan };
+      expectSameConnections(city, next);
+      expect(plan.blocks[3]?.elevation).toBe(step);
+      expect(plan.blocks[0]).toBe(street.blocks[0]);
+      expect(plan.blocks[6]).toBe(street.blocks[6]);
+      city = next;
+    }
+  });
+
+  it('carries an adjoining level-only road end to preserve the full-width join', () => {
     const city = {
       ...empty,
       blocks: [
@@ -359,23 +393,39 @@ describe('whole-tile elevation', () => {
     };
     const plan = planSculpt(city, { tool: 'elevate', cells: [at(0)], height: 0 });
     expect(plan.reason).toBeUndefined();
-    expect(plan.blocks).toEqual([{ ...city.blocks[0], elevation: 1 }, city.blocks[1]]);
-    const profile = createHeightProfile({ ...city, ...plan });
-    expect(profile.cliffs).toContainEqual(expect.objectContaining({ cellX: 0, cellZ: 0, z1: 0.5, z2: 0.5 }));
+    expect(plan.blocks).toEqual([
+      { ...city.blocks[0], elevation: 1 },
+      { ...city.blocks[1], elevation: 1 },
+    ]);
+    expectSameConnections(city, { ...city, ...plan });
   });
 
-  it('leaves an approach open when grading it would reduce crossing clearance', () => {
+  it('lifts an upper crossing road to preserve clearance while keeping the lower join', () => {
     const groundRoad = { ...at(0, 1), pieceId: 'road-straight', rotation: 90 } as const;
     const upperRoad = { ...groundRoad, rotation: 90, elevation: 4 } as const;
     const city = { ...empty, blocks: [{ ...groundRoad, z: 0 }, groundRoad, upperRoad] };
     const plan = planSculpt(city, { tool: 'elevate', cells: [at(0)], height: 0 });
     expect(plan.reason).toBeUndefined();
     expect(plan.blocks[0]?.elevation).toBe(1);
-    expect(plan.blocks[1]).toBe(groundRoad);
-    expect(plan.blocks[2]).toBe(upperRoad);
+    expect(plan.blocks[1]).toEqual({
+      ...groundRoad, elevation: 0, slope: { highElevation: 1, uphill: 'north', automaticBaseElevation: 0 },
+    });
+    expect(plan.blocks[2]?.elevation).toBe(5);
+    expectSameConnections(city, { ...city, ...plan });
   });
 
-  it('keeps a manually authored approach when its neighbouring road changes height', () => {
+  it('adjusts just the low end of a crossing deck already at the height limit', () => {
+    const lower = { ...at(0, 1), pieceId: 'road-straight', rotation: 90, elevation: 13 } as const;
+    const upper = { ...lower, elevation: 17, slope: { highElevation: 20, uphill: 'south' } } as const;
+    const city = { ...empty, blocks: [{ ...lower, z: 0 }, lower, upper] };
+    const plan = planSculpt(city, { tool: 'elevate', cells: [at(0)], height: 0 });
+    expect(plan.reason).toBeUndefined();
+    expect(plan.blocks[1]?.slope?.highElevation).toBe(14);
+    expect(plan.blocks[2]).toEqual({ ...upper, elevation: 18 });
+    expectSameConnections(city, { ...city, ...plan });
+  });
+
+  it('regrades a manually authored approach while keeping it manual and uphill', () => {
     const manual = {
       ...at(0, 1), pieceId: 'road-straight', rotation: 90, elevation: 0,
       slope: { uphill: 'north', highElevation: 2 },
@@ -388,7 +438,181 @@ describe('whole-tile elevation', () => {
     const plan = planSculpt(city, { tool: 'elevate', cells: [at(0)], height: 0 });
     expect(plan.reason).toBeUndefined();
     expect(plan.blocks[0]?.elevation).toBe(3);
-    expect(plan.blocks[1]).toBe(manual);
+    expect(plan.blocks[1]).toEqual({
+      ...manual, elevation: 0, slope: { uphill: 'north', highElevation: 3 },
+    });
+    expect(plan.blocks[1]?.slope?.automaticBaseElevation).toBeUndefined();
+    expectSameConnections(city, { ...city, ...plan });
+  });
+
+  it.each([
+    [3, -3, 2],
+    [3, 3, 1],
+    [-6, 5, 1],
+    [-6, 3, 1],
+    [-9, -3, 8],
+  ])('lifts STARTER_CITY road-bend at (%i, %i) while keeping every pre-edit join driveable', (x, z, expectedElevation) => {
+    const plan = planSculpt(STARTER_CITY, { tool: 'elevate', cells: [at(x, z)], height: 0 });
+    expect(plan.reason).toBeUndefined();
+    const next = { ...STARTER_CITY, ...plan };
+    const bendIndex = STARTER_CITY.blocks.findIndex(b => b.x === x && b.z === z && b.pieceId === 'road-bend');
+    expect(bendIndex).toBeGreaterThanOrEqual(0);
+    expect(plan.blocks[bendIndex]?.elevation).toBe(expectedElevation);
+    expectSameConnections(STARTER_CITY, next);
+
+    if (x === 3 && z === -3) {
+      const atCoord = (blocks: CityDefinition['blocks'], cx: number, cz: number) =>
+        blocks.find(b => b.x === cx && b.z === cz && isDrivableBlock(b));
+      expect(atCoord(plan.blocks, 2, -3)).toMatchObject({ pieceId: 'road-crossing', elevation: 2 });
+      expect(atCoord(plan.blocks, 2, -3)?.slope).toBeUndefined();
+      expect(atCoord(plan.blocks, 1, -3)).toMatchObject({
+        pieceId: 'road-straight', elevation: 1,
+        slope: { highElevation: 2, uphill: 'east', automaticBaseElevation: 1 },
+      });
+      expect(atCoord(plan.blocks, 3, -2)).toMatchObject({
+        pieceId: 'road-straight', elevation: 0,
+        slope: { highElevation: 2, uphill: 'north' },
+      });
+      expect(atCoord(plan.blocks, 3, -2)?.slope?.automaticBaseElevation).toBeUndefined();
+      expect(atCoord(plan.blocks, 0, -3)?.elevation).toBe(1);
+      expect(atCoord(plan.blocks, 3, -1)?.elevation ?? 0).toBe(0);
+
+      const lowered = planSculpt(next, { tool: 'de-elevate', cells: [at(3, -3)], height: 0 });
+      expect(lowered.reason).toBeUndefined();
+      const restored = { ...next, ...lowered };
+      expectSameConnections(next, restored);
+      expect(atCoord(lowered.blocks, 2, -3)?.elevation).toBe(1);
+      expect(atCoord(lowered.blocks, 1, -3)?.slope).toBeUndefined();
+      expect(atCoord(lowered.blocks, 3, -2)?.slope).toEqual({ highElevation: 1, uphill: 'north' });
+
+      const dropped = planSculpt(STARTER_CITY, { tool: 'de-elevate', cells: [at(3, -3)], height: 0 });
+      expect(dropped.reason).toBeUndefined();
+      expectSameConnections(STARTER_CITY, { ...STARTER_CITY, ...dropped });
+      expect(atCoord(dropped.blocks, 2, -3)?.elevation ?? 0).toBe(0);
+      expect(atCoord(dropped.blocks, 3, -2)?.slope).toBeUndefined();
+    }
+  });
+
+  it.each([[5, 0], [-10, 0], [-12, 2]])('fits the starter launch or hillside approach at (%i, %i)', (x, z) => {
+    const plan = planSculpt(STARTER_CITY, { tool: 'elevate', cells: [at(x, z)], height: 0 });
+    expect(plan.reason).toBeUndefined();
+    expectSameConnections(STARTER_CITY, { ...STARTER_CITY, ...plan });
+  });
+
+  it('grades both straight approaches to an ordinary Corner when lowering and raising', () => {
+    const city: CityDefinition = {
+      ...empty,
+      terrain: [at(-2, 0), at(-1, 0), at(0, 0), at(0, 1), at(0, 2)].map(cell => tile(cell.x, 1, cell.z)),
+      blocks: [
+        { ...at(-2, 0), pieceId: 'road-straight', rotation: 0, elevation: 1 },
+        { ...at(-1, 0), pieceId: 'road-straight', rotation: 0, elevation: 1 },
+        { ...at(0, 0), pieceId: 'road-bend', rotation: 0, elevation: 1 },
+        { ...at(0, 1), pieceId: 'road-straight', rotation: 90, elevation: 1 },
+        { ...at(0, 2), pieceId: 'road-straight', rotation: 90, elevation: 1 },
+      ],
+    };
+    const lowered = planSculpt(city, { tool: 'de-elevate', cells: [at(0, 0)], height: 0 });
+    expect(lowered.reason).toBeUndefined();
+    expectSameConnections(city, { ...city, ...lowered });
+    expect(lowered.blocks[0]).toBe(city.blocks[0]);
+    expect(lowered.blocks[4]).toBe(city.blocks[4]);
+    expect(lowered.blocks[1]?.slope).toEqual({ highElevation: 1, uphill: 'west', automaticBaseElevation: 1 });
+    expect(lowered.blocks[2]?.elevation).toBe(0);
+    expect(lowered.blocks[3]?.slope).toEqual({ highElevation: 1, uphill: 'south', automaticBaseElevation: 1 });
+
+    const raised = planSculpt({ ...city, ...lowered }, { tool: 'elevate', cells: [at(0, 0)], height: 0 });
+    expect(raised.reason).toBeUndefined();
+    expectSameConnections({ ...city, ...lowered }, { ...city, ...raised });
+    expect(raised.blocks[1]?.slope).toBeUndefined();
+    expect(raised.blocks[3]?.slope).toBeUndefined();
+    expect(raised.blocks[2]?.elevation).toBe(1);
+  });
+
+  it('propagates through consecutive level-only pieces to grade the far straight while leaving isolated roads untouched', () => {
+    const isolated = { ...at(10, 10), pieceId: 'road-straight', rotation: 0, elevation: 0 } as const;
+    const city: CityDefinition = {
+      ...empty,
+      blocks: [
+        { ...at(0, 0), pieceId: 'road-bend', rotation: 0, elevation: 0 },
+        { ...at(-1, 0), pieceId: 'road-crossing', rotation: 0, elevation: 0 },
+        { ...at(-2, 0), pieceId: 'road-crossroad', rotation: 0, elevation: 0 },
+        { ...at(-3, 0), pieceId: 'road-straight', rotation: 0, elevation: 0 },
+        { ...at(-4, 0), pieceId: 'road-straight', rotation: 0, elevation: 0 },
+        { ...at(0, 1), pieceId: 'road-straight', rotation: 90, elevation: 0 },
+        isolated,
+      ],
+    };
+    const plan = planSculpt(city, { tool: 'elevate', cells: [at(0, 0)], height: 0 });
+    expect(plan.reason).toBeUndefined();
+    expectSameConnections(city, { ...city, ...plan });
+    expect(plan.blocks[0]?.elevation).toBe(1);
+    expect(plan.blocks[1]?.elevation).toBe(1);
+    expect(plan.blocks[2]?.elevation).toBe(1);
+    expect(plan.blocks[3]?.slope).toEqual({ highElevation: 1, uphill: 'east', automaticBaseElevation: 0 });
+    expect(plan.blocks[4]).toBe(city.blocks[4]);
+    expect(plan.blocks[5]?.slope).toEqual({ highElevation: 1, uphill: 'north', automaticBaseElevation: 0 });
+    expect(plan.blocks[6]).toBe(isolated);
+  });
+
+  it('keeps every join connected around branches and a cycle beyond immediate neighbours', () => {
+    // 5x3 rectangle loop with a branch stub off (2, 0).
+    const blocks = [
+      { ...at(0, 0), pieceId: 'road-bend', rotation: 270 },
+      { ...at(1, 0), pieceId: 'road-straight', rotation: 0 },
+      { ...at(2, 0), pieceId: 'road-intersection', rotation: 180 },
+      { ...at(3, 0), pieceId: 'road-straight', rotation: 0 },
+      { ...at(4, 0), pieceId: 'road-bend', rotation: 0 },
+      { ...at(4, 1), pieceId: 'road-straight', rotation: 90 },
+      { ...at(4, 2), pieceId: 'road-bend', rotation: 90 },
+      { ...at(3, 2), pieceId: 'road-straight', rotation: 0 },
+      { ...at(2, 2), pieceId: 'road-straight', rotation: 0 },
+      { ...at(1, 2), pieceId: 'road-straight', rotation: 0 },
+      { ...at(0, 2), pieceId: 'road-bend', rotation: 180 },
+      { ...at(0, 1), pieceId: 'road-straight', rotation: 90 },
+      { ...at(2, -1), pieceId: 'road-end', rotation: 270 },
+    ] as const;
+    const city: CityDefinition = { ...empty, blocks };
+    const plan = planSculpt(city, { tool: 'elevate', cells: [at(2, 0)], height: 0 });
+    expect(plan.reason).toBeUndefined();
+    expectSameConnections(city, { ...city, ...plan });
+    expect(plan.blocks[2]?.elevation).toBe(1);
+    expect(plan.blocks[12]?.elevation).toBe(1);
+    expect(plan.blocks[0]?.elevation ?? 0).toBe(0);
+    expect(plan.blocks[4]?.elevation ?? 0).toBe(0);
+  });
+
+  it.each([1, 4])('preserves an existing gap of %i notches beside a launch ramp', gap => {
+    const city: CityDefinition = {
+      ...empty,
+      blocks: [
+        { ...at(-1, 0), pieceId: 'road-straight', rotation: 0, elevation: 0 },
+        { ...at(0, 0), pieceId: 'road-straight', rotation: 0, elevation: 0 },
+        { ...at(1, 0), pieceId: 'road-straight', rotation: 0, elevation: gap },
+        { ...at(2, 0), pieceId: 'road-launch-ramp', rotation: 270, elevation: gap },
+      ],
+    };
+    const plan = planSculpt(city, { tool: 'elevate', cells: [at(0, 0)], height: 0 });
+    expect(plan.reason).toBeUndefined();
+    expectSameConnections(city, { ...city, ...plan });
+    expect(plan.blocks[1]?.elevation).toBe(1);
+    expect(plan.blocks[0]?.slope).toEqual({ highElevation: 1, uphill: 'east', automaticBaseElevation: 0 });
+    expect(plan.blocks[2]?.slope?.highElevation ?? plan.blocks[2]?.elevation).toBeGreaterThan(1);
+    expect(plan.blocks[3]?.elevation).toBe(plan.blocks[2]?.elevation);
+  });
+
+  it('rejects a move atomically when preserving clearance would exceed height step 20', () => {
+    const groundRoad = { ...at(0, 1), pieceId: 'road-straight', rotation: 90, elevation: 16 } as const;
+    const upperRoad = { ...at(0, 1), pieceId: 'road-straight', rotation: 90, elevation: 20 } as const;
+    const city: CityDefinition = {
+      ...empty,
+      terrain: [tile(0, 16)],
+      blocks: [{ ...at(0, 0), pieceId: 'road-straight', rotation: 90, elevation: 16 }, groundRoad, upperRoad],
+    };
+    const plan = planSculpt(city, { tool: 'elevate', cells: [at(0, 0)], height: 0 });
+    expect(plan.reason).toBeDefined();
+    expect(plan.blocks).toBe(city.blocks);
+    expect(plan.terrain).toBe(city.terrain);
+    expect(plan.markers).toBe(city.markers);
   });
 
   it('rejects out-of-range decks and terrain atomically', () => {

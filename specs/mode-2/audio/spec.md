@@ -9,7 +9,7 @@ verified: []
 
 ## Context
 
-Both race modes play a soundtrack and engine sound. The soundtrack is generated while it plays instead of being a recording: a bossa nova rhythm section under a pentatonic lead with slides and vibrato, in the manner of early-1970s Saigon dance bands and heard as if from worn tape. Each car has an engine voice that follows its speed, gear and throttle. All sound is synthesised in the browser; the game ships no audio files. [Mode 2 racing](../spec.md) owns the Garage, countdown, race and results screens that this audio accompanies.
+Both race modes play a soundtrack and engine sound. The soundtrack is generated while it plays instead of being a recording. Its style is 1980s Japanese city pop: a tight drum kit, syncopated funk bass, electric piano on major-seventh chords, clean guitar chops, brass stabs and a singing synth melody. Each car has an engine voice that follows its speed, gear and throttle. All sound is synthesised in the browser; the game ships no audio files. [Mode 2 racing](../spec.md) owns the Garage, countdown, race and results screens that this audio accompanies.
 
 ## Blueprint
 
@@ -17,9 +17,10 @@ Both race modes play a soundtrack and engine sound. The soundtrack is generated 
 
 - Music starts when the player enters the Garage from either race mode and continues through the countdown, the race, the results and any rematch until the player leaves.
 - Each visit plays a different tune. Within a visit the tune does not repeat a fixed loop: it moves through eight-bar sections that change key, chord progression and lead instrument.
-- The band enters in stages: nylon guitar and shaker first, then bass and rim click, then the lead.
-- The lead alternates between a plucked monochord voice and a tremolo combo organ, and rests for some sections.
-- Tempo is steady at 126 beats per minute and does not react to the race.
+- The band enters in stages: drums and electric piano first, then bass and guitar, then the melody, then brass from the second section.
+- Each section has a hook: its opening two-bar phrase returns before the section ends on a held note, and a drum fill leads into the next section.
+- The melody alternates between a synth lead and a bell-like voice, and rests for some sections.
+- Tempo is steady at 116 beats per minute and does not react to the race.
 
 ### Engine sound
 
@@ -34,6 +35,7 @@ Both race modes play a soundtrack and engine sound. The soundtrack is generated 
 ### Sound control
 
 - A Sound button is available in the Garage and during the race, and the M key toggles it. It silences music and engines together.
+- The Sound button follows Leave race in keyboard tab order.
 - The choice is remembered on the device for later visits.
 - Browsers may hold audio until the first click, tap or key press on the page; sound starts at that point without a separate prompt.
 - Sound pauses while the page is hidden and resumes when it is shown again.
@@ -87,7 +89,7 @@ Feature: Race audio
     Given sound is on
     When the player presses the Sound button or the M key
     Then music and engines are silent
-    And the button reads "Sound off"
+    And the Sound button shows that sound is off
     When the player leaves and later opens a race mode again
     Then sound is still off
 

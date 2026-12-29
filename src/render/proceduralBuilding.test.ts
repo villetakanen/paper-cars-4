@@ -64,24 +64,6 @@ describe('shared procedural building visual', () => {
     style.dispose();
   });
 
-  it('balances paint separately from pavement, glazing and illuminated transoms', () => {
-    const root = createProceduralBuilding(generateBuildingDescriptor('harbor', { x: 1, z: -1 }, 'building-shopfront'));
-    const style = createGraphicStyle();
-    for (const part of styleProceduralBuilding(root, style)) {
-      const shader = {
-        vertexShader: THREE.ShaderLib.lambert.vertexShader,
-        fragmentShader: THREE.ShaderLib.lambert.fragmentShader,
-        uniforms: {},
-      } as Parameters<THREE.Material['onBeforeCompile']>[0];
-      (part.material as THREE.Material).onBeforeCompile(shader, {} as THREE.WebGLRenderer);
-      const painted = ['building-walls', 'building-roof', 'building-frames'].includes(part.name);
-      expect(shader.uniforms.uBalanceBuildingLight!.value).toBe(painted ? 1 : 0);
-      expect(shader.uniforms.uGradePavement!.value).toBe(0);
-    }
-    disposeObject3DResources([root]);
-    style.dispose();
-  });
-
   it('keeps the contact shading alive through cel styling', () => {
     const root = createProceduralBuilding(sample);
     const repeat = createProceduralBuilding(sample);

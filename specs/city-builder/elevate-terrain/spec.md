@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T16:52:36Z"
+  at: "2026-12-27T07:12:56Z"
 verified: []
 ---
 
@@ -24,11 +24,18 @@ For mouse clicks, commit only on release of the primary button over the original
 ```gherkin
 Feature: Elevate terrain
 
-  Scenario: Preview a possible move
+  Scenario: Preview, confirm and undo the full elevation edit
     Given Rise or Lower is active
     When the player hovers over a tile that can move in that direction
-    Then the tool highlights the tile and previews the resulting elevation, road changes and any scenery removals
-    And the tile and its contents remain unchanged until the player clicks
+    Then the tool highlights the tile and previews the resulting elevation, all adjusted approaches and any changes to nearby terrain, markers and scenery
+    When the player moves away without confirming
+    Then the original layout returns to view and the city and history are unchanged
+    When the player returns and confirms the same move
+    Then the city matches the preview
+    When the player undoes once
+    Then the previous terrain, roads, scenery and markers all return together
+    When the player redoes once
+    Then the full elevation edit is reapplied
 
   Scenario: Explain a blocked move
     Given Rise or Lower is active

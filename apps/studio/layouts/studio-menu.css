@@ -1,0 +1,112 @@
+/* Studio's contents for the shared menu. The button, fade, drawer and plates come from packages/design/menu. */
+
+.studio-menu-trigger {
+  /* Line the mark up with the article column, not the button's hit area. */
+  margin-inline-start: -7px;
+}
+
+.studio-menu-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* Prose behind the plates would fight them, so the solid part spans the drawer before the fade begins. */
+.studio-menu-dialog::backdrop {
+  background: linear-gradient(90deg,
+    #111522 0,
+    #111522 min(21rem, 72vw),
+    rgb(17 21 34 / 82%) min(29rem, 100vw),
+    rgb(17 21 34 / 30%) min(54rem, 160vw));
+}
+
+html:has(> .studio) {
+  scrollbar-gutter: stable;
+}
+
+html:has(.studio-menu-dialog[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.studio-menu-dialog > .studio-menu-panel {
+  --menu-gutter: var(--studio-gutter);
+  --menu-pad-top: calc((var(--studio-masthead-height) - 44px) / 2);
+  --menu-button-y: var(--menu-pad-top);
+  --menu-button-x: calc(var(--studio-gutter) - 7px);
+  gap: 0;
+}
+
+/* A table of contents, not a set of actions: plain links in reading type. */
+.studio-menu-index {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* Reach the drawer's edge so the current page's bar is not clipped. */
+  margin-inline-start: calc(-1 * var(--menu-pad-start));
+  padding: 1.25rem 0 2rem var(--menu-pad-start);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.studio-menu-topics,
+.studio-menu-topics ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-menu-group {
+  margin-block-start: 1.4rem;
+}
+
+.studio-menu-chapter {
+  margin: 0 0 .25rem;
+  color: var(--studio-muted);
+  font: 700 .68rem/1.4 var(--studio-mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.studio-menu-topic {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-inline-start: calc(-1 * var(--menu-pad-start));
+  padding: .35rem .75rem .35rem calc(var(--menu-pad-start) - 3px);
+  border-inline-start: 3px solid transparent;
+  color: var(--studio-secondary);
+  font-size: 1.05rem;
+  line-height: 1.3;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.studio-menu-topic:is(:hover, :focus-visible) {
+  color: var(--ui-feedback);
+}
+
+.studio-menu-topic:focus-visible {
+  outline: 2px solid var(--ui-feedback);
+  outline-offset: -2px;
+}
+
+.studio-menu-topic[aria-current='page'] {
+  border-inline-start-color: var(--ui-feedback);
+  color: var(--ui-feedback);
+  font-weight: 700;
+}
+
+@media (forced-colors: active) {
+  .studio-menu-topic[aria-current='page'] {
+    border-inline-start-color: LinkText;
+  }
+}

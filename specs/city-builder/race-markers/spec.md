@@ -1,216 +1,165 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T06:50:54Z"
-verified: []
+  at: "2026-12-28T11:38:04Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-28T11:42:52Z"
 ---
 
 # Race markers
 
 ## Context
 
-In [City builder](../spec.md), race markers turn a collection of streets into an open-city race course. Placing markers directly on the [Grid](../grid/spec.md) keeps course metadata aligned with the city layout while staying decoupled from rendering and UI.
+Race markers turn streets built in [City Builder](../spec.md) into an open-city course. Start / Finish marks where the race begins and ends. Route checkpoints set the order of the course while leaving players free to choose their path between them. A Repair slot marks a pit spot.
 
-Binding markers to a specific road deck lets a course use both routes at a crossing, including checkpoints directly above one another.
-
-Roadside structures and asphalt markings make the course recognizable in the editor and from the race camera, without relying on floating text to identify landmarks.
+A marker belongs to a particular road deck, so a course can use both levels of a crossing. The [Race markers toolbar group](../race-marker-tool/spec.md) handles targeting and previews. [Race marker presentation](../stage/race-markers/spec.md) defines the shared artwork.
 
 ## Blueprint
 
-Three marker types can be placed at [Grid](../grid/spec.md) locations:
+A [marker coordinate](../../../src/city/markers.ts) records its integer [Grid](../grid/spec.md) cell and an optional road elevation step. A sloped road is identified by its low endpoint step and its profile determines the surface height in the marked cell. [Saved cities](../saved-cities/spec.md) owns persistence.
 
-| Marker type | Role |
-| --- | --- |
-| Start / Finish checkpoint | Marks the race start and finish line |
-| Route checkpoint | Pass-through point cleared in order during Mode 2 racing; racers may take any route between points |
-| Repair slot | Designated pit spot for the planned [damage and repair loop](../../../vision.md#paper-car-mechanics); visual only in current [Mode 2 racing](../../mode-2/spec.md) |
-
-- To be race-ready, a city requires a Start / Finish checkpoint, at least one route checkpoint, and at least one Repair slot. Every marker in the snapshot must be on a road deck eligible for its type. [Launch ramps](../../mode-2/jumps/spec.md) are not marker decks.
-- Route checkpoints are numbered in placement order. Each new checkpoint is appended to the sequence and gets the next number; existing checkpoints keep their order and numbers. There is no standalone route checkpoint removal or reordering tool. When a road edit clears a checkpoint, the remaining checkpoints keep their relative order and are renumbered consecutively for Mode 2 racing.
-- A city has at most one Start / Finish checkpoint. Placing a new Start / Finish checkpoint on an eligible, unmarked deck in a cell replaces the existing Start / Finish checkpoint.
-- A [marker coordinate](../../../src/city/markers.ts) consists of the integer [Grid](../grid/spec.md) cell it occupies and, when specified, the road's elevation step. On a ramp, the step identifies the low endpoint while the road profile gives the local surface height. The marker cell can differ from the road piece's anchor.
-- Marker eligibility uses the placed road geometry from [Grid](../grid/spec.md) and the [Mode 2 starting poses and deck entry rules](../../mode-2/spec.md#race-progress-and-presentation), not render geometry.
-
-### Shared presentation
-
-[Stage](../stage/spec.md) and [Mode 2 racing](../../mode-2/spec.md) use the same physical marker designs on starter and custom courses, styled to fit the warm autumn Kenney scenery and anime-style outlines.
-
-- Start / Finish uses a checkered 3D gantry and a painted asphalt start/finish line, aligned with the road on the marked tile. The gantry is overhead on uncovered roads. Adapt its form as needed to keep Start / Finish recognizable, including under cover. It is not the separately placeable [Racing Kit start-light gantry](../grid/spec.md#scenarios).
-- Route checkpoints appear as road-integrated markers, not floating labels, and are scaled to the local road width.
-- Repair slots read as trackside service bays, with painted pit-box markings on the asphalt and trackside props or signage that leave the driving lane clear.
-
-In City Builder, players can identify marker types and inspect checkpoint numbers at every valid placement without clutter that obscures the layout or interferes with targeting cells. In Mode 2, every physical marker type remains readable from the chase camera without floating text pills when it is in view and unobstructed. Beneath a bridge, every marker type remains readable on a valid close driving approach, even if the upper deck hides its road paint. [Mode 2 racing](../../mode-2/spec.md#race-progress-and-presentation) owns active-target guidance, including for hidden or off-screen targets.
-
-### Constraints
-
-- Marker presentation does not change placement eligibility or race-readiness, and marker geometry does not add driving obstacles.
-- Disposing either view releases its marker rendering resources so they do not accumulate on remount.
-- Marker state and validation are headless and decoupled from Three.js rendering and browser UI.
-- Mid-race repair hold timing and damage restoration belong to Mode 2 racing, not City builder.
+Headless eligibility uses placed road geometry, the [Mode 2 starting pose and deck-entry rules](../../mode-2/spec.md#race-progress-and-presentation), and the distinction between road decks and [launch ramps](../../mode-2/jumps/spec.md).
 
 ## Scenarios
 
 ```gherkin
 Feature: Race markers
 
-  Scenario Outline: Require Start / Finish, a route checkpoint, and a Repair slot for race-readiness
-    Given a city has placed road blocks on the grid
-    And the city has <present_markers>
-    And the city has no <missing_marker>
-    When the city's race-readiness is checked
-    Then the city is not race-ready
+  Rule: A city is race-ready only with a valid grid and a complete set of eligible markers
 
-    Examples:
-      | present_markers | missing_marker |
-      | a route checkpoint and a Repair slot | Start / Finish checkpoint |
-      | a Start / Finish checkpoint and a Repair slot | route checkpoint |
-      | a Start / Finish checkpoint and a route checkpoint | Repair slot |
+    The city needs one Start / Finish, at least one route checkpoint and at least one Repair slot. Every marker must identify an eligible deck in its cell.
 
-  Scenario: Replace an existing Start / Finish checkpoint
-    Given a city has placed road blocks at cells A and B
-    And cell A holds the Start / Finish checkpoint
-    And cell B is eligible for Start / Finish and has no race marker
-    When the player places a Start / Finish checkpoint on cell B
-    Then cell B holds the Start / Finish checkpoint
-    And cell A no longer holds a Start / Finish checkpoint
-
-  Scenario: Reject marker placement on an empty cell
-    Given a city has an empty grid cell without a placed road block
-    When the player attempts to place a Repair slot on that cell
-    Then the placement is rejected
-
-  Scenario: Preserve the course when painting under markers
-    Given a race-ready city has Start / Finish, ordered route checkpoints, and Repair slots on roads
-    When the player changes the ground paint beneath those roads
-    Then the city stays race-ready
-    And the markers stay at the same cells and heights with the same road alignment and checkpoint order
-
-  Scenario: Clear a checkpoint when its road is erased
-    Given checkpoints 1 and 2 occupy distinct road cells
-    And checkpoint 2 is supported by a separate road piece that keeps its cell eligible after the erase
-    When the player erases the road holding checkpoint 1
-    Then its checkpoint is cleared
-    And the remaining checkpoint is now numbered 1
-
-  Scenario: Number route checkpoints in placement order
-    Given cells A and B are eligible road cells with no markers
-    And the city has no route checkpoints
-    When the player places a route checkpoint at B and then another at A
-    Then the checkpoint at B is number 1
-    And the checkpoint at A is number 2
-
-  Scenario: Author a course with a Start / Finish checkpoint, route checkpoints, and a Repair slot
-    Given a city has placed road blocks on the grid
-    When the player places a Start / Finish checkpoint, ordered route checkpoints, and a Repair slot on distinct cells eligible for those markers
-    Then the city records the Start / Finish checkpoint, the ordered route checkpoint sequence, and the Repair slot
-    And the builder shows each marker's type and each checkpoint's number at its cell without blocking valid placement targets
-
-  Scenario: Keep road-aligned markings across views after a road edit
-    Given a custom race-ready city has its Start / Finish on an uncovered straight road
-    When the player replaces that road with the same piece turned a quarter turn and the cell remains eligible for Start / Finish
-    Then the Start / Finish remains on the same cell and its gantry and painted line align with the new road direction
-    When the player races the updated city
-    Then the same checkered gantry and painted line are visible at that cell without a floating marker pill
-
-  Scenario: Keep Start / Finish readable beneath a bridge
-    Given a race-ready city has its Start / Finish on an uncovered road
-    When the player builds a bridge over the road and keeps the cell eligible for Start / Finish
-    Then the city stays race-ready and Start / Finish remains identifiable at the same cell in City Builder
-    When the player drives a valid close approach beneath the bridge in a race
-    Then the checkered marker remains recognizable from the chase camera, with its painted line aligned to the lower road
-    And cars can drive beneath the bridge without being obstructed by the marker
-
-  Rule: Each marker identifies a road deck within its cell, and each deck in a cell holds at most one marker
-
-    Scenario Outline: Place a marker on either eligible deck of a crossing
-      Given two unmarked road decks in one cell are each eligible for <marker>
-      When the player selects either deck and places <marker> in that cell
-      Then the marker is recorded on the selected deck and shown at its road height
+    Scenario Outline: Reject an incomplete or ineligible course
+      Given the city has a valid grid and <problem>
+      When race readiness is checked
+      Then the city is not race-ready
 
       Examples:
-        | marker             |
-        | Start / Finish     |
-        | a route checkpoint |
-        | a Repair slot      |
+        | problem                                                  |
+        | no Start / Finish                                        |
+        | no route checkpoints                                     |
+        | no Repair slots                                          |
+        | the required markers plus a marker on an ineligible deck |
 
-    Scenario: Number checkpoints directly above one another by placement order
-      Given roads cross at steps 3 and 7 in a city with no route checkpoints
-      When the player places a route checkpoint at step 7 and another in the same cell at step 3
-      Then the upper checkpoint is number 1 and the lower checkpoint is number 2
-      When the player attempts to place a Repair slot on either marked deck in that cell
-      Then the placement is rejected and the checkpoints are unchanged
+  Rule: A marker uses the road in its own cell on the selected deck
 
-    Scenario: Check an existing marker without a recorded road step
-      Given a saved marker omits its road step and its cell has exactly one driving height
-      When race readiness is checked
-      Then the marker resolves only if the road at that height is eligible for its type
+    Start / Finish needs safe starting poses as defined by Mode 2. A route checkpoint needs local drivable ground on which a car's centre can enter the marked cell. A Repair slot needs a drivable road deck. Launch ramps are ineligible for every marker type.
 
-    Scenario: An existing marker without a road step is ambiguous at a crossing
-      Given a saved marker omits its road step and the roads in its cell have two distinct driving heights
-      And only one of those decks is eligible for the marker type
-      When race readiness is checked
-      Then the snapshot is rejected because the marker does not identify a deck
-
-  Rule: Start / Finish requires safe starting poses on drivable road for every selectable solo car and every selectable split-screen pairing
-
-    Scenario Outline: Reject a Start / Finish deck that cannot support every car choice
-      Given an unmarked deck with drivable road surface
-      And the selected deck <limitation>
-      When the player attempts to place Start / Finish on that deck
-      Then placement is rejected and existing markers are unchanged
+    Scenario Outline: Check eligibility on the selected deck
+      Given an unmarked target is <target>
+      When the player applies <marker> there
+      Then the edit is <result>
 
       Examples:
-        | limitation                                                         |
-        | cannot safely fit one selectable car at its solo starting pose     |
-        | fits all solo starts but cannot safely fit one split-screen pairing |
+        | target                                                          | marker           | result   |
+        | a deck that fails the Mode 2 starting pose requirements           | Start / Finish   | rejected |
+        | a road sliver that cannot support car-centre entry               | Route checkpoint | rejected |
+        | an isolated straight that a car can enter across level lawn       | Route checkpoint | accepted |
+        | a drivable road deck without parking                             | Repair slot      | accepted |
+        | an empty cell                                                    | Repair slot      | rejected |
+        | a launch ramp                                                    | Repair slot      | rejected |
 
-  Rule: A route checkpoint requires local usable drivable ground for a car's centre to enter its cell
+    Scenario: Record a checkpoint in the cell it marks
+      Given a sweeping corner provides usable drivable ground for car-centre entry in a cell away from its anchor
+      When the player places a route checkpoint there
+      Then the checkpoint identifies that cell and deck
 
-    Scenario: Reject road coverage that does not support car-centre entry on the selected deck
-      Given an unmarked deck has only a sliver of drivable road surface in the cell that does not support car-centre entry
-      When the player attempts to place a route checkpoint there
-      Then placement is rejected and existing markers are unchanged
+    Scenario Outline: Resolve a saved marker without a recorded road step
+      Given a saved marker omits its road step
+      And its cell has <driving_heights>
+      When race readiness is checked
+      Then the marker <outcome>
 
-    Scenario: Place a checkpoint on a drivable crossing away from the piece anchor
-      Given an unmarked cell has usable drivable ground for car-centre entry on a sweeping corner anchored in another cell
-      When the player places a route checkpoint in that cell
-      Then the checkpoint is recorded in that cell, not at the sweeping corner’s anchor
+      Examples:
+        | driving_heights                                         | outcome                                  |
+        | a single driving height eligible for the marker type    | resolves to that deck                    |
+        | a single driving height ineligible for the marker type  | fails validation                         |
+        | two driving heights, one eligible for the marker type   | fails validation because it is ambiguous |
 
-    Scenario: Place a checkpoint on an isolated straight
-      Given an unmarked straight road cell can be entered on usable drivable ground from level lawn
-      And neither end of the straight joins a matching road approach
-      When the player places a route checkpoint on that straight
-      Then the checkpoint is recorded in the cell without requiring a matched approach or a connected road route
+  Rule: Each deck in a cell holds at most one marker and the city holds at most one Start / Finish
 
-  Rule: A Repair slot is eligible on a drivable road cell
+    Applying a type to an empty eligible deck places that marker. Applying the same type removes the marker. Applying a different type replaces the marker if the deck is eligible for the new type.
 
-    Scenario: Place a Repair slot on a drivable road without parking
-      Given an unmarked drivable road cell without parking
-      When the player places a Repair slot there
-      Then the slot is recorded in that cell
+    Each successful marker edit leaves roads intact and forms one undoable edit.
 
-  Rule: A block edit keeps markers that remain eligible on their original decks and removes newly ineligible markers in the same edit
+    Scenario Outline: Apply a marker to one deck of a crossing
+      Given a crossing has a marker on its lower deck and <occupancy> on its upper deck
+      And the upper deck is eligible for a Repair slot
+      When the player applies Repair slot to the upper deck
+      Then the upper deck <result>
+      And the lower deck keeps its marker
 
-    Scenario: Keep a marker on its original deck when another road is added
-      Given a cell has one eligible road deck and a route checkpoint without a recorded road step
-      When the player adds a second road deck and the original deck remains eligible
-      Then the route checkpoint keeps its number and records its original deck's road step
+      Examples:
+        | occupancy          | result                           |
+        | no marker          | gains a Repair slot              |
+        | a Repair slot      | becomes unmarked                 |
+        | a route checkpoint | holds a Repair slot in its place |
 
-    Scenario: Erase only the checkpoint on the erased deck
-      Given checkpoints 1 and 2 occupy the lower and upper decks of the same crossing, respectively
-      When the player erases the lower road
-      Then checkpoint 1 is removed with that road
-      And the upper checkpoint stays on the upper deck and is now numbered 1
+    Scenario: Reject an ineligible replacement as a whole
+      Given the city has Start / Finish and a Repair slot on separate decks
+      And the Repair slot's deck is ineligible for Start / Finish
+      When the player applies Start / Finish to the Repair slot's deck
+      Then the edit is rejected
+      And both markers and undo and redo availability are unchanged
 
-    Scenario: Clear only the marker that loses road support in an edit
-      Given two route checkpoints occupy different cells served by one sweeping corner
-      When the player makes a valid replacement that leaves usable drivable ground for car-centre entry in checkpoint 2's cell but not in checkpoint 1's cell
-      Then the replacement commits together with removal of checkpoint 1
-      And checkpoint 2 remains in its original cell and is now numbered 1
+    Scenario Outline: Move the city's only Start / Finish in one reversible edit
+      Given Start / Finish is on deck A and eligible deck B <previous_state>
+      When the player applies Start / Finish to deck B
+      Then only deck B holds Start / Finish and deck A is unmarked
+      When the player undoes once
+      Then Start / Finish returns to deck A and deck B returns to its former state
+      When the player redoes once
+      Then only deck B holds Start / Finish and deck A is unmarked
 
-    Scenario: Recheck race-readiness after a road edit clears Start / Finish
-      Given a race-ready city with Start / Finish on a road that supports solo and split-screen starting poses for all available car choices
-      When a valid block edit leaves Start / Finish without that support
-      Then the edit commits and removes Start / Finish in the same edit
-      And the edited city is not race-ready
+      Examples:
+        | previous_state           |
+        | is unmarked              |
+        | holds a route checkpoint |
+        | holds a Repair slot      |
+
+  Rule: Checkpoints are numbered consecutively in placement order
+
+    Each new route checkpoint goes at the end of the sequence, including when it replaces a different marker. Removing a checkpoint closes the gap in numbering and preserves the relative order of those that remain.
+
+    Scenario: Edit two checkpoints in the same cell independently
+      Given a crossing with two eligible road decks in a city with no route checkpoints
+      When the player places one checkpoint on the upper deck and then one on the lower deck
+      Then they are numbered 1 and 2, respectively
+      When the player replaces checkpoint 1 with a Repair slot
+      Then the lower checkpoint stays on its deck and becomes checkpoint 1
+      When the player undoes once
+      Then both checkpoints return to their original decks and numbers
+      When the player redoes once
+      Then the upper deck holds the Repair slot and the lower checkpoint is numbered 1 again
+
+  Rule: A block edit retains markers that remain eligible on their decks and clears newly unsupported markers in the same edit
+
+    Scenario: Keep a marker on its original deck when a crossing is built
+      Given a checkpoint without a recorded road step is on the only deck in its cell
+      When the player adds a second deck and the original deck remains eligible
+      Then the checkpoint retains its number and records the original deck's road step
+
+    Scenario Outline: Clear only the checkpoints that lose support
+      Given checkpoints 1 and 2 are on <decks>
+      When a valid block edit <change>
+      Then checkpoint 1 is removed with that edit
+      And checkpoint 2 remains on its original deck in its original cell and is now numbered 1
+
+      Examples:
+        | decks                                              | change                                         |
+        | the lower and upper decks of a crossing             | erases the lower road                          |
+        | distinct cells of a sweeping corner                | replaces the corner and only cell 2 stays eligible |
+        | separate road pieces                               | erases the piece that supports checkpoint 1    |
+
+    Scenario: Lose race readiness when a block edit clears Start / Finish
+      Given a race-ready city with Start / Finish on an eligible deck
+      When a valid block edit leaves Start / Finish ineligible
+      Then the edit removes Start / Finish and the city is no longer race-ready
+
+    Scenario: Preserve the course when painting beneath its roads
+      Given a race-ready city with Start / Finish, route checkpoints and Repair slots
+      When the player changes the ground paint beneath the roads
+      Then the city stays race-ready
+      And the markers retain their cells, decks and order
 ```

@@ -1,7 +1,7 @@
 ---
 generated:
-  by: openai-codex/gpt-6
-  at: "2026-12-24T21:44:17Z"
+  by: google/gemini-helium-high
+  at: "2026-12-26T07:03:23Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
@@ -36,6 +36,7 @@ The [Toolbar](toolbar/spec.md) reports a tool ID to City Builder. City Builder s
 - [Paint terrain](paint-terrain/spec.md)
 - [Paint scenery](paint-scenery/spec.md)
 - [Roads toolbar group](road-tool/spec.md)
+- [Race markers toolbar group](race-marker-tool/spec.md)
 - [Elevation](elevation/spec.md)
 - [Grid](grid/spec.md)
 - [Road placement](road-placement/spec.md)
@@ -65,7 +66,8 @@ Feature: City builder
       And it shows the current package.json version alongside “Slicks & Stunts over three.js”
       And the summary reads “Build open-grid streets and race across the tracks.”
       And it uses the Paper Cars logo, display type for headings, and one primary UI accent harmonized with the Northern Dusk palette
-      And it clearly distinguishes the three primary actions, stacked as 1 Player, 2 Player, and Track Builder in that order
+      And it clearly distinguishes the three ordered actions, stacked as 1 Player (labelled Race), 2 Player (labelled Split-screen), and Track Builder in that order
+      And Race is the sole primary action and launches Time Trial mode, while Split-screen and Track Builder are secondary
       And showing the launch menu does not write a city save
 
       Examples:

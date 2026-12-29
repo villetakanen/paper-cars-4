@@ -12,7 +12,6 @@ import { createGraphicStyle } from '../render/graphicStyle.js';
 import { createProceduralBuilding } from '../render/proceduralBuilding.js';
 import { prepareRaceCourse } from './race.js';
 import {
-  drawWithNextCheckpointAccent,
   drawWithRaceBuildingCutaways,
   loadRaceBlocks,
   populateRaceScenery,
@@ -103,7 +102,7 @@ const multiPieceCity: CityDefinition = {
   },
 };
 
-it('populates physical markers headlessly and exposes one accent per checkpoint in course order', () => {
+it('populates physical markers headlessly and exposes resolved deck anchors without 3D occlusion accents', () => {
   const course = prepareRaceCourse({
     ...multiPieceCity,
     blocks: [...multiPieceCity.blocks, { x: 0, z: 2, pieceId: 'road-crossing', rotation: 90 }],
@@ -111,45 +110,25 @@ it('populates physical markers headlessly and exposes one accent per checkpoint 
   });
   const scene = new THREE.Scene();
   try {
-    const { checkpointCues } = populateRaceScenery(scene, course);
-    expect([...checkpointCues.keys()]).toEqual([1, 2]);
-    expect(checkpointCues.get(1)?.paint).not.toBe(checkpointCues.get(2)?.paint);
-    for (const [order, { paint, occludedAccent }] of checkpointCues) {
+    const { checkpoints, startFinish } = populateRaceScenery(scene, course);
+    expect([...checkpoints.keys()]).toEqual([1, 2]);
+    expect(checkpoints.get(1)?.checkpointAccent?.material).not.toBe(checkpoints.get(2)?.checkpointAccent?.material);
+    expect(startFinish?.marker.type).toBe('start-finish');
+    expect(startFinish?.deckAnchor).toEqual({ x: 0, y: 0, z: 0 });
+    for (const [order, entry] of checkpoints) {
       const marker = scene.children.find((child) => child.userData.order === order)!;
+      expect(marker).toBe(entry.object);
       expect(marker.userData.z).toBe(course.checkpoints[order - 1]!.z);
+      expect(entry.deckAnchor.x).toBeCloseTo(entry.object.position.x);
+      expect(entry.deckAnchor.y).toBeCloseTo(entry.object.position.y);
+      expect(entry.deckAnchor.z).toBeCloseTo(entry.object.position.z);
+      expect(marker.getObjectByName('checkpoint-occluded-accent')).toBeUndefined();
       const glyph = marker.getObjectByName('checkpoint-road-glyph')!;
-      expect(glyph.children.some((child) => child instanceof THREE.Mesh && child.material === paint)).toBe(true);
-      expect(occludedAccent.parent?.parent).toBe(glyph);
-      expect(occludedAccent.visible).toBe(false);
-      expect(occludedAccent.material).toMatchObject({ transparent: true, depthFunc: THREE.GreaterDepth, depthWrite: false });
+      expect(glyph.children.some((child) => child instanceof THREE.Mesh && child.material === entry.checkpointAccent?.material)).toBe(true);
     }
     scene.traverse((child) => expect(child).not.toBeInstanceOf(THREE.Sprite));
   } finally {
     disposeObject3DResources([scene]);
-  }
-});
-
-it('tints only the next checkpoint for a draw and restores its exact ordinary color even if drawing fails', () => {
-  const first = new THREE.MeshBasicMaterial({ color: 0x64bed0 });
-  const second = new THREE.MeshBasicMaterial({ color: 0x52aec0 });
-  const cues = [first, second].map((paint) => ({ paint, occludedAccent: new THREE.Mesh(undefined, paint) }));
-  const scenery = { checkpointCues: new Map(cues.map((cue, i) => [i + 1, cue])) };
-  for (const cue of cues) cue.occludedAccent.visible = false;
-  const states = () => cues.map(({ paint, occludedAccent }) => [paint.color.getHex(), occludedAccent.visible]);
-  const ordinary = states();
-  try {
-    drawWithNextCheckpointAccent(scenery, 0, () => expect(states()).toEqual([[0xd7ff44, true], ordinary[1]]));
-    expect(states()).toEqual(ordinary);
-    expect(() => drawWithNextCheckpointAccent(scenery, 1, () => {
-      expect(states()).toEqual([ordinary[0], [0xd7ff44, true]]);
-      throw new Error('draw failed');
-    })).toThrow('draw failed');
-    expect(states()).toEqual(ordinary);
-    const returnLeg = vi.fn(() => expect(states()).toEqual(ordinary));
-    drawWithNextCheckpointAccent(scenery, 2, returnLeg);
-    expect(returnLeg).toHaveBeenCalledOnce();
-  } finally {
-    disposeObject3DResources(cues.map((cue) => cue.occludedAccent));
   }
 });
 
@@ -300,8 +279,7 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
     const scene = new THREE.Scene();
     const car = box(0.6, 0.4, 0.8, 0, 0.2, 0);
     const style = createGraphicStyle();
-    const scenery = populateRaceScenery(scene, course, style);
-    const accent = scenery.checkpointCues.get(1)!.occludedAccent;
+    populateRaceScenery(scene, course, style);
     try {
       const buildings = await loadRaceBlocks(scene, course, '/', () => false);
       expect(buildings.map(({ root }) => root.position.z)).toEqual([2, 3, -2]);
@@ -324,14 +302,12 @@ describe('Mode 2 loadRaceBlocks and pane-scoped cutaways', () => {
       low.position.z = 4.7;
       low.lookAt(0, 0.2, 0);
       const scope = (draw: () => void) => drawWithRaceBuildingCutaways(buildings, low, car, draw);
-      expect(() => scope(() => drawWithNextCheckpointAccent(scenery, 0, () => {
+      expect(() => scope(() => {
         expect([near!.visible, far!.visible, checkpointBlocker!.visible, terrain.visible]).toEqual([false, false, true, true]);
         expect(layers.every((layer) => layer!.visible)).toBe(true); // Hidden via the shared root only.
-        expect(accent.visible).toBe(true);
         throw new Error('render failed');
-      }))).toThrow('render failed');
+      })).toThrow('render failed');
       expect(buildings.every(({ root }) => root.visible)).toBe(true);
-      expect(accent.visible).toBe(false);
 
       // A second view approaches the same car from the other side. The building
       // behind the car in the first pane now hides it, not the other two.

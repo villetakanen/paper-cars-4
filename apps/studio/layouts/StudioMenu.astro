@@ -1,0 +1,88 @@
+---
+import MenuGlyph from '../components/MenuGlyph.astro';
+import StudioTopicItem from './StudioTopicItem.astro';
+import StudioTopics from './StudioTopics.astro';
+import type { TopicGroup } from './topicTree';
+import '@design/menu/menu.css';
+import './studio-menu.css';
+
+interface Props {
+  topics: TopicGroup;
+  currentPath: string;
+}
+
+const { topics, currentPath } = Astro.props;
+---
+
+<button
+  type="button"
+  class="menu-button studio-menu-trigger"
+  aria-label="Open Studio menu"
+  aria-haspopup="dialog"
+  aria-controls="studio-menu"
+  aria-expanded="false"
+>
+  <MenuGlyph />
+</button>
+<dialog id="studio-menu" class="menu-dialog studio-menu-dialog" aria-label="Studio menu">
+  <div class="menu-drawer studio-menu-panel">
+    <button
+      type="button"
+      class="menu-button studio-menu-dismiss"
+      aria-label="Close Studio menu"
+      data-open="true"
+      autofocus
+    >
+      <MenuGlyph />
+    </button>
+    <nav class="studio-menu-index" aria-label="Studio index">
+      <ul class="studio-menu-topics">
+        <StudioTopicItem href="/studio/" title="Design guide" {currentPath} />
+        <StudioTopics topic={topics} {currentPath} />
+      </ul>
+    </nav>
+  </div>
+</dialog>
+
+<script>
+  const trigger = document.querySelector<HTMLButtonElement>('.studio-menu-trigger');
+  const dialog = document.querySelector<HTMLDialogElement>('#studio-menu');
+  const dismiss = dialog?.querySelector<HTMLButtonElement>('.studio-menu-dismiss');
+
+  if (trigger && dialog && dismiss) {
+    const closeDrawer = () => {
+      dialog.close();
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.focus({ preventScroll: true });
+    };
+
+    trigger.addEventListener('click', () => {
+      dialog.showModal();
+      trigger.setAttribute('aria-expanded', 'true');
+    });
+    dismiss.addEventListener('click', closeDrawer);
+
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeDrawer();
+    });
+
+    let pointerStartedOnScrim = false;
+    dialog.addEventListener('pointerdown', (event) => {
+      pointerStartedOnScrim = event.target === dialog;
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog && pointerStartedOnScrim) closeDrawer();
+    });
+
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      const lastLink = Array.from(dialog.querySelectorAll('a[href]')).at(-1);
+      const boundary = event.shiftKey ? dismiss : lastLink;
+      if (document.activeElement !== boundary) return;
+
+      event.preventDefault();
+      (event.shiftKey ? lastLink : dismiss)?.focus();
+    });
+  }
+</script>

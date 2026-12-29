@@ -46,14 +46,11 @@ export { createCarModel } from './carModel.js';
 
 export const CAR_COLORS = [0xe84535, 0x3067da] as const;
 
-interface CheckpointCue {
-  readonly paint: THREE.MeshBasicMaterial;
-  readonly occludedAccent: THREE.Mesh;
-}
-
 export interface RaceScenery {
-  /** Scene-owned cues keyed by one-based checkpoint order. */
-  readonly checkpointCues: ReadonlyMap<number, CheckpointCue>;
+  /** Scene-owned route checkpoints keyed by one-based checkpoint order. */
+  readonly checkpoints: ReadonlyMap<number, RaceMarker3DEntry>;
+  /** Scene-owned Start / Finish marker entry, if placed. */
+  readonly startFinish: RaceMarker3DEntry | null;
 }
 
 /** A static occluder and its cached world-space bounds and surface meshes. */
@@ -61,42 +58,6 @@ export interface RaceBuildingOccluder {
   readonly root: THREE.Object3D;
   readonly bounds: THREE.Box3;
   readonly surfaces: readonly THREE.Mesh[];
-}
-
-const ACTIVE_CHECKPOINT_COLOR = 0xd7ff44;
-
-function createCheckpointCue(surface: NonNullable<RaceMarker3DEntry['checkpointAccent']>): CheckpointCue {
-  // Use this pane's actual depth buffer after cutaways, so remaining scenery
-  // (not just buildings) can occlude the checkpoint.
-  const material = new THREE.MeshBasicMaterial({
-    color: ACTIVE_CHECKPOINT_COLOR,
-    transparent: true,
-    opacity: 0.8,
-    depthFunc: THREE.GreaterDepth,
-    depthWrite: false,
-  });
-  // At grazing angles a ground diamond collapses to a thin stripe. Lift only
-  // the far half to retain height on screen without dropping below the paint
-  // plane, where the road or the glyph's own ivory core could mask it.
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      vec3 toCamera = cameraPosition - modelMatrix[3].xyz;
-      float horizontalDistance = max(length(toCamera.xz), 0.0001);
-      float lift = 1.0 - smoothstep(0.08, 0.45, abs(toCamera.y) / horizontalDistance);
-      vec3 offset = mat3(modelMatrix) * position;
-      transformed.y += lift * max(0.0, -dot(offset.xz, toCamera.xz) / horizontalDistance);
-    `);
-  };
-  const occludedAccent = new THREE.Mesh(surface.geometry, material);
-  occludedAccent.name = 'checkpoint-occluded-accent';
-  occludedAccent.position.y = 0.004;
-  occludedAccent.scale.set(0.8, 1, 0.8);
-  occludedAccent.visible = false;
-  occludedAccent.frustumCulled = false; // The vertex lift is not in the geometry's bounds.
-  occludedAccent.renderOrder = 3; // After the shared technical creases.
-  surface.add(occludedAccent);
-  return { paint: surface.material, occludedAccent };
 }
 
 const raceSceneStyles = new WeakMap<THREE.Scene, GraphicStyle>();
@@ -114,7 +75,8 @@ export function populateRaceScenery(
   activeStyle.syncSceneBounds(scene, center, radius);
   raceSceneStyles.set(scene, activeStyle);
 
-  const checkpointCues = new Map<number, CheckpointCue>();
+  const checkpoints = new Map<number, RaceMarker3DEntry>();
+  let startFinish: RaceMarker3DEntry | null = null;
   const markerEntries: RaceMarker3DEntry[] = [];
   raceSceneMarkers.set(scene, markerEntries);
   const roadAt = createMarkerRoadQuery(city.blocks);
@@ -124,34 +86,10 @@ export function populateRaceScenery(
       isStartUnderBridge(marker, road, city.cellSize, city.blocks));
     markerEntries.push(entry);
     scene.add(entry.object);
-    if (marker.type === 'route-checkpoint' && entry.checkpointAccent !== null) {
-      checkpointCues.set(marker.order, createCheckpointCue(entry.checkpointAccent));
-    }
+    if (marker.type === 'route-checkpoint') checkpoints.set(marker.order, entry);
+    else if (marker.type === 'start-finish') startFinish = entry;
   }
-  return { checkpointCues };
-}
-
-export function drawWithNextCheckpointAccent(
-  { checkpointCues }: RaceScenery,
-  checkpointsCleared: number,
-  draw: () => void,
-): void {
-  const cue = checkpointCues.get(checkpointsCleared + 1);
-  if (!cue) {
-    draw();
-    return;
-  }
-  const { paint, occludedAccent } = cue;
-  const ordinaryColor = paint.color.clone();
-  const ordinaryVisibility = occludedAccent.visible;
-  paint.color.setHex(ACTIVE_CHECKPOINT_COLOR);
-  occludedAccent.visible = true;
-  try {
-    draw();
-  } finally {
-    occludedAccent.visible = ordinaryVisibility;
-    paint.color.copy(ordinaryColor);
-  }
+  return { checkpoints, startFinish };
 }
 
 const carSilhouettes = new WeakMap<THREE.Object3D, { bounds: THREE.Box3; surfaces: THREE.Mesh[] }>();
@@ -216,8 +154,7 @@ function inkHidesCar(surface: THREE.Mesh, raycaster: THREE.Raycaster, hits: THRE
 const SILHOUETTE_SAMPLES = [0.1, 0.3, 0.5, 0.7, 0.9];
 
 /** Draw one perspective pane synchronously after posing its camera and followed car model.
- * Compose with drawWithNextCheckpointAccent around the same renderer draw. Checkpoint
- * state is not an input to cutaway selection. The race sun's auto-updated
+ * Checkpoint state is not an input to cutaway selection. The race sun's auto-updated
  * shadow pass must run in this scope on every pane, even when no root is
  * hidden in this pane (the previous pane may have hidden one).
  */

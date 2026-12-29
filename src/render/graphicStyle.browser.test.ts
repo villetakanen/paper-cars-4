@@ -1,3 +1,5 @@
+// @module-tag design-lighting
+
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createHeightProfile } from '../city/profile.js';
@@ -140,11 +142,15 @@ describe('Northern Dusk shader', () => {
 
   it('reserves HDR scene radiance for tagged lights and the sun disc', () => {
     withGraphicScene(({ renderer, scene, style, camera, draw }) => {
-      camera.position.set(0, 1, 4);
-      camera.lookAt(0, 1, 0);
       style.setPreset({ ...defaultGraphicPreset, horizonRidgeStrength: 0 });
       const sun = scene.getObjectByName('graphic-sun') as THREE.DirectionalLight;
-      sun.position.set(0, 1, 100);
+      // Turn the bench so the painted disc, which follows the scene's sun azimuth, sits beside the fixtures.
+      const up = new THREE.Vector3(0, 1, 0);
+      const turn = Math.atan2(sun.position.x, sun.position.z) - Math.atan2(-0.2, -1);
+      const turned = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyAxisAngle(up, turn);
+      camera.position.copy(turned(0, 1, 4));
+      camera.lookAt(0, 1, 0);
+      sun.position.copy(turned(0, 1, 100));
       sun.intensity = 2.4;
       renderer.shadowMap.enabled = false;
 
@@ -159,12 +165,13 @@ describe('Northern Dusk shader', () => {
         const source = new THREE.MeshStandardMaterial({ color });
         if (glow) source.userData.celSurface = 'glow';
         const mesh = new THREE.Mesh(geometry, source);
-        mesh.position.set(-1.05 + index * 0.7, 1, 0);
+        mesh.position.copy(turned(-1.05 + index * 0.7, 1, 0));
+        mesh.rotation.y = turn;
         style.style(mesh, role);
         scene.add(mesh);
         return { source, mesh };
       });
-      const sunCenter = camera.position.clone().add(new THREE.Vector3(-0.2, 0.1058, -1));
+      const sunCenter = camera.position.clone().add(turned(-0.2, 0.1058, -1));
       const positions = [...sources.map(({ mesh }) => mesh.position), sunCenter];
       const post = createPostProcessing(renderer, { identifyRenderer: () => 'ANGLE (Apple, Apple M2, Metal)' });
       try {

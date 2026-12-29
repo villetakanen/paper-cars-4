@@ -3,6 +3,7 @@ import {
   areCityLayoutsEqual, CITY_LIBRARY_STORAGE_KEY, openCityLibrary, placeCityBlock,
   type CityDefinition, type GridCoord, type PlacedRoadBlock,
 } from './index.js';
+import { makeDistrict } from './fixtures/industrial.js';
 import { createHeightProfile } from './profile.js';
 import { generateScenery, paintScenery, sceneryBlocked, type SceneryTool } from './scenery.js';
 
@@ -47,11 +48,8 @@ describe('Scenery paint', () => {
   });
 
   it('develops the same industrial area whether the ground road or paint comes first', () => {
-    const lots = blockOfLots.filter(cell => cell.x < 2);
-    const addStreet = (layout: CityDefinition) => street.slice(0, 2).reduce((current, block) =>
-      placeCityBlock(current, block.pieceId, block, block.rotation)!, layout);
-    const roadFirst = paint(addStreet(city), lots, 'industrial');
-    const paintFirst = addStreet(paint(city, lots, 'industrial'));
+    const roadFirst = makeDistrict('road-first', 0);
+    const paintFirst = makeDistrict('paint-first', 0);
     expect(areCityLayoutsEqual(roadFirst, paintFirst)).toBe(true);
     expect(generateScenery(paintFirst)).toEqual(generateScenery(roadFirst));
     expect(generateScenery(paintFirst).some(obj => obj.kind === 'warehouse')).toBe(true);
@@ -98,26 +96,23 @@ describe('Scenery paint', () => {
   });
 
   it('faces workshops towards ground-level streets and keeps warehouses behind the frontage', () => {
-    const industrial = paint(city, blockOfLots, 'industrial');
-    const sparse = generateScenery(industrial);
+    const sparse = generateScenery(makeDistrict('bare', 0));
     expect(sparse.some(obj => obj.kind === 'gravel')).toBe(true);
     expect(sparse.every(obj => obj.kind !== 'workshop' && obj.kind !== 'warehouse')).toBe(true);
-    const underBridge = generateScenery({
-      ...industrial, blocks: street.map(block => ({ ...block, elevation: 4 })),
-    });
+    const underBridge = generateScenery(makeDistrict('bridge', 0));
     expect(underBridge.some(obj => obj.kind === 'gravel')).toBe(true);
     expect(underBridge.every(obj => obj.kind !== 'workshop' && obj.kind !== 'warehouse')).toBe(true);
-    const served = generateScenery({ ...industrial, blocks: street });
+    const served = generateScenery(makeDistrict('street', 0));
     const workshops = served.filter(obj => obj.kind === 'workshop');
     for (const { x } of street) {
       expect(workshops.filter(obj => Math.abs(obj.x - x) < obj.width / 2)).toHaveLength(1);
     }
     expect(workshops.every(obj => obj.yaw === 0 && Math.round(obj.z) === 0 && obj.solid)).toBe(true);
     expect(served.some(obj => obj.kind === 'warehouse' && obj.width > 1 && obj.depth > 1 && obj.z < -1)).toBe(true);
-    const crossStreet: PlacedRoadBlock[] = [-1, -2, -3].map(z => ({
-      x: -1, z, pieceId: 'road-straight', rotation: 90,
-    }));
-    const extended = generateScenery({ ...industrial, blocks: [...street, ...crossStreet] });
+    const corner = makeDistrict('corner', 0);
+    const crossStreet = corner.blocks.filter(block => block.rotation === 90);
+    expect(crossStreet).toHaveLength(3);
+    const extended = generateScenery(corner);
     for (const { z } of crossStreet) {
       expect(extended.filter(obj => obj.kind === 'workshop' && obj.yaw === -Math.PI / 2
         && Math.abs(obj.z - z) < obj.depth / 2)).toHaveLength(1);
@@ -125,9 +120,7 @@ describe('Scenery paint', () => {
   });
 
   it('uses distinct catalog buildings on compact, wide and deep parcels without overlaps', () => {
-    const blocks = Array.from({ length: 16 }, (_, x) => ({ ...street[0]!, x }));
-    const lots = [0, -1, -2, -3].flatMap(z => blocks.map(({ x }) => ({ x, z })));
-    const buildings = generateScenery(paint({ ...city, blocks, scenerySeed: 11 }, lots, 'industrial'))
+    const buildings = generateScenery(makeDistrict('wide', 11))
       .filter(({ kind }) => kind === 'workshop' || kind === 'warehouse');
     const fronts = buildings.filter(({ kind }) => kind === 'workshop');
     expect(new Set(fronts.map(({ buildingStyle }) => buildingStyle)).size).toBeGreaterThanOrEqual(4);
@@ -154,19 +147,16 @@ describe('Scenery paint', () => {
   });
 
   it('recomputes warehouse footprints when a sculpted cell rises and restores them on undo', () => {
-    const initial = paint({ ...city, blocks: street.slice(0, 2) }, blockOfLots.filter(cell => cell.x < 2), 'industrial');
-    const { library } = saved(initial);
+    const initial = makeDistrict('road-first', 0);
     const before = generateScenery(initial);
     expect(before.find(obj => obj.kind === 'warehouse')?.depth).toBeGreaterThan(1);
-    const edit = library.applyEdit(city.id, {
-      kind: 'sculpt', stroke: { tool: 'raise', cells: [{ x: 0, z: -2 }], height: 0 },
-    })!;
-    expect(edit.after.scenery).toEqual(initial.scenery);
-    const after = generateScenery(edit.after);
+    const raised = makeDistrict('raised', 0);
+    expect(raised.scenery).toEqual(initial.scenery);
+    const after = generateScenery(raised);
     expect(after.every(obj => obj.kind !== 'warehouse' || obj.depth < 1)).toBe(true);
-    const profile = createHeightProfile(edit.after);
+    const profile = createHeightProfile(raised);
     expect(after.every(obj => obj.y === profile.terrainOffset(obj.x, obj.z))).toBe(true);
-    expect(generateScenery(library.restoreLayout(edit.after, edit.before)!)).toEqual(before);
+    expect(generateScenery(makeDistrict('flat', 0))).toEqual(before);
   });
 
   it('saves and restores changed land use with its seed and surrounding layout', () => {

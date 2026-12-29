@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "astro/client"],
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "aliases.ts",
+    "astro.config.ts",
+    "vite.config.ts",
+    ".astro/types.d.ts",
+    "apps/studio/lib",
+    "apps/studio/routes",
+    "apps/studio/tests"
+  ],
+  "exclude": []
+}

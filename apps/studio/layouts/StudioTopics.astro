@@ -1,0 +1,23 @@
+---
+import StudioTopicItem from './StudioTopicItem.astro';
+import { studioEntryPath, type TopicGroup } from './topicTree';
+
+interface Props {
+  topic: TopicGroup;
+  currentPath: string;
+}
+
+const { topic, currentPath } = Astro.props;
+---
+
+{topic.entries.map((entry) => (
+  <StudioTopicItem href={studioEntryPath(entry)} title={entry.data.title} {currentPath} />
+))}
+{topic.groups.map((group) => (
+  <li class="studio-menu-group">
+    <p class="studio-menu-chapter">{group.title}</p>
+    <ul>
+      <Astro.self topic={group} {currentPath} />
+    </ul>
+  </li>
+))}

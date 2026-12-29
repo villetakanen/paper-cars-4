@@ -1,3 +1,5 @@
+// @module-tag gameplay-driving
+
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, test } from 'vitest';

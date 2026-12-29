@@ -1,8 +1,12 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T06:50:54Z"
+  at: "2026-12-28T11:38:33Z"
 verified:
+  - by: human:ville-takanen
+    at: "2026-12-29T06:49:19Z" # Per-driver speed readout only
+  - by: human:ville-takanen
+    at: "2026-12-28T11:42:52Z" # Race marker changes only
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
@@ -21,7 +25,7 @@ A low chase view brings drivers closer to the street. Following forward travel r
 
 The countdown gives drivers time to read the grid and a common signal for when control and timing begin. Results close the replay loop over the street they just raced: players can retry the same run directly or go to Garage to change cars. The countdown and results use the Rally Chrome guidance in [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system).
 
-A standalone Chrome specimen lets reviewers compare Garage controls and Rally HUD legibility over a dusk street capture without starting a race or altering the player-facing screens. [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system) guides the specimens.
+A Chrome specimen in [Studio](../studio/spec.md) lets reviewers compare Garage controls and Rally HUD legibility over a dusk street capture without starting a race or altering the player-facing screens. [DESIGN.md](../../DESIGN.md#5-ui-chrome-hud--typography-system) guides the specimens.
 
 On phones and tablets, tilt steering lets the player steer while keeping their thumbs on the pedals. A neutral angle set to the player’s grip and a preview before the clock starts let them settle into a comfortable position. Touch steering keeps the run available when the browser cannot supply motion input.
 
@@ -42,7 +46,7 @@ The Sports Car and Truck are described in the driving scenarios below. The other
 
 The Rally Car is a privately built 1980s Group B-style hatchback with box flares, ivory wheels, four auxiliary lamps and a roof wing. Its solid paint is royal blue for solo and Player 1, mustard yellow for Player 2. The extra ground clearance is visual and does not change obstacle rules.
 
-Each archetype is visually distinct; see the [Mode 2 car design notes](../../docs/design-notes/mode-2-car-design.md) for art direction. In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
+Each archetype is visually distinct. See the [car art direction](../../DESIGN.md#2-cars). In split-screen, the two cars remain visually distinguishable as Player 1's and Player 2's cars in either view, even when both players choose the same archetype. Impacts do not cause damage. Repair slots remain visible but do not repair cars.
 
 All cars use body proportions based on period cars at the [city grid scale](../city-builder/grid/spec.md#constraints). Each archetype's [body dimensions](../../src/mode2/cars.ts) set the size of its race model and three-dimensional contact volume.
 
@@ -71,7 +75,7 @@ On the ground at speed, lifting off the accelerator without braking helps the ca
 
 [Vehicle physics](vehicle-physics/spec.md) governs wheel support, takeoff, three-dimensional contact, landing, and rollover recovery in both race modes. Placed buildings and raised scenery obstacles (including raised scenery blocks and placed autumn trees) occupy volumes defined by their rotated footprints and vertical extent; they do not block clear space outside those volumes.
 
-Decorative roof overhangs do not enlarge a building’s collision footprint. The [Start / Finish marker](../city-builder/race-markers/spec.md) has no collision volume.
+Decorative roof overhangs do not enlarge a building’s collision footprint. See [race marker presentation](../city-builder/stage/race-markers/spec.md#blueprint) for physical markers.
 
 Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
 
@@ -92,9 +96,10 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 
 ### Race progress and presentation
 
+- In Time Trial and both split-screen layouts, each driver sees their own horizontal speed rounded to whole km/h using the [city scale](../../src/city/scale.ts). Reverse and sideways motion count toward speed, while vertical motion does not. The readout starts at zero and returns to zero on retry. Its upright, tabular digits and unit label leave the clock, checkpoint count, target cues and road clear.
 - [Start / Finish validation](../city-builder/race-markers/spec.md) and race launch share a deterministic resolver for road-aligned positions, surface heights and headings on the selected deck. Both use the same city snapshot, race mode, and ordered car choices.
 - The Time Trial HUD shows checkpoint progress and elapsed time during the run, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
-- Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation).
+- Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/stage/race-markers/spec.md).
 - Time Trial and both split-screen layouts use the [shared post-processing](../city-builder/stage/spec.md#post-processing). The chase presets apply a stronger atmospheric fade to distant scenery than Builder uses.
 - The race presentation targets 60 FPS on a standard laptop with integrated graphics in Time Trial and split-screen. With bloom and atmospheric perspective active in both panes, 2 Player split-screen sustains 60 FPS on that hardware.
 
@@ -106,7 +111,7 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 - Race progression reads the accepted simulated pose and contact state. The simulation tests explicit marker entry against the selected deck's road surface within the marked cell.
 - The live `?tune` panel is available only in the development race. It adjusts handling and surface parameters without changing saved cities or shipped defaults.
 - Each split-screen pane processes and composites its own camera view within its viewport and scissor bounds. Bloom and atmospheric perspective use that pane's scene data and do not bleed across the divider or change the following pane's viewport or scissor.
-- `/chrome.html` is a standalone dev-docs entry registered in [Vite's multi-page build](../../vite.config.ts). It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
+- The Chrome specimen is the [Rally Chrome chapter](../../apps/studio/content/interface/chrome.mdx) in Studio. It does not mount the game from `index.html` or connect specimen controls to live race or saved-city state.
 
 See [Launch ramps](jumps/spec.md) for the authored jump piece and [Vehicle physics](vehicle-physics/spec.md#scenarios) for loss of wheel support at ramps, bumps, and unguarded edges. The marked-deck rule below governs progress regardless of how the car took off.
 
@@ -242,6 +247,17 @@ Feature: Mode 2 racing
     When the player attempts to race that saved snapshot
     Then no race starts and no other city is substituted
     And the saved layout and markers remain unchanged
+
+  Scenario Outline: Require safe starting poses for every selectable solo car and split-screen pairing
+    Given a road deck with drivable surface
+    And the deck <limitation>
+    When the deck is checked for safe starting poses
+    Then it fails Start / Finish validation
+
+    Examples:
+      | limitation                                                         |
+      | cannot safely fit one selectable car at its solo starting pose     |
+      | fits all solo starts but cannot safely fit one split-screen pairing |
 
   Scenario: Tell the players apart when they choose the same archetype
     Given Player 1 has chosen the Jeep for a split-screen race
@@ -940,19 +956,19 @@ Feature: Mode 2 racing
 
   Rule: Rally Chrome is available for comparison outside the player-facing game
 
-    Scenario: Find the Chrome specimen through dev docs
-      Given a reviewer has opened Typography or Look-Dev
-      When they follow Chrome in the shared Dev docs tray
-      Then /chrome.html opens with Chrome marked as the current page
-      And the same tray links back to Typography and Look-Dev
+    Scenario: Find the Chrome specimen through Studio
+      Given a reviewer has opened Typography or Look-Dev in Studio
+      When they follow Rally Chrome in the Studio drawer
+      Then the Rally Chrome chapter opens with Rally Chrome marked as the current page
+      And the same drawer links back to Typography and Look-Dev
 
     Scenario: Keep the specimen out of player navigation
       Given a player enters the game through index.html
       When they view any player-facing screen reached from that entry point
-      Then the screen presents neither a Dev docs tray nor a link to /chrome.html
+      Then the screen presents no link to the Rally Chrome chapter
 
     Scenario: Compare Rally Chrome on a dusk street
-      Given a reviewer opens /chrome.html directly
+      Given a reviewer opens the Rally Chrome chapter directly
       When they inspect the specimen
       Then borderless, shadowless parallelogram buttons and tabs show 4°, 8°, and 11° slant samples with unskewed text
       And the specimen shows flat fills, frosted-dusk translucency, and a subtle hard-light backing treatment for comparison

@@ -1,0 +1,13 @@
+---
+interface Props {
+  href: string;
+  title: string;
+  currentPath: string;
+}
+
+const { href, title, currentPath } = Astro.props;
+---
+
+<li>
+  <a class="studio-menu-topic" href={href} aria-current={href === currentPath ? 'page' : undefined}>{title}</a>
+</li>

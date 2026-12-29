@@ -151,11 +151,11 @@ const composite = /* glsl */`
       if (z < 1.0) {
         float depthFade = smoothstep(atmosphere.x, atmosphere.y, viewDepth(z));
         float fade = depthFade * atmosphere.z;
-        // Progress from lavender to rose grey independently of the view's fade strength.
+        // Progress from rose lavender to sunlit peach mist independently of the view's fade strength.
         vec3 mist = mix(middleMist, farMist, smoothstep(0.5, 1.0, depthFade));
         mist = mix(mist, horizonColor, 0.06);
         float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
-        color = mix(color, vec3(luminance), fade * 0.45);
+        color = mix(color, vec3(luminance), fade * 0.22);
         color = mix(color, mist, fade);
       }
     }
@@ -332,8 +332,8 @@ function createPasses() {
     clipDepth: { value: new THREE.Vector2() },
     orthographicView: { value: false },
     atmosphere: { value: new THREE.Vector3() },
-    middleMist: { value: new THREE.Color(0xc3afce) },
-    farMist: { value: new THREE.Color(0xdec5cc) },
+    middleMist: { value: new THREE.Color(0xd6b0c6) },
+    farMist: { value: new THREE.Color(0xecc4cb) },
     horizonColor: { value: new THREE.Color() },
     bloomStrength: { value: 0 },
   }, true);

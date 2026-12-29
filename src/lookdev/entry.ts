@@ -1,5 +1,5 @@
 if (import.meta.env.DEV) {
   void import('./main.js');
 } else {
-  document.getElementById('lookdev-status')!.textContent = 'Look-Dev is only available on the Vite development server.';
+  document.getElementById('lookdev-status')!.textContent = 'Run pnpm dev to open the live Look-Dev specimens.';
 }

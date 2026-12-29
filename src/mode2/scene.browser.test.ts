@@ -29,7 +29,7 @@ const straight = (uphill: boolean): CityDefinition => ({
   markers: { startFinish: { x: 0, z: 0 }, routeCheckpoints: [{ x: 0, z: -7 }], repairSlots: [{ x: 0, z: 1 }] },
 });
 
-test.each(['time-trial', 'split-screen'] as const)('renders painted scenery in %s', { timeout: 20_000 }, async (mode) => {
+test.each(['time-trial', 'split-screen'] as const)('renders painted scenery in %s', { tags: ['design-scenery'], timeout: 20_000 }, async (mode) => {
   const city: CityDefinition = {
     ...straight(false),
     scenerySeed: 11,
@@ -66,7 +66,7 @@ test.each(['time-trial', 'split-screen'] as const)('renders painted scenery in %
   }
 });
 
-test.each(['tree', 'rock'] as const)('reports a missing solid painted %s model during race setup', { timeout: 20_000 }, async (kind) => {
+test.each(['tree', 'rock'] as const)('reports a missing solid painted %s model during race setup', { tags: ['gameplay-circuit'], timeout: 20_000 }, async (kind) => {
   const city: CityDefinition = {
     ...straight(false),
     scenerySeed: 12,
@@ -116,7 +116,7 @@ function tyreClearances(model: THREE.Group, roadY: (z: number) => number) {
   });
 }
 
-test('stages the Sports Car and Truck with every tyre on an uphill start', { timeout: 20_000 }, async () => {
+test('stages the Sports Car and Truck with every tyre on an uphill start', { tags: ['gameplay-driving'], timeout: 20_000 }, async () => {
   const root = document.createElement('div');
   document.body.append(root);
   const race = mountMode2(root, straight(true), { mode: 'split-screen', onLeave: () => {} });
@@ -151,7 +151,7 @@ test('stages the Sports Car and Truck with every tyre on an uphill start', { tim
   }
 });
 
-test('hard braking pitches the Sports Car without burying its tyres in level asphalt', { timeout: 20_000 }, async () => {
+test('hard braking pitches the Sports Car without burying its tyres in level asphalt', { tags: ['gameplay-driving'], timeout: 20_000 }, async () => {
   const root = document.createElement('div');
   document.body.append(root);
   const race = mountMode2(root, straight(false), { mode: 'time-trial', onLeave: () => {} });
@@ -190,7 +190,7 @@ test('hard braking pitches the Sports Car without burying its tyres in level asp
   }
 });
 
-test('refreshes the one street shadow map with each pane’s own visible casters', () => {
+test('refreshes the one street shadow map with each pane’s own visible casters', { tags: ['design-lighting'] }, () => {
   const renderer = new THREE.WebGLRenderer();
   const style = createGraphicStyle();
   const scene = new THREE.Scene();
@@ -236,7 +236,7 @@ test('refreshes the one street shadow map with each pane’s own visible casters
   }
 });
 
-test('an airborne Truck still casts a street shadow without a contact blob', () => {
+test('an airborne Truck still casts a street shadow without a contact blob', { tags: ['design-lighting'] }, () => {
   const renderer = new THREE.WebGLRenderer();
   const style = createGraphicStyle();
   const scene = new THREE.Scene();
@@ -275,7 +275,7 @@ test('an airborne Truck still casts a street shadow without a contact blob', () 
   }
 });
 
-test('keeps the car and route visible in both chase panes through a bridge crossing', async () => {
+test('keeps the car and route visible in both chase panes through a bridge crossing', { tags: ['design-camera'] }, async () => {
   const renderer = new THREE.WebGLRenderer();
   const style = createGraphicStyle();
   const scene = new THREE.Scene();
@@ -361,5 +361,104 @@ test('keeps the car and route visible in both chase panes through a bridge cross
     disposeObject3DResources([scene]);
     style.dispose();
     renderer.dispose();
+  }
+});
+
+test('keeps the projected Light Jade HUD marker visible through an occluding building and on the marked deck', { tags: ['design-markers'], timeout: 20_000 }, async () => {
+  const city: CityDefinition = {
+    id: 'occluded-hud-marker',
+    name: 'Occluded HUD Marker',
+    cellSize: 1,
+    blocks: [
+      { x: 0, z: 1, pieceId: 'road-straight', rotation: 90 },
+      { x: 0, z: 0, pieceId: 'road-straight', rotation: 90 },
+      { x: 0, z: -1, pieceId: 'building-shopfront', rotation: 0 },
+      { x: 0, z: -2, pieceId: 'road-straight', rotation: 90 },
+      { x: 0, z: -3, pieceId: 'road-straight', rotation: 90 },
+    ],
+    markers: {
+      startFinish: { x: 0, z: 0 },
+      routeCheckpoints: [{ x: 0, z: -3 }],
+      repairSlots: [{ x: 0, z: 1 }],
+    },
+  };
+  const root = document.createElement('div');
+  document.body.append(root);
+  const race = mountMode2(root, city, { mode: 'time-trial', onLeave: () => {} });
+  try {
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    expect(await race.ready).toBe(true);
+    const label = root.querySelector<HTMLElement>('.mode2__marker-label')!;
+    const beam = root.querySelector<HTMLElement>('.mode2__marker-beam')!;
+    const number = root.querySelector<HTMLElement>('.mode2__marker-number')!;
+    const distance = root.querySelector<HTMLElement>('.mode2__marker-distance')!;
+    expect(label.hidden).toBe(false);
+    expect(beam.hidden).toBe(false);
+    expect(number.textContent).toBe('01');
+    expect(distance.textContent).toBe('48 m');
+    expect(getComputedStyle(beam).mixBlendMode).toBe('hard-light');
+    expect(getComputedStyle(beam).backgroundColor).toBe('rgb(0, 214, 155)');
+    expect(root.querySelector<HTMLElement>('.mode2__objective')?.hidden).toBe(false);
+  } finally {
+    race.dispose();
+    root.remove();
+  }
+});
+
+test('keeps the active HUD marker on the upper checkpoint when passing beneath it on the lower road', { tags: ['design-markers'], timeout: 20_000 }, async () => {
+  const now = performance.now.bind(performance);
+  let offset = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + offset);
+  const city: CityDefinition = {
+    id: 'stacked-hud-marker',
+    name: 'Stacked HUD Marker',
+    cellSize: 1,
+    blocks: [
+      ...[-3, -2, -1, 0, 1].map((z) => ({ x: 0, z, pieceId: 'road-straight' as const, rotation: 90 as const, elevation: 3 })),
+      ...[-1, 0, 1].map((x) => ({ x, z: -1, pieceId: 'road-straight' as const, rotation: 0 as const, elevation: 7 })),
+    ],
+    terrain: [-3, -2, -1, 0, 1].flatMap((z) => [-1, 0, 1].map((x) => {
+      const step = z === -1 && Math.abs(x) === 1 ? 7 : 3;
+      return { x, z, corners: { northwest: step, northeast: step, southeast: step, southwest: step } };
+    })),
+    markers: {
+      startFinish: { x: 0, z: 0, elevation: 3 },
+      routeCheckpoints: [{ x: 0, z: -1, elevation: 7 }],
+      repairSlots: [{ x: 0, z: 1, elevation: 3 }],
+    },
+  };
+  const root = document.createElement('div');
+  document.body.append(root);
+  const race = mountMode2(root, city, { mode: 'time-trial', onLeave: () => {} });
+  try {
+    await page.getByRole('button', { name: 'Start Stage', exact: true }).click();
+    expect(await race.ready).toBe(true);
+    const label = root.querySelector<HTMLElement>('.mode2__marker-label')!;
+    const beam = root.querySelector<HTMLElement>('.mode2__marker-beam')!;
+    const number = root.querySelector<HTMLElement>('.mode2__marker-number')!;
+    expect(label.hidden).toBe(false);
+    expect(beam.hidden).toBe(false);
+    expect(number.textContent).toBe('01');
+    expect(label.dataset.target).toBe('checkpoint');
+    await userEvent.keyboard('[KeyW>]');
+    offset = 3000;
+    await expect.poll(() => race.getRaceState().cars[0].z, { timeout: 5000 }).toBeLessThan(-1.1);
+    expect(race.getRaceState().cars[0].checkpointsCleared).toBe(0);
+    expect(root.querySelector('.mode2__count')?.textContent).toBe('0 / 1');
+    expect(root.querySelector('.mode2__next')?.textContent).toBe('Next: checkpoint 1 of 1');
+    expect(number.textContent).toBe('01');
+    expect(root.querySelector<HTMLElement>('.mode2__objective')?.hidden).toBe(false);
+    // Wait until the upper checkpoint at z = -1 is actually behind the chase camera before asserting hidden.
+    await expect.poll(() => race.getCameraPoses()[0]!.position.z, { timeout: 5000 }).toBeLessThan(-1.05);
+    await expect.poll(() => label.hidden && beam.hidden, { timeout: 5000 }).toBe(true);
+    expect(race.getRaceState().cars[0].checkpointsCleared).toBe(0);
+    expect(root.querySelector('.mode2__count')?.textContent).toBe('0 / 1');
+    expect(root.querySelector('.mode2__next')?.textContent).toBe('Next: checkpoint 1 of 1');
+    expect(root.querySelector<HTMLElement>('.mode2__objective')?.hidden).toBe(false);
+  } finally {
+    await userEvent.keyboard('[/KeyW]');
+    clock.mockRestore();
+    race.dispose();
+    root.remove();
   }
 });

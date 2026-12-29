@@ -191,7 +191,8 @@ export function mountGaragePreviews(cards: readonly Card[]): () => void {
   async function prepare() {
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true });
-      style.setPreset({ ...defaultGraphicPreset, horizonRidgeStrength: 1.28, sunElevation: 20, skyZenith: '#344871' });
+      // The stage faces the low sun, which stands behind the scenery to the left of the car.
+      style.setPreset({ ...defaultGraphicPreset, sunAzimuth: 164 });
       style.configureRenderer(renderer);
       style.setupScene(scene, 2.4);
       style.fitStreetShadows(scene, [new THREE.Box3(

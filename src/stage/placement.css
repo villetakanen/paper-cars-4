@@ -58,6 +58,17 @@
   pointer-events: none;
 }
 
+.stage-marker--preview-removed {
+  opacity: 0.48;
+  filter: saturate(0.45);
+  text-decoration: line-through;
+}
+
+.stage-marker[data-preview-role='added'] {
+  outline: 2px solid var(--selection-accent, #fcba03);
+  outline-offset: 2px;
+}
+
 /* Placement mode interactive cursors */
 .city-stage[data-placement-enabled='true'] .city-stage__canvas {
   cursor: crosshair;
@@ -96,7 +107,7 @@
 }
 
 .city-stage[data-selection-state='ready'] {
-  --selection-accent: var(--ui-action, #fcba03);
+  --selection-accent: var(--ui-feedback, #fcba03);
 }
 
 .city-stage__assessment,

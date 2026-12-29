@@ -1,4 +1,6 @@
 import './styles.css';
+import { createBuilderNavigation } from '@design/builderNav.js';
+import { createMenu, createMenuPlate, setMenuOpen } from '@design/menu/menu.js';
 import { version } from '../package.json';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
@@ -21,6 +23,7 @@ import {
   type CityLibraryStorage,
   type MarkerCoord,
   type PlacedRoadBlock,
+  type RaceMarkerEditPlan,
   type RoadBlockPieceId,
 } from './city/index.js';
 import { isTileElevationTool, type SculptPlan, type SculptStroke } from './city/sculpt.js';
@@ -28,6 +31,7 @@ import { isLargeBend } from './city/elevation.js';
 import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
 import type { Mode2Handle, Mode2Options } from './mode2/mountMode2.js';
+import type { MarkerHudConfig } from './mode2/rallyHud.js';
 import {
   createRoadPiecesToolbar,
   isEraseTool,
@@ -64,6 +68,16 @@ export interface MountAppOptions extends MountCityStageOptions {
   readonly storage?: CityLibraryStorage;
   /** Optional single-city factory override for isolated Stage tests when `storage` is omitted. */
   readonly createCity?: () => CityDefinition;
+  /** Optional hook replacing the default game launch from Builder's race chooser. */
+  readonly onBuilderRace?: (mode: 'time-trial' | 'split-screen', city: CityDefinition) => void;
+}
+
+export interface OpenRaceOptions {
+  readonly mode?: 'time-trial' | 'split-screen';
+  readonly skipGarage?: boolean;
+  readonly inspect?: boolean;
+  readonly hudConfig?: Partial<MarkerHudConfig>;
+  readonly onLeave?: () => void;
 }
 
 export interface AppController {
@@ -73,6 +87,8 @@ export interface AppController {
   getActiveCity(): CityDefinition | null;
   getSelectedPieceId(): RoadBlockPieceId | null;
   openCityBuilder(): CityStageHandle;
+  openRace?(options?: OpenRaceOptions): Promise<Mode2Handle | null>;
+  getMode2?(): Mode2Handle | null;
   dispose(): void;
 }
 
@@ -92,6 +108,9 @@ const TOOLBAR_PLACEMENT_TOOLS = {
   'road-straight': 'road-straight',
   'road-bend': 'road-bend',
   'road-curve': 'road-curve',
+  'start-finish': 'start-finish',
+  'route-checkpoint': 'route-checkpoint',
+  'repair-slot': 'repair-slot',
 } as const satisfies Record<ToolId, PlacementTool>;
 
 function paletteToolLabel(tool: PlacementTool): string {
@@ -195,42 +214,6 @@ interface BuilderOverlay {
   readonly initialFocus: HTMLElement;
 }
 
-const BUILDER_NAV_ICONS = {
-  menu: 'M4.8 3.2h18.4l-4 4.8H.8z M4.8 9.6h18.4l-4 4.8H.8z M4.8 16h18.4l-4 4.8H.8z',
-  close: 'm6 6 12 12M6 18 18 6',
-  race: 'M5 21V4m0 1c5-4 9 4 14 0v10c-5 4-9-4-14 0m5-11v10m5-8v10M5 10c5-4 9 4 14 0',
-  cities: 'M3 19V7h18v12H3Zm0-9h18M6 7V4h12v3m-9 7h6',
-  back: 'm10 5-7 7 7 7m-7-7h17',
-} as const;
-
-function createBuilderNavButton(
-  label: string,
-  icon: keyof typeof BUILDER_NAV_ICONS,
-  testId: string,
-  showLabel = false,
-): HTMLButtonElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'builder-nav-button';
-  button.dataset.testid = testId;
-  button.dataset.icon = icon;
-
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(svg.namespaceURI, 'path');
-  path.setAttribute('d', BUILDER_NAV_ICONS[icon]);
-  svg.append(path);
-  button.append(svg);
-
-  if (showLabel) button.append(label);
-  else {
-    button.setAttribute('aria-label', label);
-    button.title = label;
-  }
-  return button;
-}
-
 function createShellLogo(tag: 'h1' | 'p'): HTMLElement {
   const logo = document.createElement(tag);
   logo.className = 'shell-logo';
@@ -318,9 +301,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   summaryEl.className = 'entry-menu__summary';
   summaryEl.textContent = 'Build open-grid streets and race across the tracks.';
 
-  const onePlayerButtonEl = createLaunchAction('01', 'Time Trial', 'launch-1-player', instanceId, '1 Player');
+  const onePlayerButtonEl = createLaunchAction('01', 'Race', 'launch-1-player', instanceId, '1 Player');
+  onePlayerButtonEl.classList.add('entry-menu__action--primary');
   const twoPlayerButtonEl = createLaunchAction('02', 'Split-screen', 'launch-2-player', instanceId, '2 Player');
-  twoPlayerButtonEl.classList.add('entry-menu__action--primary');
   const openButtonEl = createLaunchAction('03', 'Track Builder', 'open-city-builder', instanceId);
 
   const entryActionsEl = document.createElement('div');
@@ -335,7 +318,37 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   entryAlertEl.hidden = true;
 
   menuEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryAlertEl);
-  entryEl.append(backdropEl, menuEl);
+  // The launch menu repeats the choices in the shared drawer and adds the way into Studio.
+  const entryNavigation = createMenu({
+    id: `entry-navigation-${instanceId}`,
+    label: 'Paper Cars menu',
+    testId: 'entry-navigation',
+  });
+  const entryIdentityEl = document.createElement('div');
+  entryIdentityEl.className = 'menu-drawer__identity';
+  const entryNavigationTitleEl = document.createElement('p');
+  entryNavigationTitleEl.className = 'menu-drawer__title';
+  entryNavigationTitleEl.textContent = 'Paper Cars';
+  const entryNavigationMetaEl = document.createElement('p');
+  entryNavigationMetaEl.className = 'menu-drawer__meta';
+  entryNavigationMetaEl.textContent = `v${version}`;
+  entryIdentityEl.append(entryNavigationTitleEl, entryNavigationMetaEl);
+  const entryNavigationPlates = [
+    [createMenuPlate('Split-screen'), twoPlayerButtonEl],
+    [createMenuPlate('Track Builder'), openButtonEl],
+    [createMenuPlate('Race', { primary: true }), onePlayerButtonEl],
+  ] as const;
+  const [splitScreenPlate, builderPlate, racePlate] = entryNavigationPlates.map(([plate]) => plate);
+  entryNavigation.drawer.append(
+    entryIdentityEl,
+    splitScreenPlate!,
+    builderPlate!,
+    createMenuPlate('Studio', { href: '/studio/' }),
+    racePlate!,
+  );
+
+  // The menu button follows the launch choices so Race stays first in keyboard order.
+  entryEl.append(backdropEl, menuEl, entryNavigation.opener, entryNavigation.scrim, entryNavigation.drawer);
   appEl.append(entryEl);
   root.replaceChildren(appEl);
 
@@ -450,21 +463,26 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     if (stageHandle) {
       return stageHandle;
     }
+    const implicitReturnCity = returnCity ?? (mode2Handle ? getSessionLibrary().get(lastOpenedCityId) : undefined);
+    if (mode2Handle) {
+      mode2Handle.dispose();
+      mode2Handle = null;
+    }
 
     let initialStorageError: string | null = null;
     let missingReturnCity = false;
     try {
       library = getSessionLibrary();
       const savedCities = library.list();
-      const reopenedCity = returnCity && savedCities.find((city) => city.id === returnCity.id);
-      missingReturnCity = returnCity !== undefined && reopenedCity === undefined;
+      const reopenedCity = implicitReturnCity && savedCities.find((city) => city.id === implicitReturnCity.id);
+      missingReturnCity = implicitReturnCity !== undefined && reopenedCity === undefined;
       setOpenedCity(
         reopenedCity ?? savedCities.find((city) => city.id === STARTER_CITY_ID)
           ?? savedCities[0] ?? createStarterCity(),
       );
     } catch (cause) {
       library = null;
-      setOpenedCity(returnCity ?? createStarterCity());
+      setOpenedCity(implicitReturnCity ?? createStarterCity());
       initialStorageError = formatErrorMessage(cause);
     }
 
@@ -568,47 +586,21 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       button.setAttribute('aria-expanded', 'false');
     }
 
-    const navigationScrimEl = document.createElement('div');
-    navigationScrimEl.className = 'builder-navigation-scrim';
-    navigationScrimEl.dataset.testid = 'builder-navigation-scrim';
-    navigationScrimEl.hidden = true;
-    navigationScrimEl.setAttribute('aria-hidden', 'true');
-
-    const navigationPanel = document.createElement('section');
-    navigationPanel.className = 'builder-navigation';
-    navigationPanel.id = `builder-navigation-${instanceId}`;
-    navigationPanel.dataset.testid = 'builder-navigation';
-    navigationPanel.hidden = true;
-    navigationPanel.setAttribute('role', 'dialog');
-    navigationPanel.setAttribute('aria-modal', 'true');
-    navigationPanel.setAttribute('aria-label', 'Builder navigation');
-
-    const navigationClose = createBuilderNavButton('Close Builder navigation', 'close', 'builder-navigation-close');
+    const navigation = createBuilderNavigation({
+      id: `builder-navigation-${instanceId}`,
+    });
+    const navigationScrimEl = navigation.scrim;
+    const navigationPanel = navigation.panel;
+    const navigationClose = navigation.close;
     const navigationOverlay = { panel: navigationPanel, initialFocus: navigationClose };
-    const identityEl = document.createElement('div');
-    identityEl.className = 'builder-navigation__identity';
-    identityEl.id = `${navigationPanel.id}-city`;
-    navigationPanel.setAttribute('aria-describedby', identityEl.id);
-    const cityTitleEl = document.createElement('h1');
-    cityTitleEl.className = 'builder-navigation__city';
-    cityTitleEl.dataset.testid = 'city-name';
-    const summaryBadgeEl = document.createElement('p');
-    summaryBadgeEl.className = 'builder-navigation__readiness';
-    summaryBadgeEl.dataset.testid = 'city-summary-badge';
-    identityEl.append(cityTitleEl, summaryBadgeEl);
-    const expandedRace = createBuilderNavButton('Race', 'race', 'builder-navigation-race', true);
-    const expandedSavedCities = createBuilderNavButton('Saved cities', 'cities', 'builder-navigation-saved-cities', true);
-    const expandedBack = createBuilderNavButton('Back to menu', 'back', 'builder-navigation-back', true);
-    navigationPanel.append(navigationClose, identityEl, expandedSavedCities, expandedBack, expandedRace);
-
-    const railEl = document.createElement('nav');
-    railEl.className = 'builder-navigation-rail';
-    railEl.dataset.testid = 'builder-navigation-rail';
-    railEl.setAttribute('aria-label', 'Builder navigation');
-    const navigationToggle = createBuilderNavButton('Open Builder navigation', 'menu', 'builder-navigation-toggle');
-    railEl.append(navigationToggle);
-    const navigationButtons = [navigationToggle, expandedRace, expandedSavedCities, expandedBack];
-    connectOverlay(navigationToggle, navigationPanel);
+    const cityTitleEl = navigation.cityTitle;
+    const summaryBadgeEl = navigation.summaryBadge;
+    const expandedRace = navigation.race;
+    const expandedSavedCities = navigation.savedCities;
+    const expandedBack = navigation.back;
+    const railEl = navigation.rail;
+    const navigationToggle = navigation.toggle;
+    const navigationButtons = navigation.buttons;
     connectOverlay(expandedRace, raceChooser.panel);
     connectOverlay(expandedSavedCities, savedSheet.panel);
 
@@ -877,7 +869,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           return 'Erase tool active · Click or tap twice to erase a block and auto-save. You can also right-click.';
         }
         if (isMarkerTool(selectedTool)) {
-          return `Selected ${toolLabel(selectedTool)} · Click an unmarked road tile to place and auto-save.`;
+          return `Selected ${toolLabel(selectedTool)} · Click a road deck to place, replace, or remove and auto-save.`;
         }
         if (isPaintTool(selectedTool) || isSceneryTool(selectedTool)) {
           if (selectedTool === 'clear-scenery') {
@@ -997,7 +989,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       initialRotation: selectedRotation,
       initialSculptHeight: sculptHeight,
       renderThumbnail: (pieceId, isVisible) => getThumbnailRenderer().piece(pieceId, isVisible),
-      onSelectTool: selectTool,
+      onSelectTool: (tool) => selectTool(tool, tool !== null && isMarkerTool(tool) ? tool : null),
       onSculptHeightChange: (height) => {
         if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
         sculptHeight = height;
@@ -1182,6 +1174,30 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       });
     }
 
+    function handleStageMarkerEdit(plan: RaceMarkerEditPlan, sourceStage: CityStageHandle): void {
+      if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement() ||
+          !activeCity || selectedTool === null || !isMarkerTool(selectedTool) || plan.type !== selectedTool) return;
+      const { coord } = plan;
+      const cityName = activeCity.name;
+      const label = toolLabel(plan.type);
+      const relocated = plan.type === 'start-finish'
+        && plan.operation !== 'remove'
+        && plan.removed.some((marker) => marker.type === 'start-finish');
+      const saved = plan.operation === 'remove'
+        ? `Removed ${label} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`
+        : plan.operation === 'replace'
+          ? `Replaced marker with ${label} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`
+          : relocated
+            ? `Moved ${label} to (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`
+            : `Placed ${label} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`;
+      saveStageEdit({ kind: 'marker-plan', plan, expected: activeCity }, {
+        error: `Could not auto-save ${label} at (${coord.x}, ${coord.z}) in "${cityName}"`,
+        failed: `Save failed for "${cityName}" — marker edit was not applied.`,
+        rejected: `Cannot edit ${label} at (${coord.x}, ${coord.z}) — choose an eligible road deck at the selected height.`,
+        saved,
+      });
+    }
+
     function handleStageTargetCell(coord: MarkerCoord, sourceStage: CityStageHandle, edit?: CityStageBlockEdit): void {
       if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement() ||
           !activeCity || selectedTool === null) return;
@@ -1192,7 +1208,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
 
       const tool = selectedTool;
-      if (isSculptTool(tool)) return;
+      if (isSculptTool(tool) || isMarkerTool(tool)) return;
       const cityName = activeCity.name;
       if (isPaintTool(tool)) {
         saveStageEdit({ kind: 'paint', coord, paint: tool }, {
@@ -1214,21 +1230,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         return;
       }
       const pieceLabel = toolLabel(tool);
-      let action: CityEditAction;
-      let target: string;
-      if (isMarkerTool(tool)) {
-        action = { kind: 'marker', type: tool, coord };
-        target = 'an unmarked road tile at the selected height';
-      } else {
-        if (edit?.kind !== 'place') return;
-        if (!selectedRoadTool && edit.plan.candidate.pieceId !== tool) return;
-        action = { kind: 'place-plan', plan: edit.plan, expected: activeCity };
-        target = 'a grid cell';
-      }
-      saveStageEdit(action, {
+      if (edit?.kind !== 'place') return;
+      if (!selectedRoadTool && edit.plan.candidate.pieceId !== tool) return;
+      saveStageEdit({ kind: 'place-plan', plan: edit.plan, expected: activeCity }, {
         error: `Could not auto-save ${pieceLabel} at (${coord.x}, ${coord.z}) in "${cityName}"`,
         failed: `Save failed for "${cityName}" — placement was not applied.`,
-        rejected: `Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose ${target}.`,
+        rejected: `Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose a grid cell.`,
         saved: `Placed ${pieceLabel} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`,
       });
     }
@@ -1331,6 +1338,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) return;
           handleStageSculpt(stroke, reason, plan);
           options.onSculpt?.(stroke, reason);
+        },
+        onMarkerEdit: (plan) => {
+          if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
+            return;
+          }
+          handleStageMarkerEdit(plan, mountedHandle);
         },
         onTargetCell: (coord, edit) => {
           if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
@@ -1512,6 +1525,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const focusTarget = closeOverlay() ?? navigationToggle;
       if (activeCity?.id !== cityId) {
         showAppError('Cannot start race: The requested city is no longer open.');
+        return;
+      }
+      if (options.onBuilderRace) {
+        let city: CityDefinition;
+        try {
+          city = readRaceCity(cityId);
+        } catch (cause) {
+          showAppError(`Cannot start race: ${formatErrorMessage(cause)}`);
+          return;
+        }
+        options.onBuilderRace(mode, city);
         return;
       }
       void startRace('city-builder', cityId, mode, focusTarget, navigationButtons, showAppError, syncWorkspaceInteraction);
@@ -1961,7 +1985,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       mode2Handle = mountMode2(appEl, city, {
         assetBaseUrl: options.assetBaseUrl,
         mode,
-        storage: mode === 'time-trial' ? storage : undefined,
+        storage,
         onLeave: () => {
           mode2Handle = null;
           if (disposed) return;
@@ -2005,6 +2029,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   const onOpenClick = (): void => {
     if (!disposed && !raceStarting && currentView === 'entry') openCityBuilder();
   };
+  function setEntryNavigationOpen(open: boolean, moveFocus = true): void {
+    setMenuOpen(entryNavigation, open);
+    menuEl.inert = open;
+    if (moveFocus) (open ? entryNavigation.close : entryNavigation.opener).focus();
+  }
+  const entryNavigationListeners = new AbortController();
+  const onEntryNavigation = { signal: entryNavigationListeners.signal };
+  entryNavigation.opener.addEventListener('click', () => setEntryNavigationOpen(true), onEntryNavigation);
+  entryNavigation.close.addEventListener('click', () => setEntryNavigationOpen(false), onEntryNavigation);
+  entryNavigation.scrim.addEventListener('click', () => setEntryNavigationOpen(false), onEntryNavigation);
+  entryNavigation.drawer.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.repeat) return;
+    event.preventDefault();
+    setEntryNavigationOpen(false);
+  }, onEntryNavigation);
+  for (const [plate, launchButton] of entryNavigationPlates) {
+    plate.addEventListener('click', () => {
+      setEntryNavigationOpen(false, false);
+      launchButton.focus();
+      launchButton.click();
+    }, onEntryNavigation);
+  }
+
   onePlayerButtonEl.addEventListener('click', onOnePlayerClick);
   twoPlayerButtonEl.addEventListener('click', onTwoPlayerClick);
   openButtonEl.addEventListener('click', onOpenClick);
@@ -2013,6 +2060,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    entryNavigationListeners.abort();
     onePlayerButtonEl.removeEventListener('click', onOnePlayerClick);
     twoPlayerButtonEl.removeEventListener('click', onTwoPlayerClick);
     openButtonEl.removeEventListener('click', onOpenClick);
@@ -2022,6 +2070,52 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     teardownBuilder();
     mode2Handle?.dispose();
     mode2Handle = null;
+  }
+
+  async function openRace(raceOptions: OpenRaceOptions = {}): Promise<Mode2Handle | null> {
+    if (disposed || raceStarting) return null;
+    const session = getSessionLibrary();
+    const cities = session.list();
+    const cityId = activeCity?.id
+      ?? (session.get(lastOpenedCityId) ? lastOpenedCityId : cities[0]?.id)
+      ?? lastOpenedCityId;
+    const city = readRaceCity(cityId);
+    raceStarting = true;
+    try {
+      const { mountMode2 } = await import('./mode2/mountMode2.js');
+      if (disposed) return null;
+      const latestCity = readRaceCity(city.id);
+      if (mode2Handle) {
+        mode2Handle.dispose();
+        mode2Handle = null;
+      }
+      if (currentView === 'city-builder') teardownBuilder();
+      else if (currentView === 'entry') stopEntryBackdrop();
+      mode2Handle = mountMode2(appEl, latestCity, {
+        assetBaseUrl: options.assetBaseUrl,
+        mode: raceOptions.mode ?? 'time-trial',
+        storage,
+        skipGarage: raceOptions.skipGarage,
+        inspect: raceOptions.inspect,
+        hudConfig: raceOptions.hudConfig,
+        onLeave: () => {
+          mode2Handle = null;
+          if (disposed) return;
+          openCityBuilder(latestCity);
+          raceOptions.onLeave?.();
+        },
+      });
+      if (!raceOptions.skipGarage) {
+        appEl.querySelector('.mode2__garage-intro')?.prepend(createShellLogo('p'));
+        appEl.querySelector('.mode2__leave')?.classList.add('shell-action');
+      }
+      currentView = 'race';
+      appEl.dataset.view = 'race';
+      setOpenedCity(latestCity);
+      return mode2Handle;
+    } finally {
+      raceStarting = false;
+    }
   }
 
   return {
@@ -2039,6 +2133,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       return selectedTool !== null && isPieceTool(selectedTool) ? selectedTool : null;
     },
     openCityBuilder,
+    openRace,
+    getMode2(): Mode2Handle | null {
+      return mode2Handle;
+    },
     dispose,
   };
 }

@@ -22,9 +22,6 @@ export function createTerrainMaterial(
   if (preservePaintColor) material.color.setHex(color);
   material.onBeforeCompile = (shader, renderer) => {
     source?.onBeforeCompile.call(material, shader, renderer);
-    if (preservePaintColor && shader.uniforms.uGradePavement) {
-      shader.uniforms.uGradePavement = { value: 0 };
-    }
     if (inactive) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', /* glsl */ `
         vec3 terrainSrgb = sRGBTransferOETF(vec4(gl_FragColor.rgb, 1.0)).rgb;

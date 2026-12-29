@@ -49,7 +49,7 @@ describe('Large bend grades', () => {
     }
   });
 
-  it.each(BLOCK_ROTATIONS)('grades approaches through three notches and restores the level bend at %s°', rotation => {
+  it.each(BLOCK_ROTATIONS)('extends a fourth notch onto the far straight and restores the level bend at %s°', rotation => {
     const blocks = levelCity.blocks.map(block => ({
       ...block, ...rotateLocalPointXZ(block, rotation), rotation: (block.rotation + rotation) % 360 as BlockRotation,
     }));
@@ -62,13 +62,14 @@ describe('Large bend grades', () => {
     ] as const) {
       const plan = planSculpt(city, { tool, cells: [blocks[2]!], height: 0 });
       expect(plan.reason).toBeUndefined();
-      expect(plan.blocks[0]).toBe(blocks[0]);
-      expect(ends(plan.blocks[1]!)).toEqual({ [westExit]: 0, [southExit]: height <= 3 ? height : 0 });
+      const farHeight = Math.max(0, height - 3);
+      expect(ends(plan.blocks[0]!)).toEqual({ [westExit]: 0, [rotateCardinalDirection('east', rotation)]: farHeight });
+      expect(ends(plan.blocks[1]!)).toEqual({ [westExit]: farHeight, [southExit]: height });
       city = { ...city, ...plan };
     }
   });
 
-  it('retains the opposite automatic exit and preserves a manually authored grade', () => {
+  it('keeps both exits connected when the approaches to an automatic or manual bend become level', () => {
     const city = { ...levelCity, blocks: [west, {
       ...bend, elevation: 0, slope: { uphill: 'south', highElevation: 1, automaticBaseElevation: 0 },
     }, { ...south, elevation: 1 }] } satisfies CityDefinition;
@@ -79,7 +80,7 @@ describe('Large bend grades', () => {
     const besideManual = planSculpt({ ...city, blocks: [west, manual, city.blocks[2]!] },
       { tool: 'elevate', cells: [west], height: 0 });
     expect(besideManual.reason).toBeUndefined();
-    expect(besideManual.blocks[1]).toBe(manual);
+    expect(ends(besideManual.blocks[1]!)).toEqual({ west: 1, south: 1 });
   });
 
   it('lowers a neighbouring exit while keeping the far end of the bend at its original height', () => {

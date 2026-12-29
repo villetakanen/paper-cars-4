@@ -1,0 +1,91 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import StudioMenu from './StudioMenu.astro';
+import { buildTopicTree, studioEntryPath } from './topicTree';
+import './studio.css';
+
+interface Props {
+  title: string;
+  entries: CollectionEntry<'studio'>[];
+}
+
+const { title, entries } = Astro.props;
+const currentPath = Astro.url.pathname.replace(/\/?$/, '/');
+const currentEntry = entries.find((entry) => studioEntryPath(entry) === currentPath);
+const topics = buildTopicTree(entries);
+const isWorkbench = currentEntry?.data.variant === 'workbench';
+const isMarkerWorkbench = currentEntry?.id === 'racing/markers';
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {currentEntry && <meta name="description" content={currentEntry.data.summary} />}
+    <title>{title} · Paper Cars Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Kanit:ital,wght@0,700;0,800;0,900;1,700;1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
+  </head>
+  <body class="studio">
+    <a class="studio-skip" href="#studio-main">Skip to content</a>
+    <header class="studio-masthead">
+      <div class="studio-masthead__inner">
+        <div class="studio-masthead__brand">
+          <StudioMenu {topics} {currentPath} />
+          <a class="studio-wordmark" href="/studio/">
+            <span>Paper Cars</span>
+            <strong>Studio</strong>
+          </a>
+        </div>
+        <a class="studio-play" href="/" aria-label="Play Paper Cars">
+          <span>Play<span class="studio-play__title"> Paper Cars</span></span>
+          <span class="studio-play__arrow" aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </header>
+    <main class:list={["studio-main", { "studio-main--tool": isMarkerWorkbench }]} id="studio-main" tabindex="-1">
+      <article class:list={["studio-article", { "studio-article--workbench": isWorkbench, "studio-article--tool": isMarkerWorkbench }]}>
+        {currentEntry && (
+          <header class="studio-article__heading">
+            {!isMarkerWorkbench && <p>{currentEntry.data.chapter.join(' / ')}</p>}
+            <h1>{title}</h1>
+            {!isMarkerWorkbench && <div>{currentEntry.data.summary}</div>}
+          </header>
+        )}
+        <slot />
+      </article>
+    </main>
+  </body>
+</html>
+
+<style>
+  .studio-main--tool {
+    width: 100%;
+    max-width: none;
+    padding: .5rem var(--studio-gutter) .65rem;
+  }
+
+  .studio-article--tool .studio-article__heading {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-block-end: .45rem;
+  }
+
+  .studio-article--tool h1 {
+    margin: 0;
+    font-size: clamp(1.25rem, 2vw, 1.65rem);
+    line-height: 1.05;
+  }
+
+  @media (max-width: 47rem) {
+    .studio-main--tool {
+      padding: .4rem .65rem .6rem;
+    }
+
+    .studio-article--tool .studio-article__heading {
+      margin-block-end: .35rem;
+    }
+  }
+</style>

@@ -1,4 +1,3 @@
-import '../dev-docs/tray';
 
 // Deliberately local fixtures: no game imports, storage, timers, or race input bindings.
 const slants = [4, 8, 11] as const;

@@ -1,5 +1,5 @@
 import { getRoadBlockPiece, type RoadOpening } from './catalog.js';
-import { HEIGHT_STEP, isLargeBend, isValidBlockHeight, roadHeightOffset, sameBlockHeight } from './elevation.js';
+import { HEIGHT_STEP, isElevation, isLargeBend, isValidBlockHeight, roadHeightOffset, sameBlockHeight } from './elevation.js';
 import {
   cellOverlaps, getPlacedGroundPolygons, getPlacedRoadOpenings, isSingleCellFootprint, sameOpeningSegment,
 } from './footprints.js';
@@ -52,7 +52,7 @@ export function wholeTileContents(city: CityDefinition, cell: GridCoord) {
   return { tiles: [...tiles.values()], contents };
 }
 
-export function translatedContents(city: CityDefinition, contents: ReadonlySet<PlacedRoadBlock>, shift: number):
+export function translatedContents(contents: ReadonlySet<PlacedRoadBlock>, shift: number):
   | { moved: Map<PlacedRoadBlock, PlacedRoadBlock>; removed: Set<PlacedRoadBlock>; reason?: never }
   | { reason: string } {
   const moved = new Map<PlacedRoadBlock, PlacedRoadBlock>();
@@ -65,7 +65,9 @@ export function translatedContents(city: CityDefinition, contents: ReadonlySet<P
       elevation: (block.elevation ?? 0) + shift,
       ...(slope && { slope: {
         ...slope, highElevation: slope.highElevation + shift,
-        ...(base === undefined ? {} : { automaticBaseElevation: base + shift }),
+        // A propagated slope can have both ends above its original ground.
+        // The restoration hint must not prevent a legal deck translation.
+        ...(base === undefined ? {} : { automaticBaseElevation: isElevation(base + shift) ? base + shift : base }),
       } }),
     };
     const road = isDrivableBlock(block);
@@ -76,14 +78,6 @@ export function translatedContents(city: CityDefinition, contents: ReadonlySet<P
     }
     moved.set(block, translated);
   }
-  for (const translated of moved.values()) {
-    if (!isDrivableBlock(translated)) continue;
-    for (const stationary of city.blocks) {
-      if (!isDrivableBlock(stationary) || contents.has(stationary)) continue;
-      const reason = blockOverlapReason(translated, stationary);
-      if (reason) return { reason };
-    }
-  }
   return { moved, removed };
 }
 
@@ -93,6 +87,114 @@ function openingElevation(block: PlacedRoadBlock, { from, to }: RoadOpening): nu
 
 function alignedMouth(a: RoadOpening, b: RoadOpening): boolean {
   return oppositeCardinalDirection(a.direction) === b.direction && sameOpeningSegment(a, b);
+}
+
+interface Exit {
+  road: PlacedRoadBlock;
+  opening: RoadOpening;
+  height: number;
+}
+
+/**
+ * Rise and Lower change a connected exit by exactly one notch. Propagate
+ * that change only when leaving the other end in place would break a join,
+ * exceed the grade limit or close a gap. Each exit enters the queue once,
+ * even when a street circles back or several branches meet.
+ */
+export function adjustConnectedRoads(
+  city: CityDefinition, moved: Map<PlacedRoadBlock, PlacedRoadBlock>, step: number,
+  rigid: ReadonlySet<PlacedRoadBlock>, restore: boolean,
+): string | undefined {
+  const roads = city.blocks.filter(isDrivableBlock);
+  const exits = new Map<PlacedRoadBlock, Exit[]>();
+  const borders = new Map<string, Exit[]>();
+  // Twice the mouth midpoint is an integer on the half-tile grid.
+  const borderKey = ({ from, to }: RoadOpening) =>
+    `${Math.round(from[0] + to[0])},${Math.round(from[1] + to[1])}`;
+  const pending = new Set<Exit>();
+  const queue: Exit[] = [];
+  function enqueue(end: Exit) {
+    if (pending.has(end)) return;
+    pending.add(end);
+    queue.push(end);
+  }
+  const selected = new Set(moved.keys());
+  for (const road of roads) {
+    const ends = getPlacedRoadOpenings(road).map(opening => ({
+      road, opening, height: openingElevation(road, opening),
+    }));
+    exits.set(road, ends);
+    for (const end of ends) {
+      const key = borderKey(end.opening);
+      const group = borders.get(key) ?? [];
+      group.push(end);
+      borders.set(key, group);
+      if (selected.has(road)) enqueue(end);
+    }
+  }
+
+  const shifted = (end: Exit) => end.height + (pending.has(end) ? step : 0);
+  let cursor = 0;
+  for (;;) {
+    while (cursor < queue.length) {
+      const end = queue[cursor++]!;
+      const { road, opening, height } = end;
+      const ends = exits.get(road)!;
+      const piece = getRoadBlockPiece(road.pieceId);
+      const canGrade = !rigid.has(road) && ends.length === 2
+        && (isLargeBend(piece) || (piece?.roadShape === 'straight' && isSingleCellFootprint(road)));
+      const base = road.slope?.automaticBaseElevation;
+      for (const other of ends) {
+        if (pending.has(other)) continue;
+        // Unwind a multi-tile automatic approach as its summit returns to base.
+        const unwinding = restore && base !== undefined && (base - other.height) * step > 0
+          && (other.height - height) * step > 0;
+        if (!canGrade || Math.abs(shifted(end) - other.height) > 3 || unwinding) enqueue(other);
+      }
+      for (const neighbour of borders.get(borderKey(opening))!) {
+        if (!alignedMouth(opening, neighbour.opening)) continue;
+        const gap = (neighbour.height - height) * step;
+        if (gap >= -1e-8 && gap <= 1 + 1e-8) enqueue(neighbour);
+      }
+      if (selected.has(road)) continue;
+      const { slope, ...flat } = road;
+      let updated: PlacedRoadBlock = { ...flat, elevation: (road.elevation ?? 0) + step };
+      if (canGrade) {
+        const a = ends[0]!, b = ends[1]!;
+        const first = Math.round(shifted(a)), second = Math.round(shifted(b));
+        updated = { ...flat, elevation: Math.min(first, second) };
+        if (first !== second) updated = { ...updated, slope: {
+          uphill: (first > second ? a : b).opening.direction,
+          highElevation: Math.max(first, second),
+          ...(slope && base === undefined ? {} : { automaticBaseElevation: base ?? road.elevation ?? 0 }),
+        } };
+      } else if (slope) {
+        updated = { ...updated, slope: { ...slope, highElevation: slope.highElevation + step } };
+      }
+      if (!isValidBlockHeight(updated, true)) return 'Connected road heights must stay between steps 0 and 20.';
+      moved.set(road, updated);
+    }
+
+    // A crossing may need to move the other deck as well. Recheck after
+    // propagating to its approaches, using the exact overlap geometry.
+    crossings: for (const [road, updated] of moved) {
+      if (!isDrivableBlock(road)) continue;
+      for (const other of roads) {
+        if (road === other) continue;
+        const reason = blockOverlapReason(updated, moved.get(other) ?? other);
+        if (!reason) continue;
+        const displaced = ((road.elevation ?? 0) - (other.elevation ?? 0)) * step < 0 ? other : road;
+        // A sloped deck can still adjust its low end at the ceiling (or
+        // its high end at ground level). Recheck the whole overlap afterward.
+        for (const end of exits.get(displaced)!) {
+          if (isElevation(Math.round(end.height) + step)) enqueue(end);
+        }
+        if (cursor === queue.length) return reason;
+        break crossings;
+      }
+    }
+    if (cursor === queue.length) return;
+  }
 }
 
 /** Approach grades are derived from immediate opening matches, without extending them down the street. */

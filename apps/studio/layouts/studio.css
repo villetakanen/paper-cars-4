@@ -1,0 +1,314 @@
+@import '@design/colour-tokens.css';
+
+.studio {
+  color-scheme: dark;
+  --studio-ink: #111522;
+  --studio-text: #f4efe6;
+  --studio-secondary: #cbd5e1;
+  --studio-muted: #a4afc2;
+  --studio-link: #56dfb7;
+  --studio-paper: #131925;
+  --studio-panel: #181f2d;
+  --studio-raised: #222b3c;
+  --studio-rule: #354052;
+  --studio-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --studio-display: 'Kanit', 'Arial Black', system-ui, sans-serif;
+  --studio-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --studio-gutter: clamp(1rem, 2.6vw, 2.8rem);
+  --studio-masthead-height: 3.6rem;
+  --studio-masthead-padding: .35rem;
+  margin: 0;
+  background: var(--studio-paper);
+  color: var(--studio-secondary);
+  font: 400 1rem/1.65 var(--studio-sans);
+}
+
+.studio *,
+.studio *::before,
+.studio *::after {
+  box-sizing: border-box;
+}
+
+.studio [hidden] {
+  display: none !important;
+}
+
+.studio a {
+  text-underline-offset: .19em;
+}
+
+.studio :where(:focus-visible) {
+  outline: 2px solid var(--ui-feedback);
+  outline-offset: 3px;
+}
+
+.studio-skip {
+  position: fixed;
+  inset: .75rem auto auto .75rem;
+  z-index: 4;
+  transform: translateY(calc(-100% - 1rem));
+  padding: .5rem 1rem;
+  background: var(--studio-text);
+  color: var(--studio-ink);
+}
+
+.studio-skip:focus {
+  transform: none;
+}
+
+.studio-masthead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  background: var(--studio-ink);
+  color: var(--studio-text);
+  border-block-end: 1px solid var(--studio-rule);
+}
+
+.studio-masthead__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+  min-height: var(--studio-masthead-height);
+  padding: var(--studio-masthead-padding) var(--studio-gutter);
+}
+
+.studio-masthead__brand {
+  display: flex;
+  align-items: center;
+  gap: clamp(.55rem, 1.3vw, 1rem);
+}
+
+.studio-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(.55rem, 1.3vw, 1rem);
+  color: inherit;
+  font: italic 900 clamp(1.05rem, 2.7vw, 1.55rem)/1 var(--studio-display);
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.studio-wordmark strong {
+  padding-inline-start: clamp(.55rem, 1.3vw, 1rem);
+  border-inline-start: 1px solid var(--studio-rule);
+  color: var(--ui-brand);
+  font: 700 .7rem/1.4 var(--studio-mono);
+  letter-spacing: .07em;
+}
+
+.studio-play {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  color: inherit;
+  font-size: .76rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.studio-play:hover {
+  text-decoration: underline;
+}
+
+.studio-play__arrow {
+  color: var(--ui-brand);
+}
+
+.studio-main {
+  width: min(100%, 112rem);
+  margin-inline: auto;
+  padding: clamp(1.3rem, 3vw, 3rem) var(--studio-gutter) clamp(3rem, 7vw, 7rem);
+  scroll-margin-top: var(--studio-masthead-height);
+}
+
+.studio-main:focus {
+  outline: none;
+}
+
+.studio-article > :first-child {
+  margin-block-start: 0;
+}
+
+.studio-article__heading {
+  margin-block-end: 1.1rem;
+}
+
+.studio-article__heading p {
+  margin: 0 0 .4rem;
+  color: var(--studio-link);
+  font: 700 .68rem/1.45 var(--studio-mono);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+
+.studio-article__heading div {
+  max-width: 62ch;
+  font-size: .94rem;
+}
+
+/* Article typography stops where a study begins. Each study styles its own contents. */
+.studio-article :where(:not(.studio-study, .studio-study *)) {
+  :is(h1, h2, h3, h4)& {
+    max-width: 48ch;
+    color: var(--studio-text);
+    font-family: var(--studio-display);
+    line-height: 1.12;
+    text-wrap: balance;
+    scroll-margin-top: calc(var(--studio-masthead-height) + 1rem);
+  }
+
+  h1& {
+    margin: 0 0 .45rem;
+    font-size: clamp(2.35rem, 4.65vw, 4.25rem);
+    font-style: italic;
+    font-weight: 900;
+    letter-spacing: -.025em;
+  }
+
+  h2& {
+    margin: 2.6rem 0 .55rem;
+    font-size: clamp(1.65rem, 3vw, 2.3rem);
+    font-weight: 700;
+  }
+
+  :is(h3, h4)& {
+    margin: 1.8rem 0 .45rem;
+    font-size: 1.32rem;
+    font-weight: 700;
+  }
+
+  :is(ul, ol)& {
+    padding-inline-start: 1.35rem;
+  }
+
+  :is(ul, ol)& > li + li {
+    margin-block-start: .45rem;
+  }
+
+  a& {
+    color: var(--studio-link);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  blockquote& {
+    margin: 1.25rem 0;
+    padding: .8rem 1rem;
+    border-inline-start: 3px solid var(--studio-link);
+    background: var(--studio-panel);
+  }
+
+  table& {
+    width: 100%;
+    max-width: 62rem;
+    margin-block: 1.4rem;
+    border-collapse: collapse;
+    font-size: .9rem;
+  }
+
+  :is(th, td)& {
+    padding: .65rem .75rem;
+    border-block-end: 1px solid var(--studio-rule);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  th& {
+    color: var(--studio-text);
+    background: var(--studio-panel);
+  }
+
+  :is(code, pre)& {
+    font: 600 .88em/1.55 var(--studio-mono);
+  }
+
+  code& {
+    overflow-wrap: anywhere;
+  }
+
+  pre& {
+    padding: 1rem;
+    overflow-x: auto;
+  }
+
+  img& {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+.studio-article > :is(p, ul, ol, blockquote) {
+  max-width: 74ch;
+}
+
+.studio-article > :is(p, ul, ol),
+.studio-article details > :is(p, ul, ol) {
+  margin-block: 0 1rem;
+}
+
+.studio-article blockquote p:last-child {
+  margin-block-end: 0;
+}
+
+.studio-article--workbench h1 {
+  font-size: clamp(2rem, 3.1vw, 2.8rem);
+  font-weight: 800;
+}
+
+@media (min-width: 64rem) {
+  .studio-main:has(.studio-article--workbench) {
+    padding-block-start: 1rem;
+  }
+
+  .studio-article--workbench .studio-article__heading {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    margin-block-end: 1rem;
+  }
+
+  .studio-article--workbench .studio-article__heading p {
+    display: none;
+  }
+
+  .studio-article--workbench h1 {
+    margin: 0;
+    flex-shrink: 0;
+  }
+}
+
+.studio-article--workbench > :is(p, ul, ol, blockquote, table, details) {
+  max-width: 76ch;
+}
+
+/* The colour swatch headings sit on Studio panels. */
+.studio .colour-swatches__item dt {
+  color: var(--studio-text);
+}
+
+@media (max-width: 47rem) {
+  .studio {
+    --studio-masthead-height: 3.3rem;
+    --studio-masthead-padding: .25rem;
+  }
+
+  .studio-article :is(th, td) {
+    padding-inline: .4rem;
+  }
+}
+
+@media (max-width: 26rem) {
+  .studio-masthead__inner {
+    gap: .45rem;
+  }
+
+  .studio-play__title {
+    display: none;
+  }
+}

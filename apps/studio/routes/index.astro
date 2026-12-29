@@ -1,0 +1,11 @@
+---
+import { getCollection } from 'astro:content';
+import { Content as DesignGuide } from '../../../DESIGN.md';
+import Studio from '@studio/layouts/Studio.astro';
+
+const entries = await getCollection('studio');
+---
+
+<Studio title="Design guide" entries={entries}>
+  <DesignGuide />
+</Studio>
