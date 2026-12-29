@@ -1,0 +1,15 @@
+{
+  "schema_version": 2,
+  "run_id": "8f9d4ec8-5bfc-40b8-994e-deb775212933",
+  "recorded_at": "2026-12-29T11:44:51Z",
+  "loop": "Per-driver speedometer for #54",
+  "worked": [
+    "Assemble runs 1798527059153172000-26580 and 1798543281317520000-92735 both passed check, focused Chromium, review, critique and smoke before local application. Studio skipped because no matching tests changed.",
+    "I observed 699 headless passes on the baseline and inspected Chromium captures in solo and both split layouts. After the stacked correction, P1 showed 0 km/h while P2 showed 48 km/h at 640 by 360. The applied source matches the final candidate and git diff --check passed."
+  ],
+  "issues": [
+    {"area":"project","observation":"After delivery of 1798527059153172000-26580 I saw the stacked speed plate cover checkpoint 01 on the Starter City grid.","effect":"The follow-up moved speed to the lower edge and tested projected marker clearance.","interpretation":null},
+    {"area":"project","observation":"The first browser pass of 1798543281317520000-92735 missed the GO cue.","effect":"The developer held the test clock at the start signal and the browser rerun passed.","interpretation":null},
+    {"area":"project","observation":"The P2 identity badge still partially covers the projected checkpoint on the 640 by 360 starting grid.","effect":"The speed plates are clear. The separate player badge and marker interaction remains visible.","interpretation":null}
+  ]
+}

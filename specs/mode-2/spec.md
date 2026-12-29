@@ -4,6 +4,8 @@ generated:
   at: "2026-12-28T11:38:33Z"
 verified:
   - by: human:ville-takanen
+    at: "2026-12-29T06:49:19Z" # Per-driver speed readout only
+  - by: human:ville-takanen
     at: "2026-12-28T11:42:52Z" # Race marker changes only
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
@@ -94,6 +96,7 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 
 ### Race progress and presentation
 
+- In Time Trial and both split-screen layouts, each driver sees their own horizontal speed rounded to whole km/h using the [city scale](../../src/city/scale.ts). Reverse and sideways motion count toward speed, while vertical motion does not. The readout starts at zero and returns to zero on retry. Its upright, tabular digits and unit label leave the clock, checkpoint count, target cues and road clear.
 - [Start / Finish validation](../city-builder/race-markers/spec.md) and race launch share a deterministic resolver for road-aligned positions, surface heights and headings on the selected deck. Both use the same city snapshot, race mode, and ordered car choices.
 - The Time Trial HUD shows checkpoint progress and elapsed time during the run, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
 - Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/stage/race-markers/spec.md).
