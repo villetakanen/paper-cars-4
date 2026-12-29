@@ -1,8 +1,12 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T06:50:54Z"
+  at: "2026-12-28T11:38:33Z"
 verified:
+  - by: human:ville-takanen
+    at: "2026-12-29T06:49:19Z" # Per-driver speed readout only
+  - by: human:ville-takanen
+    at: "2026-12-28T11:42:52Z" # Race marker changes only
   - by: human:ville-takanen
     at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
@@ -71,7 +75,7 @@ On the ground at speed, lifting off the accelerator without braking helps the ca
 
 [Vehicle physics](vehicle-physics/spec.md) governs wheel support, takeoff, three-dimensional contact, landing, and rollover recovery in both race modes. Placed buildings and raised scenery obstacles (including raised scenery blocks and placed autumn trees) occupy volumes defined by their rotated footprints and vertical extent; they do not block clear space outside those volumes.
 
-Decorative roof overhangs do not enlarge a building’s collision footprint. The [Start / Finish marker](../city-builder/race-markers/spec.md) has no collision volume.
+Decorative roof overhangs do not enlarge a building’s collision footprint. See [race marker presentation](../city-builder/stage/race-markers/spec.md#blueprint) for physical markers.
 
 Players choose how to reach each checkpoint, including crossing unobstructed gaps between road tiles. Level lawn and drivable blocks remain passable. Decorative scene dressing, including off-grid foliage, does not alter collisions, gap traversal, or checkpoint and finish rules.
 
@@ -92,9 +96,10 @@ Asphalt is the reference handling surface. Grass and sand slow the car and reduc
 
 ### Race progress and presentation
 
+- In Time Trial and both split-screen layouts, each driver sees their own horizontal speed rounded to whole km/h using the [city scale](../../src/city/scale.ts). Reverse and sideways motion count toward speed, while vertical motion does not. The readout starts at zero and returns to zero on retry. Its upright, tabular digits and unit label leave the clock, checkpoint count, target cues and road clear.
 - [Start / Finish validation](../city-builder/race-markers/spec.md) and race launch share a deterministic resolver for road-aligned positions, surface heights and headings on the selected deck. Both use the same city snapshot, race mode, and ordered car choices.
 - The Time Trial HUD shows checkpoint progress and elapsed time during the run, then the final time at finish. The fastest completed Time Trial for the supplied city is shown as its local best and persists across sessions in `localStorage`, separately from the saved-city library. Edits to the same saved city do not reset its best. An unfinished run, a slower finish, or a split-screen race does not replace that best.
-- Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/race-markers/spec.md#shared-presentation).
+- Mode 2 renders the supplied city using the shared Northern Dusk graphic cel renderer configuration, active directional shadows, lighting, sky, and scenery defined in [Stage](../city-builder/stage/spec.md) and the shared [race marker presentation](../city-builder/stage/race-markers/spec.md).
 - Time Trial and both split-screen layouts use the [shared post-processing](../city-builder/stage/spec.md#post-processing). The chase presets apply a stronger atmospheric fade to distant scenery than Builder uses.
 - The race presentation targets 60 FPS on a standard laptop with integrated graphics in Time Trial and split-screen. With bloom and atmospheric perspective active in both panes, 2 Player split-screen sustains 60 FPS on that hardware.
 
@@ -242,6 +247,17 @@ Feature: Mode 2 racing
     When the player attempts to race that saved snapshot
     Then no race starts and no other city is substituted
     And the saved layout and markers remain unchanged
+
+  Scenario Outline: Require safe starting poses for every selectable solo car and split-screen pairing
+    Given a road deck with drivable surface
+    And the deck <limitation>
+    When the deck is checked for safe starting poses
+    Then it fails Start / Finish validation
+
+    Examples:
+      | limitation                                                         |
+      | cannot safely fit one selectable car at its solo starting pose     |
+      | fits all solo starts but cannot safely fit one split-screen pairing |
 
   Scenario: Tell the players apart when they choose the same archetype
     Given Player 1 has chosen the Jeep for a split-screen race

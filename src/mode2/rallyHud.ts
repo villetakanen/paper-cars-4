@@ -1,3 +1,4 @@
+import { metres } from '../city/scale.js';
 import { formatRaceTime } from './timeTrial.js';
 
 export const CONTROLS = [
@@ -123,6 +124,12 @@ export function createRallyHud(player: 0 | 1, total: number, bestSeconds?: numbe
   best.append(element('span', 'mode2__sr-only', 'Local '), 'Best: ', bestValue);
   times.append(clock, best);
   const badge = element('h2', 'mode2__player mode2__rally-plate', `P${player + 1}`);
+  const speed = element('p', 'mode2__speed mode2__rally-plate');
+  const speedValue = element('strong', 'mode2__speed-value', '0');
+  const speedUnit = element('span', 'mode2__speed-unit', 'km/h');
+  speed.append(element('span', 'mode2__sr-only', 'Speed: '), speedValue, ' ', speedUnit);
+  const lead = element('div', 'mode2__hud-lead');
+  lead.append(solo ? times : badge, speed);
 
   const target = element('div', 'mode2__target');
   const counter = element('p', 'mode2__counter');
@@ -153,10 +160,11 @@ export function createRallyHud(player: 0 | 1, total: number, bestSeconds?: numbe
   const markerDistance = element('span', 'mode2__marker-distance');
   markerLabel.append(markerNumber, markerDistance);
 
-  top.append(solo ? times : badge, target);
+  top.append(lead, target);
   panel.append(markerBeam, markerLabel, top, controlsGuide(player));
 
   let lastCleared = -1;
+  let lastSpeed = -1;
   let lastMarkerLabel = '';
   let lastMarkerDistance = '';
   function updateProgress(cleared: number): void {
@@ -213,6 +221,14 @@ export function createRallyHud(player: 0 | 1, total: number, bestSeconds?: numbe
     markerLabel.hidden = false;
   }
 
+  function updateSpeed(velocityX: number, velocityZ: number): void {
+    const kmh = Math.round(metres(Math.hypot(velocityX, velocityZ)) * 3.6);
+    if (kmh === lastSpeed) return;
+    lastSpeed = kmh;
+    speedValue.textContent = String(kmh);
+  }
+  updateSpeed(0, 0);
+
   function updateTime(seconds: number): void {
     const text = formatRaceTime(seconds);
     if (clockValue.textContent !== text) clockValue.textContent = text;
@@ -224,11 +240,13 @@ export function createRallyHud(player: 0 | 1, total: number, bestSeconds?: numbe
   return {
     panel,
     updateProgress,
+    updateSpeed,
     updateMarker,
     aim(turn: number) { arrow.style.transform = `rotate(${turn}rad)`; },
     updateTime,
     reset(bestTime?: number | null) {
       updateProgress(0);
+      updateSpeed(0, 0);
       hideMarker();
       objective.hidden = false;
       if (solo) {

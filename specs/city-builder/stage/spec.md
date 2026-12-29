@@ -11,7 +11,7 @@ verified: []
 
 In [City builder](../spec.md), players need a readable view of the city to inspect streets and place pieces directly on the grid. [Pan, zoom and rotate](pan-and-zoom/spec.md) covers navigation. The [art direction](../../../DESIGN.md) guides how the city looks from above and from the road.
 
-[Selection](selection/spec.md) covers selecting grid cells with a mouse or by touch. [Roads toolbar group](../road-tool/spec.md) describes the finished road materials and substitutions shown in a road preview. [Surfaces](../../world/surfaces/spec.md) defines the visual identities of Pavement and Asphalt.
+[Selection](selection/spec.md) covers selecting grid cells with a mouse or by touch. [Roads toolbar group](../road-tool/spec.md) describes the finished road materials and substitutions shown in a road preview. [Surfaces](../../world/surfaces/spec.md) defines the visual identities of Pavement and Asphalt. [Race marker presentation](race-markers/spec.md) defines how course landmarks are rendered across views.
 
 Buildings help players recognise a street they built when they drive through it. A player can place buildings of the same style to fill a neighbourhood, then edit one of those lots while the other placed buildings keep their appearance. [Paint scenery](../paint-scenery/spec.md) describes scenery that adapts across lots.
 

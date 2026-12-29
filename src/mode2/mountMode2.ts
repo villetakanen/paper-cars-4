@@ -714,6 +714,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       });
       const hud = huds[player]!;
       hud.updateProgress(car.checkpointsCleared);
+      hud.updateSpeed(car.velocityX, car.velocityZ);
       // Use a horizontal bearing, independent of pitch, projection, and scene occlusion.
       if (view.dataset.mode2State !== 'finished') {
         const nextCheckpoint = course.checkpoints[car.checkpointsCleared];

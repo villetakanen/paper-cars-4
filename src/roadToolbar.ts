@@ -16,16 +16,12 @@ import { metres } from './city/scale.js';
 import type { SculptTool } from './city/sculpt.js';
 import { isTerrainPaint } from './city/terrain.js';
 import type { SceneryTool } from './city/scenery.js';
-import { isSceneryTool } from './toolbar/registry.js';
+import { isSceneryTool, MARKER_TOOL_LABELS } from './toolbar/registry.js';
+
+export { MARKER_TOOL_LABELS };
 
 export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SceneryTool | SculptTool | 'erase';
 export type PaletteCategoryId = 'all' | 'road' | 'building' | 'scenery' | 'marker';
-
-export const MARKER_TOOL_LABELS = {
-  'start-finish': 'Start / Finish',
-  'route-checkpoint': 'Route checkpoint',
-  'repair-slot': 'Repair slot',
-} as const satisfies Record<RaceMarkerType, string>;
 
 const MARKER_TOOL_ICONS = {
   'start-finish': 'S/F',

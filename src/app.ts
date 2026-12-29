@@ -23,6 +23,7 @@ import {
   type CityLibraryStorage,
   type MarkerCoord,
   type PlacedRoadBlock,
+  type RaceMarkerEditPlan,
   type RoadBlockPieceId,
 } from './city/index.js';
 import { isTileElevationTool, type SculptPlan, type SculptStroke } from './city/sculpt.js';
@@ -107,6 +108,9 @@ const TOOLBAR_PLACEMENT_TOOLS = {
   'road-straight': 'road-straight',
   'road-bend': 'road-bend',
   'road-curve': 'road-curve',
+  'start-finish': 'start-finish',
+  'route-checkpoint': 'route-checkpoint',
+  'repair-slot': 'repair-slot',
 } as const satisfies Record<ToolId, PlacementTool>;
 
 function paletteToolLabel(tool: PlacementTool): string {
@@ -865,7 +869,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           return 'Erase tool active · Click or tap twice to erase a block and auto-save. You can also right-click.';
         }
         if (isMarkerTool(selectedTool)) {
-          return `Selected ${toolLabel(selectedTool)} · Click an unmarked road tile to place and auto-save.`;
+          return `Selected ${toolLabel(selectedTool)} · Click a road deck to place, replace, or remove and auto-save.`;
         }
         if (isPaintTool(selectedTool) || isSceneryTool(selectedTool)) {
           if (selectedTool === 'clear-scenery') {
@@ -985,7 +989,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       initialRotation: selectedRotation,
       initialSculptHeight: sculptHeight,
       renderThumbnail: (pieceId, isVisible) => getThumbnailRenderer().piece(pieceId, isVisible),
-      onSelectTool: selectTool,
+      onSelectTool: (tool) => selectTool(tool, tool !== null && isMarkerTool(tool) ? tool : null),
       onSculptHeightChange: (height) => {
         if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
         sculptHeight = height;
@@ -1170,6 +1174,30 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       });
     }
 
+    function handleStageMarkerEdit(plan: RaceMarkerEditPlan, sourceStage: CityStageHandle): void {
+      if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement() ||
+          !activeCity || selectedTool === null || !isMarkerTool(selectedTool) || plan.type !== selectedTool) return;
+      const { coord } = plan;
+      const cityName = activeCity.name;
+      const label = toolLabel(plan.type);
+      const relocated = plan.type === 'start-finish'
+        && plan.operation !== 'remove'
+        && plan.removed.some((marker) => marker.type === 'start-finish');
+      const saved = plan.operation === 'remove'
+        ? `Removed ${label} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`
+        : plan.operation === 'replace'
+          ? `Replaced marker with ${label} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`
+          : relocated
+            ? `Moved ${label} to (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`
+            : `Placed ${label} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`;
+      saveStageEdit({ kind: 'marker-plan', plan, expected: activeCity }, {
+        error: `Could not auto-save ${label} at (${coord.x}, ${coord.z}) in "${cityName}"`,
+        failed: `Save failed for "${cityName}" — marker edit was not applied.`,
+        rejected: `Cannot edit ${label} at (${coord.x}, ${coord.z}) — choose an eligible road deck at the selected height.`,
+        saved,
+      });
+    }
+
     function handleStageTargetCell(coord: MarkerCoord, sourceStage: CityStageHandle, edit?: CityStageBlockEdit): void {
       if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement() ||
           !activeCity || selectedTool === null) return;
@@ -1180,7 +1208,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
 
       const tool = selectedTool;
-      if (isSculptTool(tool)) return;
+      if (isSculptTool(tool) || isMarkerTool(tool)) return;
       const cityName = activeCity.name;
       if (isPaintTool(tool)) {
         saveStageEdit({ kind: 'paint', coord, paint: tool }, {
@@ -1202,21 +1230,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         return;
       }
       const pieceLabel = toolLabel(tool);
-      let action: CityEditAction;
-      let target: string;
-      if (isMarkerTool(tool)) {
-        action = { kind: 'marker', type: tool, coord };
-        target = 'an unmarked road tile at the selected height';
-      } else {
-        if (edit?.kind !== 'place') return;
-        if (!selectedRoadTool && edit.plan.candidate.pieceId !== tool) return;
-        action = { kind: 'place-plan', plan: edit.plan, expected: activeCity };
-        target = 'a grid cell';
-      }
-      saveStageEdit(action, {
+      if (edit?.kind !== 'place') return;
+      if (!selectedRoadTool && edit.plan.candidate.pieceId !== tool) return;
+      saveStageEdit({ kind: 'place-plan', plan: edit.plan, expected: activeCity }, {
         error: `Could not auto-save ${pieceLabel} at (${coord.x}, ${coord.z}) in "${cityName}"`,
         failed: `Save failed for "${cityName}" — placement was not applied.`,
-        rejected: `Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose ${target}.`,
+        rejected: `Cannot place ${pieceLabel} at (${coord.x}, ${coord.z}) — choose a grid cell.`,
         saved: `Placed ${pieceLabel} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`,
       });
     }
@@ -1319,6 +1338,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) return;
           handleStageSculpt(stroke, reason, plan);
           options.onSculpt?.(stroke, reason);
+        },
+        onMarkerEdit: (plan) => {
+          if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
+            return;
+          }
+          handleStageMarkerEdit(plan, mountedHandle);
         },
         onTargetCell: (coord, edit) => {
           if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {

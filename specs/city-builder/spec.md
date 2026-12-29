@@ -36,6 +36,7 @@ The [Toolbar](toolbar/spec.md) reports a tool ID to City Builder. City Builder s
 - [Paint terrain](paint-terrain/spec.md)
 - [Paint scenery](paint-scenery/spec.md)
 - [Roads toolbar group](road-tool/spec.md)
+- [Race markers toolbar group](race-marker-tool/spec.md)
 - [Elevation](elevation/spec.md)
 - [Grid](grid/spec.md)
 - [Road placement](road-placement/spec.md)

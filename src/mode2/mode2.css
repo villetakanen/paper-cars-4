@@ -669,6 +669,7 @@
   gap: 4px 10px;
 }
 
+.mode2__hud-lead,
 .mode2__times,
 .mode2__target {
   display: grid;
@@ -676,8 +677,44 @@
   min-inline-size: 0;
 }
 
+.mode2__hud-lead,
 .mode2__times { justify-items: start; }
 .mode2__target { justify-items: end; margin-inline-start: auto; }
+
+@media (min-width: 500px) {
+  .mode2__field--solo .mode2__hud-lead {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+}
+
+.mode2__speed {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.35em;
+  padding: 4px 10px;
+  color: var(--rally-bone);
+  font: 700 clamp(0.85rem, 2.2vmin, 1.15rem)/1.1 var(--font-hud);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mode2__speed-value {
+  display: inline-block;
+  min-inline-size: 3ch;
+  text-align: end;
+  font-weight: 800;
+}
+
+.mode2__speed-unit {
+  color: #cbd5e1;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
 
 .mode2__rally-plate {
   position: relative;
@@ -783,6 +820,26 @@
 
 /* The one Leave button shares the bottom edge of the last pane. */
 .mode2__panel:last-child .mode2__controls { max-inline-size: calc(100% - 104px); }
+
+@media (min-width: 420px) {
+  /* Keep stacked speed clear of top-left projected markers; anchor along the lower controls row. */
+  .mode2__field--stacked .mode2__hud-top { position: static; }
+  .mode2__field--stacked .mode2__player,
+  .mode2__field--stacked .mode2__target {
+    position: relative;
+    z-index: 1;
+  }
+  .mode2__field--stacked .mode2__speed {
+    position: absolute;
+    z-index: 1;
+    inset-block-end: var(--hud-inset);
+    inset-inline-end: var(--hud-inset);
+  }
+  .mode2__field--stacked .mode2__panel:first-child .mode2__controls { max-inline-size: calc(100% - 104px); }
+  .mode2__field--stacked .mode2__panel:last-child .mode2__speed { inset-inline-end: calc(var(--hud-inset) + 114px); }
+  .mode2__field--stacked .mode2__panel:last-child .mode2__controls { max-inline-size: calc(100% - 214px); }
+}
+
 .mode2__key-group { white-space: nowrap; }
 .mode2__key-group kbd {
   display: inline-block;
@@ -797,8 +854,10 @@
 @media (max-height: 260px) {
   /* Make room for a wrapped key guide without shrinking its type or either view. */
   .mode2__field--stacked .mode2__panel { padding-block: 6px; gap: 4px; }
+  .mode2__field--stacked .mode2__hud-lead { gap: 2px 6px; }
   .mode2__field--stacked .mode2__target { gap: 2px; }
   .mode2__field--stacked .mode2__hud-top .mode2__rally-plate { padding-block: 2px; }
+  .mode2__field--stacked .mode2__speed { inset-block-end: 6px; }
   .mode2__field--stacked .mode2__controls { column-gap: 6px; padding-block: 2px; }
 }
 

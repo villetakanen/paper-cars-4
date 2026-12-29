@@ -19,6 +19,7 @@ import {
   type PlacedRoadBlock,
 } from './grid.js';
 import {
+  applyRaceMarkerEdit,
   areCityDefinitionsEqual,
   cloneNormalizedMarkers,
   eraseCityBlock,
@@ -31,6 +32,7 @@ import {
   type CityDefinition,
   type CityMarkers,
   type MarkerCoord,
+  type RaceMarkerEditPlan,
   type RaceMarkerType,
 } from './markers.js';
 import { createStarterCity, STARTER_CITY_ID } from './starterCity.js';
@@ -72,7 +74,8 @@ export type CityEditAction =
   | { readonly kind: 'paint'; readonly coord: GridCoord; readonly paint: TerrainPaint }
   | { readonly kind: 'paint-scenery'; readonly coord: GridCoord; readonly tool: SceneryTool }
   | { readonly kind: 'erase'; readonly target: GridCoord | PlacedRoadBlock }
-  | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: MarkerCoord };
+  | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: MarkerCoord }
+  | { readonly kind: 'marker-plan'; readonly plan: RaceMarkerEditPlan; readonly expected: CityDefinition };
 
 export interface CityLibrary {
   list(): readonly CityDefinition[];
@@ -527,6 +530,8 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
           return eraseCityBlock(city, action.target);
         case 'marker':
           return placeRaceMarker(city, action.type, action.coord);
+        case 'marker-plan':
+          return areCityDefinitionsEqual(city, action.expected) ? applyRaceMarkerEdit(city, action.plan) : undefined;
       }
     });
   }
