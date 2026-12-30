@@ -1,129 +1,115 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-26T07:53:30Z"
+  at: "2026-12-30T10:23:39Z"
 verified: []
 ---
 
 # Assemble
 
-Run from the root of a dedicated, trusted Paper Cars checkout. Both the human
-operator and First Mate use the same commands. Only commission a clear coding
-assignment with the applicable spec decisions already made. Keep discussion,
-investigation, design and independent reviews outside this workflow.
+Luna Low (`gpt-6-luna` on read-only `codex-low`) scouts the initial
+snapshot once. The plan, developer, reviewer, critic and repair worker
+receive `artifacts.context-map.data` even on feedback turns. Use its paths
+and relationships to focus reads. Verify changed files, missing evidence
+and uncertainties against the current candidate. Checks receive no map.
+The private run journal holds the map. Inspect the scout event for its
+digest and size and invocation events for `artifact_bytes`.
 
-## Setup
+Start with one cohesive assignment including tests. Split work only for
+independently verifiable pieces or an explicit request. Explain each split.
+Planned assignments run in order in the same managed snapshot.
 
-Use a delivery-capable fab-run, Node, pnpm, Git, Chromium for Playwright and
-authenticated Codex and Antigravity CLIs. Review adapter.ts before installing.
-The installer copies the adapter into FAB_HOME (default ~/.fab) and registers
-five pc- bindings there. It prefers the ChatGPT desktop CLI on macOS.
-PAPER_CARS_CODEX can name another absolute CLI path with GPT-6.3 Astra access.
-Reinstall after changing the adapter or CLI locations.
+| Stage | Success | Findings |
+| --- | --- | --- |
+| Develop | Run checks | Resolve outstanding defects |
+| Project and selected tests | Review | Return to the developer |
+| Review | Next task or combined critique | Correct this task and repeat checks |
+| Critique | Browser smoke | Repair and repeat checks and critique |
+| Browser smoke | Deliver candidate | Repair and repeat checks and critique |
+
+The foreman and critic use read-only Astra Low (`codex-low`). Helium High
+(`pc-agy-helium-write`) writes and repairs. Configure this machine CLI profile
+with the installed AGY CLI, model `gemini-helium-high` and
+`read_only: false`. The writer needs workspace
+write access and permission to run project checks. Neon Medium (`agy-review-medium`)
+reviews the task diff, check results and acceptance criteria. The critic
+sees the combined diff. Read missing context when a patch is truncated.
+Each assignment has up to three visits per stage. A read-only review or
+critique that times out without edits gets one automatic retry.
+
+Use fab-run 0.1.0 from the repository root. Read-only machine profiles use
+the `check` driver and model `local`. Set `argv` to the absolute pnpm
+executable alone, `cli.format` to `exit` and `cli.args` to the arguments below.
+
+In `~/.fab/adapters.json`, use the Codex CLI profile for `codex-low` and
+the AGY CLI profile for `pc-agy-helium-write` and `agy-review-medium`.
+Copy the corresponding object from FAB's `apps/fab-run/examples/cli-profiles.json`
+into each work binding's `cli` field. Keep model allowlists and access modes
+on those bindings. The developer runs checks while editing. The reviewer
+uses native reads and search under its own worker instructions.
+
+For the writer only, set a 1200-second timeout and prepend `--settings`
+and the absolute path to `~/.fab/pc-agy-verification.json` to the AGY
+profile's `cli.args`. Save the following JSON in that settings file.
+Keep the sandbox enabled. These permissions apply to this invocation.
+AGY can retry approved commands outside the sandbox when cache writes
+fail. Treat the project scripts as trusted code and report any such retry.
+
+```json
+{"permissions":{"allow":["command(pnpm check)","command(pnpm build)","command(pnpm test:browser)","command(pnpm test:studio)","command(pnpm test:geometry)","command(pnpm test:headless)","command(pnpm test:smoke)","command(pnpm test:fast)"]}}
+```
+
+| Profile | Arguments |
+| --- | --- |
+| pc-native-check | `check` |
+| pc-changed-browser | `test:browser` `{changed:src/*.browser.test.ts}` |
+| pc-changed-studio | `test:studio` `{changed:apps/studio/tests/*.test.ts}` |
+| pc-native-smoke | `test:smoke` |
+
+On each develop and repair visit the writer runs `pnpm check`, applicable
+lint if available, focused tests for affected behaviour, `pnpm build` and
+any checks required by the brief. Include `pnpm test:smoke` for integration,
+smoke findings or when otherwise required. Select browser, Studio and
+geometry tests by impact even when test files are unchanged. Run browser
+suites serially. Fix and recheck in the same invocation until green. Report
+commands and observed results, or return blocked with the specific obstacle.
+
+The independent gates still run after development and repair. Changed-file
+selectors include nested paths. No match is recorded as skipped. Final
+browser smoke remains mandatory.
+
+If a binding is missing, record the validation failure and stop.
+Do not install project adapters or add scripts to finish a run.
 
 ```sh
-pnpm install --frozen-lockfile
-node workflows/assemble/install.ts
 fab-run validate --factory workflows/assemble/factory.yaml
-node --test workflows/assemble/factory.test.ts
+fab-run plan --factory workflows/assemble/factory.yaml
+fab-run run --factory workflows/assemble/factory.yaml --workspace snapshot --scope . \
+  --task 'Authorized change, specs, constraints and acceptance criteria'
 ```
 
-The test uses the real runtime with temporary bindings and stand-in providers.
-Live runs use the configured accounts and execute project checks.
+Use the narrowest scope covering the assignment. Run any additional
+[project checks](../../README.md#verification--build-commands) in the managed worktree. Follow [First Mate](../../FIRST-MATE.md) when activated.
 
-## Operation
+Keep the run ID from the started event. Inspect the result from the caller.
 
 ```sh
-fab-run run --factory workflows/assemble/factory.yaml --scope . --task 'Authorized change, specs, constraints, acceptance checks'
-fab-run list
 fab-run status --run "$id"
+fab-run diff --run "$id"
+fab-run inspect "$id"
 ```
 
-Astra assigns independent work to Helium by directory and selects any
-additional task-specific check IDs from the local allowlist in `adapter.ts`.
-Empty slots make no model call. The integration slot handles dependent edits
-and paths outside the parallel pool. The runtime publishes changes into the
-checkout before verification. Keep concurrent editors out. No automatic commit,
-push or rollback occurs. Inspect the diff even after a pause or failed run.
+Record the run ID, stage, observed result and any missing capability in the
+close-loop report. Separate operator checks from factory evidence. Unresolved
+findings prevent successful completion. A paused run retains its pinned plan. Inspect the
+diff and pending reason. For a writer timeout that left the intended
+edits, submit that candidate to the next validation stage with
+`fab-run resume --run "$id" --candidate "$token" --continue-changed true`.
+Use the current pending candidate token from status. This can also recover
+a missing-change pause following a timed-out write. To repeat the worker
+instead, use `--retry true`. For an authorized decision, use `--answer`.
+Do not commission another developer to copy a preserved candidate.
 
-### Verification checks
-
-`check` and `smoke` receive `plan` context and always run mandatory
-`pnpm check` and `pnpm test:smoke`, respectively, plus any deduplicated
-allowlisted checks assigned to that stage. Unknown selections are rejected and
-model-provided commands or shell text are never executed. After every `repair`,
-both mandatory and selected checks rerun.
-
-Allowed check IDs in `CHECK_CATALOG`:
-
-- `check` stage: `build` (`pnpm build`), `build:studio` (`pnpm build:studio`),
-  `test:geometry` (`pnpm test:geometry`).
-- `smoke` stage, game pages (`pnpm test:browser --tagsFilter=<tag>`):
-  `gameplay-builder`, `gameplay-circuit`, `gameplay-driving`, `design-camera`,
-  `design-colours`, `design-lighting`, `design-markers`, `design-scenery`.
-- `smoke` stage, Studio pages (`pnpm test:studio --tagsFilter=<tag>`):
-  `design-chrome`, `design-industrial`, `design-lookdev`, `design-menu`,
-  `studio`.
-
-Each verification stage records structured per-check evidence (`id`,
-`mandatory`, `command`, `argv`, `exitCode`, `ok`, and bounded `detail` plus
-`truncated` on failure).
-
-### Cumulative review, critique and findings
-
-When `plan` completes, the adapter snapshots the pre-run checkout (tracked,
-dirty and untracked non-ignored files) under
-`<os.tmpdir()>/pc-assemble-baselines/<id>` without modifying the checkout or
-`.git`. Both independent Neon reviewers, the Astra critic and `repair` receive
-full runtime history (their `xFab.context` is omitted in `factory.yaml`).
-
-For `review` and `critique`, the adapter computes the current cumulative
-candidate diff relative to that pre-run baseline, retains every changed path,
-and omits obsolete intermediate patches from `develop`, `integrate` and
-`repair`. Superseded `check`/`smoke` failure details are also omitted. Diffs
-and history are byte-bounded (`24000` bytes cumulative diff, `6000` bytes per
-file, `24000` bytes history); truncation and missing baselines are explicitly
-signalled so reviewers read current files directly from the checkout.
-
-Workers separate blocking `findings` (demonstrated, actionable defects within
-scope) from non-blocking `suggestions`. Advisory suggestions stay visible in
-response text and `evidence.suggestions` without triggering repairs. Workers
-require proportional tests, never send developers on shell or evidence-gathering
-errands, and route genuinely missing verification through available checks or
-`decision_required` for the operator.
-
-The runtime limits stage visits. Run any [acceptance checks](../../README.md#verification--build-commands)
-outside the allowlist separately. A completed run is a candidate for inspection.
-
-Use the current pending.candidate token from status. For decision_required
-supply an answer within your authority. For a retryable failure resolve the
-external cause first. Do not edit the paused checkout or replay an uncertain
-dispatch. Inspect its effects before using FAB reconciliation.
-
-```sh
-fab-run resume --run "$id" --candidate "$token" --answer 'Authorized clarification'
-fab-run resume --run "$id" --candidate "$token" --retry true
-```
-
-## Limitations
-
-- Pre-run baselines live under `<os.tmpdir()>/pc-assemble-baselines` and are
-  not deleted automatically after completion because the adapter cannot tell a
-  completed run from a paused run that will resume later. Operators can remove
-  old directories manually. If the temp directory is purged or a run is resumed
-  elsewhere, `review` and `critique` fall back to `baselineAvailable: false`,
-  `truncated: true`, paths recorded in history and direct file reads.
-- `git ls-files -co --exclude-standard` excludes `.gitignore`d files and
-  non-regular entries (symlinks and submodules).
-- Large multi-file candidates or long repair histories can exceed prompt byte
-  budgets; truncated files and omitted events are explicitly listed, and
-  reviewers must read current files directly from disk.
-- Each `pc-check` or `pc-smoke` invocation runs its mandatory check and all
-  selected extra checks sequentially inside a single `1200`-second binding
-  timeout (`install.ts`). Selecting many checks (especially multiple Chromium
-  tags alongside `test:smoke`) can exceed that limit and fail the stage without
-  structured per-check command and exit evidence. Select as few extra checks as
-  the task needs.
-- `fab-run` enforces its own stage-visit limits on repeated repairs.
-- Changes made to `adapter.ts` take effect only after re-running
-  `node workflows/assemble/install.ts`.
+For a completed candidate, check the diff and the required evidence before
+applying it within your authority with `fab-run apply --run "$id"`. Use
+`fab-run discard --run "$id"` only when the workspace can be deleted.

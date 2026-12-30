@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-26T17:28:48Z"
+  at: "2026-12-29T06:36:29Z"
 verified: []
 ---
 
@@ -16,7 +16,7 @@ planning, specification work and independent reviews.
 
 For an explicitly authorized coding assignment, use
 [Assemble](workflows/assemble/README.md) from the existing repository root.
-Use fab-run 0.3.0 or later with `--workspace snapshot` to require a managed
+Use fab-run 0.1.0 with `--workspace snapshot` to require a managed
 worktree. Do not prepare a temporary clone or a second checkout yourself.
 If the branch lacks Assemble, report that before commissioning work.
 Discussion, planning and spec work alone do not authorize implementation.
@@ -24,10 +24,16 @@ Before commissioning a product change, ask the human if the governing
 [spec](specs/) is missing, unverified, stale or conflicts with observed behaviour.
 
 Give the factory the goal, applicable specs, authorized changes and
-[acceptance checks](README.md#verification--build-commands). Assemble handles
-implementation, verification and repairs. If it blocks, report the blocker
-and where the work is saved. Do not take over coding or dispatch a developer
-directly.
+[acceptance checks](README.md#verification--build-commands). Assemble
+keeps a small change and its tests together. Checks precede review.
+Findings return to the developer before the next task. The critic inspects
+the combined result before smoke testing. Repairs repeat checks and critique.
+Report exhausted limits. Inspect edits preserved after a writer timeout.
+Follow the Assemble recovery instructions to submit the same candidate for
+validation when appropriate. Keep the existing run ID.
+Record missing capabilities, findings and failures with the run ID. Keep
+the candidate for inspection. Do not add helper scripts, take over coding
+or dispatch a developer directly to complete a failed run.
 
 ## Review and integration
 
@@ -35,8 +41,9 @@ Keep the run ID. From the original root, use `fab-run status --run "$id"`
 and `fab-run diff --run "$id"`. Answer questions only within the authority
 granted. Keep paused or failed work for inspection and recovery.
 
-When integration is pending, inspect the candidate and check the acceptance
-criteria. Apply an accepted result with `fab-run apply --run "$id"` only
+When integration is pending, inspect the candidate and run any additional
+required checks in the managed worktree reported by status. Report these as
+operator checks separately from the factory outcome. Apply an accepted result with `fab-run apply --run "$id"` only
 when authorized. If the caller or candidate conflicts, stop and report it.
 Check the integrated diff and rerun affected checks if other inputs changed.
 Use `fab-run discard --run "$id"` only when the workspace and its remaining

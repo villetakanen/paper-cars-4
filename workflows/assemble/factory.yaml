@@ -2,61 +2,94 @@ schemaVersion: '0.2.0'
 name: Paper Cars Assemble
 repositories: []
 workerDefaults:
-  harness: {type: pc-astra, model: gpt-6.3-astra}
+  harness: { type: agy-read, model: gemini-4-neon-high }
 blueprint:
   worker: foreman
-  start: {to: plan}
+  start: { to: scout }
   stages:
+    scout:
+      worker: scout
+      prompt: Map this work order to verified files, relationships, requirements and tests.
+      x-fab:
+        context: []
+        produces:
+          context-map: { format: json, maxBytes: 12000 }
+      to: plan
     plan:
       worker: foreman
-      prompt: Inspect the checkout and commission the smallest set of independent changes, plus only allowlisted task-specific check IDs needed beyond mandatory check and test:smoke.
-      xFab: {context: [], requireModel: true, retries: 1}
+      prompt: Plan one cohesive change with tests by default. Justify any split and give each assignment concrete file targets and acceptance criteria.
+      x-fab: { inputs: [context-map], taskList: true }
       to: develop
     develop:
       worker: developer
-      prompt: Implement the assigned city work.
-      xFab:
-        context: [plan]
-        requireModel: true
-        scope: src/city
-        parallel:
-          - {worker: developer, scope: src/stage, prompt: Implement the assigned viewport work.}
-          - {worker: developer, scope: src/mode2, prompt: Implement the assigned race work.}
-          - {worker: developer, scope: src/render, prompt: Implement the assigned rendering work.}
-          - {worker: developer, scope: apps, prompt: Implement the assigned application work.}
-      to: integrate
-    integrate:
-      worker: developer
-      prompt: Implement the remaining or coupled assignment after the parallel join. Preserve approved changes.
-      xFab: {context: [plan, develop], requireModel: true}
+      prompt: Implement the current assignment or address its outstanding findings. Verify and fix failures in this invocation before reporting completion with command results.
+      x-fab: { inputs: [context-map], taskSource: plan, requireChange: true, context: [check, browser, studio, review], findingsOnly: true, historyBytes: 8192 }
       to: check
     check:
-      worker: checks
-      prompt: Run mandatory type checking and headless tests plus any plan-selected headless or build checks.
-      xFab: {context: [plan], required: true, requireEvidence: true}
-      to: {completed: smoke, findings: repair}
-    smoke:
+      worker: check
+      prompt: Verify the current changes.
+      x-fab: { taskSource: plan, context: [], requireEvidence: true }
+      to:
+        - { stage: browser, when: 'outcome == completed' }
+        - { stage: develop, when: 'outcome == findings' }
+    browser:
       worker: browser
-      prompt: Verify mandatory Builder and race smoke journeys plus any plan-selected Chromium tag checks.
-      xFab: {context: [plan], required: true, requireEvidence: true}
-      to: {completed: review, findings: repair}
+      prompt: Verify the current changes.
+      x-fab: { taskSource: plan, context: [], requireEvidence: true }
+      to:
+        - { stage: studio, when: 'outcome == completed' }
+        - { stage: develop, when: 'outcome == findings' }
+    studio:
+      worker: studio
+      prompt: Verify the current changes.
+      x-fab: { taskSource: plan, context: [], requireEvidence: true }
+      to:
+        - { stage: review, when: 'outcome == completed' }
+        - { stage: develop, when: 'outcome == findings' }
     review:
       worker: reviewer
-      prompt: Audit the current cumulative candidate against pre-run files for demonstrated, actionable defects, interactions and regressions within scope. Put only blocking defects in findings; place non-blocking improvements in suggestions. Require proportional tests. Read current files directly when evidence is truncated. Never send developers on shell or evidence-gathering errands; route genuinely missing verification through available checks or decision_required for the operator.
-      xFab:
-        required: true
-        requireModel: true
-        retries: 1
-        parallel:
-          - {worker: reviewer, prompt: "Independently challenge acceptance criteria, candidate diff and proportional test coverage. Look for false positive tests and omitted cases. Put only demonstrated, actionable defects within scope in findings; put advisory ideas in suggestions. Read current files directly when evidence is truncated. Never send developers on shell or evidence-gathering errands; route genuinely missing verification through available checks or decision_required for the operator."}
-      to: {completed: critique, findings: repair}
-    repair:
-      worker: developer
-      prompt: Correct the latest failing stage's demonstrated defects in the integrated checkout, adding proportional tests where appropriate. Keep earlier working changes. Ignore non-blocking advisory suggestions unless needed for the fix. Do not run operator-owned commands or shell errands.
-      xFab: {requireModel: true}
-      to: check
+      prompt: Assess the current task only. Check each acceptance criterion against the edits.
+      x-fab: { inputs: [context-map], taskSource: plan, context: [develop, check, browser, studio], historyBytes: 4096, diffBytes: 24000, retries: 1 }
+      to:
+        - { stage: critique, when: 'outcome == completed' }
+        - { stage: develop, when: 'outcome == findings' }
     critique:
       worker: critic
-      prompt: Judge the current cumulative candidate against the original assignment and latest verification evidence. Put only remaining demonstrated, actionable defects within scope in findings; put non-blocking advisory suggestions in suggestions. Require proportional tests. Read current files directly when evidence is truncated. Never send developers on shell or evidence-gathering errands; route genuinely missing verification through available checks or decision_required for the operator.
-      xFab: {required: true, requireModel: true, retries: 1}
-      to: {completed: end, findings: repair}
+      prompt: Check integration and uncovered requirements of the entire brief. Avoid repeating the task reviews.
+      x-fab: { inputs: [context-map], required: true, context: [plan, develop, check, browser, studio, repair, recheck, rebrowser, restudio], historyBytes: 16384, diffBytes: 40000, retries: 1 }
+      to:
+        - { stage: smoke, when: 'outcome == completed' }
+        - { stage: repair, when: 'outcome == findings' }
+    smoke:
+      worker: smoke
+      prompt: Verify the combined candidate.
+      x-fab: { required: true, requireEvidence: true, context: [] }
+      to:
+        - { stage: end, when: 'outcome == completed' }
+        - { stage: repair, when: 'outcome == findings' }
+    repair:
+      worker: developer
+      prompt: Correct the latest combined candidate findings without unrelated edits. Verify and fix failures in this invocation before reporting completion with command results.
+      x-fab: { inputs: [context-map], context: [critique, smoke, recheck, rebrowser, restudio], findingsOnly: true, historyBytes: 8192 }
+      to: recheck
+    recheck:
+      worker: check
+      prompt: Verify the current changes.
+      x-fab: { context: [], requireEvidence: true }
+      to:
+        - { stage: rebrowser, when: 'outcome == completed' }
+        - { stage: repair, when: 'outcome == findings' }
+    rebrowser:
+      worker: browser
+      prompt: Verify the current changes.
+      x-fab: { context: [], requireEvidence: true }
+      to:
+        - { stage: restudio, when: 'outcome == completed' }
+        - { stage: repair, when: 'outcome == findings' }
+    restudio:
+      worker: studio
+      prompt: Verify the current changes.
+      x-fab: { context: [], requireEvidence: true }
+      to:
+        - { stage: critique, when: 'outcome == completed' }
+        - { stage: repair, when: 'outcome == findings' }
