@@ -1,14 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-28T11:38:33Z"
+  at: "2026-12-30T07:26:04Z"
 verified:
   - by: human:ville-takanen
     at: "2026-12-29T06:49:19Z" # Per-driver speed readout only
-  - by: human:ville-takanen
-    at: "2026-12-28T11:42:52Z" # Race marker changes only
-  - by: human:ville-takanen
-    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
 ---
 
 # Mode 2 racing
@@ -16,6 +12,8 @@ verified:
 ## Context
 
 [City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open. The [shared shell rule](../city-builder/spec.md#scenarios) in City Builder defines the visual style for both the launch menu and car selection.
+
+[Free Drive](free-drive/spec.md) shares Mode 2 driving and lets players try an unfinished Builder layout or explore Playground.
 
 Distinct paper cars let players trade speed and drift for grip and control. Cornering speeds give players time to read the street and steer through city corners. Grip differences make shortcuts a handling choice, and surface and impact cues help players read changes in the car’s motion. Glancing wall contact lets players keep moving, so shortcuts and close racing stay playable without requiring the damage and repair loop from [Paper Car Mechanics](../../vision.md#paper-car-mechanics).
 

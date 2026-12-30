@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "run_id": "1798617654676469000-84113",
+  "recorded_at": "2026-12-30T08:39:46Z",
+  "loop": "First Mate Free Drive #87",
+  "worked": ["The managed snapshot included the verified spec. Factory typechecking passed. My focused Chromium check reached the post-drive race rejection assertion."],
+  "issues": [
+    {"area":"project","observation":"Factory check failed at race.test.ts:1686. My Chromium rerun failed at race.browser.test.ts:933. Both expected Start / Finish but the roadless city failed the road prerequisite first.","effect":"The factory reported 696 passed, one failed and five skipped. Chromium stopped before subsequent race checks.","interpretation":"Both assertions appear to depend on the order of validation errors."},
+    {"area":"harness","observation":"Assemble exhausted three develop visits at check and reported failed with integration unavailable.","effect":"Review, critique and smoke were not reached. The managed candidate is preserved.","interpretation":null}
+  ]
+}
