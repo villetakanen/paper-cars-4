@@ -38,6 +38,9 @@ import {
   getRaceStartCue,
   prepareRaceCourse,
   stepRace,
+  stepDriving,
+  type DrivingCourse,
+  type RaceCourse,
   type DriveInput,
   type PlayerIndex,
   type RaceState,
@@ -127,25 +130,34 @@ function initialCameras(race: RaceState): PlayerViews<FollowCameraState> {
 
 export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mode2Options): Mode2Handle {
   // Validate and take ownership of an independent course before touching the caller's view.
-  const course = prepareRaceCourse(city);
-  const solo = options.mode === 'time-trial';
+  return mountDrivingSession(root, options, { course: prepareRaceCourse(city) });
+}
+
+export function mountDrivingSession(root: HTMLElement, options: Mode2Options,
+  session: { course: RaceCourse } | { course: DrivingCourse; initial: RaceState }): Mode2Handle {
+  const { course } = session;
+  const free = 'initial' in session;
+  const circuit = free ? undefined : session.course;
+  const solo = free || options.mode === 'time-trial';
+  const modeName = free ? 'Free Drive' : solo ? 'Time Trial' : 'Split-screen race';
   // The caller replaces this view marker after mounting Mode 2. Capture the origin once;
   // onLeave still owns reopening the correct screen and restoring its focus.
   const exitLabel = root.dataset.view === 'city-builder' ? 'Builder' : 'Menu';
   // Comparison override only; keep the responsive default when unspecified.
   const search = new URLSearchParams(window.location.search);
   const splitOverride = search.get('split');
-  const enableTuning = import.meta.env.DEV && search.has('tune');
+  const enableTuning = !free && import.meta.env.DEV && search.has('tune');
   const players: readonly PlayerIndex[] = solo ? [0] : [0, 1];
-  const defaults: CarChoices = solo ? [DEFAULT_CAR] : [DEFAULT_CAR, DEFAULT_CAR];
+  const defaults: CarChoices = free ? ['rally'] : solo ? [DEFAULT_CAR] : [DEFAULT_CAR, DEFAULT_CAR];
   const keyCodes = new Set<string>(players.flatMap((player) => [...CONTROLS[player].keys, ...CONTROLS[player].brakeKeys]));
   const throttleCodes = new Set<string>(players.map((player) => CONTROLS[player].keys[0]));
-  const best = solo ? createLocalBest(course.city.id, options.storage) : undefined;
+  const best = solo && !free ? createLocalBest(course.city.id, options.storage) : undefined;
   const bestText = () => `Local best: ${best?.seconds != null ? formatRaceTime(best.seconds) : '—'}`;
-  const garage = createGarage(defaults, players.map((player) => CONTROLS[player].hint), solo ? bestText() : undefined, options.storage);
+  const garage = free ? undefined : createGarage(defaults, players.map((player) => CONTROLS[player].hint), solo ? bestText() : undefined, options.storage);
   let hudConfig: MarkerHudConfig = resolveMarkerHudConfig(options.hudConfig);
   let choices = defaults;
-  let race = createRaceState(course, choices);
+  const initialState = () => free ? session.initial : createRaceState(session.course, choices);
+  let race = initialState();
   let cameraStates = initialCameras(race);
   const view = element('main', 'mode2');
   view.dataset.mode2State = options.skipGarage ? 'loading' : 'garage';
@@ -153,7 +165,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   const header = element('header', 'mode2__header');
   const title = element('div', 'mode2__title');
   title.append(
-    element('p', 'mode2__eyebrow', `Paper Cars · ${solo ? 'Time Trial' : 'Split-screen race'}`),
+    element('p', 'mode2__eyebrow', `Paper Cars · ${modeName}`),
     element('h1', 'mode2__city', course.city.name),
   );
   const leave = element('button', 'mode2__leave mode2__garage-plate', 'Leave race');
@@ -165,12 +177,12 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   const field = element('div', `mode2__field${solo ? ' mode2__field--solo' : ''}`);
   field.tabIndex = 0;
-  field.setAttribute('aria-label', 'Race controls');
+  field.setAttribute('aria-label', free ? 'Driving controls' : 'Race controls');
   field.setAttribute('role', 'group');
   let canvas: HTMLCanvasElement | undefined;
   const panels = element('div', 'mode2__panels');
   const huds = players.map((player) => {
-    const hud = createRallyHud(player, course.checkpoints.length, best?.seconds);
+    const hud = createRallyHud(player, circuit?.checkpoints.length ?? 0, best?.seconds, free);
     applyMarkerHudConfig(hud.panel, hudConfig);
     return hud;
   });
@@ -179,15 +191,16 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   message.setAttribute('role', 'status');
   const cue = element('p', 'mode2__start-cue mode2__rally-plate');
   cue.setAttribute('role', 'status');
-  field.append(panels, message, cue);
-  if (options.skipGarage) {
+  field.append(panels, message);
+  if (!free) field.append(cue);
+  if (options.skipGarage || !garage) {
     view.append(field);
   } else {
     view.append(header, garage.garage);
   }
   root.replaceChildren(view);
-  if (!options.skipGarage) garage.heading.focus({ preventScroll: true });
-  let disposePreviews: (() => void) | undefined = options.skipGarage
+  if (!options.skipGarage) garage?.heading.focus({ preventScroll: true });
+  let disposePreviews: (() => void) | undefined = options.skipGarage || !garage
     ? undefined
     : mountGaragePreviews(garage.previews);
   function releasePreviews(): void {
@@ -492,7 +505,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     const baseYaw = object.rotation.y;
     let fx = Math.sin(baseYaw);
     let fz = -Math.cos(baseYaw);
-    const refPoint = target.type === 'start-finish' ? course.checkpoints[0] : course.start;
+    const refPoint = target.type === 'start-finish' ? circuit?.checkpoints[0] : circuit?.start;
     if (refPoint) {
       const refX = refPoint.x * course.city.cellSize;
       const refZ = refPoint.z * course.city.cellSize;
@@ -713,12 +726,13 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         paneEffects[player]!.render(drawScene, camera, atmosphere);
       });
       const hud = huds[player]!;
-      hud.updateProgress(car.checkpointsCleared);
       hud.updateSpeed(car.velocityX, car.velocityZ);
+      if (!circuit) continue;
+      hud.updateProgress(car.checkpointsCleared);
       // Use a horizontal bearing, independent of pitch, projection, and scene occlusion.
       if (view.dataset.mode2State !== 'finished') {
-        const nextCheckpoint = course.checkpoints[car.checkpointsCleared];
-        const target = nextCheckpoint ?? course.start;
+        const nextCheckpoint = circuit.checkpoints[car.checkpointsCleared];
+        const target = nextCheckpoint ?? circuit.start;
         const dx = target.x * course.city.cellSize - car.x;
         const dz = target.z * course.city.cellSize - car.z;
         hud.aim(shortestAngleDelta(cameraState.yaw, Math.atan2(dx, -dz)));
@@ -741,7 +755,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         hud.updateMarker(null);
       }
     }
-    if (solo) huds[0]!.updateTime(race.finishSeconds ?? race.elapsedSeconds);
+    if (solo && !free) huds[0]!.updateTime(race.finishSeconds ?? race.elapsedSeconds);
   }
 
   function updateCue(): void {
@@ -768,7 +782,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     results = createRaceResults(race.winner === null
       ? { seconds, bestSeconds: best?.seconds ?? null, newBest }
       : { seconds, winner: race.winner, cleared: [race.cars[0].checkpointsCleared, race.cars[1]!.checkpointsCleared],
-        total: course.checkpoints.length }, leave);
+        total: circuit?.checkpoints.length ?? 0 }, leave);
     results.rematch.addEventListener('click', rematch, { once: true });
     results.garage.addEventListener('click', returnToGarage, { once: true });
     field.append(results.overlay);
@@ -786,7 +800,9 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       const activeElapsed = elapsed - previousRace.prestartRemainingSeconds;
       const cameraElapsed = Math.min(activeElapsed, MAX_FRAME_SECONDS);
       const inputs = players.map(readInput);
-      race = stepRace(course, previousRace, inputs, elapsed, tuningPanel?.tuning);
+      race = circuit
+        ? stepRace(circuit, previousRace, inputs, elapsed, tuningPanel?.tuning)
+        : stepDriving(course, previousRace, inputs, elapsed);
       audio.updateEngines(race.cars, inputs.map((input) => input.accelerate), race.prestartRemainingSeconds > 0);
       if (tilt && previousRace.prestartRemainingSeconds > 0 && race.prestartRemainingSeconds === 0) {
         const gridCar = previousRace.cars[0];
@@ -811,7 +827,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
           ? [first, stepFollowCamera(cameraStates[1], race.cars[1], cameraElapsed)] : [first];
       }
     }
-    updateCue();
+    if (!free) updateCue();
     if (race.finishSeconds !== null) {
       finishRace(race.finishSeconds);
     } else {
@@ -879,12 +895,13 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     view.remove();
   }
   leave.addEventListener('click', () => {
+    if (disposed) return;
     dispose();
     options.onLeave();
   }, { once: true });
 
   view.addEventListener('keydown', guardRepeatedActivation, { capture: true });
-  garage.start.addEventListener('click', () => { void startRace(); });
+  garage?.start.addEventListener('click', () => { void startRace(); });
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', clearInput);
@@ -893,19 +910,19 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   function showRaceLeave(): void {
     leave.classList.remove('mode2__garage-plate', 'mode2__results-action');
     leave.classList.add('mode2__race-leave', 'mode2__rally-plate');
-    leave.textContent = 'Leave race';
+    leave.textContent = free ? 'Leave Free Drive' : 'Leave race';
     field.append(leave, audio.button);
   }
 
-  function beginCountdown(): void {
-    view.dataset.mode2State = 'prestart';
+  function beginDriving(): void {
+    view.dataset.mode2State = free ? 'playing' : 'prestart';
     if (tuningPanel) tuningPanel.panel.hidden = false;
     message.hidden = true;
     for (const hud of huds) hud.reset(best?.seconds);
     // Redraw after hud.reset so the grid marker stays visible throughout countdown before ready resolves.
     render();
     audio.startEngines(players.map((player) => choices[player]!));
-    updateCue();
+    if (!free) updateCue();
     lastTime = performance.now();
     raf = requestAnimationFrame(tick);
     settleReady(true);
@@ -943,7 +960,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
           controls.status('');
           for (const button of buttons) button.disabled = false;
           try {
-            beginCountdown();
+            beginDriving();
           } catch (error) {
             failSetup(error);
           }
@@ -964,7 +981,11 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       tilt = undefined;
       scheme = 'touch';
     }
-    if (scheme === 'keyboard') beginCountdown();
+    if (free && scheme === 'touch') {
+      mobile = createMobileControls('touch', () => {});
+      field.append(mobile.element);
+      beginDriving();
+    } else if (scheme === 'keyboard') beginDriving();
     else stageMobile(scheme, fallback);
   }
 
@@ -982,7 +1003,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     if (disposed || view.dataset.mode2State !== 'finished') return;
     view.dataset.mode2State = 'loading';
     // The existing street, renderer and car models already represent these exact choices.
-    race = createRaceState(course, choices);
+    race = initialState();
     cameraStates = initialCameras(race);
     for (const car of cars) resetCarMotion(car);
     tyreEffects?.reset();
@@ -992,7 +1013,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
     field.tabIndex = 0;
     field.focus({ preventScroll: true });
     if (scheme === 'keyboard') {
-      beginCountdown();
+      beginDriving();
       return;
     }
     try {
@@ -1008,7 +1029,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   }
 
   function returnToGarage(): void {
-    if (disposed || view.dataset.mode2State !== 'finished') return;
+    if (!garage || disposed || view.dataset.mode2State !== 'finished') return;
     releaseControls();
     releaseRendering();
     canvas?.remove();
@@ -1031,18 +1052,18 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 
   async function startRace(): Promise<void> {
     if (disposed || view.dataset.mode2State !== 'garage') return;
-    choices = garage.choices();
+    choices = garage?.choices() ?? defaults;
     scheme = !solo
       ? 'keyboard'
       : options.skipGarage
         ? (window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard')
-        : garage.scheme();
+        : garage?.scheme() ?? 'keyboard';
     releasePreviews();
     view.dataset.mode2State = 'loading';
-    view.setAttribute('aria-label', `${course.city.name} · ${solo ? 'Time Trial' : 'Split-screen race'}`);
+    view.setAttribute('aria-label', `${course.city.name} · ${modeName}`);
     showRaceLeave();
     canvas = element('canvas', 'mode2__canvas');
-    canvas.setAttribute('aria-label', solo ? 'Follow view of the tabletop race' : 'Two split-screen views of the tabletop race');
+    canvas.setAttribute('aria-label', free ? 'Free Drive chase view' : solo ? 'Follow view of the tabletop race' : 'Two split-screen views of the tabletop race');
     field.prepend(canvas);
     message.hidden = false;
     message.textContent = 'Setting up the tabletop…';
@@ -1059,7 +1080,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
         tuningPanel.panel.hidden = true;
         field.append(tuningPanel.panel);
       }
-      race = createRaceState(course, choices);
+      race = initialState();
       cameraStates = initialCameras(race);
       // Scene-keyed style and marker caches belong to this Garage launch only.
       const launchScene = new THREE.Scene();
@@ -1100,7 +1121,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       if (isAbandoned()) return;
       buildings = loadedBuildings;
       buildingsLoaded = true;
-      if (options.inspect && solo) {
+      if (!free && options.inspect && solo) {
         inspectActive = true;
         inspectView = 'chase';
         inspectCueActive = true;
@@ -1159,7 +1180,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
   }
 
   function setInspect(next: Mode2InspectUpdate): Mode2InspectState | null {
-    if (disposed || !solo || !scenery || !renderer || !buildingsLoaded) return null;
+    if (free || disposed || !solo || !scenery || !renderer || !buildingsLoaded) return null;
     if (next.target && inspectTargets.some((item) => sameInspectTarget(item, next.target!))) {
       inspectTarget = { ...next.target };
     }
@@ -1174,7 +1195,7 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
       cancelAnimationFrame(raf);
       releaseControls();
       clearInput();
-      race = createRaceState(course, choices);
+      race = initialState();
       cameraStates = initialCameras(race);
       for (const car of cars) resetCarMotion(car);
       tyreEffects?.reset();

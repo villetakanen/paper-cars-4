@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "run_id": "2aa90551-8242-4af6-a118-1a80335d9ae4",
+  "recorded_at": "2026-12-30T17:30:46Z",
+  "loop": "First Mate clarification and delivery of the Free Drive start rule",
+  "worked": [
+    "I aligned the living spec and both GitHub issues before commissioning the corrected session. The human verified the rule before implementation.",
+    "Testing the same city with Start / Finish alone made the distinction observable. Free Drive started and both competitive modes refused entry. I also observed the Chromium test reopen the session with a moved marker."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I initially proposed choosing a temporary position even after the player pointed out the existing Start / Finish marker.",
+      "effect": "The player had to clarify that every drive requires the marker before I corrected the spec and issues.",
+      "interpretation": "I treated the written marker-free example as settled while the player was questioning that premise."
+    }
+  ]
+}

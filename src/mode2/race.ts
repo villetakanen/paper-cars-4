@@ -10,7 +10,7 @@ import {
 import { CAR_ARCHETYPES, DEFAULT_CAR, type CarId } from './cars.js';
 import { createHeightProfile, type HeightProfile } from '../city/profile.js';
 import { generateScenery, type SceneryObject } from '../city/scenery.js';
-import { resolveContacts, type CarBody, type CollisionField } from './collision.js';
+import { resolveContacts, type CarBody, type CarPose, type CollisionField } from './collision.js';
 import { createCourseGeometry, type CarChoices } from './courseGeometry.js';
 import { DEFAULT_TUNING, GROUND_DRIVETRAINS, surfaceTuning, type RaceTuning } from './handling.js';
 import { automaticDrive, tyreBudget, type ForwardGear } from './drivetrain.js';
@@ -80,14 +80,17 @@ export interface RaceState {
   readonly stepRemainderSeconds: number;
 }
 
-export interface RaceCourse extends CollisionField {
+export interface DrivingCourse extends CollisionField {
   readonly city: CityDefinition;
   readonly paintedScenery: readonly SceneryObject[];
-  readonly start: MarkerCoord;
-  readonly checkpoints: readonly MarkerCoord[];
   readonly bounds: GridBounds;
   readonly heightProfile: HeightProfile;
   readonly sampleGround: SampleGround;
+}
+
+export interface RaceCourse extends DrivingCourse {
+  readonly start: MarkerCoord;
+  readonly checkpoints: readonly MarkerCoord[];
   readonly resolveStart: ReturnType<ReturnType<typeof createCourseGeometry>['startResolver']>;
   readonly startContact: ReturnType<ReturnType<typeof createCourseGeometry>['markerContact']>;
   readonly checkpointContacts: readonly RaceCourse['startContact'][];
@@ -135,17 +138,23 @@ export function prepareRaceCourse(source: CityDefinition): RaceCourse {
   if (!validation.valid || !start) {
     throw new Error(validation.errors[0]?.message ?? 'This city is not race-ready.');
   }
+  const { course, startResolver, markerContact } = prepareDrivingCourse(city);
+  return { ...course, start, checkpoints: city.markers.routeCheckpoints, resolveStart: startResolver(start),
+    startContact: markerContact(start), checkpointContacts: city.markers.routeCheckpoints.map(markerContact) };
+}
+
+/** Build contacts for an owned city snapshot, independently of race readiness. */
+export function prepareDrivingCourse(city: CityDefinition) {
   const heightProfile = createHeightProfile(city);
   const paintedScenery = generateScenery(city);
   const { bounds, field, startResolver, markerContact } = createCourseGeometry(city.blocks, city.cellSize, city.id,
     heightProfile, city.terrain, { cells: city.scenery ?? [], objects: paintedScenery });
-  if (!bounds || !field) throw new Error('This city is not race-ready.');
+  if (!bounds || !field) throw new Error('This city has no driving area.');
   // Only a prepared snapshot's sampler is known to be stable between ticks.
   const { sampleGround } = heightProfile;
   suspensionSamplers.set(sampleGround, reuseGroundSamples(sampleGround));
-  return { city, paintedScenery, start, checkpoints: city.markers.routeCheckpoints, bounds, ...field, heightProfile,
-    sampleGround, resolveStart: startResolver(start),
-    startContact: markerContact(start), checkpointContacts: city.markers.routeCheckpoints.map(markerContact) };
+  const course: DrivingCourse = { city, paintedScenery, bounds, ...field, heightProfile, sampleGround };
+  return { course, startResolver, markerContact };
 }
 
 export function createRaceState(course: RaceCourse, choices?: readonly [CarId, CarId]):
@@ -155,21 +164,23 @@ export function createRaceState(course: RaceCourse, choices: CarChoices = [DEFAU
   const poses = course.resolveStart(choices);
   if (!poses) throw new Error('Start / Finish does not support these car choices.');
   const [first, second] = poses;
-  function spawn(pose: typeof first): RaceCar {
-    const staged = course.sampleGround(pose.x, pose.z, pose.y);
-    const { surface, y, pitch, roll } = sampleSuspensionSupport(course.sampleGround, pose, staged.y);
-    const { grip, drag } = surfaceTuning(DEFAULT_TUNING, surface);
-    return { ...pose, y, vy: 0, grounded: true, surface, surfaceGrip: grip, surfaceDrag: drag,
-      pitch, pitchRate: 0, roll, compression: 0, landingLoad: 0,
-      ...(GROUND_DRIVETRAINS[pose.archetype] ? { gear: 1 as const } : {}),
-      impact: 0, angularVelocity: 0, steeringLevel: 0, corneringLoad: 0,
-      speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0 };
-  }
+  const spawn = (pose: CarPose) => spawnCar(course, pose);
   return {
     cars: second === undefined ? [spawn(first)] : [spawn(first), spawn(second)],
     winner: null, prestartRemainingSeconds: PRESTART_SECONDS,
     elapsedSeconds: 0, finishSeconds: null, stepRemainderSeconds: 0,
   };
+}
+
+export function spawnCar(course: DrivingCourse, pose: CarPose): RaceCar {
+  const staged = course.sampleGround(pose.x, pose.z, pose.y);
+  const { surface, y, pitch, roll } = sampleSuspensionSupport(course.sampleGround, pose, staged.y);
+  const { grip, drag } = surfaceTuning(DEFAULT_TUNING, surface);
+  return { ...pose, y, vy: 0, grounded: true, surface, surfaceGrip: grip, surfaceDrag: drag,
+    pitch, pitchRate: 0, roll, compression: 0, landingLoad: 0,
+    ...(GROUND_DRIVETRAINS[pose.archetype] ? { gear: 1 as const } : {}),
+    impact: 0, angularVelocity: 0, steeringLevel: 0, corneringLoad: 0,
+    speed: 0, velocityX: 0, velocityZ: 0, checkpointsCleared: 0 };
 }
 
 /** Current presentation cue, sampled after stepping; missed cues are not replayed. */
@@ -343,8 +354,20 @@ export function stepRace(
   if (untilGo > 0 && activeSeconds <= TIME_EPSILON) {
     return { ...state, prestartRemainingSeconds: 0 };
   }
+  return stepDriving(course, state, inputs, activeSeconds, tuning);
+}
+
+/** Shared fixed ticks. Only a race course has marker contacts and a running clock. */
+export function stepDriving(
+  course: DrivingCourse | RaceCourse,
+  state: RaceState,
+  inputs: readonly DriveInput[],
+  activeSeconds: number,
+  tuning: RaceTuning = DEFAULT_TUNING,
+): RaceState {
+  if (!Number.isFinite(activeSeconds) || activeSeconds <= 0) return state;
   const solo = state.cars[1] === undefined;
-  const clock = state.elapsedSeconds + activeSeconds;
+  const clock = 'start' in course ? state.elapsedSeconds + activeSeconds : 0;
   let remaining = state.stepRemainderSeconds + Math.min(activeSeconds, MAX_FRAME_SECONDS);
   let cars = state.cars;
   const sampleGround = suspensionSamplers.get(course.sampleGround) ?? course.sampleGround;
@@ -393,7 +416,7 @@ export function stepRace(
       delete (car as CarBody).verticalContact;
       if (car.tumbleSeconds !== undefined) car.grounded = false;
       car.speed = car.velocityX * Math.sin(car.heading) - car.velocityZ * Math.cos(car.heading);
-      if (tumble) continue;
+      if (tumble || !('start' in course)) continue;
       const cell = cellAt(car.x, car.z, course.city.cellSize);
       const checkpoint = course.checkpoints[car.checkpointsCleared];
       const target = checkpoint ?? course.start;

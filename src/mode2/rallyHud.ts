@@ -107,7 +107,7 @@ function controlsGuide(player: 0 | 1): HTMLElement {
   return guide;
 }
 
-export function createRallyHud(player: 0 | 1, total: number, bestSeconds?: number | null) {
+export function createRallyHud(player: 0 | 1, total: number, bestSeconds?: number | null, freeDrive = false) {
   const solo = bestSeconds !== undefined;
   const panel = element('section', 'mode2__panel');
   panel.dataset.player = String(player + 1);
@@ -129,7 +129,8 @@ export function createRallyHud(player: 0 | 1, total: number, bestSeconds?: numbe
   const speedUnit = element('span', 'mode2__speed-unit', 'km/h');
   speed.append(element('span', 'mode2__sr-only', 'Speed: '), speedValue, ' ', speedUnit);
   const lead = element('div', 'mode2__hud-lead');
-  lead.append(solo ? times : badge, speed);
+  if (!freeDrive) lead.append(solo ? times : badge);
+  lead.append(speed);
 
   const target = element('div', 'mode2__target');
   const counter = element('p', 'mode2__counter');
@@ -160,8 +161,12 @@ export function createRallyHud(player: 0 | 1, total: number, bestSeconds?: numbe
   const markerDistance = element('span', 'mode2__marker-distance');
   markerLabel.append(markerNumber, markerDistance);
 
-  top.append(lead, target);
-  panel.append(markerBeam, markerLabel, top, controlsGuide(player));
+  top.append(lead);
+  if (!freeDrive) {
+    top.append(target);
+    panel.append(markerBeam, markerLabel);
+  }
+  panel.append(top, controlsGuide(player));
 
   let lastCleared = -1;
   let lastSpeed = -1;

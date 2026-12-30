@@ -1,7 +1,7 @@
 import { CAR_ARCHETYPES } from './cars.js';
 import { clearsRecoveryPose, type CarBody } from './collision.js';
 import { carVolume, vertices, Y } from './contactGeometry.js';
-import type { RaceCar, RaceCourse } from './race.js';
+import type { RaceCar, DrivingCourse } from './race.js';
 import type { GroundSample } from './surfaces.js';
 
 type ReachedSurface = GroundSample & { readonly x: number; readonly z: number };
@@ -28,13 +28,13 @@ export function predictTumble(previous: RaceCar, dt: number): TumbleMotion {
 
 const upY = (pitch: number, roll: number) => Math.cos(pitch) * Math.cos(roll);
 
-function reached(course: RaceCourse, x: number, z: number, upper: number, lower: number) {
+function reached(course: DrivingCourse, x: number, z: number, upper: number, lower: number) {
   const ground = course.heightProfile.sampleLanding(x, z, upper + CONTACT_SLOP, lower - CONTACT_SLOP);
   return ground && ground.y <= upper + CONTACT_SLOP ? ground : undefined;
 }
 
 /** Test the moving hull against the first surfaces its bottom can physically reach. */
-function surfaceContact(previous: RaceCar, next: CarBody, motion: TumbleMotion, course: RaceCourse) {
+function surfaceContact(previous: RaceCar, next: CarBody, motion: TumbleMotion, course: DrivingCourse) {
   const before = carVolume(previous);
   const after = carVolume({ ...next, ...motion });
   const old = vertices(before), proposed = vertices(after);
@@ -55,7 +55,7 @@ function surfaceContact(previous: RaceCar, next: CarBody, motion: TumbleMotion, 
   return ground && { ground, depth: Math.max(0, depth) };
 }
 
-function recoveryPose(course: RaceCourse, car: CarBody, ground: ReachedSurface) {
+function recoveryPose(course: DrivingCourse, car: CarBody, ground: ReachedSurface) {
   const { width, length, wheelbase } = CAR_ARCHETYPES[car.archetype];
   const fore = (wheelbase ?? length * 0.6) / 2;
   const side = width * 0.38;
@@ -105,7 +105,7 @@ function recoveryPose(course: RaceCourse, car: CarBody, ground: ReachedSurface) 
 }
 
 /** Commit overturn/recovery on the contact solver's accepted path, without touching race progress. */
-export function stepTumble(previous: RaceCar, next: CarBody, course: RaceCourse, dt: number): Partial<RaceCar> | undefined {
+export function stepTumble(previous: RaceCar, next: CarBody, course: DrivingCourse, dt: number): Partial<RaceCar> | undefined {
   const vertical = next.verticalContact;
   const pitchRate = next.pitchRate ?? previous.pitchRate;
   const rollRate = next.rollRate ?? previous.rollRate ?? 0;

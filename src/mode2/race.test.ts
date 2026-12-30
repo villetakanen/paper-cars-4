@@ -107,9 +107,25 @@ test('the prepared race keeps the painted layout and contacts only its solid obj
   expect(acrossGravel.impact).toBe(0);
 });
 
-test('scores entries per player in course order and only finishes on re-entering Start / Finish', () => {
+test.each(['time-trial', 'split-screen'])('%s requires a ready grid, countdown and ordered return to finish', mode => {
+  const solo = mode === 'time-trial';
+  expect(() => prepareRaceCourse({ ...city, blocks: [], markers: {
+    startFinish: null, routeCheckpoints: [], repairSlots: [],
+  } })).toThrow();
+  expect(() => prepareRaceCourse({ ...city, markers: {
+    startFinish: city.markers.startFinish, routeCheckpoints: [], repairSlots: [],
+  } })).toThrow(/checkpoint/i);
   const course = prepareRaceCourse(city);
-  let race: RaceState = createRaceState(course);
+  let race: RaceState = createRaceState(course, solo ? ['sports'] : ['sports', 'sports']);
+  expect(race.cars).toHaveLength(solo ? 1 : 2);
+  for (const car of race.cars) expect(car).toMatchObject({ z: 0, speed: 0, heading: 0 });
+  const grid = race.cars;
+  for (const cue of [3, 2, 1]) {
+    expect(getRaceStartCue(race)).toBe(cue);
+    race = stepRace(course, race, [forward, forward], 1);
+    expect(race.cars).toBe(grid);
+  }
+  expect(getRaceStartCue(race)).toBe('GO!');
   function driveUntil(input: DriveInput, done: (state: RaceState) => boolean): void {
     for (let i = 0; i < 400 && !done(race); i += 1) {
       race = stepRace(course, race, [input, idle], 1 / 60);
@@ -125,9 +141,10 @@ test('scores entries per player in course order and only finishes on re-entering
 
   driveUntil(forward, (state) => state.cars[0].checkpointsCleared === 1);
   driveUntil(reverse, (state) => state.cars[0].checkpointsCleared === 2);
-  expect(race.cars[1]?.checkpointsCleared).toBe(0);
-  expect(race.winner).toBeNull();
-  driveUntil(reverse, (state) => state.winner === 0);
+  if (!solo) expect(race.cars[1]?.checkpointsCleared).toBe(0);
+  expect(race.finishSeconds).toBeNull();
+  driveUntil(reverse, (state) => state.finishSeconds !== null);
+  expect(race.winner).toBe(solo ? null : 0);
   expect(stepRace(course, race, [forward, forward], 0.1)).toBe(race);
 });
 

@@ -6,6 +6,7 @@ import { expect, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { STARTER_CITY, type CityDefinition } from '../city/index.js';
 import { metres } from '../city/scale.js';
+import { mountFreeDrive } from './freeDrive.js';
 import { mountMode2 } from './mountMode2.js';
 
 const city: CityDefinition = {
@@ -717,3 +718,110 @@ test('an unready course leaves the caller in place', () => {
   expect(() => mountMode2(root, incomplete, { onLeave: () => {} })).toThrow(/route checkpoint/);
   expect(root.textContent).toBe('Previous view');
 });
+
+test('Free Drive exits cleanly, reopens on touch and leaves race entry intact', async () => {
+  const startOnly: CityDefinition = {
+    ...city,
+    id: 'start-only-drive',
+    name: 'Start Only Drive',
+    blocks: [
+      { x: 3, z: 4, pieceId: 'road-straight', rotation: 90 },
+      { x: 3, z: 3, pieceId: 'road-straight', rotation: 90 },
+      { x: 1, z: 2, pieceId: 'road-straight', rotation: 0 },
+      { x: 2, z: 2, pieceId: 'road-straight', rotation: 0 },
+    ],
+    markers: { startFinish: { x: 3, z: 4 }, routeCheckpoints: [], repairSlots: [] },
+    terrain: Array.from({ length: 49 }, (_, i) => ({
+      x: i % 7, z: Math.floor(i / 7), paint: 'asphalt',
+      corners: { northwest: 0, northeast: 0, southwest: 0, southeast: 0 },
+    })),
+  };
+  const saved = new Map([
+    ['paper-cars-4.saved-cities', JSON.stringify([startOnly])],
+    [`paper-cars-4.time-trial-best:${city.id}`, '12.5'],
+    ['paper-cars-4.time-trial-controls', 'tilt'],
+  ]);
+  const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: vi.fn() };
+  const root = document.createElement('div');
+  root.textContent = 'Playground';
+  document.body.append(root);
+  const onLeave = vi.fn(() => { root.textContent = 'Playground'; });
+  const close = vi.spyOn(AudioContext.prototype, 'close');
+  const media = window.matchMedia.bind(window);
+  const pointer = vi.spyOn(window, 'matchMedia');
+  expect(() => mountFreeDrive(root, { ...startOnly, markers: { ...startOnly.markers, startFinish: null } }, { onLeave, storage }))
+    .toThrow(/Start \/ Finish/);
+  expect(() => mountFreeDrive(root, { ...startOnly, markers: { ...startOnly.markers, startFinish: { x: 5, z: 5 } } }, { onLeave, storage }))
+    .toThrow(/drivable road/);
+  expect(root.textContent).toBe('Playground');
+  expect(root.querySelector('canvas')).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  expect(storage.setItem).not.toHaveBeenCalled();
+
+  const first = mountFreeDrive(root, startOnly, { onLeave, storage });
+  let active = first;
+  try {
+    expect(await first.ready).toBe(true);
+    expect(root.querySelector('.mode2')?.getAttribute('data-mode2-state')).toBe('playing');
+    expect(root.querySelectorAll('.mode2__panel')).toHaveLength(1);
+    expect(root.querySelector('.mode2__garage, .mode2__start-cue, .mode2__times, .mode2__target, .mode2__marker-label, .mode2__results')).toBeNull();
+    expect(readSpeed(root).kmh).toBe(0);
+    expect(first.getRaceState().cars[0]).toMatchObject({ x: 3, z: 4, heading: 0, speed: 0, archetype: 'rally' });
+    await keyboard('keydown', 'KeyW');
+    await expect.poll(() => readSpeed(root).kmh).toBeGreaterThan(0);
+    expect(first.getRaceState().cars[0].z).toBeLessThan(4);
+    await page.getByRole('button', { name: 'Leave Free Drive' }).click();
+    await keyboard('keyup', 'KeyW');
+    const stopped = first.getRaceState();
+    expect(root.textContent).toBe('Playground');
+    expect(close).toHaveBeenCalledTimes(1);
+    for (const mode of ['time-trial', 'split-screen'] as const) {
+      expect(() => mountMode2(root, startOnly, { mode, onLeave, storage })).toThrow();
+      expect(root.textContent).toBe('Playground');
+    }
+
+    pointer.mockImplementation(query => media(query === '(pointer: coarse)' ? 'all' : query));
+    const relocated: CityDefinition = {
+      ...startOnly,
+      markers: { startFinish: { x: 1, z: 2 }, routeCheckpoints: [], repairSlots: [] },
+    };
+    active = mountFreeDrive(root, relocated, { onLeave, storage });
+    expect(await active.ready).toBe(true);
+    pointer.mockRestore();
+    expect(root.querySelectorAll('canvas')).toHaveLength(1);
+    expect(root.querySelectorAll('.mode2__panel')).toHaveLength(1);
+    expect(active.getRaceState().cars[0]).toMatchObject({ x: 1, z: 2, heading: Math.PI / 2, speed: 0, archetype: 'rally' });
+    expect(readSpeed(root).kmh).toBe(0);
+    const gas = page.getByRole('button', { name: 'Gas' }).element();
+    gas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, pointerType: 'touch' }));
+    await expect.poll(() => active.getRaceState().cars[0].x).toBeGreaterThan(1);
+    expect(first.getRaceState()).toBe(stopped);
+    await page.getByRole('button', { name: 'Leave Free Drive' }).click();
+    expect(onLeave).toHaveBeenCalledTimes(2);
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(root.textContent).toBe('Playground');
+
+    active = mountMode2(root, city, { mode: 'time-trial', skipGarage: true, onLeave, storage });
+    expect(await active.ready).toBe(true);
+    expect(active.getRaceState().cars).toHaveLength(1);
+    expect(active.getRaceState().cars[0]).toMatchObject({ x: 8, z: 0, speed: 0 });
+    expect(root.querySelector('.mode2__start-cue')?.textContent).toBe('3');
+    expect(root.querySelector('.mode2__best')?.textContent).toContain('0:12.50');
+    active.dispose();
+
+    active = mountMode2(root, city, { mode: 'split-screen', skipGarage: true, onLeave, storage });
+    expect(await active.ready).toBe(true);
+    expect(root.querySelectorAll('.mode2__panel')).toHaveLength(2);
+    expect(active.getRaceState().cars).toHaveLength(2);
+    expect(active.getRaceState().cars.every((car) => car?.z === 0 && car.speed === 0)).toBe(true);
+    expect(root.querySelector('.mode2__start-cue')?.textContent).toBe('3');
+    expect(storage.setItem).not.toHaveBeenCalled();
+  } finally {
+    active.dispose();
+    pointer.mockRestore();
+    close.mockRestore();
+    root.remove();
+    await keyboard('keyup', 'KeyW');
+  }
+}, 30_000);

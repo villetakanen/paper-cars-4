@@ -40,7 +40,7 @@ import {
   prepareLoadedPieceModel,
 } from '../stage/pieceRendering.js';
 import { getCarRig } from './carRig.js';
-import type { RaceCourse } from './race.js';
+import type { DrivingCourse } from './race.js';
 
 export { createCarModel } from './carModel.js';
 
@@ -65,7 +65,7 @@ const raceSceneMarkers = new WeakMap<THREE.Scene, RaceMarker3DEntry[]>();
 
 export function populateRaceScenery(
   scene: THREE.Scene,
-  course: RaceCourse,
+  course: DrivingCourse,
   style?: GraphicStyle,
 ): RaceScenery {
   const { bounds, city } = course;
@@ -255,7 +255,7 @@ function cutAwayInterveningBuildings(
 /** Attach loaded scenery and return static cutaway candidates. */
 export async function loadRaceBlocks(
   scene: THREE.Scene,
-  course: RaceCourse,
+  course: DrivingCourse,
   assetBaseUrl: string,
   isAbandoned: () => boolean,
   style?: GraphicStyle,
