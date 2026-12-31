@@ -11,8 +11,10 @@ import {
   GRID_CELL_SIZE,
   STARTER_CITY_ID,
   createStarterCity,
+  getPlacedBlockConnections,
   type CityDefinition,
 } from './city/index.js';
+import { getPlacedGroundPolygons, getPlacedRoadOpenings, groundContainsPoint } from './city/footprints.js';
 import { HEIGHT_STEP } from './city/profile.js';
 import { mountCityStage, projectGridCellToViewport, projectWorldPointToViewport } from './stage/index.js';
 
@@ -862,9 +864,9 @@ describe('City Builder browser integration', () => {
     await expect.element(flyout).toBeVisible();
     const choices = [...flyout.element().querySelectorAll('button')];
     expect(choices.map((choice) => choice.textContent)).toEqual([
-      'Straight', 'Corner', 'Large Sweeping Corner',
+      'Straight', 'Corner', 'Large Sweeping Corner', 'Launch Ramp',
     ]);
-    expect(new Set(choices.map((choice) => choice.querySelector('path')?.getAttribute('d'))).size).toBe(3);
+    expect(new Set(choices.map((choice) => choice.querySelector('path')?.getAttribute('d'))).size).toBe(4);
     await page.viewport(375, 420);
     const railRect = page.getByTestId('builder-navigation-rail').element().getBoundingClientRect();
     const flyoutRect = flyout.element().getBoundingClientRect();
@@ -1657,5 +1659,203 @@ describe('City Builder browser integration', () => {
     await stage.waitForReady();
     expect(app.getActiveCity()).toEqual(smoothed);
     expect(readCity(city.id)).toEqual(smoothed);
+  });
+
+  it('chooses and remembers Launch Ramp in Roads, omits it from the palette, and builds eastbound across supported layouts', { timeout: 20_000 }, async () => {
+    const approach = [
+      { x: -2, z: 0, pieceId: 'road-straight', rotation: 0 },
+      { x: -1, z: 0, pieceId: 'road-straight', rotation: 0 },
+    ] as const;
+    const city: CityDefinition = {
+      ...smallCity(),
+      id: STARTER_CITY_ID,
+      name: 'Eastbound Ramp Fixture',
+      blocks: [...approach],
+    };
+    const otherCity: CityDefinition = { ...smallCity(), id: 'other-city', name: 'Other City' };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [city, otherCity],
+    }));
+    const readCity = (id: string): CityDefinition =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities.find((entry: CityDefinition) => entry.id === id);
+
+    await page.viewport(1024, 768);
+    app = mountApp(mountRoot);
+    let stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const palette = page.getByTestId('road-pieces-toolbar').element();
+    const flyout = strip.getByRole('group', { name: 'Roads' });
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pill = page.getByTestId('stage-placement-pill');
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    const redo = page.getByRole('button', { name: 'Redo', exact: true });
+    const straightTrigger = strip.getByRole('button', { name: 'Straight', exact: true }).first();
+    const triggerEl = straightTrigger.element() as HTMLButtonElement;
+
+    // Palette must expose no separate Launch Ramp entry and no obsolete Jumps shape option.
+    expect(palette.querySelector('[data-piece-id="road-launch-ramp"]')).toBeNull();
+    expect(
+      [...palette.querySelectorAll('button')].some((node) => node.textContent?.trim() === 'Launch Ramp'),
+    ).toBe(false);
+    const shapeSelect = page.getByRole('combobox', { name: 'Road shape' }).element() as HTMLSelectElement;
+    expect([...shapeSelect.options].map((option) => option.value)).not.toContain('jump');
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    await search.fill('launch ramp');
+    await expect.element(page.getByText('No matching pieces or markers.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear search' }).click();
+
+    // Landscape iPad touch (1024×768): open Roads via touch, verify all four native buttons, select Launch Ramp, and check operability.
+    const touch = cdp();
+    const frameOffset = () => {
+      const frame = window.frameElement?.getBoundingClientRect();
+      return { x: frame?.left ?? 0, y: frame?.top ?? 0 };
+    };
+    const tapElement = async (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const offset = frameOffset();
+      const x = rect.left + offset.x + rect.width / 2;
+      const y = rect.top + offset.y + rect.height / 2;
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+
+    const verifyStageAndToolbar = (flyoutVisible: boolean) => {
+      const railRect = page.getByTestId('builder-navigation-rail').element().getBoundingClientRect();
+      const stripRect = strip.element().getBoundingClientRect();
+      const trayRect = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+      const canvasRect = stage.canvas.getBoundingClientRect();
+      expect(stripRect.top).toBeGreaterThanOrEqual(railRect.bottom);
+      expect(stripRect.bottom).toBeLessThan(trayRect.top);
+      expect(canvasRect.width).toBeGreaterThan(window.innerWidth * 0.9);
+      expect(canvasRect.height).toBeGreaterThan(window.innerHeight * 0.9);
+      const triggerRect = triggerEl.getBoundingClientRect();
+      expect(triggerEl.contains(document.elementFromPoint(
+        triggerRect.left + triggerRect.width / 2,
+        triggerRect.top + triggerRect.height / 2,
+      ))).toBe(true);
+      if (flyoutVisible) {
+        const flyoutRect = flyout.element().getBoundingClientRect();
+        expect(flyoutRect.top).toBeGreaterThanOrEqual(railRect.bottom);
+        expect(flyoutRect.left).toBeGreaterThan(stripRect.right);
+        expect(flyoutRect.bottom).toBeLessThan(trayRect.top);
+        expect(flyoutRect.right).toBeLessThanOrEqual(window.innerWidth);
+      }
+    };
+
+    await tapElement(triggerEl);
+    await expect.element(straightTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(straightTrigger).toHaveAttribute('aria-expanded', 'false');
+    await tapElement(triggerEl);
+    await expect.element(flyout).toBeVisible();
+    await expect.element(straightTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect.element(flyout).toHaveAttribute('id', triggerEl.getAttribute('aria-controls')!);
+    verifyStageAndToolbar(true);
+
+    const choices = [...flyout.element().querySelectorAll('button')];
+    expect(choices.every((choice) => choice.tagName === 'BUTTON')).toBe(true);
+    expect(choices.map((choice) => choice.textContent)).toEqual([
+      'Straight', 'Corner', 'Large Sweeping Corner', 'Launch Ramp',
+    ]);
+    const rampChoice = flyout.getByRole('button', { name: 'Launch Ramp', exact: true });
+    const rampIcon = rampChoice.element().querySelector('svg')?.innerHTML;
+    expect(rampIcon).toBeTruthy();
+    const otherIcons = new Set(
+      [...strip.element().querySelectorAll('button')]
+        .filter((button) => button !== rampChoice.element())
+        .map((button) => button.querySelector('svg')?.innerHTML),
+    );
+    expect(otherIcons.has(rampIcon)).toBe(false);
+
+    // Choosing Launch Ramp updates the Roads slot and closes the flyout.
+    await tapElement(rampChoice.element());
+    const rampSlot = strip.getByRole('button', { name: 'Launch Ramp', exact: true }).first();
+    expect(rampSlot.element()).toBe(triggerEl);
+    await expect.element(rampSlot).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(rampSlot).toHaveAttribute('aria-expanded', 'false');
+    expect(app.getSelectedPieceId()).toBe('road-launch-ramp');
+    expect(triggerEl.querySelector('svg')?.innerHTML).toBe(rampIcon);
+
+    // Switching to another group and returning restores Launch Ramp in one press.
+    const eraseButton = strip.getByRole('button', { name: 'Erase', exact: true });
+    await tapElement(eraseButton.element());
+    await expect.element(eraseButton).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(rampSlot).toHaveAttribute('aria-pressed', 'false');
+    await tapElement(rampSlot.element());
+    await expect.element(rampSlot).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(rampSlot).toHaveAttribute('aria-expanded', 'false');
+    expect(app.getSelectedPieceId()).toBe('road-launch-ramp');
+
+    // Check layout operability at both laptop viewports (1024×600 and 1280×800) with pointer & keyboard.
+    for (const [width, height] of [[1024, 600], [1280, 800]] as const) {
+      await page.viewport(width, height);
+      verifyStageAndToolbar(false);
+      triggerEl.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect.element(rampSlot).toHaveAttribute('aria-expanded', 'true');
+      verifyStageAndToolbar(true);
+      await userEvent.keyboard('{Escape}');
+      await expect.element(rampSlot).toHaveAttribute('aria-expanded', 'false');
+      await expect.element(rampSlot).toHaveAttribute('aria-pressed', 'true');
+    }
+
+    // Rotate counterclockwise (L) from 0° to 270° so the low end meets the eastbound approach on the west.
+    const expectedRamp = { x: 0, z: 0, pieceId: 'road-launch-ramp', rotation: 270 } as const;
+    await page.viewport(1024, 600);
+    await userEvent.keyboard('l');
+    await expect.element(page.getByTestId('rotation-readout')).toHaveTextContent('270°');
+
+    const anchorPointer = () => ({ position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }) });
+    const previewPieces = () => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]');
+
+    // Invalid elevation rejects without preview, partial placement or history changes.
+    await page.getByRole('combobox', { name: 'Road height' }).selectOptions('4');
+    await canvas.hover({ position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }, GRID_CELL_SIZE, 4 * HEIGHT_STEP) });
+    await expect.element(stage.element).toHaveAttribute('data-selection-state', 'blocked');
+    await expect.element(pill).toMatchTextContent(/ground step 0/i);
+    expect(previewPieces()).toEqual([]);
+    await canvas.click({ position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }, GRID_CELL_SIZE, 4 * HEIGHT_STEP) });
+    expect(readCity(city.id).blocks).toEqual([...approach]);
+    await expect.element(undo).toBeDisabled();
+
+    // Return to ground and preview the two-tile ramp against the approach.
+    await page.getByRole('combobox', { name: 'Road height' }).selectOptions('auto');
+    await canvas.hover(anchorPointer());
+    await expect.poll(previewPieces, { timeout: 4000 }).toEqual([expectedRamp]);
+    expect(getPlacedRoadOpenings(expectedRamp)).toEqual([
+      { direction: 'west', from: [-0.5, 0.4], to: [-0.5, -0.4] },
+    ]);
+    expect(getPlacedBlockConnections(expectedRamp)).toEqual(['west']);
+    const footprint = getPlacedGroundPolygons(expectedRamp);
+    expect(groundContainsPoint(footprint, { x: 0, z: 0 })).toBe(true);
+    expect(groundContainsPoint(footprint, { x: 1, z: 0 })).toBe(true);
+    expect(readCity(city.id).blocks).toEqual([...approach]);
+
+    // Cancel by moving away: preview clears and history stays unchanged.
+    await rampSlot.hover();
+    await expect.poll(() => stage.element.dataset.previewGhostVisible).toBe('false');
+    expect(readCity(city.id).blocks).toEqual([...approach]);
+    await expect.element(undo).toBeDisabled();
+
+    // Confirm placement, undo once to restore both tiles and approach, redo, then save and reload.
+    await canvas.hover(anchorPointer());
+    await expect.poll(previewPieces, { timeout: 4000 }).toEqual([expectedRamp]);
+    await canvas.click(anchorPointer());
+    await expect.poll(() => readCity(city.id).blocks).toEqual([...approach, expectedRamp]);
+    expect(readCity(otherCity.id)).toEqual(otherCity);
+
+    await undo.click();
+    await expect.poll(() => readCity(city.id).blocks).toEqual([...approach]);
+    await redo.click();
+    await expect.poll(() => readCity(city.id).blocks).toEqual([...approach, expectedRamp]);
+
+    app.dispose();
+    app = mountApp(mountRoot);
+    stage = app.openCityBuilder();
+    await stage.waitForReady();
+    expect(app.getActiveCity()?.blocks).toEqual([...approach, expectedRamp]);
+    expect(readCity(city.id).blocks).toEqual([...approach, expectedRamp]);
   });
 });

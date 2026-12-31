@@ -1,17 +1,19 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T16:52:36Z"
-verified: []
+  at: "2026-12-31T13:24:34Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-31T13:26:41Z"
 ---
 
 # Roads toolbar group
 
 ## Context
 
-Roads adds a group of three tools to the City Builder toolbar. Straight, Corner and Large Sweeping Corner share one slot. Players choose the path of the street with these shapes. Automatic connections let them extend a street or add a branch without rebuilding the adjoining road.
+Straight, Corner, Large Sweeping Corner and Launch Ramp share the Roads slot in the City Builder toolbar. Players choose the path of the street with these shapes. Automatic connections let them extend a street or add a branch without rebuilding the adjoining road.
 
-Elevation gives the same three tools control over the vertical path of the street. Following the terrain suits ordinary streets. Choosing a deck height lets a street cross above another, and a slope connects the raised section to its approaches. The player can build the entire route with the familiar road shapes.
+Elevation gives Straight, Corner and Large Sweeping Corner control over the vertical path of the street. Following the terrain suits ordinary streets. Choosing a deck height lets a street cross above another, and a slope connects the raised section to its approaches. The player can build the entire route with the familiar road shapes.
 
 Road placement can affect several pieces and the ground around them. Seeing
 the finished road and every substitution before confirmation lets the player
@@ -21,7 +23,9 @@ assess the whole route at once.
 
 Roads is a category in the [Toolbar](../toolbar/spec.md). Each entry selects a City Builder tool that uses [Road placement](../road-placement/spec.md).
 
-Each road tool supplies rotation and elevation independently to Road placement. Elevation is either terrain-following or an explicit deck. A level deck needs one height. For a slope the tool supplies a lower height, a rise and the uphill exit. Road placement resolves the resulting connections and clearance.
+Launch Ramp places the dedicated two-tile piece described in [Launch ramps](../../mode-2/jumps/spec.md).
+
+Straight, Corner and Large Sweeping Corner supply rotation and elevation independently to Road placement. Elevation is either terrain-following or an explicit deck. A level deck needs one height. For a slope the tool supplies a lower height, a rise and the uphill exit. Road placement resolves the resulting connections and clearance.
 
 ## Scenarios
 
@@ -33,7 +37,27 @@ Feature: Roads toolbar group
     Scenario: Choose a shape from the Roads toolbar group
       Given the City Builder toolbar is visible
       When the player opens the Roads group
-      Then the player can choose Straight, Corner or Large Sweeping Corner
+      Then the player can choose Straight, Corner, Large Sweeping Corner or Launch Ramp directly
+      And Launch Ramp has its own icon and the accessible name "Launch Ramp"
+      And the Build Palette has no separate Launch Ramp entry
+
+    Scenario: Return to Launch Ramp
+      Given the player chose Launch Ramp from Roads and then switched to another group
+      When the player activates the Roads slot
+      Then Launch Ramp is selected again
+
+    Scenario: Aim a launch ramp along an approach
+      Given a flat, wide straight road ends facing east with two clear tiles ahead
+      When the player previews Launch Ramp and rotates it to meet the road
+      Then the preview shows a two-tile ramp with its low end adjoining the road and its open lip facing east
+      When the player confirms
+      Then the city contains the dedicated Launch Ramp as previewed
+      When the player undoes once
+      Then both tiles are clear and the original approach is restored
+      When the player redoes the edit
+      Then the same two-tile Launch Ramp returns with its open lip facing east
+      When the player saves and reloads the city
+      Then the ramp still meets the approach at its low end and its open lip faces east
 
     Scenario Outline: Lay asphalt over painted ground
       Given an empty stretch of painted ground that supports <shape>

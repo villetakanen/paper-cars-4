@@ -90,6 +90,11 @@ const ROAD_TOOLS = [
     label: 'Large Sweeping Corner',
     icon: 'M2 3a19 19 0 0 1 19 19M2 9a13 13 0 0 1 13 13M3 6l2.5.35m4 1.5 2.15 1.5m3 3.2 1.45 2.3m1.45 4.1.35 2.6',
   },
+  {
+    id: 'road-launch-ramp',
+    label: 'Launch Ramp',
+    icon: 'M2 18h16V7c-3 7.5-9 11-16 11M20 5.5l2-1.5m-1.5 5 1.8-.4',
+  },
 ] as const;
 
 export type RoadTool = (typeof ROAD_TOOLS)[number];

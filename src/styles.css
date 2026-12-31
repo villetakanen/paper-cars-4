@@ -825,6 +825,10 @@ body {
     inset: 50% auto auto calc(100% + 6px);
     transform: translateY(-50%);
   }
+
+  .builder-tool-strip__slot:nth-child(3) .builder-tool-strip__flyout {
+    transform: translateY(-40%);
+  }
 }
 
 @media (max-height: 480px) {
@@ -845,7 +849,7 @@ body {
 
   .builder-tool-strip__slot:nth-child(3) .builder-tool-strip__flyout {
     inset: 50% auto auto calc(100% + 6px);
-    transform: translateY(-50%);
+    transform: translateY(-40%);
   }
 }
 

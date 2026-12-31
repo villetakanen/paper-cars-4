@@ -2,37 +2,84 @@ import * as THREE from 'three';
 import { expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { mountApp } from '../app.js';
-import { CITY_LIBRARY_FORMAT_VERSION, CITY_LIBRARY_STORAGE_KEY, openCityLibrary, STARTER_CITY_ID } from '../city/index.js';
+import {
+  CITY_LIBRARY_FORMAT_VERSION,
+  CITY_LIBRARY_STORAGE_KEY,
+  GRID_CELL_SIZE,
+  STARTER_CITY_ID,
+  getPlacedBlockConnections,
+  openCityLibrary,
+  type CityDefinition,
+} from '../city/index.js';
+import { getPlacedGroundPolygons, getPlacedRoadOpenings, groundContainsPoint } from '../city/footprints.js';
 import { projectGridCellToViewport } from '../stage/index.js';
 import { JUMP_CITY } from './jump.fixture.js';
 import { mountMode2 } from './mountMode2.js';
 
-test('places a rotated Launch Ramp from the City Builder palette and reopens it', { tags: ['gameplay-builder'], timeout: 20_000 }, async () => {
+test('places a rotated Launch Ramp from the Roads toolbar, undoes, redoes, and reopens it', { tags: ['gameplay-builder'], timeout: 20_000 }, async () => {
   await page.viewport(1024, 600);
   const root = document.createElement('div');
   document.body.append(root);
-  const starter = { ...JUMP_CITY, id: STARTER_CITY_ID, blocks: JUMP_CITY.blocks.slice(0, -1) };
+  const approach = [
+    { x: -2, z: 0, pieceId: 'road-straight', rotation: 0 },
+    { x: -1, z: 0, pieceId: 'road-straight', rotation: 0 },
+  ] as const;
+  const starter: CityDefinition = {
+    id: STARTER_CITY_ID,
+    name: 'Eastbound Jump Builder',
+    cellSize: GRID_CELL_SIZE,
+    blocks: [...approach],
+    markers: { startFinish: null, routeCheckpoints: [], repairSlots: [] },
+  };
   localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({ version: CITY_LIBRARY_FORMAT_VERSION, cities: [starter] }));
   let app = mountApp(root);
   try {
     app.openCityBuilder();
     const stage = app.getStage()!;
     await stage.waitForReady();
-    await page.getByRole('combobox', { name: 'Road shape' }).selectOptions('jump');
-    await page.getByRole('button', { name: 'Launch Ramp', exact: true }).click();
-    await page.getByRole('button', { name: /Rotate 90° clockwise/ }).click();
-    await page.getByRole('button', { name: /Rotate 90° clockwise/ }).click();
-    await page.getByTestId('city-stage-canvas').click({
-      position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }),
-    });
-    const expected = JUMP_CITY.blocks.at(-1)!;
-    await expect.poll(() => openCityLibrary(localStorage).get(STARTER_CITY_ID)?.blocks).toContainEqual(expected);
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const roadsSlot = strip.getByRole('button', { name: 'Straight', exact: true }).first();
+    await roadsSlot.click();
+    await roadsSlot.click();
+    await strip.getByRole('group', { name: 'Roads' }).getByRole('button', { name: 'Launch Ramp', exact: true }).click();
+    await expect.element(strip.getByRole('button', { name: 'Launch Ramp', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const shapeSelect = page.getByRole('combobox', { name: 'Road shape' }).element() as HTMLSelectElement;
+    expect([...shapeSelect.options].map((option) => option.value)).not.toContain('jump');
+    expect(page.getByTestId('road-pieces-toolbar').element().querySelector('[data-piece-id="road-launch-ramp"]')).toBeNull();
+
+    // Rotate 270° clockwise so the low end meets the eastbound approach on the west and the lip faces east.
+    const rotate = page.getByRole('button', { name: /Rotate 90° clockwise/ });
+    await rotate.click();
+    await rotate.click();
+    await rotate.click();
+    const expected = { x: 0, z: 0, pieceId: 'road-launch-ramp', rotation: 270 } as const;
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pointer = { position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }) };
+    await canvas.hover(pointer);
+    await expect.poll(() => JSON.parse(stage.element.dataset.previewGhostPieces ?? '[]')).toEqual([expected]);
+    await canvas.click(pointer);
+    await expect.poll(() => openCityLibrary(localStorage).get(STARTER_CITY_ID)?.blocks).toEqual([...approach, expected]);
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => openCityLibrary(localStorage).get(STARTER_CITY_ID)?.blocks).toEqual([...approach]);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect.poll(() => openCityLibrary(localStorage).get(STARTER_CITY_ID)?.blocks).toEqual([...approach, expected]);
+
     app.dispose();
     app = mountApp(root);
     app.openCityBuilder();
     await app.getStage()!.waitForReady();
-    expect(app.getActiveCity()?.blocks).toContainEqual(expected);
-    await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', String(JUMP_CITY.blocks.length));
+    const reopened = app.getActiveCity()?.blocks;
+    expect(reopened).toEqual([...approach, expected]);
+    const ramp = reopened!.at(-1)!;
+    expect(getPlacedBlockConnections(ramp)).toEqual(['west']);
+    expect(getPlacedRoadOpenings(ramp)).toEqual([
+      { direction: 'west', from: [-0.5, 0.4], to: [-0.5, -0.4] },
+    ]);
+    const footprint = getPlacedGroundPolygons(ramp);
+    expect(groundContainsPoint(footprint, { x: 0, z: 0 })).toBe(true);
+    expect(groundContainsPoint(footprint, { x: 1, z: 0 })).toBe(true);
+    await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-rendered-blocks', String(starter.blocks.length + 1));
   } finally {
     app.dispose();
     root.remove();

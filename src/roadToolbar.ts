@@ -39,7 +39,7 @@ const CATEGORIES = [
 const ROAD_SHAPES = [
   ['straight', 'Straights'], ['corner', 'Corners'],
   ['junction', 'Junctions'], ['crossing', 'Crossings'], ['pedestrian', 'Pedestrian crossings'],
-  ['end', 'Ends'], ['jump', 'Jumps'],
+  ['end', 'Ends'],
 ] as const satisfies readonly (readonly [RoadShape, string])[];
 
 const TERRAIN_SCULPT_TOOL_LABELS = {
@@ -454,7 +454,8 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     sectionHeader.append(heading, count);
     node.append(sectionHeader);
     const choices: Choice[] = [];
-    const categoryPieces = pieces.filter((piece) => piece.category === id && piece.id !== 'terrain-grass');
+    const categoryPieces = pieces.filter((piece) =>
+      piece.category === id && piece.id !== 'terrain-grass' && piece.id !== 'road-launch-ramp');
     const addPieces = (host: HTMLElement, variants: readonly RoadBlockPieceDefinition[]): void => {
       const list = element('div', 'road-toolbar__list');
       for (const piece of variants) addChoice(list, choices, piece.id, piece.label, id);

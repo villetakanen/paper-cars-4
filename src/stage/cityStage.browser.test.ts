@@ -1140,6 +1140,79 @@ describe('Stage grid targeting, placement overlay, & prompt city updates', () =>
     });
   });
 
+  it('previews a two-tile eastbound launch ramp in finished materials, hides displaced scenery, blocks conflicts and restores on exit', async () => {
+    const readScene = observeStageScene();
+    const commit = vi.fn();
+    const approach = [
+      { x: -2, z: 0, pieceId: 'road-straight', rotation: 0 },
+      { x: -1, z: 0, pieceId: 'road-straight', rotation: 0 },
+    ] as const;
+    const displaced = { x: 1, z: 0, pieceId: 'building-shopfront', rotation: 0 } as const;
+    const blocker = { x: 3, z: 0, pieceId: 'road-straight', rotation: 0 } as const;
+    stage = mountCityStage(hostEl, {
+      ...createEmptyCity(),
+      blocks: [...approach, displaced, blocker],
+    }, { onTargetCell: commit });
+    await stage.waitForReady();
+    stage.setPlacementMode('roads');
+    stage.setPlacementPreview('road-launch-ramp', 270, 'Launch Ramp');
+
+    const scene = readScene();
+    const preview = scene.getObjectByName('placement-preview')!;
+    const buildingObj = scene.getObjectByName('block-building-shopfront-1-0')!;
+    const rect = stage.canvas.getBoundingClientRect();
+    const pointAt = (coord: GridCoord) => {
+      const point = projectGridCellToViewport(stage!.getSnapshot(), coord);
+      return { clientX: rect.left + point.x, clientY: rect.top + point.y, bubbles: true };
+    };
+
+    // Blocked placement (second tile overlaps existing road at x=3) shows no preview and rejects click.
+    const invalidPoint = pointAt({ x: 2, z: 0 });
+    stage.canvas.dispatchEvent(new PointerEvent('pointermove', invalidPoint));
+    expect(stage.element.dataset.selectionState).toBe('blocked');
+    expect(preview.children).toHaveLength(0);
+    expect(stage.element.dataset.previewGhostPieces).toBeUndefined();
+    stage.canvas.dispatchEvent(new MouseEvent('click', invalidPoint));
+    expect(commit).not.toHaveBeenCalled();
+
+    // Valid eastbound placement hides the building on tile (1, 0) and renders the finished-material two-tile ramp.
+    const validPoint = pointAt({ x: 0, z: 0 });
+    stage.canvas.dispatchEvent(new PointerEvent('pointermove', validPoint));
+    await expect.poll(() => stage?.element.dataset.previewGhostVisible, { timeout: 5000 }).toBe('true');
+    const ramp = { x: 0, z: 0, pieceId: 'road-launch-ramp', rotation: 270 } as const;
+    expect(JSON.parse(stage.element.dataset.previewGhostPieces!)).toEqual([ramp]);
+    expect(JSON.parse(stage.element.dataset.previewHiddenBlocks!)).toEqual([displaced]);
+    expect(preview.children).toHaveLength(1);
+    const rampObj = preview.children[0]!;
+    rampObj.updateWorldMatrix(true, true);
+    const bounds = new THREE.Box3().setFromObject(rampObj);
+    expect(bounds.min.x).toBeLessThan(-0.45);
+    expect(bounds.max.x).toBeGreaterThan(1.45);
+    const surfaces = celSurfaces(rampObj);
+    expect(surfaces.length).toBeGreaterThan(0);
+    expect(surfaces.some(({ material }) => !material.transparent && material.opacity === 1)).toBe(true);
+
+    // Leaving the target clears the preview and restores the displaced building without committing.
+    const buildingDraw = vi.fn();
+    buildingObj.traverse(part => {
+      if (part instanceof THREE.Mesh) part.onBeforeRender = buildingDraw;
+    });
+    stage.canvas.dispatchEvent(new PointerEvent('pointerleave'));
+    expect(preview.children).toHaveLength(0);
+    expect(stage.element.dataset.previewHiddenBlocks).toBeUndefined();
+    expect(buildingDraw).toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+
+    // Confirming commits the ramp and removes the displaced building atomically.
+    stage.canvas.dispatchEvent(new PointerEvent('pointermove', validPoint));
+    await expect.poll(() => stage?.element.dataset.previewGhostVisible, { timeout: 5000 }).toBe('true');
+    stage.canvas.dispatchEvent(new MouseEvent('click', validPoint));
+    expect(commit).toHaveBeenCalledExactlyOnceWith({ x: 0, z: 0 }, {
+      kind: 'place',
+      plan: { candidate: ramp, removed: [displaced] },
+    });
+  });
+
   it('shows a finished sweeping road through its proposed hillside cut and restores the hill on exit', async () => {
     const readScene = observeStageScene();
     const commit = vi.fn();

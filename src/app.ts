@@ -110,6 +110,7 @@ const TOOLBAR_PLACEMENT_TOOLS = {
   'road-straight': 'road-straight',
   'road-bend': 'road-bend',
   'road-curve': 'road-curve',
+  'road-launch-ramp': 'road-launch-ramp',
   'start-finish': 'start-finish',
   'route-checkpoint': 'route-checkpoint',
   'repair-slot': 'repair-slot',

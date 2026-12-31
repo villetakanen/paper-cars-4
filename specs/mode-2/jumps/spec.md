@@ -1,8 +1,10 @@
 ---
 generated:
-  by: openai-codex/gpt-6.2-sol
-  at: '2026-12-22T20:21:40Z'
-verified: []
+  by: openai-codex/gpt-6
+  at: '2026-12-31T13:24:36Z'
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-31T13:26:41Z"
 ---
 
 # Launch ramps
@@ -18,7 +20,7 @@ Feature: Launch ramps
 
   Scenario: Build a jump across a break in the road
     Given a flat stretch of wide straight road in City Builder
-    When the player selects Roads → Jumps → Launch Ramp and rotates it to meet the road
+    When the player chooses Launch Ramp from Roads, rotates it to meet the road and places it
     Then the ramp occupies two tiles with the low end facing the approach
     And the high end is an open launch edge, not a road join
     And the ramp stays in place when the city is saved and reopened
