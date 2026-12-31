@@ -113,6 +113,16 @@ export const TOOLBAR_CATEGORIES = [
         label: 'Lower',
         icon: 'M8 8l4 4 4-4m-4 4V3m-4 4l-5 3 9 5 9-5-5-3M3 15l9 5 9-5',
       },
+      {
+        id: 'smooth',
+        label: 'Smooth',
+        icon: 'M3 16h3c4.5 0 7.5-8 12-8h3M3 20h18',
+      },
+      {
+        id: 'flatten',
+        label: 'Flatten',
+        icon: 'M3 11h18M3 15h18M12 3v5m-3-3 3 3 3-3',
+      },
     ],
   },
   {

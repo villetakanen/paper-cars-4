@@ -14,7 +14,20 @@ import {
   type CityDefinition,
 } from './city/index.js';
 import { HEIGHT_STEP } from './city/profile.js';
-import { mountCityStage, projectGridCellToViewport } from './stage/index.js';
+import { mountCityStage, projectGridCellToViewport, projectWorldPointToViewport } from './stage/index.js';
+
+function observeStageScene(): () => THREE.Scene {
+  const update = THREE.Scene.prototype.updateMatrixWorld;
+  let scene!: THREE.Scene;
+  vi.spyOn(THREE.Scene.prototype, 'updateMatrixWorld').mockImplementation(function (
+    this: THREE.Scene,
+    force?: boolean,
+  ) {
+    if (this.getObjectByName('placement-preview')) scene = this;
+    update.call(this, force);
+  });
+  return () => scene;
+}
 
 function smallCity(): CityDefinition {
   return {
@@ -508,6 +521,13 @@ describe('City Builder browser integration', () => {
     await expect.element(riseTrigger).toHaveAttribute('aria-expanded', 'true');
     await expect.element(flyout).toHaveAttribute('id', trigger.getAttribute('aria-controls')!);
     await expect.element(rise).toHaveAttribute('aria-pressed', 'true');
+    const choices = [...flyout.element().querySelectorAll<HTMLButtonElement>('button')];
+    expect(choices.map((choice) => choice.textContent)).toEqual(['Rise', 'Lower', 'Smooth', 'Flatten']);
+    expect(new Set(choices.map((choice) => choice.querySelector('svg')?.innerHTML)).size).toBe(4);
+    const palette = page.getByTestId('road-pieces-toolbar').element();
+    expect(palette.querySelector('[data-testid="sculpt-option-smooth"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="sculpt-option-flatten"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="flatten-height-picker"]')).toBeNull();
     const tray = page.getByTestId('city-builder-side-sheet');
     const verifyLayout = () => {
       const stripRect = trigger.getBoundingClientRect();
@@ -521,8 +541,11 @@ describe('City Builder browser integration', () => {
       expect(flyoutRect.right).toBeLessThan(window.innerWidth);
     };
     verifyLayout();
-    await page.viewport(375, 667);
+    await page.viewport(1024, 768);
     verifyLayout();
+    await page.viewport(1280, 800);
+    verifyLayout();
+    await page.viewport(1024, 600);
 
     await userEvent.keyboard('{Enter}');
     await expect.element(riseTrigger).toHaveAttribute('aria-expanded', 'false');
@@ -537,7 +560,8 @@ describe('City Builder browser integration', () => {
     await expect.element(lowerTrigger).toHaveAttribute('aria-pressed', 'true');
     await expect.element(lowerTrigger).toHaveAttribute('aria-expanded', 'false');
     expect(lowerTrigger.element()).toBe(trigger);
-    expect(trigger.querySelector('path')?.getAttribute('d')).not.toBe(riseIcon);
+    const lowerIcon = trigger.querySelector('path')?.getAttribute('d');
+    expect(lowerIcon).not.toBe(riseIcon);
 
     await userEvent.keyboard('{Enter}{Tab}{Tab}');
     await expect.element(lower).toHaveFocus();
@@ -553,13 +577,66 @@ describe('City Builder browser integration', () => {
     await expect.element(lowerTrigger).toHaveAttribute('aria-pressed', 'true');
     await expect.element(lowerTrigger).toHaveAttribute('aria-expanded', 'false');
     await lowerTrigger.click();
+    const smooth = flyout.getByRole('button', { name: 'Smooth', exact: true });
+    await smooth.click();
+    const smoothTrigger = strip.getByRole('button', { name: 'Smooth', exact: true }).first();
+    await expect.element(smoothTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(smoothTrigger).toHaveAttribute('aria-expanded', 'false');
+    const smoothIcon = trigger.querySelector('path')?.getAttribute('d');
+    expect(smoothIcon).not.toBe(lowerIcon);
+    expect(smoothIcon).not.toBe(riseIcon);
+    const heightControl = page.getByTestId('flatten-height-control');
+    const heightPicker = page.getByRole('combobox', { name: 'Flatten height' });
+    await expect.element(heightPicker).not.toBeInTheDocument();
+    expect((heightControl.element() as HTMLElement).hidden).toBe(true);
+    expect(palette.contains(heightControl.element())).toBe(false);
+
+    await smoothTrigger.click();
+    const flatten = flyout.getByRole('button', { name: 'Flatten', exact: true });
+    await flatten.click();
+    const flattenTrigger = strip.getByRole('button', { name: 'Flatten', exact: true }).first();
+    await expect.element(flattenTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(flattenTrigger).toHaveAttribute('aria-expanded', 'false');
+    const flattenIcon = trigger.querySelector('path')?.getAttribute('d');
+    expect(flattenIcon).not.toBe(smoothIcon);
+    await expect.element(heightPicker).toBeVisible();
+    await heightPicker.selectOptions('4');
+    await expect.element(heightPicker).toHaveValue('4');
+
+    // Opening and closing the flyout keeps Flatten active and picker visible without overlap.
+    await flattenTrigger.click();
+    await expect.element(flattenTrigger).toHaveAttribute('aria-expanded', 'true');
+    const flyoutRect = flyout.element().getBoundingClientRect();
+    const pickerRect = page.getByTestId('flatten-height-control').element().getBoundingClientRect();
+    expect(pickerRect.left).toBeGreaterThan(flyoutRect.right);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(flattenTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(flattenTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(heightPicker).toBeVisible();
+
+    // Switching away hides the picker while remembering Flatten and its selected notch.
+    await strip.getByRole('button', { name: 'Erase', exact: true }).click();
+    await expect.element(heightPicker).not.toBeInTheDocument();
+    expect((heightControl.element() as HTMLElement).hidden).toBe(true);
+    await expect.element(flattenTrigger).toHaveAttribute('aria-pressed', 'false');
+    await flattenTrigger.click();
+    await expect.element(flattenTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(flattenTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(heightPicker).toBeVisible();
+    await expect.element(heightPicker).toHaveValue('4');
+
     await page.getByTestId('category-chip-scenery').click();
-    await expect.element(lowerTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(flattenTrigger).toHaveAttribute('aria-expanded', 'false');
     await expect.element(page.getByTestId('sculpt-option-raise')).toBeVisible();
     const legacyLower = page.getByTestId('sculpt-option-lower');
+    await expect.element(legacyLower).toBeVisible();
+    expect(palette.querySelector('[data-testid="sculpt-option-smooth"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="sculpt-option-flatten"]')).toBeNull();
     await legacyLower.click();
-    await expect.element(lowerTrigger).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(flattenTrigger).toHaveAttribute('aria-pressed', 'false');
     await expect.element(legacyLower).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(heightPicker).not.toBeInTheDocument();
+    expect((heightControl.element() as HTMLElement).hidden).toBe(true);
   });
 
   it('saves and undoes both approaches when raising a corner beside a crosswalk', async () => {
@@ -1291,5 +1368,294 @@ describe('City Builder browser integration', () => {
     // One Undo restores the entire multi-tile corner at its original position and rotation.
     await undo.click();
     await expect.poll(() => savedCity().blocks).toEqual([curve]);
+  });
+
+  it.each([
+    [1024, 600],
+    [1280, 800],
+  ] as const)('flattens terrain via the toolbar at %i×%i without the panel, previews displaced scenery, rejects road edits and persists undo/redo/reload', { timeout: 15_000 }, async (width, height) => {
+    await page.viewport(width, height);
+    const readScene = observeStageScene();
+    const flat = (height: number) => ({
+      northwest: height, northeast: height, southeast: height, southwest: height,
+    });
+    const road = { x: -1, z: 0, pieceId: 'road-straight', rotation: 90 } as const;
+    const building = { x: 1, z: 0, pieceId: 'building-shopfront', rotation: 0 } as const;
+    const city: CityDefinition = {
+      ...smallCity(),
+      id: STARTER_CITY_ID,
+      blocks: [road, building],
+      terrain: [
+        { x: 0, z: 0, corners: flat(0), paint: 'dirt' },
+        { x: 1, z: 0, corners: flat(0) },
+      ],
+    };
+    const otherCity: CityDefinition = { ...smallCity(), id: 'other-city', name: 'Other City' };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [city, otherCity],
+    }));
+    const readCity = (id: string): CityDefinition =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities.find((entry: CityDefinition) => entry.id === id);
+
+    app = mountApp(mountRoot);
+    let stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const flyout = strip.getByRole('group', { name: 'Elevate terrain' });
+    const palette = page.getByTestId('road-pieces-toolbar').element();
+    const heightPicker = page.getByRole('combobox', { name: 'Flatten height' });
+    const heightControl = page.getByTestId('flatten-height-control');
+    const canvas = page.getByTestId('city-stage-canvas');
+    const pill = page.getByTestId('stage-placement-pill');
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    const redo = page.getByRole('button', { name: 'Redo', exact: true });
+    const status = page.getByTestId('builder-status');
+
+    expect(palette.querySelector('[data-testid="sculpt-option-flatten"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="flatten-height-picker"]')).toBeNull();
+    await expect.element(heightPicker).not.toBeInTheDocument();
+    expect((heightControl.element() as HTMLElement).hidden).toBe(true);
+
+    // Activate Flatten via keyboard without touching the legacy panel.
+    const trigger = strip.getByRole('button', { name: 'Rise', exact: true }).first().element() as HTMLButtonElement;
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Enter}{Tab}{Tab}{Tab}{Tab}');
+    await expect.element(flyout.getByRole('button', { name: 'Flatten', exact: true })).toHaveFocus();
+    await userEvent.keyboard(' ');
+
+    const flattenTrigger = strip.getByRole('button', { name: 'Flatten', exact: true }).first();
+    await expect.element(flattenTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(flattenTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(heightPicker).toBeVisible();
+    await heightPicker.selectOptions('4');
+    await expect.element(heightPicker).toHaveValue('4');
+
+    const checkViewport = () => {
+      const stripRect = trigger.getBoundingClientRect();
+      const pickerRect = heightControl.element().getBoundingClientRect();
+      const trayRect = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+      const railRect = page.getByTestId('builder-navigation-rail').element().getBoundingClientRect();
+      const canvasRect = stage.canvas.getBoundingClientRect();
+      expect(stripRect.top).toBeGreaterThanOrEqual(railRect.bottom);
+      expect(stripRect.bottom).toBeLessThan(trayRect.top);
+      expect(pickerRect.left).toBeGreaterThan(stripRect.right);
+      expect(pickerRect.right).toBeLessThanOrEqual(window.innerWidth);
+      expect(pickerRect.bottom).toBeLessThan(trayRect.top);
+      expect(canvasRect.width).toBeGreaterThan(window.innerWidth * 0.9);
+      const pickerHit = document.elementFromPoint(
+        pickerRect.left + pickerRect.width / 2,
+        pickerRect.top + pickerRect.height / 2,
+      );
+      expect(heightControl.element().contains(pickerHit)).toBe(true);
+    };
+    checkViewport();
+
+    const pointerAt = (x: number, z: number) => {
+      const rect = stage.canvas.getBoundingClientRect();
+      const point = projectGridCellToViewport(stage.getSnapshot(), { x, z });
+      return { clientX: rect.left + point.x, clientY: rect.top + point.y };
+    };
+    const dragMouse = (from: readonly [number, number], to: readonly [number, number]) => {
+      const start = pointerAt(from[0], from[1]);
+      const end = pointerAt(to[0], to[1]);
+      stage.canvas.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, buttons: 1, ...start,
+      }));
+      stage.canvas.dispatchEvent(new PointerEvent('pointermove', {
+        bubbles: true, pointerType: 'mouse', pointerId: 1, isPrimary: true, button: -1, buttons: 1, ...end,
+      }));
+      return () => stage.canvas.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, buttons: 0, ...end,
+      }));
+    };
+
+    // Unsafe stroke crossing a ground road rejects atomically with an explanation.
+    const releaseUnsafe = dragMouse([0, 0], [-1, 0]);
+    await expect.element(stage.element).toHaveAttribute('data-selection-state', 'blocked');
+    await expect.element(pill).toMatchTextContent(/ground beneath a road/i);
+    expect(readCity(city.id)).toEqual(city);
+    releaseUnsafe();
+    await expect.element(status).toMatchTextContent(/Cannot sculpt terrain/i);
+    expect(readCity(city.id)).toEqual(city);
+    await expect.element(undo).toBeDisabled();
+
+    // Valid Flatten drag previews proposed height, differentiates neighbours and omits displaced building.
+    const releaseValid = dragMouse([0, 0], [1, 0]);
+    await vi.waitFor(() => {
+      const preview = readScene().getObjectByName('sculpt-preview');
+      expect(preview).toBeDefined();
+      const outline = preview!.getObjectByName('sculpt-affected-cells') as THREE.LineSegments;
+      expect(outline).toBeInstanceOf(THREE.LineSegments);
+      const colors = outline.geometry.getAttribute('color');
+      const brightnesses = new Set<number>();
+      for (let i = 0; i < colors.count; i += 1) brightnesses.add(Number(colors.getX(i).toFixed(2)));
+      expect(brightnesses.size).toBeGreaterThan(1);
+    });
+    await expect.element(stage.element).toHaveAttribute('data-selection-state', 'ready');
+    await expect.element(pill).toMatchTextContent(/6 m/);
+    expect(JSON.parse(stage.element.dataset.previewHiddenBlocks ?? '[]')).toEqual([building]);
+    expect(readCity(city.id)).toEqual(city);
+    expect(app.getActiveCity()).toEqual(city);
+    await expect.element(undo).toBeDisabled();
+
+    releaseValid();
+    await expect.poll(() => readCity(city.id).blocks).toEqual([road]);
+    const flattened = readCity(city.id);
+    expect(flattened.terrain).toEqual([
+      { x: 0, z: 0, corners: flat(4), paint: 'dirt' },
+      { x: 1, z: 0, corners: flat(4) },
+    ]);
+    expect(readCity(otherCity.id)).toEqual(otherCity);
+
+    // Single undo restores terrain and displaced building together; redo reapplies both.
+    await undo.click();
+    await expect.poll(() => readCity(city.id)).toEqual(city);
+    await redo.click();
+    await expect.poll(() => readCity(city.id)).toEqual(flattened);
+
+    // Reload preserves the flattened city and picker retains height across tool switches.
+    app.dispose();
+    app = mountApp(mountRoot);
+    stage = app.openCityBuilder();
+    await stage.waitForReady();
+    expect(app.getActiveCity()).toEqual(flattened);
+    expect(readCity(city.id)).toEqual(flattened);
+    await expect.element(canvas).toBeVisible();
+  });
+
+  it('smooths a straight strip with touch at 1024×768 without the panel and persists undo/redo/reload', { timeout: 15_000 }, async () => {
+    await page.viewport(1024, 768);
+    const readScene = observeStageScene();
+    const flat = (height: number) => ({
+      northwest: height, northeast: height, southeast: height, southwest: height,
+    });
+    const city: CityDefinition = {
+      ...smallCity(),
+      id: STARTER_CITY_ID,
+      blocks: [],
+      terrain: [
+        { x: 0, z: 0, corners: flat(0), paint: 'sand' },
+        { x: 4, z: 0, corners: flat(4), paint: 'rock' },
+        { x: 5, z: 0, corners: flat(2) },
+      ],
+    };
+    const otherCity: CityDefinition = { ...smallCity(), id: 'other-city', name: 'Other City' };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [city, otherCity],
+    }));
+    const readCity = (id: string): CityDefinition =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities.find((entry: CityDefinition) => entry.id === id);
+
+    app = mountApp(mountRoot);
+    let stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const flyout = strip.getByRole('group', { name: 'Elevate terrain' });
+    const palette = page.getByTestId('road-pieces-toolbar').element();
+    const heightPicker = page.getByRole('combobox', { name: 'Flatten height' });
+    const pill = page.getByTestId('stage-placement-pill');
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    const redo = page.getByRole('button', { name: 'Redo', exact: true });
+
+    expect(palette.querySelector('[data-testid="sculpt-option-smooth"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="flatten-height-picker"]')).toBeNull();
+
+    const touch = cdp();
+    const frameOffset = () => {
+      const frame = window.frameElement?.getBoundingClientRect();
+      return { x: frame?.left ?? 0, y: frame?.top ?? 0 };
+    };
+    const tapElement = async (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const offset = frameOffset();
+      const x = rect.left + offset.x + rect.width / 2;
+      const y = rect.top + offset.y + rect.height / 2;
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+
+    const riseTrigger = strip.getByRole('button', { name: 'Rise', exact: true }).first();
+    await tapElement(riseTrigger.element());
+    await expect.element(riseTrigger).toHaveAttribute('aria-pressed', 'true');
+    await tapElement(riseTrigger.element());
+    await expect.element(riseTrigger).toHaveAttribute('aria-expanded', 'true');
+    await tapElement(flyout.getByRole('button', { name: 'Smooth', exact: true }).element());
+    const smoothTrigger = strip.getByRole('button', { name: 'Smooth', exact: true }).first();
+    await expect.element(smoothTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(smoothTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(heightPicker).not.toBeInTheDocument();
+    expect((page.getByTestId('flatten-height-control').element() as HTMLElement).hidden).toBe(true);
+
+    // Verify Stage and controls are visible and touch-operable together at landscape iPad 1024×768.
+    const stripRect = smoothTrigger.element().getBoundingClientRect();
+    const trayRect = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+    const railRect = page.getByTestId('builder-navigation-rail').element().getBoundingClientRect();
+    const canvasRect = stage.canvas.getBoundingClientRect();
+    expect(stripRect.top).toBeGreaterThanOrEqual(railRect.bottom);
+    expect(stripRect.bottom).toBeLessThan(trayRect.top);
+    expect(canvasRect.width).toBeGreaterThan(window.innerWidth * 0.9);
+    expect(canvasRect.height).toBeGreaterThan(window.innerHeight * 0.9);
+    expect(getComputedStyle(stage.canvas).touchAction).toBe('none');
+
+    // Touch drag across the straight strip from (0, 0) notch 0 to (4, 0) notch 4.
+    const snapshot = stage.getSnapshot();
+    const pointAt = (x: number, y: number) => {
+      const projected = projectWorldPointToViewport(snapshot, { x: x * GRID_CELL_SIZE, y: y * HEIGHT_STEP, z: 0 });
+      const offset = frameOffset();
+      return { x: canvasRect.left + offset.x + projected.x, y: canvasRect.top + offset.y + projected.y };
+    };
+    const start = pointAt(0, 0);
+    const mid = pointAt(2, 0);
+    const end = pointAt(4, 4);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [mid] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [end] });
+
+    await vi.waitFor(() => {
+      const preview = readScene().getObjectByName('sculpt-preview');
+      expect(preview).toBeDefined();
+      const startMarker = preview!.getObjectByName('sculpt-smooth-start') as THREE.Mesh;
+      const endMarker = preview!.getObjectByName('sculpt-smooth-end') as THREE.Mesh;
+      expect(startMarker).toBeInstanceOf(THREE.Mesh);
+      expect(endMarker).toBeInstanceOf(THREE.Mesh);
+      startMarker.geometry.computeBoundingBox();
+      endMarker.geometry.computeBoundingBox();
+      expect(startMarker.geometry.boundingBox!.getCenter(new THREE.Vector3()).x).toBeCloseTo(0);
+      expect(endMarker.geometry.boundingBox!.getCenter(new THREE.Vector3()).x).toBeCloseTo(4 * GRID_CELL_SIZE);
+    });
+    await expect.element(pill).toMatchTextContent('Smooth · Steps 0 → 1 → 2 → 3 → 4 (0 → 6 m)');
+    expect(readCity(city.id)).toEqual(city);
+    expect(app.getActiveCity()).toEqual(city);
+    await expect.element(undo).toBeDisabled();
+
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => {
+      const tiles = new Map((readCity(city.id).terrain ?? []).map((tile) => [`${tile.x},${tile.z}`, tile]));
+      return [0, 1, 2, 3, 4].map((x) => tiles.get(`${x},0`)?.corners);
+    }).toEqual([flat(0), flat(1), flat(2), flat(3), flat(4)]);
+    const smoothed = readCity(city.id);
+    const tiles = new Map((smoothed.terrain ?? []).map((tile) => [`${tile.x},${tile.z}`, tile]));
+    expect(tiles.get('0,0')?.paint).toBe('sand');
+    expect(tiles.get('4,0')?.paint).toBe('rock');
+    expect(tiles.get('5,0')?.corners).toEqual(flat(2));
+    expect(readCity(otherCity.id)).toEqual(otherCity);
+
+    // Single undo restores original terrain; redo reapplies the graded strip; reload persists it.
+    await tapElement(undo.element());
+    await expect.poll(() => readCity(city.id)).toEqual(city);
+    await tapElement(redo.element());
+    await expect.poll(() => readCity(city.id)).toEqual(smoothed);
+
+    app.dispose();
+    app = mountApp(mountRoot);
+    stage = app.openCityBuilder();
+    await stage.waitForReady();
+    expect(app.getActiveCity()).toEqual(smoothed);
+    expect(readCity(city.id)).toEqual(smoothed);
   });
 });

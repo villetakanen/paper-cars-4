@@ -45,12 +45,12 @@ const ROAD_SHAPES = [
 const TERRAIN_SCULPT_TOOL_LABELS = {
   raise: 'Raise',
   lower: 'Lower',
-  flatten: 'Flatten',
-  smooth: 'Smooth',
 } as const;
 
 export const SCULPT_TOOL_LABELS = {
   ...TERRAIN_SCULPT_TOOL_LABELS,
+  flatten: 'Flatten',
+  smooth: 'Smooth',
   elevate: 'Rise',
   'de-elevate': 'Lower',
 } as const satisfies Record<SculptTool, string>;
@@ -60,8 +60,6 @@ type TerrainSculptTool = keyof typeof TERRAIN_SCULPT_TOOL_LABELS;
 const SCULPT_TOOL_PATHS = {
   raise: 'M6 9l4-4 4 4m-4-4v8m-6 3h12',
   lower: 'M6 9l4 4 4-4m-4 4V5m-6 11h12',
-  flatten: 'M3 8h14M3 12h14',
-  smooth: 'M2 14h3c4 0 6-8 10-8h3',
 } as const satisfies Record<TerrainSculptTool, string>;
 
 export function isMarkerTool(tool: PlacementTool): tool is RaceMarkerType {
@@ -92,9 +90,7 @@ export interface RoadPiecesToolbarOptions {
   readonly idSuffix: string;
   readonly pieces?: readonly RoadBlockPieceDefinition[];
   readonly initialRotation?: BlockRotation;
-  readonly initialSculptHeight?: number;
   readonly onSelectTool: (tool: PlacementTool | null) => void;
-  readonly onSculptHeightChange?: (height: number) => void;
   readonly onRoadHeightChange?: (step: number | null, rise: number, uphillBendExit: number) => void;
   readonly onRotate?: (direction: 1 | -1) => void;
   readonly onUndo?: () => void;
@@ -230,21 +226,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   const sculptControls = element('div', 'road-toolbar__sculpt-controls');
   const terrainScale = element('span', 'road-toolbar__terrain-scale',
     `${cellMetres} × ${cellMetres} m cell · ${metres(HEIGHT_STEP)} m per step`);
-  const heightField = element('label', 'road-toolbar__sculpt-height', 'Flatten height');
-  const heightSelect = element('select', 'city-library-select');
-  heightSelect.dataset.testid = 'flatten-height-picker';
-  for (let height = 0; isElevation(height); height++) {
-    const option = element('option', '', `${metres(height * HEIGHT_STEP)} m (step ${height})`);
-    option.value = String(height);
-    heightSelect.append(option);
-  }
-  heightSelect.value = String(options.initialSculptHeight ?? 0);
-  heightSelect.addEventListener('change', () => {
-    if (disabled || interactionBlocked() || selectedTool !== 'flatten') return;
-    options.onSculptHeightChange?.(Number(heightSelect.value));
-  }, listenerOptions);
-  heightField.append(heightSelect);
-  sculptControls.append(terrainScale, heightField);
+  sculptControls.append(terrainScale);
 
   const roadHeightControls = element('div', 'road-toolbar__road-height');
   roadHeightControls.setAttribute('role', 'group');
@@ -569,8 +551,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     rotate.disabled = disabled || terrainTool;
     readout.hidden = terrainTool;
     sculptControls.hidden = !sculpting;
-    heightField.hidden = selectedTool !== 'flatten';
-    heightSelect.disabled = disabled;
     deselect.disabled = disabled || selectedTool === null;
     syncRoadHeight();
   }

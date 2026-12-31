@@ -660,6 +660,43 @@ body {
   gap: 6px;
 }
 
+.builder-flatten-height {
+  grid-area: 1 / 1;
+  place-self: start end;
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 0 0 12px;
+  color: var(--ui-text);
+  background: var(--ui-shell-bg);
+  backdrop-filter: var(--ui-blur);
+  -webkit-backdrop-filter: var(--ui-blur);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 6px;
+  box-shadow: var(--shell-shadow);
+  pointer-events: auto;
+}
+
+.builder-flatten-height__label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+  white-space: nowrap;
+}
+
+.builder-flatten-height__select {
+  width: auto;
+  min-width: 9.5rem;
+  height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-inline-start: 1px solid var(--ui-border);
+  border-radius: 0 5px 5px 0;
+}
+
 .builder-navigation-rail {
   z-index: 2;
   color: var(--ui-text);
@@ -668,6 +705,7 @@ body {
 .city-builder-view:has(> .builder-navigation:not([hidden])) :is(
   .builder-navigation-rail,
   .builder-left-controls,
+  .builder-flatten-height,
   .builder-rotate-selection,
   .builder-drive-button,
   .city-builder-workbench,

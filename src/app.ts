@@ -27,7 +27,7 @@ import {
   type RoadBlockPieceId,
 } from './city/index.js';
 import { isTileElevationTool, type SculptPlan, type SculptStroke } from './city/sculpt.js';
-import { isLargeBend } from './city/elevation.js';
+import { isElevation, isLargeBend } from './city/elevation.js';
 import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
 import type { Mode2Handle, Mode2Options } from './mode2/mountMode2.js';
@@ -96,6 +96,8 @@ let mountInstanceCounter = 0;
 const TOOLBAR_PLACEMENT_TOOLS = {
   rise: 'elevate',
   lower: 'de-elevate',
+  smooth: 'smooth',
+  flatten: 'flatten',
   pavement: 'pavement',
   asphalt: 'asphalt',
   rock: 'rock',
@@ -701,6 +703,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const toolsDisabled = strokeOpen || library === null || isStageUnavailableForPlacement();
       toolbarHandle?.setDisabled(toolsDisabled);
       toolStrip?.setDisabled(toolsDisabled);
+      flattenHeightSelect.disabled = toolsDisabled;
       const navigationBlocked = strokeOpen || raceStarting;
       for (const button of navigationButtons) button.disabled = navigationBlocked;
       driveButton.disabled = navigationBlocked;
@@ -908,6 +911,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       syncToolSelection(null);
       toolbarHandle?.setDisabled(true);
       toolStrip?.setDisabled(true);
+      flattenHeightSelect.disabled = true;
       syncStageTool();
       syncCityNavigation();
       syncRecoveryButtons();
@@ -932,6 +936,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         syncToolSelection(null);
         toolbarHandle?.setDisabled(true);
         toolStrip?.setDisabled(true);
+        flattenHeightSelect.disabled = true;
         return false;
       }
 
@@ -976,11 +981,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       }
     }
 
+    function syncFlattenHeightControl(): void {
+      const active = selectedTool === 'flatten';
+      flattenHeightControlEl.hidden = !active;
+      flattenHeightSelect.value = String(sculptHeight);
+    }
+
     function syncToolSelection(tool: PlacementTool | null, stripTool: ToolId | null = null): void {
       selectedTool = tool;
       selectedRoadTool = getRoadTool(stripTool);
       toolbarHandle?.setSelectedTool(tool, selectedRoadTool !== undefined);
       toolStrip?.setActiveTool(stripTool);
+      syncFlattenHeightControl();
     }
 
     function selectTool(tool: PlacementTool | null, stripTool: ToolId | null = null): void {
@@ -991,19 +1003,47 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       setStatus(buildDefaultStatusForCurrentState());
     }
 
+    const flattenHeightControlEl = document.createElement('div');
+    flattenHeightControlEl.className = 'builder-flatten-height';
+    flattenHeightControlEl.dataset.testid = 'flatten-height-control';
+    flattenHeightControlEl.hidden = true;
+
+    const flattenHeightLabelEl = document.createElement('label');
+    flattenHeightLabelEl.className = 'builder-flatten-height__label';
+    const flattenHeightSelectId = `flatten-height-picker-${instanceId}`;
+    flattenHeightLabelEl.htmlFor = flattenHeightSelectId;
+    flattenHeightLabelEl.textContent = 'Flatten height';
+
+    const flattenHeightSelect = document.createElement('select');
+    flattenHeightSelect.id = flattenHeightSelectId;
+    flattenHeightSelect.className = 'city-library-select builder-flatten-height__select';
+    flattenHeightSelect.dataset.testid = 'flatten-height-picker';
+    for (let height = 0; isElevation(height); height++) {
+      const option = document.createElement('option');
+      option.value = String(height);
+      option.textContent = `${metres(height * HEIGHT_STEP)} m (step ${height})`;
+      flattenHeightSelect.append(option);
+    }
+    flattenHeightSelect.value = String(sculptHeight);
+    const onFlattenHeightChange = (): void => {
+      if (disposed || overlay || raceStarting || strokeOpen || library === null ||
+          isStageUnavailableForPlacement() || selectedTool !== 'flatten') return;
+      sculptHeight = Number(flattenHeightSelect.value);
+      clearAppError();
+      syncStageTool();
+      setStatus(buildDefaultStatusForCurrentState());
+    };
+    flattenHeightSelect.addEventListener('change', onFlattenHeightChange);
+    builderCleanupListeners.push(() =>
+      flattenHeightSelect.removeEventListener('change', onFlattenHeightChange),
+    );
+    flattenHeightControlEl.append(flattenHeightLabelEl, flattenHeightSelect);
+
     toolbarHandle = createRoadPiecesToolbar({
       idSuffix: instanceId,
       initialRotation: selectedRotation,
-      initialSculptHeight: sculptHeight,
       renderThumbnail: (pieceId, isVisible) => getThumbnailRenderer().piece(pieceId, isVisible),
       onSelectTool: (tool) => selectTool(tool, tool !== null && isMarkerTool(tool) ? tool : null),
-      onSculptHeightChange: (height) => {
-        if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
-        sculptHeight = height;
-        clearAppError();
-        syncStageTool();
-        setStatus(buildDefaultStatusForCurrentState());
-      },
       onRoadHeightChange: (step, rise, uphillExit) => {
         if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
         roadStep = step;
@@ -1037,7 +1077,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     const leftControlsEl = document.createElement('div');
     leftControlsEl.className = 'builder-left-controls';
     leftControlsEl.append(toolStrip.element);
-    workspaceEl.append(stageHostEl, leftControlsEl, workbenchEl, rotateButton, driveButton);
+    workspaceEl.append(stageHostEl, leftControlsEl, flattenHeightControlEl, workbenchEl, rotateButton, driveButton);
     builderViewEl.append(railEl, workspaceEl, navigationScrimEl, navigationPanel, savedSheet.panel, raceChooser.panel);
     appEl.replaceChildren(builderViewEl);
 
@@ -1332,7 +1372,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       let mountedHandle: CityStageHandle | null = null;
       const stageOptions: MountCityStageOptions = {
         // Include the feedback bar and standalone controls so hovering them preserves the selection.
-        toolControls: [workbenchEl, rotateButton, driveButton],
+        toolControls: [workbenchEl, rotateButton, driveButton, flattenHeightControlEl],
         onSelectionChange: options.onSelectionChange,
         onSelectionConfirm: options.onSelectionConfirm,
         eraseEnabled: false,
