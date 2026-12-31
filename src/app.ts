@@ -692,12 +692,29 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         stageHandle?.getState() !== 'ready' || isStageUnavailableForPlacement();
     }
 
+    const undoButton = makeButton('Undo', 'builder-selection-action');
+    undoButton.dataset.testid = 'undo-button';
+    undoButton.setAttribute('aria-keyshortcuts', 'Meta+Z Control+Z');
+    undoButton.disabled = true;
+
+    const redoButton = makeButton('Redo', 'builder-selection-action');
+    redoButton.dataset.testid = 'redo-button';
+    redoButton.setAttribute('aria-keyshortcuts', 'Meta+Shift+Z Control+Shift+Z Control+Y');
+    redoButton.disabled = true;
+
+    const deselectButton = makeButton('Deselect', 'builder-selection-action builder-selection-action--deselect');
+    deselectButton.dataset.testid = 'deselect-road-piece';
+    deselectButton.disabled = true;
+
     function syncHistoryControls(): void {
       const blocked = historyBlocked();
-      toolbarHandle?.setHistoryAvailable(
-        !blocked && undoHistory.length > 0,
-        !blocked && redoHistory.length > 0,
-      );
+      undoButton.disabled = blocked || undoHistory.length === 0;
+      redoButton.disabled = blocked || redoHistory.length === 0;
+    }
+
+    function syncDeselectControl(): void {
+      const toolsDisabled = strokeOpen || library === null || isStageUnavailableForPlacement();
+      deselectButton.disabled = toolsDisabled || selectedTool === null;
     }
 
     function syncStrokeControls(): void {
@@ -708,6 +725,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       const navigationBlocked = strokeOpen || raceStarting;
       for (const button of navigationButtons) button.disabled = navigationBlocked;
       driveButton.disabled = navigationBlocked;
+      syncDeselectControl();
       syncHistoryControls();
     }
 
@@ -993,6 +1011,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       selectedRoadTool = getRoadTool(stripTool);
       toolbarHandle?.setSelectedTool(tool, selectedRoadTool !== undefined);
       toolStrip?.setActiveTool(stripTool);
+      syncDeselectControl();
       syncFlattenHeightControl();
     }
 
@@ -1044,7 +1063,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       idSuffix: instanceId,
       initialRotation: selectedRotation,
       renderThumbnail: (pieceId, isVisible) => getThumbnailRenderer().piece(pieceId, isVisible),
-      onSelectTool: (tool) => selectTool(tool, tool !== null && isMarkerTool(tool) ? tool : null),
+      onSelectTool: (tool) => selectTool(tool),
       onRoadHeightChange: (step, rise, uphillExit) => {
         if (disposed || overlay || raceStarting || strokeOpen || library === null || isStageUnavailableForPlacement()) return;
         roadStep = step;
@@ -1055,8 +1074,6 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         setStatus(buildDefaultStatusForCurrentState());
       },
       onRotate: rotateSelectedPiece,
-      onUndo: () => applyHistory('Undo'),
-      onRedo: () => applyHistory('Redo'),
       onFocusStage: () => getFocusableStage()?.focus(),
     });
     toolStrip = createToolbar({
@@ -1066,6 +1083,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
     workbenchEl.append(feedbackBarEl, toolbarHandle.element);
     const rotateButton = toolbarHandle.rotateButton;
+
+    const selectionActionsEl = document.createElement('div');
+    selectionActionsEl.className = 'builder-selection-actions';
+    selectionActionsEl.dataset.testid = 'builder-selection-actions';
+    selectionActionsEl.append(rotateButton, undoButton, redoButton, deselectButton);
+
+    bindClick(undoButton, () => applyHistory('Undo'));
+    bindClick(redoButton, () => applyHistory('Redo'));
+    bindClick(deselectButton, () => {
+      if (selectedTool !== null) selectTool(null);
+    });
 
     const driveButton = makeButton('DRIVE', 'builder-drive-button');
     driveButton.dataset.testid = 'builder-drive-button';
@@ -1078,7 +1106,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     const leftControlsEl = document.createElement('div');
     leftControlsEl.className = 'builder-left-controls';
     leftControlsEl.append(toolStrip.element);
-    workspaceEl.append(stageHostEl, leftControlsEl, flattenHeightControlEl, workbenchEl, rotateButton, driveButton);
+    workspaceEl.append(stageHostEl, leftControlsEl, flattenHeightControlEl, workbenchEl, selectionActionsEl, driveButton);
     builderViewEl.append(railEl, workspaceEl, navigationScrimEl, navigationPanel, savedSheet.panel, raceChooser.panel);
     appEl.replaceChildren(builderViewEl);
 
@@ -1373,7 +1401,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       let mountedHandle: CityStageHandle | null = null;
       const stageOptions: MountCityStageOptions = {
         // Include the feedback bar and standalone controls so hovering them preserves the selection.
-        toolControls: [workbenchEl, rotateButton, driveButton, flattenHeightControlEl],
+        toolControls: [workbenchEl, selectionActionsEl, driveButton, flattenHeightControlEl],
         onSelectionChange: options.onSelectionChange,
         onSelectionConfirm: options.onSelectionConfirm,
         eraseEnabled: false,

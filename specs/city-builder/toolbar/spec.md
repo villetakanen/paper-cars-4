@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-31T08:38:11Z"
+  at: "2026-12-31T14:15:21Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-31T09:38:55Z"
+    at: "2026-12-31T14:15:21Z"
 ---
 
 # Toolbar
@@ -13,13 +13,17 @@ verified:
 
 The toolbar is City Builder's primary editing interface. It keeps tools within reach while leaving the city in view. Groups help players find and select related tools. The toolbar shows which editing mode is active and remembers each group's last choice so a player can return to it directly.
 
-[City builder](../spec.md) · [Elevate terrain](../elevate-terrain/spec.md)
+The Build Palette is a legacy interface. Players can revise edits, clear the active tool and select race markers without using it.
+
+[City builder and edit history](../spec.md) · [Elevate terrain](../elevate-terrain/spec.md) · [Rotate selection](../rotate-selection/spec.md)
 
 ## Blueprint
 
 ### Component
 
 `src/toolbar/toolbar.ts` renders a labelled `role="toolbar"` with `aria-orientation="vertical"`. The controls select editing modes, so they use native buttons. Each tool button uses the displayed tool's label as its accessible name and exposes its active state through `aria-pressed`. Only strip buttons for groups with multiple tools use `aria-controls` to identify a labelled group of tool buttons and `aria-expanded` to expose the flyout's state.
+
+The editing actions outside the Build Palette use buttons with the accessible names Undo, Redo and Deselect.
 
 ### Registration
 
@@ -92,4 +96,88 @@ Feature: Toolbar
       And that tool is no longer active
       When the player presses the category's strip button
       Then the second tool becomes active again without opening the flyout
+
+  Rule: Undo and Redo sit beside Rotate selection and each is enabled when the corresponding edit is available during editing
+
+    Scenario Outline: Undo and redo without using the Build Palette
+      Given the city has no edits to undo or redo
+      When the player views the editing workspace without using the Build Palette
+      Then Undo and Redo are visible beside Rotate selection and both are disabled
+      When the player places a road
+      Then Undo is enabled and Redo is disabled
+      When the player <action> Undo
+      Then the road is removed, Undo is disabled and Redo is enabled
+      When the player <action> Redo
+      Then the road is restored, Undo is enabled and Redo is disabled
+
+      Examples:
+        | action |
+        | clicks |
+        | taps   |
+
+    Scenario Outline: Undo and redo from the keyboard
+      Given the player has placed a road and keyboard focus is on the Stage
+      When the player presses <undo>
+      Then the road is removed and Redo is enabled
+      When the player presses <redo>
+      Then the road is restored and Undo is enabled
+
+      Examples:
+        | undo   | redo         |
+        | Ctrl+Z | Ctrl+Shift+Z |
+        | Ctrl+Z | Ctrl+Y       |
+        | Cmd+Z  | Cmd+Shift+Z  |
+
+  Rule: Deselect is available outside the Build Palette and clears the active tool
+
+    Scenario Outline: Clear the active tool and return to it
+      Given the player chose Corner from the Roads slot without using the Build Palette
+      And Corner is active in the Roads slot with a placement preview on the Stage
+      When the player <action> Deselect
+      Then no tool is active and the placement preview clears
+      And the city and its edit history are unchanged
+      And the Roads slot still displays Corner as inactive
+      When the player activates the Roads slot again
+      Then Corner is active without opening the flyout
+
+      Examples:
+        | action |
+        | clicks |
+        | taps   |
+
+    Scenario: Use Escape with a tool flyout open
+      Given a tool is active and its open flyout has keyboard focus
+      And no editing stroke is in progress
+      When the player presses Escape
+      Then the flyout closes, focus returns to its strip button and the tool stays active
+      When the player presses Escape again
+      Then no tool is active and any edit preview clears
+      And the strip retains its remembered tool choices
+
+    Scenario: Use Escape without a tool flyout open
+      Given the player is editing with an active tool and a preview on the Stage
+      And the Stage has keyboard focus, no tool flyout is open and no editing stroke is in progress
+      When the player presses Escape
+      Then no tool is active and the edit preview clears
+      And the strip retains its remembered tool choices
+
+  Rule: The Build Palette lets players browse and search its remaining tools
+
+    Scenario: Browse the palette categories
+      Given the city is open for editing
+      When the player views the Build Palette
+      Then the category filters are All, Roads, Buildings and Scenery
+      And the panel omits the Race Markers section and the Undo, Redo and Deselect actions
+
+    Scenario: Filter roads by shape
+      Given the Build Palette search is empty
+      When the player selects Roads and chooses Corners in the road shape filter
+      Then the results show the corner pieces and hide straight roads and other categories
+
+    Scenario: Search and clear results within a category
+      Given Roads is selected in the Build Palette
+      When the player searches for "straight"
+      Then the results show matching road entries and hide non-matching entries
+      When the player clears the search
+      Then the Roads category shows all its entries again
 ```

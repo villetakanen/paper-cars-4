@@ -22,6 +22,31 @@ function getControlledGroup(control: Element): HTMLElement {
   return group as HTMLElement;
 }
 
+const MARKER_LABELS = ['Start / Finish', 'Route checkpoint', 'Repair slot'] as const;
+
+async function selectToolbarMarker(nextLabel: (typeof MARKER_LABELS)[number]): Promise<void> {
+  const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+  const flyout = strip.getByRole('group', { name: 'Race markers' });
+  const triggerEl = [...strip.element().querySelectorAll<HTMLButtonElement>('.builder-tool-strip__trigger')]
+    .find((node) => MARKER_LABELS.includes(node.getAttribute('aria-label') as (typeof MARKER_LABELS)[number]));
+  expect(triggerEl).toBeDefined();
+  const currentLabel = triggerEl!.getAttribute('aria-label')!;
+  const trigger = strip.getByRole('button', { name: currentLabel, exact: true }).first();
+  if (triggerEl!.getAttribute('aria-pressed') !== 'true') {
+    await trigger.click();
+    await expect.element(trigger).toHaveAttribute('aria-pressed', 'true');
+  }
+  if (currentLabel === nextLabel) return;
+  if (triggerEl!.getAttribute('aria-expanded') !== 'true') {
+    await trigger.click();
+    await expect.element(flyout).toBeVisible();
+  }
+  await flyout.getByRole('button', { name: nextLabel, exact: true }).click();
+  const updatedTrigger = strip.getByRole('button', { name: nextLabel, exact: true }).first();
+  await expect.element(updatedTrigger).toHaveAttribute('aria-pressed', 'true');
+  await expect.element(updatedTrigger).toHaveAttribute('aria-expanded', 'false');
+}
+
 test('saves crossing checkpoints on their selected decks through erase, undo, redo, and reload', { timeout: 35_000 }, async () => {
   localStorage.removeItem(CITY_LIBRARY_STORAGE_KEY);
   await page.viewport(1024, 600);
@@ -92,7 +117,7 @@ test('saves crossing checkpoints on their selected decks through erase, undo, re
     await openCrossing();
     const summary = page.getByTestId('city-summary-badge');
     await expect.element(summary).toHaveAttribute('data-readiness', 'draft');
-    await button('Route checkpoint').click();
+    await selectToolbarMarker('Route checkpoint');
     await expect.element(picker).toHaveValue('auto');
     await clickDeck(7);
     await expect.element(page.getByTestId('stage-placement-pill')).toMatchTextContent(/Choose a road height/);
@@ -154,7 +179,7 @@ test('saves crossing checkpoints on their selected decks through erase, undo, re
   }
 });
 
-test('registers Race markers in the vertical strip with remembered selection and bidirectional palette sync', async () => {
+test('registers Race markers in the vertical strip with remembered selection independently of the Build Palette', async () => {
   localStorage.removeItem(CITY_LIBRARY_STORAGE_KEY);
   await page.viewport(1024, 600);
   const root = document.createElement('div');
@@ -166,9 +191,19 @@ test('registers Race markers in the vertical strip with remembered selection and
     const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
     const flyout = strip.getByRole('group', { name: 'Race markers' });
     const startTrigger = strip.getByRole('button', { name: 'Start / Finish', exact: true }).first();
-    const paletteStart = page.getByTestId('marker-option-start-finish');
-    const paletteCheckpoint = page.getByTestId('marker-option-route-checkpoint');
-    const paletteRepair = page.getByTestId('marker-option-repair-slot');
+    const palette = page.getByTestId('road-pieces-toolbar').element();
+    const deselect = page.getByTestId('deselect-road-piece');
+
+    // Build Palette omits the Race Markers section, Markers filter chip, marker options, and action duplicates.
+    expect(palette.querySelector('[data-testid="palette-section-marker"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="category-chip-marker"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="marker-option-start-finish"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="marker-option-route-checkpoint"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="marker-option-repair-slot"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="deselect-road-piece"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="undo-button"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="redo-button"]')).toBeNull();
+    expect(palette.contains(deselect.element())).toBe(false);
 
     await expect.element(strip).toHaveAttribute('aria-orientation', 'vertical');
     const groups = [...strip.element().querySelectorAll('[role="group"]')].map((node) => node.getAttribute('aria-label'));
@@ -186,14 +221,12 @@ test('registers Race markers in the vertical strip with remembered selection and
     await expect.element(startTrigger).toHaveAttribute('aria-pressed', 'false');
     await expect.element(startTrigger).toHaveAttribute('aria-expanded', 'false');
     expect(getControlledGroup(trigger).hidden).toBe(true);
-    await expect.element(paletteStart).toHaveAttribute('aria-pressed', 'false');
 
     // Keyboard activation arms Start / Finish without opening the group; second Enter opens the group.
     trigger.focus();
     await userEvent.keyboard('{Enter}');
     await expect.element(startTrigger).toHaveAttribute('aria-pressed', 'true');
     await expect.element(startTrigger).toHaveAttribute('aria-expanded', 'false');
-    await expect.element(paletteStart).toHaveAttribute('aria-pressed', 'true');
     await userEvent.keyboard('{Enter}');
     await expect.element(startTrigger).toHaveAttribute('aria-expanded', 'true');
     await expect.element(flyout).toBeVisible();
@@ -232,15 +265,13 @@ test('registers Race markers in the vertical strip with remembered selection and
       expect(flyoutRect.right).toBeLessThan(window.innerWidth);
     };
     checkLayout();
-    await page.viewport(375, 667);
+    await page.viewport(1024, 768);
     checkLayout();
-    await page.viewport(800, 520);
-    checkLayout();
-    await page.viewport(375, 420);
+    await page.viewport(1280, 800);
     checkLayout();
     await page.viewport(1024, 600);
 
-    // Select Repair slot via keyboard; slot button updates in place and syncs to palette.
+    // Select Repair slot via keyboard; slot button updates in place independently of the palette.
     await userEvent.keyboard('{Tab}{Tab}{Tab}');
     await expect.element(flyout.getByRole('button', { name: 'Repair slot', exact: true })).toHaveFocus();
     await userEvent.keyboard(' ');
@@ -251,8 +282,6 @@ test('registers Race markers in the vertical strip with remembered selection and
     await expect.element(repairTrigger).toHaveAttribute('aria-pressed', 'true');
     await expect.element(repairTrigger).toHaveAttribute('aria-expanded', 'false');
     expect(trigger.querySelector('svg')?.innerHTML).toBe(repairIcon);
-    await expect.element(paletteRepair).toHaveAttribute('aria-pressed', 'true');
-    await expect.element(paletteStart).toHaveAttribute('aria-pressed', 'false');
 
     // Escape closes an open group first, then clears active selection while preserving the remembered tool.
     await userEvent.keyboard('{Enter}');
@@ -264,7 +293,6 @@ test('registers Race markers in the vertical strip with remembered selection and
     await userEvent.keyboard('{Escape}');
     await expect.element(repairTrigger).toHaveAttribute('aria-pressed', 'false');
     await expect.element(repairTrigger).toHaveAttribute('data-tool', 'repair-slot');
-    await expect.element(paletteRepair).toHaveAttribute('aria-pressed', 'false');
 
     // One-click return works after using another category without disrupting existing categories.
     const riseTrigger = strip.getByRole('button', { name: 'Rise', exact: true }).first();
@@ -277,36 +305,28 @@ test('registers Race markers in the vertical strip with remembered selection and
     await expect.element(repairTrigger).toHaveAttribute('aria-pressed', 'true');
     await expect.element(repairTrigger).toHaveAttribute('aria-expanded', 'false');
     await expect.element(riseTrigger).toHaveAttribute('aria-pressed', 'false');
-    await expect.element(paletteRepair).toHaveAttribute('aria-pressed', 'true');
 
-    // Bidirectional palette -> strip synchronization updates icon, remembered tool and active state.
-    await paletteCheckpoint.click();
+    // Opening the flyout and choosing Route checkpoint updates the slot icon and remembered tool.
+    await repairTrigger.click();
+    await flyout.getByRole('button', { name: 'Route checkpoint', exact: true }).click();
     const checkpointTrigger = strip.getByRole('button', { name: 'Route checkpoint', exact: true }).first();
     expect(checkpointTrigger.element()).toBe(trigger);
     await expect.element(checkpointTrigger).toHaveAttribute('data-tool', 'route-checkpoint');
     await expect.element(checkpointTrigger).toHaveAttribute('aria-pressed', 'true');
     await expect.element(checkpointTrigger).toHaveAttribute('aria-expanded', 'false');
     expect(trigger.querySelector('svg')?.innerHTML).toBe(checkpointIcon);
-    await expect.element(paletteRepair).toHaveAttribute('aria-pressed', 'false');
 
-    // Palette Deselect clears both controls while keeping Route checkpoint remembered in the strip.
-    await page.getByTestId('deselect-road-piece').click();
+    // Standalone Deselect clears active state while keeping Route checkpoint remembered in the strip.
+    await deselect.click();
     await expect.element(checkpointTrigger).toHaveAttribute('aria-pressed', 'false');
     await expect.element(checkpointTrigger).toHaveAttribute('data-tool', 'route-checkpoint');
-    await expect.element(paletteCheckpoint).toHaveAttribute('aria-pressed', 'false');
 
-    // One click returns directly to Route checkpoint and toggling off in the palette stays synced.
+    // One click returns directly to Route checkpoint.
     await checkpointTrigger.click();
     await expect.element(checkpointTrigger).toHaveAttribute('aria-pressed', 'true');
     await expect.element(checkpointTrigger).toHaveAttribute('aria-expanded', 'false');
-    await expect.element(paletteCheckpoint).toHaveAttribute('aria-pressed', 'true');
-    await paletteCheckpoint.click();
-    await expect.element(checkpointTrigger).toHaveAttribute('aria-pressed', 'false');
-    await expect.element(checkpointTrigger).toHaveAttribute('data-tool', 'route-checkpoint');
-    await expect.element(paletteCheckpoint).toHaveAttribute('aria-pressed', 'false');
 
     // Legacy palette sculpt tool still clears strip active state without selecting a strip category.
-    await checkpointTrigger.click();
     await page.getByTestId('category-chip-scenery').click();
     const legacyLower = page.getByTestId('sculpt-option-lower');
     await legacyLower.click();
@@ -413,7 +433,7 @@ test('previews marker place, replace, remove, checkpoint order, relocation, bloc
     await expect.element(stage).toHaveAttribute('data-stage-busy', 'false');
 
     // 1. Ambiguous crossing keeps selection as Incomplete until a road height is chosen.
-    await page.getByTestId('marker-option-route-checkpoint').click();
+    await selectToolbarMarker('Route checkpoint');
     await expect.element(picker).toHaveValue('auto');
     movePointer(project(crossing, 7));
     await expect.element(stage).toHaveAttribute('data-selection-state', 'incomplete');
@@ -483,7 +503,7 @@ test('previews marker place, replace, remove, checkpoint order, relocation, bloc
 
     // 2. Same-type removal preview shows faded removed marker, cancels on leave, and removes once on confirm
     // while preserving the marker on the other crossing deck (Step 3).
-    await page.getByTestId('marker-option-repair-slot').click();
+    await selectToolbarMarker('Repair slot');
     await picker.selectOptions('7');
     movePointer(project(crossing, 7));
     await expect.element(stage).toHaveAttribute('data-selection-state', 'ready');
@@ -515,7 +535,7 @@ test('previews marker place, replace, remove, checkpoint order, relocation, bloc
     expect(saved().markers).toEqual(initialMarkers);
 
     // 3. Start / Finish relocation previews both ends (added destination + removed origin).
-    await page.getByTestId('marker-option-start-finish').click();
+    await selectToolbarMarker('Start / Finish');
     await picker.selectOptions('auto');
     movePointer(project(moveTarget));
     await expect.element(stage).toHaveAttribute('data-selection-state', 'ready');
@@ -561,7 +581,7 @@ test('previews marker place, replace, remove, checkpoint order, relocation, bloc
     expect(saved().markers).toEqual(initialMarkers);
 
     // 5. Touch requires two taps on the same anchor and confirms exactly once.
-    await page.getByTestId('marker-option-repair-slot').click();
+    await selectToolbarMarker('Repair slot');
     await picker.selectOptions('auto');
     tap(project(moveTarget));
     await expect.element(stage).toHaveAttribute('data-selection-state', 'ready');
@@ -703,7 +723,7 @@ test('runs vertical-strip marker edits through undo, redo, reload, city switchin
 
     // Select Route checkpoint via the vertical strip and confirm three ordered checkpoints.
     await selectStripMarker('Start / Finish', 'Route checkpoint');
-    await expect.element(page.getByTestId('marker-option-route-checkpoint')).toHaveAttribute('aria-pressed', 'true');
+    expect(page.getByTestId('road-pieces-toolbar').element().querySelector('[data-testid="marker-option-route-checkpoint"]')).toBeNull();
 
     movePointer(project(cp1));
     await expect.element(stage).toHaveAttribute('data-selection-state', 'ready');

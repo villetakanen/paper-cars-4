@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-28T11:34:17Z"
+  at: "2026-12-31T14:15:21Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-28T11:42:52Z"
+    at: "2026-12-31T14:15:21Z"
 ---
 
 # Race markers toolbar group
@@ -18,11 +18,19 @@ In [City builder](../spec.md), the Race markers group gives players a way to tur
 ```gherkin
 Feature: Race markers toolbar group
 
-  Scenario: Choose a race marker tool
-    Given the vertical City Builder toolbar is visible
+  Scenario Outline: Choose a race marker tool without using the Build Palette
+    Given the vertical City Builder toolbar is visible and the player has not used the Build Palette
     When the player opens the Race markers group
     Then one toolbar slot offers Start / Finish, Route checkpoint and Repair slot
     And each tool's icon resembles its corresponding production marker artwork
+    When the player chooses <tool>
+    Then <tool> is active without using the Build Palette
+
+    Examples:
+      | tool             |
+      | Start / Finish   |
+      | Route checkpoint |
+      | Repair slot      |
 
   Rule: The tool previews the edit on the selected deck before confirmation
 

@@ -354,6 +354,7 @@ body {
   --builder-left: max(8px, env(safe-area-inset-left));
   --rotate-selection-size: 44px;
   --rotate-selection-space: calc(var(--rotate-selection-size) + 8px);
+  --selection-actions-space: 274px;
   --drive-button-height: 44px;
   --drive-button-space: 128px;
   --tray-height: min(33dvh, 284px);
@@ -475,6 +476,7 @@ body {
 .road-toolbar__category-chip:disabled,
 .road-piece-button:disabled,
 .builder-rotate-selection:disabled,
+.builder-selection-action:disabled,
 .builder-tool-strip button:disabled {
   opacity: 0.48;
   cursor: not-allowed;
@@ -489,6 +491,7 @@ body {
 .road-toolbar__search-input:focus-visible,
 .road-piece-button:focus-visible,
 .builder-rotate-selection:focus-visible,
+.builder-selection-action:focus-visible,
 .builder-tool-strip button:focus-visible {
   outline: 2px solid var(--ui-feedback);
   outline-offset: 2px;
@@ -524,7 +527,7 @@ body {
   place-self: end;
   position: relative;
   z-index: 1;
-  width: min(calc(100% - var(--rotate-selection-space) - var(--drive-button-space)), 46rem);
+  width: min(calc(100% - var(--selection-actions-space) - var(--drive-button-space)), 46rem);
   max-height: min(100%, var(--tray-height));
   margin-inline-end: var(--drive-button-space);
   min-width: 0;
@@ -542,11 +545,62 @@ body {
   box-shadow: var(--shell-shadow);
 }
 
-.builder-rotate-selection {
+.builder-selection-actions {
   grid-area: 1 / 1;
   place-self: end start;
   position: relative;
-  z-index: 1;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.builder-selection-action {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--rotate-selection-size);
+  min-height: var(--rotate-selection-size);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 0.81rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ui-text);
+  background: var(--ui-shell-bg);
+  backdrop-filter: var(--ui-blur);
+  -webkit-backdrop-filter: var(--ui-blur);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 80ms ease;
+}
+
+.builder-selection-action--deselect {
+  color: var(--ui-text-secondary);
+}
+
+.builder-selection-action:hover:not(:disabled) {
+  background: var(--ui-control-bg-hover);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.builder-selection-action:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.builder-rotate-selection {
+  flex: 0 0 auto;
+  position: relative;
   isolation: isolate;
   display: grid;
   place-items: center;
@@ -557,7 +611,7 @@ body {
   background: transparent;
   border: 0;
   cursor: pointer;
-  pointer-events: auto;
+  touch-action: manipulation;
 }
 
 .builder-rotate-selection::before {
@@ -706,7 +760,7 @@ body {
   .builder-navigation-rail,
   .builder-left-controls,
   .builder-flatten-height,
-  .builder-rotate-selection,
+  .builder-selection-actions,
   .builder-drive-button,
   .city-builder-workbench,
   .city-stage__legend,
@@ -1024,7 +1078,7 @@ body {
 .road-toolbar__top {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 6px 8px;
   padding: 6px 8px;
@@ -1062,13 +1116,6 @@ body {
   background: var(--ui-control-bg);
   border: 1px solid var(--ui-border-strong);
   border-radius: 999px;
-}
-
-.road-toolbar__actions {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  gap: 6px;
-  min-width: 0;
 }
 
 .road-toolbar__action {
@@ -1110,11 +1157,6 @@ body {
 .road-toolbar__action-icon {
   flex: 0 0 auto;
   display: block;
-}
-
-.road-toolbar__deselect {
-  color: var(--ui-text-secondary);
-  background: var(--ui-control-bg);
 }
 
 .road-toolbar__search {
@@ -1396,28 +1438,6 @@ body {
   width: 20px;
   height: 20px;
   border-radius: 3px;
-}
-
-.road-toolbar__marker-icon {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  min-width: 26px;
-  height: 20px;
-  padding-inline: 4px;
-  border-radius: 6px;
-  background: #dc2626;
-  color: #ffffff;
-  font-size: 0.68rem;
-  font-weight: 700;
-}
-
-.road-toolbar__marker-icon--route-checkpoint {
-  background: #2563eb;
-}
-
-.road-toolbar__marker-icon--repair-slot {
-  background: #16a34a;
 }
 
 .road-piece-button {
@@ -1820,9 +1840,9 @@ body {
 
 .city-builder-view .city-stage__legend {
   position: absolute;
-  bottom: var(--builder-bottom);
-  left: calc(var(--builder-left) + var(--rotate-selection-space));
-  max-width: calc(100% - 46rem - var(--builder-left) - var(--rotate-selection-space) - var(--drive-button-space) - var(--builder-right) - 8px);
+  bottom: calc(var(--builder-bottom) + var(--rotate-selection-size) + 8px);
+  left: var(--builder-left);
+  max-width: calc(100% - 46rem - var(--builder-left) - var(--drive-button-space) - var(--builder-right) - 8px);
   justify-content: flex-start;
   gap: 4px 10px;
   padding: 6px 9px;
@@ -1889,14 +1909,13 @@ body {
     gap: 4px;
   }
 
-  .road-toolbar__actions {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .builder-selection-actions {
     gap: 4px;
   }
 
-  .road-toolbar__actions .road-toolbar__action {
-    padding-inline: 4px;
-    font-size: 0.73rem;
+  .builder-selection-action {
+    padding-inline: 7px;
+    font-size: 0.75rem;
   }
 
   .road-toolbar__search {
@@ -1954,7 +1973,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   :is(.entry-card__button, .city-create-button, .city-builder-action-button,
-    .road-toolbar__action, .road-toolbar__category-chip, .road-piece-button, .road-piece-button__icon--rotatable) {
+    .builder-selection-action, .road-toolbar__action, .road-toolbar__category-chip,
+    .road-piece-button, .road-piece-button__icon--rotatable) {
     transition: none;
   }
 }

@@ -346,7 +346,7 @@ describe('City Builder browser integration', () => {
     await userEvent.keyboard('repair');
     await expect.element(search).toHaveValue('repair');
     await expect.element(rotation).toHaveTextContent('0°');
-    await expect.element(page.getByText('No matching pieces or markers.', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('No matching pieces.', { exact: true })).toBeVisible();
 
     await userEvent.keyboard('{Tab}');
     await expect.element(clear).toHaveFocus();
@@ -1070,15 +1070,20 @@ describe('City Builder browser integration', () => {
     const erase = strip.getByRole('button', { name: 'Erase', exact: true });
     const eraseEl = erase.element() as HTMLButtonElement;
 
-    // Build Palette omits Erase while preserving its other controls.
+    // Build Palette omits Erase and action duplicates; standalone controls remain visible outside it and the toolbar.
     expect(palette.element().querySelector('[data-testid="erase-tool-button"]')).toBeNull();
     expect(
       [...palette.element().querySelectorAll('button')].some((node) => node.textContent?.trim() === 'Erase'),
     ).toBe(false);
-    await expect.element(palette.getByTestId('deselect-road-piece')).toBeVisible();
-    await expect.element(palette.getByTestId('undo-button')).toBeVisible();
-    await expect.element(palette.getByTestId('redo-button')).toBeVisible();
-    await expect.element(page.getByTestId('rotate-piece-button')).toBeVisible();
+    expect(palette.element().querySelector('[data-testid="deselect-road-piece"]')).toBeNull();
+    expect(palette.element().querySelector('[data-testid="undo-button"]')).toBeNull();
+    expect(palette.element().querySelector('[data-testid="redo-button"]')).toBeNull();
+    for (const testId of ['deselect-road-piece', 'undo-button', 'redo-button', 'rotate-piece-button']) {
+      const control = page.getByTestId(testId);
+      await expect.element(control).toBeVisible();
+      expect(control.element().closest('[role="toolbar"]')).toBeNull();
+      expect(palette.element().contains(control.element())).toBe(false);
+    }
 
     // Singleton Erase has no flyout, indicator, aria-controls, or aria-expanded, and has a distinct icon.
     const triggers = [...strip.element().querySelectorAll<HTMLButtonElement>('.builder-tool-strip__trigger')];
@@ -1704,7 +1709,7 @@ describe('City Builder browser integration', () => {
     expect([...shapeSelect.options].map((option) => option.value)).not.toContain('jump');
     const search = page.getByRole('textbox', { name: 'Search palette' });
     await search.fill('launch ramp');
-    await expect.element(page.getByText('No matching pieces or markers.', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('No matching pieces.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Clear search' }).click();
 
     // Landscape iPad touch (1024×768): open Roads via touch, verify all four native buttons, select Launch Ramp, and check operability.
@@ -1857,5 +1862,278 @@ describe('City Builder browser integration', () => {
     await stage.waitForReady();
     expect(app.getActiveCity()?.blocks).toEqual([...approach, expectedRamp]);
     expect(readCity(city.id).blocks).toEqual([...approach, expectedRamp]);
+  });
+
+  it('clears the active tool and preview via Deselect and Escape while keeping remembered choices', async () => {
+    await page.viewport(1024, 600);
+    const city: CityDefinition = { ...smallCity(), id: STARTER_CITY_ID, blocks: [] };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [city],
+    }));
+    const readSaved = () => JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0];
+
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const roadsFlyout = strip.getByRole('group', { name: 'Roads' });
+    const canvas = page.getByTestId('city-stage-canvas');
+    const deselect = page.getByRole('button', { name: 'Deselect', exact: true });
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    const redo = page.getByRole('button', { name: 'Redo', exact: true });
+    const palette = page.getByTestId('road-pieces-toolbar').element();
+    expect(palette.contains(deselect.element())).toBe(false);
+    await expect.element(deselect).toBeDisabled();
+
+    // Choose Corner from Roads without using the palette.
+    const straightTrigger = strip.getByRole('button', { name: 'Straight', exact: true }).first();
+    await straightTrigger.click();
+    await straightTrigger.click();
+    await roadsFlyout.getByRole('button', { name: 'Corner', exact: true }).click();
+    const cornerTrigger = strip.getByRole('button', { name: 'Corner', exact: true }).first();
+    await expect.element(cornerTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(deselect).toBeEnabled();
+
+    // Click Deselect with an active preview: clears tool and preview, leaves city/history unchanged, remembers Corner.
+    await canvas.hover({ position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }) });
+    await expect.element(stage.element).toHaveAttribute('data-preview-ghost-visible', 'true');
+    await deselect.click();
+    await expect.element(cornerTrigger).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(cornerTrigger).toHaveAttribute('data-tool', 'road-bend');
+    await expect.element(stage.element).toHaveAttribute('data-placement-mode', 'none');
+    expect(stage.element.dataset.previewGhostVisible).toBe('false');
+    await expect.element(deselect).toBeDisabled();
+    await expect.element(undo).toBeDisabled();
+    await expect.element(redo).toBeDisabled();
+    expect(readSaved()).toEqual(city);
+
+    // Reactivate Corner in one press without opening the flyout, then tap Deselect.
+    await cornerTrigger.click();
+    await expect.element(cornerTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(cornerTrigger).toHaveAttribute('aria-expanded', 'false');
+    await canvas.hover({ position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }) });
+    await expect.element(stage.element).toHaveAttribute('data-preview-ghost-visible', 'true');
+    const touch = cdp();
+    const deselectRect = deselect.element().getBoundingClientRect();
+    const frame = window.frameElement?.getBoundingClientRect();
+    const tx = deselectRect.left + (frame?.left ?? 0) + deselectRect.width / 2;
+    const ty = deselectRect.top + (frame?.top ?? 0) + deselectRect.height / 2;
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: ty }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.element(cornerTrigger).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(stage.element).toHaveAttribute('data-placement-mode', 'none');
+    expect(readSaved()).toEqual(city);
+
+    // Escape closes a focused flyout first, restores strip-button focus, then clears active tool while remembering Corner.
+    await cornerTrigger.click();
+    await cornerTrigger.click();
+    await expect.element(roadsFlyout).toBeVisible();
+    (roadsFlyout.getByRole('button', { name: 'Corner', exact: true }).element() as HTMLElement).focus();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(cornerTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(cornerTrigger).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(cornerTrigger).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(cornerTrigger).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(cornerTrigger).toHaveAttribute('data-tool', 'road-bend');
+    await expect.element(stage.element).toHaveAttribute('data-placement-mode', 'none');
+
+    // Escape from the Stage with no flyout clears the tool and preview while keeping Corner remembered.
+    await cornerTrigger.click();
+    await canvas.hover({ position: projectGridCellToViewport(stage.getSnapshot(), { x: 0, z: 0 }) });
+    await expect.element(stage.element).toHaveAttribute('data-preview-ghost-visible', 'true');
+    stage.element.focus();
+    expect(document.activeElement).toBe(stage.element);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(cornerTrigger).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(cornerTrigger).toHaveAttribute('data-tool', 'road-bend');
+    await expect.element(stage.element).toHaveAttribute('data-placement-mode', 'none');
+    expect(stage.element.dataset.previewGhostVisible).toBe('false');
+  });
+
+  it('offers only All/Roads/Buildings/Scenery filters, omits removed controls, and filters/searches Roads', async () => {
+    await page.viewport(1024, 600);
+    app = mountApp(mountRoot, { createCity: smallCity });
+    await app.openCityBuilder().waitForReady();
+
+    const palette = page.getByTestId('road-pieces-toolbar').element();
+    const categoryBar = page.getByTestId('palette-category-bar');
+    const categories = [...categoryBar.element().querySelectorAll('button')].map((node) => node.textContent?.trim());
+    expect(categories).toEqual(['All', 'Roads', 'Buildings', 'Scenery']);
+    expect(palette.querySelector('[data-testid="palette-section-marker"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="category-chip-marker"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="marker-option-start-finish"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="marker-option-route-checkpoint"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="marker-option-repair-slot"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="undo-button"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="redo-button"]')).toBeNull();
+    expect(palette.querySelector('[data-testid="deselect-road-piece"]')).toBeNull();
+
+    // Roads + Corners filter shows corner pieces and hides straight roads and other categories.
+    await page.getByTestId('category-chip-road').click();
+    await expect.element(page.getByTestId('palette-section-building')).not.toBeVisible();
+    await expect.element(page.getByTestId('palette-section-scenery')).not.toBeVisible();
+    const shapeSelect = page.getByRole('combobox', { name: 'Road shape' });
+    await shapeSelect.selectOptions('corner');
+    const roadSection = page.getByTestId('palette-section-road').element();
+    const visibleAfterCorner = () =>
+      [...roadSection.querySelectorAll<HTMLButtonElement>('.road-toolbar__road-group:not([hidden]) [data-testid="road-piece-option"]:not([hidden])')]
+        .map((node) => node.dataset.pieceId);
+    expect(visibleAfterCorner().length).toBeGreaterThan(0);
+    expect(visibleAfterCorner()).toContain('road-bend');
+    expect(visibleAfterCorner()).not.toContain('road-straight');
+
+    // Category-scoped search for "straight" and clearing restores all Roads entries.
+    const search = page.getByRole('textbox', { name: 'Search palette' });
+    await search.fill('straight');
+    const visibleAfterSearch = visibleAfterCorner();
+    expect(visibleAfterSearch.length).toBeGreaterThan(0);
+    expect(visibleAfterSearch.every((id) => id?.includes('straight') || roadSection.querySelector(`[data-piece-id="${id}"]`)?.textContent?.toLowerCase().includes('straight'))).toBe(true);
+    await expect.element(page.getByTestId('palette-section-building')).not.toBeVisible();
+    await expect.element(page.getByTestId('palette-section-scenery')).not.toBeVisible();
+
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    await expect.element(search).toHaveValue('');
+    const restoredRoads = visibleAfterCorner();
+    expect(restoredRoads).toContain('road-straight');
+    expect(restoredRoads).toContain('road-bend');
+    expect(restoredRoads.length).toBeGreaterThan(visibleAfterSearch.length);
+  });
+
+  it('keeps Builder controls visible, operable, non-overlapping and Stage interactive across supported viewports', async () => {
+    const city: CityDefinition = { ...smallCity(), id: STARTER_CITY_ID };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [city],
+    }));
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const rail = page.getByTestId('builder-navigation-rail');
+    const actions = page.getByTestId('builder-selection-actions');
+    const tray = page.getByTestId('city-builder-side-sheet');
+    const drive = page.getByTestId('builder-drive-button');
+    const workspaceEl = page.getByTestId('city-builder-workspace').element() as HTMLElement;
+    const legendEl = stage.element.querySelector<HTMLElement>('.city-stage__legend');
+
+    const overlaps = (a: DOMRect, b: DOMRect) =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    const assertHitTestable = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      expect(r.width).toBeGreaterThan(0);
+      expect(r.height).toBeGreaterThan(0);
+      expect(r.left).toBeGreaterThanOrEqual(0);
+      expect(r.top).toBeGreaterThanOrEqual(0);
+      expect(r.right).toBeLessThanOrEqual(window.innerWidth + 1);
+      expect(r.bottom).toBeLessThanOrEqual(window.innerHeight + 1);
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      expect(el.contains(hit)).toBe(true);
+    };
+
+    const viewports = [
+      { width: 1024, height: 600, mode: 'pointer' as const },
+      { width: 1280, height: 800, mode: 'pointer' as const },
+      { width: 1024, height: 768, mode: 'touch' as const },
+    ];
+    for (const { width, height, mode } of viewports) {
+      await page.viewport(width, height);
+      await expect.poll(() => stage.getSnapshot().viewport).toEqual({ width, height });
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+
+      // Single collapsed hamburger overlay at every supported width.
+      const railButtons = [...rail.element().querySelectorAll('button')];
+      expect(railButtons).toHaveLength(1);
+      assertHitTestable(railButtons[0]!);
+
+      // Core controls stay visible, hit-testable, and non-overlapping.
+      const railRect = rail.element().getBoundingClientRect();
+      const stripRect = strip.element().getBoundingClientRect();
+      const actionsRect = actions.element().getBoundingClientRect();
+      const trayRect = tray.element().getBoundingClientRect();
+      const driveRect = drive.element().getBoundingClientRect();
+      const canvasRect = stage.canvas.getBoundingClientRect();
+
+      expect(canvasRect.width).toBeGreaterThan(width * 0.9);
+      expect(canvasRect.height).toBeGreaterThan(height * 0.9);
+      expect(driveRect.left).toBeGreaterThan(width / 2);
+      expect(driveRect.top).toBeGreaterThan(height / 2);
+
+      const rects = [railRect, stripRect, actionsRect, trayRect, driveRect];
+      if (legendEl && getComputedStyle(legendEl).display !== 'none') {
+        rects.push(legendEl.getBoundingClientRect());
+      }
+      for (let i = 0; i < rects.length; i++) {
+        for (let j = i + 1; j < rects.length; j++) {
+          expect(overlaps(rects[i]!, rects[j]!)).toBe(false);
+        }
+      }
+      for (const control of [
+        ...actions.element().querySelectorAll('button'),
+        ...strip.element().querySelectorAll<HTMLButtonElement>('.builder-tool-strip__trigger'),
+        drive.element(),
+      ]) {
+        assertHitTestable(control);
+      }
+
+      // Check Stage is interactive and modal navigation blocks editing without moving camera or changing city.
+      const snapshotBefore = stage.getSnapshot();
+      const framingBefore = {
+        cameraPosition: snapshotBefore.cameraPosition,
+        cameraTarget: snapshotBefore.cameraTarget,
+        viewOffsetY: snapshotBefore.viewOffsetY,
+      };
+      if (mode === 'touch') {
+        const touch = cdp();
+        const frame = window.frameElement?.getBoundingClientRect();
+        const straight = strip.getByRole('button', { name: 'Straight', exact: true }).first().element();
+        const sr = straight.getBoundingClientRect();
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x: sr.left + (frame?.left ?? 0) + sr.width / 2, y: sr.top + (frame?.top ?? 0) + sr.height / 2 }],
+        });
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await expect.element(strip.getByRole('button', { name: 'Straight', exact: true }).first()).toHaveAttribute('aria-pressed', 'true');
+        const deselectRect = page.getByTestId('deselect-road-piece').element().getBoundingClientRect();
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x: deselectRect.left + (frame?.left ?? 0) + deselectRect.width / 2, y: deselectRect.top + (frame?.top ?? 0) + deselectRect.height / 2 }],
+        });
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        const straight = strip.getByRole('button', { name: 'Straight', exact: true }).first();
+        await straight.click();
+        await expect.element(straight).toHaveAttribute('aria-pressed', 'true');
+        await page.getByTestId('deselect-road-piece').click();
+      }
+      await expect.element(strip.getByRole('button', { name: 'Straight', exact: true }).first()).toHaveAttribute('aria-pressed', 'false');
+
+      await page.getByRole('button', { name: 'Open Builder navigation', exact: true }).click();
+      expect(workspaceEl.inert).toBe(true);
+      const snapshotOpen = stage.getSnapshot();
+      expect({
+        cameraPosition: snapshotOpen.cameraPosition,
+        cameraTarget: snapshotOpen.cameraTarget,
+        viewOffsetY: snapshotOpen.viewOffsetY,
+      }).toEqual(framingBefore);
+      await userEvent.keyboard('{Escape}');
+      expect(workspaceEl.inert).toBe(false);
+      const snapshotClosed = stage.getSnapshot();
+      expect({
+        cameraPosition: snapshotClosed.cameraPosition,
+        cameraTarget: snapshotClosed.cameraTarget,
+        viewOffsetY: snapshotClosed.viewOffsetY,
+      }).toEqual(framingBefore);
+      expect(app.getActiveCity()).toEqual(city);
+    }
+
+    // Collapsed navigation still shows a single hamburger button outside supported editing widths.
+    await page.viewport(375, 667);
+    expect(rail.element().querySelectorAll('button')).toHaveLength(1);
+    assertHitTestable(rail.element().querySelector('button')!);
   });
 });

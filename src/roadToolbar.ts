@@ -21,19 +21,12 @@ import { isSceneryTool, MARKER_TOOL_LABELS } from './toolbar/registry.js';
 export { MARKER_TOOL_LABELS };
 
 export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SceneryTool | SculptTool | 'erase';
-export type PaletteCategoryId = 'all' | 'road' | 'building' | 'scenery' | 'marker';
-
-const MARKER_TOOL_ICONS = {
-  'start-finish': 'S/F',
-  'route-checkpoint': '#',
-  'repair-slot': '+',
-} as const satisfies Record<RaceMarkerType, string>;
+export type PaletteCategoryId = 'all' | 'road' | 'building' | 'scenery';
 
 const CATEGORIES = [
   ['road', 'Roads', 'Roads'],
   ['building', 'Buildings', 'Buildings'],
   ['scenery', 'Scenery', 'Autumn Scenery & Terrain'],
-  ['marker', 'Markers', 'Race Markers'],
 ] as const;
 
 const ROAD_SHAPES = [
@@ -93,8 +86,6 @@ export interface RoadPiecesToolbarOptions {
   readonly onSelectTool: (tool: PlacementTool | null) => void;
   readonly onRoadHeightChange?: (step: number | null, rise: number, uphillBendExit: number) => void;
   readonly onRotate?: (direction: 1 | -1) => void;
-  readonly onUndo?: () => void;
-  readonly onRedo?: () => void;
   readonly onFocusStage: () => void;
   /** Resolves undefined when the queued card is no longer visible; rejects on render failure. */
   readonly renderThumbnail?: (pieceId: RoadBlockPieceId, isVisible: () => boolean) => Promise<string | undefined>;
@@ -106,7 +97,6 @@ export interface RoadPiecesToolbarHandle {
   setSelectedTool(tool: PlacementTool | null, fromRoadStrip?: boolean): void;
   setRotation(rotation: BlockRotation): void;
   setDisabled(disabled: boolean): void;
-  setHistoryAvailable(undo: boolean, redo: boolean): void;
   setStageFocusAvailable(available: boolean): void;
   dispose(): void;
 }
@@ -166,7 +156,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   readout.setAttribute('aria-hidden', 'true');
   header.append(title, readout);
 
-  const actions = element('div', 'road-toolbar__actions');
   const rotate = button('builder-rotate-selection');
   rotate.dataset.testid = 'rotate-piece-button';
   rotate.title = 'Rotate selection · R clockwise · L or Shift-click counterclockwise';
@@ -178,17 +167,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   rotateArrow.setAttribute('d', 'M20 12a8 8 0 1 0-3.1 6.32M20 6v6h-6');
   rotateIcon.append(rotateArrow);
   rotate.append(rotateIcon);
-  const deselect = button('road-toolbar__action road-toolbar__deselect', 'Deselect');
-  deselect.dataset.testid = 'deselect-road-piece';
-  const undo = button('road-toolbar__action', 'Undo');
-  undo.dataset.testid = 'undo-button';
-  undo.setAttribute('aria-keyshortcuts', 'Meta+Z Control+Z');
-  undo.disabled = true;
-  const redo = button('road-toolbar__action', 'Redo');
-  redo.dataset.testid = 'redo-button';
-  redo.setAttribute('aria-keyshortcuts', 'Meta+Shift+Z Control+Shift+Z Control+Y');
-  redo.disabled = true;
-  actions.append(deselect, undo, redo);
 
   const searchRow = element('div', 'road-toolbar__search');
   const search = element('input', 'road-toolbar__search-input');
@@ -282,7 +260,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   const roadExit = element('span', 'road-toolbar__road-exit');
   roadExit.setAttribute('role', 'status');
   roadHeightControls.append(roadHeightField, heightButtons, roadGrades, uphillField, roadExit);
-  top.append(header, actions, searchRow, categoryBar, roadHeightControls);
+  top.append(header, searchRow, categoryBar, roadHeightControls);
 
   function setRoadHeight(step: number | null, rise: number): void {
     if (disabled || interactionBlocked()) return;
@@ -322,7 +300,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   }
 
   const body = element('div', 'road-toolbar__body');
-  const noMatches = element('p', 'road-toolbar__empty', 'No matching pieces or markers.');
+  const noMatches = element('p', 'road-toolbar__empty', 'No matching pieces.');
   noMatches.setAttribute('role', 'status');
   body.append(noMatches);
 
@@ -398,14 +376,8 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   }
 
   function addChoice(list: HTMLElement, choices: Choice[], id: PlacementTool, label: string, palette: PaletteCategoryId): void {
-    const marker = isMarkerTool(id);
-    const node = button(`road-piece-button${marker ? ' road-piece-button--marker' : ''}`);
-    if (marker) {
-      node.dataset.testid = `marker-option-${id}`;
-      const icon = element('span', `road-toolbar__marker-icon road-toolbar__marker-icon--${id}`, MARKER_TOOL_ICONS[id]);
-      icon.setAttribute('aria-hidden', 'true');
-      node.append(icon);
-    } else if (isTerrainSculptTool(id)) {
+    const node = button('road-piece-button');
+    if (isTerrainSculptTool(id)) {
       node.dataset.testid = `sculpt-option-${id}`;
       const icon = element('span', 'tool-thumbnail road-toolbar__sculpt-icon');
       icon.setAttribute('aria-hidden', 'true');
@@ -461,15 +433,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       for (const piece of variants) addChoice(list, choices, piece.id, piece.label, id);
       host.append(list);
     };
-    if (id === 'marker') {
-      const list = element('div', 'road-toolbar__list road-toolbar__markers');
-      list.setAttribute('role', 'group');
-      list.setAttribute('aria-label', 'Race markers');
-      for (const marker of Object.keys(MARKER_TOOL_LABELS) as RaceMarkerType[]) {
-        addChoice(list, choices, marker, MARKER_TOOL_LABELS[marker], id);
-      }
-      node.append(list);
-    } else if (id === 'scenery') {
+    if (id === 'scenery') {
       const tools = element('div', 'road-toolbar__terrain-editing');
       const list = element('div', 'road-toolbar__list road-toolbar__terrain-tools');
       list.setAttribute('role', 'group');
@@ -552,7 +516,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     rotate.disabled = disabled || terrainTool;
     readout.hidden = terrainTool;
     sculptControls.hidden = !sculpting;
-    deselect.disabled = disabled || selectedTool === null;
     syncRoadHeight();
   }
 
@@ -574,15 +537,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     if (rotate.disabled || rotate.closest('[inert]') !== null) return;
     options.onRotate?.(event.shiftKey ? -1 : 1);
   }, listenerOptions);
-  undo.addEventListener('click', () => { if (!undo.disabled && !interactionBlocked()) options.onUndo?.(); }, listenerOptions);
-  redo.addEventListener('click', () => { if (!redo.disabled && !interactionBlocked()) options.onRedo?.(); }, listenerOptions);
-  deselect.addEventListener('click', () => {
-    if (disabled || interactionBlocked() || selectedTool === null) return;
-    selectedTool = null;
-    fromRoadStrip = false;
-    syncSelection();
-    options.onSelectTool(null);
-  }, listenerOptions);
 
   syncRotation();
   syncFilter();
@@ -599,7 +553,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
     },
     setRotation(nextRotation) { rotation = nextRotation; syncRotation(); syncRoadHeight(); },
     setDisabled(nextDisabled) { disabled = nextDisabled; syncSelection(); },
-    setHistoryAvailable(canUndo, canRedo) { undo.disabled = !canUndo; redo.disabled = !canRedo; },
     setStageFocusAvailable(available) { focusStage.disabled = !available; },
     dispose() {
       disposed = true;
