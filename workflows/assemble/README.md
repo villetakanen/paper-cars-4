@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-31T11:34:52Z"
+  at: "2026-12-31T21:41:32Z"
 verified: []
 ---
 
@@ -89,7 +89,8 @@ when activated.
 
 Validate the bindings and check the resolved worker instructions and
 context-map inputs in the plan. If a binding is missing, record the validation
-failure and stop. Do not install project adapters or add scripts to finish a run.
+failure and stop that launch. First Mate can delegate recovery. Do not install
+project adapters or add scripts to finish a run.
 
 ```sh
 fab-run validate --factory workflows/assemble/factory.yaml
@@ -143,7 +144,7 @@ fab-run inspect "$id"
 
 Record the run ID, stage, observed result and any missing capability in the
 close-loop report. Separate operator checks from factory evidence. Unresolved
-findings prevent successful completion. A paused run retains its pinned plan. Inspect the
+findings prevent factory success. A paused run retains its pinned plan. Inspect the
 diff and pending reason. For a writer timeout that left the intended
 edits, submit that candidate to the next validation stage with
 `fab-run resume --run "$id" --candidate "$token" --continue-changed true`.
@@ -152,6 +153,30 @@ a missing-change pause following a timed-out write. To repeat the worker
 instead, use `--retry true`. For an authorized decision, use `--answer`.
 Do not commission another developer to copy a preserved candidate.
 
-For a completed candidate, check the diff and the required evidence before
-applying it within your authority with `fab-run apply --run "$id"`. Use
-`fab-run discard --run "$id"` only when the workspace can be deleted.
+In First Mate mode, factory status records what happened. First Mate
+decides acceptance and integration within the authorized implementation,
+even if the run failed. Assess findings against the brief and governing
+contracts. Explain rejected findings and delegate any necessary repairs,
+review or missing checks to specialists. Recheck the resulting candidate.
+Ask the human before First Mate writes implementation code.
+
+## Integration
+
+Inspect the full candidate against its original snapshot, including new
+files and deletions. Verify required evidence, including browser smoke.
+Within your authority, apply the accepted candidate with
+`fab-run apply --run "$id"` when available.
+
+If the run cannot be applied because of its status or missing tooling,
+transfer only the unchanged, reviewed delta from the original snapshot.
+Verify the caller’s affected paths still match that baseline, including
+absence for additions. Check the complete patch with `git apply --check`
+before applying it with `git apply`. Preserve unrelated edits. Stop and
+report any conflict, candidate drift or uncertainty about the baseline.
+Never bypass a conflict or use a partial patch.
+
+Compare the integrated changes with the accepted delta and rerun affected
+checks when inputs differ. Report the integration method and outcome
+separately from factory status. Use `fab-run discard --run "$id"` only
+when the workspace and remaining edits can be deleted. Commits, pushes
+and merges require separate authorization.
