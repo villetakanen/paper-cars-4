@@ -20,6 +20,7 @@ import {
 } from '../render/autumnScenery.js';
 import { createBridgeStructure } from '../render/bridgeStructure.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
+import { createMarkingsGroup } from '../render/markings.js';
 import { extractRoadSurface } from '../render/roadSurface.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import {
@@ -401,6 +402,8 @@ export async function loadRaceBlocks(
     loadedBlockRoots.add(terrainGroup);
     const bridge = createBridgeStructure(course.city, course.heightProfile, activeStyle);
     loadedBlockRoots.add(bridge);
+    const markingsGroup = createMarkingsGroup(course.city, course.heightProfile, activeStyle);
+    loadedBlockRoots.add(markingsGroup);
     bridge.traverse((root) => {
       if (root.name !== 'bridge-support' && root.name !== 'bridge-guardrail') return;
       const surfaces = root.children.filter((part): part is THREE.Mesh => part instanceof THREE.Mesh);
@@ -458,6 +461,7 @@ export async function loadRaceBlocks(
     if (blocksGroup.children.length > 0) scene.add(blocksGroup);
     if (terrainGroup.children.length > 0) scene.add(terrainGroup);
     if (bridge.children.length > 0) scene.add(bridge);
+    if (markingsGroup.children.length > 0) scene.add(markingsGroup);
     if (paintedScenery.children.length > 0) scene.add(paintedScenery);
     if (placedFoliageCount > 0) scene.add(foliageGroup);
     attached = true;

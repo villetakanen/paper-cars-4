@@ -14,6 +14,7 @@ import { shouldEnableWebGlAntialias } from '../render/autumnScenery.js';
 import { createCityTerrain } from '../render/cityTerrain.js';
 import { disposeObject3DResources } from '../render/dispose.js';
 import { createGraphicStyle, getPieceGraphicRole } from '../render/graphicStyle.js';
+import { createMarkingsGroup } from '../render/markings.js';
 import { createPaintedScenery, disposePaintedScenery, stylePaintedScenery } from '../render/paintedScenery.js';
 import { loadWoodlandTemplates, type WoodlandTemplates } from '../render/paintedWoodland.js';
 import { createProceduralBuilding, styleProceduralBuilding } from '../render/proceduralBuilding.js';
@@ -36,6 +37,7 @@ function snapshot(city: CityDefinition): Layout {
     terrain: city.terrain,
     scenery: city.scenery,
     scenerySeed: city.scenerySeed,
+    markings: city.markings,
   };
 }
 
@@ -141,6 +143,9 @@ function createPreviewScene(layout: Layout, assetBaseUrl: string, view: 'backdro
       if (piece.drivable) terrain.push(object);
     }
     content.add(ground);
+    if (layout.markings?.length) {
+      content.add(createMarkingsGroup(layout, profile, style));
+    }
     if (layout.scenery?.length) {
       paintedScenery = createPaintedScenery({ ...layout, name: layout.id }, undefined, woodlandTemplates);
       stylePaintedScenery(paintedScenery, style);

@@ -1,6 +1,12 @@
 import type { TerrainPaint } from '../city/terrain.js';
 import type { SceneryTool } from '../city/scenery.js';
 import type { RaceMarkerType } from '../city/markers.js';
+import {
+  MARKING_LABELS,
+  MARKING_TOOL_PREFIX,
+  type MarkingId,
+  type MarkingToolId,
+} from '../city/markings.js';
 import { TERRAIN_ICONS } from './terrainIcons.js';
 import type { ToolbarCategory, ToolbarIconLayer } from './types.js';
 
@@ -24,6 +30,51 @@ export const MARKER_TOOL_LABELS = {
   'route-checkpoint': 'Route checkpoint',
   'repair-slot': 'Repair slot',
 } as const satisfies Record<RaceMarkerType, string>;
+
+export const MARKING_TOOL_LABELS = {
+  'marking-solid-line': MARKING_LABELS['solid-line'],
+  'marking-dashed-line': MARKING_LABELS['dashed-line'],
+  'marking-arrow': MARKING_LABELS.arrow,
+  'marking-striped-zone': MARKING_LABELS['striped-zone'],
+  'marking-quarter-circle': MARKING_LABELS['quarter-circle'],
+} as const satisfies Record<MarkingToolId, string>;
+
+const MARKING_TILE = '#343b47';
+const MARKING_PAINT = '#f3f1e8';
+const MARKING_AMBER = '#f2b938';
+const MARKING_BORDER = '#6f7b91';
+
+const MARKING_ICONS = {
+  'solid-line': [
+    { path: 'M2 3h20v18H2Z', fill: MARKING_TILE, stroke: MARKING_BORDER },
+    { path: 'M2 10.2h20v3.6H2Z', fill: MARKING_PAINT },
+  ],
+  'dashed-line': [
+    { path: 'M2 3h20v18H2Z', fill: MARKING_TILE, stroke: MARKING_BORDER },
+    { path: 'M3.5 10.3h7v3.4h-7ZM13.5 10.3h7v3.4h-7Z', fill: MARKING_PAINT },
+  ],
+  arrow: [
+    { path: 'M2 3h20v18H2Z', fill: MARKING_TILE, stroke: MARKING_BORDER },
+    { path: 'M12 5.2 18.2 12h-3.8v6.8H9.6V12H5.8Z', fill: MARKING_PAINT },
+  ],
+  'striped-zone': [
+    { path: 'M2 3h20v18H2Z', fill: MARKING_TILE, stroke: MARKING_BORDER },
+    { path: 'M4 5h16v1.4H4ZM4 17.6h16V19H4ZM4 6.4h3L4 9.4ZM4 12.2 9.8 6.4h3L4 15.2ZM4.6 17.6 15.8 6.4h3L7.6 17.6ZM10.4 17.6 20 8v3l-6.6 6.6ZM16.2 17.6 20 13.8v3.8Z', fill: MARKING_AMBER },
+  ],
+  'quarter-circle': [
+    { path: 'M2 3h20v18H2Z', fill: MARKING_TILE, stroke: MARKING_BORDER },
+    { path: 'M4 5.2A14.8 14.8 0 0 1 18.8 20H15A11 11 0 0 0 4 9Z', fill: MARKING_PAINT },
+  ],
+} as const satisfies Record<MarkingId, readonly ToolbarIconLayer[]>;
+
+function markingTool<T extends MarkingId>(id: T) {
+  const toolId = `${MARKING_TOOL_PREFIX}${id}` as `${typeof MARKING_TOOL_PREFIX}${T}`;
+  return { id: toolId, label: MARKING_LABELS[id], icon: MARKING_ICONS[id] };
+}
+
+export function isMarkingToolId(tool: string): tool is MarkingToolId {
+  return Object.hasOwn(MARKING_TOOL_LABELS, tool);
+}
 
 const ARCH_INK = '#242631';
 const ARCH_WHITE = '#eff2f1';
@@ -154,6 +205,17 @@ export const TOOLBAR_CATEGORIES = [
       { id: 'woodland', label: SCENERY_TOOL_LABELS.woodland, icon: 'M8 3l-5 7h3l-4 6h12l-4-6h3L8 3Zm0 13v5m7-16 5 7h-3l4 5h-5m1 0v4' },
       { id: 'industrial', label: SCENERY_TOOL_LABELS.industrial, icon: 'M3 20V12l6-4v4l6-4v4h6v8H3ZM17 12V4h3v8M6 16h2m3 0h2m3 0h2' },
       { id: 'clear-scenery', label: SCENERY_TOOL_LABELS['clear-scenery'], icon: 'm4 14 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H8l-4-4a1 1 0 0 1 0-1Zm4-4 8 8m-3 1h8' },
+    ],
+  },
+  {
+    id: 'markings',
+    label: 'Markings',
+    tools: [
+      markingTool('solid-line'),
+      markingTool('dashed-line'),
+      markingTool('arrow'),
+      markingTool('striped-zone'),
+      markingTool('quarter-circle'),
     ],
   },
   {

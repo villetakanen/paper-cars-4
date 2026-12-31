@@ -207,10 +207,10 @@ test('registers Race markers in the vertical strip with remembered selection ind
 
     await expect.element(strip).toHaveAttribute('aria-orientation', 'vertical');
     const groups = [...strip.element().querySelectorAll('[role="group"]')].map((node) => node.getAttribute('aria-label'));
-    expect(groups).toEqual(['Elevate terrain', 'Paint terrain', 'Roads', 'Scenery', 'Race markers']);
+    expect(groups).toEqual(['Elevate terrain', 'Paint terrain', 'Roads', 'Scenery', 'Markings', 'Race markers']);
     const stripTriggers = [...strip.element().querySelectorAll<HTMLButtonElement>('.builder-tool-strip__trigger')];
-    expect(stripTriggers).toHaveLength(6);
-    const eraseSlotTrigger = stripTriggers[5]!;
+    expect(stripTriggers).toHaveLength(7);
+    const eraseSlotTrigger = stripTriggers[6]!;
     expect(eraseSlotTrigger.getAttribute('aria-label')).toBe('Erase');
     expect(eraseSlotTrigger.hasAttribute('aria-controls')).toBe(false);
     expect(eraseSlotTrigger.hasAttribute('aria-expanded')).toBe(false);

@@ -220,6 +220,23 @@ export function getGroundBlockAt(
   return owner;
 }
 
+/** Collects drivable road blocks (optionally at one elevation step) whose road surface contains a grid point. */
+export function getRoadBlocksCoveringPoint(
+  blocks: readonly PlacedRoadBlock[],
+  point: GridCoord,
+  elevation?: number,
+): PlacedRoadBlock[] {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return [];
+  const matches: PlacedRoadBlock[] = [];
+  for (const block of blocks) {
+    if (!isDrivableBlock(block)) continue;
+    if (elevation !== undefined && (block.elevation ?? 0) !== elevation) continue;
+    const surface = getPlacedRoadSurface(block);
+    if (surface && groundContainsPoint(surface.polygons, point)) matches.push(block);
+  }
+  return matches;
+}
+
 export function isDrivableBlock(block: PlacedRoadBlock | undefined): boolean {
   if (!block) {
     return false;

@@ -16,11 +16,12 @@ import { metres } from './city/scale.js';
 import type { SculptTool } from './city/sculpt.js';
 import { isTerrainPaint } from './city/terrain.js';
 import type { SceneryTool } from './city/scenery.js';
-import { isSceneryTool, MARKER_TOOL_LABELS } from './toolbar/registry.js';
+import { isSceneryTool, isMarkingToolId, MARKER_TOOL_LABELS, MARKING_TOOL_LABELS } from './toolbar/registry.js';
+import type { MarkingToolId } from './city/markings.js';
 
-export { MARKER_TOOL_LABELS };
+export { MARKER_TOOL_LABELS, MARKING_TOOL_LABELS };
 
-export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SceneryTool | SculptTool | 'erase';
+export type PlacementTool = RoadBlockPieceId | RaceMarkerType | TerrainPaint | SceneryTool | SculptTool | MarkingToolId | 'erase';
 export type PaletteCategoryId = 'all' | 'road' | 'building' | 'scenery';
 
 const CATEGORIES = [
@@ -59,6 +60,10 @@ export function isMarkerTool(tool: PlacementTool): tool is RaceMarkerType {
   return Object.hasOwn(MARKER_TOOL_LABELS, tool);
 }
 
+export function isMarkingTool(tool: PlacementTool): tool is MarkingToolId {
+  return isMarkingToolId(tool);
+}
+
 export function isEraseTool(tool: PlacementTool): tool is 'erase' {
   return tool === 'erase';
 }
@@ -76,7 +81,7 @@ function isTerrainSculptTool(tool: PlacementTool): tool is TerrainSculptTool {
 }
 
 export function isPieceTool(tool: PlacementTool): tool is RoadBlockPieceId {
-  return !isMarkerTool(tool) && !isEraseTool(tool) && !isPaintTool(tool) && !isSceneryTool(tool) && !isSculptTool(tool);
+  return !isMarkerTool(tool) && !isMarkingTool(tool) && !isEraseTool(tool) && !isPaintTool(tool) && !isSceneryTool(tool) && !isSculptTool(tool);
 }
 
 export interface RoadPiecesToolbarOptions {
@@ -275,7 +280,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       ? pieces.find(({ id }) => id === selectedTool)
       : undefined;
     roadHeightControls.hidden = selectedTool !== null && !isEraseTool(selectedTool) &&
-      !isMarkerTool(selectedTool) && piece?.drivable !== true;
+      !isMarkerTool(selectedTool) && !isMarkingTool(selectedTool) && piece?.drivable !== true;
     roadHeightSelect.value = roadStep === null ? 'auto' : String(roadStep);
     roadHeightSelect.disabled = disabled;
     for (const { delta, control } of stepButtons) {

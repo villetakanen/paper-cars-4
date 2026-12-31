@@ -9,7 +9,7 @@ import { cliffBlocksOpening, terrainAboveBlock } from './placementHeight.js';
 import { createHeightProfile, PAVEMENT_HEIGHT, type HeightProfile } from './profile.js';
 import { roadCutMouthRanges } from './roadCut.js';
 import { copyTerrainTile, type TerrainCorners, type TerrainTile } from './terrain.js';
-import { adjustConnectedRoads, moveTileMarkers, translatedContents, wholeTileContents } from './tileElevation.js';
+import { adjustConnectedRoads, moveTileMarkers, moveTileMarkings, translatedContents, wholeTileContents } from './tileElevation.js';
 
 type TileElevationTool = 'elevate' | 'de-elevate';
 export type SculptTool = 'raise' | 'lower' | 'flatten' | 'smooth' | TileElevationTool;
@@ -28,6 +28,7 @@ export interface SculptPlan {
   readonly terrain: readonly TerrainTile[];
   readonly blocks: CityDefinition['blocks'];
   readonly markers: CityDefinition['markers'];
+  readonly markings?: CityDefinition['markings'];
   readonly affected: readonly GridCoord[];
   readonly reason?: string;
 }
@@ -266,7 +267,12 @@ function sceneryConflicts(
 
 export function planSculpt(city: CityDefinition, { tool, cells, height }: SculptStroke): SculptPlan {
   const terrain = city.terrain ?? [];
-  const current = { terrain, blocks: city.blocks, markers: city.markers };
+  const current = {
+    terrain,
+    blocks: city.blocks,
+    markers: city.markers,
+    ...(city.markings === undefined ? {} : { markings: city.markings }),
+  };
   if (!cells.length) return { ...current, affected: [] };
   if (!cells.every(cell => isIntegerGridCoord(cell) && Number.isSafeInteger(cell.x) && Number.isSafeInteger(cell.z))) {
     return { ...current, affected: [], reason: 'Choose a valid grid cell.' };
@@ -332,6 +338,9 @@ export function planSculpt(city: CityDefinition, { tool, cells, height }: Sculpt
     blocks: moved.size || removed.size
       ? city.blocks.filter(block => !removed.has(block)).map(block => moved.get(block) ?? block) : city.blocks,
     markers: moved.size ? moveTileMarkers(city, moved) : city.markers,
+    ...(city.markings === undefined ? {} : {
+      markings: moved.size ? moveTileMarkings(city, moved) : city.markings,
+    }),
   });
   let nextCity: CityDefinition;
   let after: HeightProfile;
@@ -452,6 +461,12 @@ export function planSculpt(city: CityDefinition, { tool, cells, height }: Sculpt
     for (const { x, z } of removed) affected.set(gridCoordKey({ x, z }), { x, z });
   }
   if (reason) return { ...current, terrain: wholeTile ? terrain : proposed, affected: [...affected.values()], reason };
-  const { blocks, markers } = nextCity;
-  return { terrain: proposed, blocks, markers, affected: [...affected.values()] };
+  const { blocks, markers, markings } = nextCity;
+  return {
+    terrain: proposed,
+    blocks,
+    markers,
+    ...(markings === undefined ? {} : { markings }),
+    affected: [...affected.values()],
+  };
 }

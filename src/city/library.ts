@@ -35,6 +35,15 @@ import {
   type RaceMarkerEditPlan,
   type RaceMarkerType,
 } from './markers.js';
+import {
+  copyNormalizedMarking,
+  eraseMarkingFromCity,
+  isMarkingId,
+  isValidMarkingSurface,
+  placeMarkingInCity,
+  sameMarking,
+  type PlacedMarking,
+} from './markings.js';
 import { createStarterCity, STARTER_CITY_ID } from './starterCity.js';
 import { planSculpt, type SculptPlan, type SculptStroke } from './sculpt.js';
 import { isSceneryUse, paintScenery, type SceneryCell, type SceneryTool } from './scenery.js';
@@ -75,7 +84,9 @@ export type CityEditAction =
   | { readonly kind: 'paint-scenery'; readonly coord: GridCoord; readonly tool: SceneryTool }
   | { readonly kind: 'erase'; readonly target: GridCoord | PlacedRoadBlock }
   | { readonly kind: 'marker'; readonly type: RaceMarkerType; readonly coord: MarkerCoord }
-  | { readonly kind: 'marker-plan'; readonly plan: RaceMarkerEditPlan; readonly expected: CityDefinition };
+  | { readonly kind: 'marker-plan'; readonly plan: RaceMarkerEditPlan; readonly expected: CityDefinition }
+  | { readonly kind: 'place-marking'; readonly marking: PlacedMarking }
+  | { readonly kind: 'erase-marking'; readonly target: PlacedMarking };
 
 export interface CityLibrary {
   list(): readonly CityDefinition[];
@@ -138,6 +149,7 @@ export function cloneCityDefinition(city: CityDefinition): CityDefinition {
     ...(city.terrain === undefined ? {} : { terrain: city.terrain.map((tile) => copyTerrainTile(tile, tile.corners, tile.paint)) }),
     ...(city.scenery === undefined ? {} : { scenery: city.scenery.map(({ x, z, use }) => ({ x, z, use })) }),
     ...(city.scenerySeed === undefined ? {} : { scenerySeed: city.scenerySeed }),
+    ...(city.markings === undefined ? {} : { markings: city.markings.map(copyNormalizedMarking) }),
   };
 }
 
@@ -223,6 +235,36 @@ function parseScenery(value: unknown, cityId: string): readonly SceneryCell[] | 
     coords.add(key);
     return { ...coord, use };
   });
+}
+
+function parseMarkings(value: unknown, cityId: string): readonly PlacedMarking[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    throw new CityLibraryError('malformed-storage-data', `Invalid markings in city "${cityId}": expected an array.`);
+  }
+  const markings: PlacedMarking[] = [];
+  for (const [index, rawMarking] of value.entries()) {
+    const context = `city "${cityId}" markings[${index}]`;
+    const coord = parseGridCoord(rawMarking, context);
+    const id = (rawMarking as Record<string, unknown>)['id'];
+    if (!isMarkingId(id)) {
+      throw new CityLibraryError('malformed-storage-data', `Invalid marking id "${String(id)}" for ${context}.`);
+    }
+    const rotation = (rawMarking as Record<string, unknown>)['rotation'];
+    if (typeof rotation !== 'number' || !isValidBlockRotation(rotation)) {
+      throw new CityLibraryError('malformed-storage-data', `Invalid marking rotation ${String(rotation)} for ${context}.`);
+    }
+    const surface = (rawMarking as Record<string, unknown>)['surface'];
+    if (!isValidMarkingSurface(surface)) {
+      throw new CityLibraryError('malformed-storage-data', `Invalid marking surface for ${context}.`);
+    }
+    const normalized = copyNormalizedMarking({ ...coord, id, rotation, surface });
+    if (markings.some((existing) => sameMarking(existing, normalized))) {
+      throw new CityLibraryError('malformed-storage-data', `Duplicate marking at (${coord.x}, ${coord.z}) for ${context}.`);
+    }
+    markings.push(normalized);
+  }
+  return markings;
 }
 
 function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>): CityDefinition {
@@ -371,6 +413,7 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
   if (scenerySeed !== undefined && (typeof scenerySeed !== 'number' || !Number.isSafeInteger(scenerySeed))) {
     throw new CityLibraryError('malformed-storage-data', `Invalid scenery seed in city "${id}": expected an integer.`);
   }
+  const markings = parseMarkings(rawCity['markings'], id);
   return {
     id,
     name,
@@ -380,6 +423,7 @@ function parseStoredCity(rawCity: unknown, index: number, seenIds: Set<string>):
     ...(terrain === undefined ? {} : { terrain }),
     ...(scenery === undefined ? {} : { scenery }),
     ...(scenerySeed === undefined ? {} : { scenerySeed: 0 + scenerySeed }),
+    ...(markings === undefined ? {} : { markings }),
   };
 }
 
@@ -503,8 +547,12 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
 
   function applyEdit(id: string, action: CityEditAction): CityEdit | undefined {
     return editCity(id, (city) => {
-      function applySculptPlan({ terrain, blocks, markers, reason }: SculptPlan): CityDefinition | undefined {
-        return !reason && terrain.length > 0 ? { ...city, terrain, blocks, markers } : undefined;
+      function applySculptPlan({ terrain, blocks, markers, markings, reason }: SculptPlan): CityDefinition | undefined {
+        if (reason || terrain.length === 0) return undefined;
+        const nextMarkings = markings === undefined ? city.markings : markings;
+        return nextMarkings === undefined
+          ? { ...city, terrain, blocks, markers }
+          : { ...city, terrain, blocks, markers, markings: nextMarkings };
       }
 
       switch (action.kind) {
@@ -532,6 +580,10 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
           return placeRaceMarker(city, action.type, action.coord);
         case 'marker-plan':
           return areCityDefinitionsEqual(city, action.expected) ? applyRaceMarkerEdit(city, action.plan) : undefined;
+        case 'place-marking':
+          return placeMarkingInCity(city, action.marking);
+        case 'erase-marking':
+          return eraseMarkingFromCity(city, action.target);
       }
     });
   }
@@ -554,7 +606,7 @@ export function openCityLibrary(storage: CityLibraryStorage): CityLibrary {
         if (!areCityDefinitionsEqual(city, expected) || target.id !== city.id) return undefined;
         return parseStoredCity({
           ...city, blocks: target.blocks, markers: target.markers, terrain: target.terrain,
-          scenery: target.scenery, scenerySeed: target.scenerySeed,
+          scenery: target.scenery, scenerySeed: target.scenerySeed, markings: target.markings,
         }, 0, new Set());
       })?.after;
     },

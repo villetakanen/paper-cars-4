@@ -27,6 +27,12 @@ import {
   type RoadBlockPieceId,
 } from './city/index.js';
 import { isTileElevationTool, type SculptPlan, type SculptStroke } from './city/sculpt.js';
+import {
+  MARKING_LABELS,
+  MARKING_TOOL_PREFIX,
+  type MarkingId,
+  type PlacedMarking,
+} from './city/markings.js';
 import { isElevation, isLargeBend } from './city/elevation.js';
 import { HEIGHT_STEP } from './city/profile.js';
 import { metres } from './city/scale.js';
@@ -36,11 +42,13 @@ import {
   createRoadPiecesToolbar,
   isEraseTool,
   isMarkerTool,
+  isMarkingTool,
   isPaintTool,
   isPieceTool,
   isSculptTool,
   isThumbnailInView,
   MARKER_TOOL_LABELS,
+  MARKING_TOOL_LABELS,
   SCULPT_TOOL_LABELS,
   type PlacementTool,
   type RoadPiecesToolbarHandle,
@@ -107,6 +115,11 @@ const TOOLBAR_PLACEMENT_TOOLS = {
   woodland: 'woodland',
   industrial: 'industrial',
   'clear-scenery': 'clear-scenery',
+  'marking-solid-line': 'marking-solid-line',
+  'marking-dashed-line': 'marking-dashed-line',
+  'marking-arrow': 'marking-arrow',
+  'marking-striped-zone': 'marking-striped-zone',
+  'marking-quarter-circle': 'marking-quarter-circle',
   'road-straight': 'road-straight',
   'road-bend': 'road-bend',
   'road-curve': 'road-curve',
@@ -122,11 +135,16 @@ function paletteToolLabel(tool: PlacementTool): string {
     return 'Erase';
   }
   if (isMarkerTool(tool)) return MARKER_TOOL_LABELS[tool];
+  if (isMarkingTool(tool)) return MARKING_TOOL_LABELS[tool];
   if (isPaintTool(tool)) return PAINT_TOOL_LABELS[tool];
   if (isSceneryTool(tool)) return SCENERY_TOOL_LABELS[tool];
   if (isSculptTool(tool)) return SCULPT_TOOL_LABELS[tool];
   const piece = getRoadBlockPiece(tool);
   return piece?.label ?? tool;
+}
+
+function markingIdFromTool(tool: string): MarkingId {
+  return tool.slice(MARKING_TOOL_PREFIX.length) as MarkingId;
 }
 
 function isEditableEventTarget(target: EventTarget | null): boolean {
@@ -399,7 +417,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     handle.setEraseEnabled(editable);
     const tool = editable ? selectedTool : null;
     const piece = tool !== null && isPieceTool(tool) ? tool : null;
+    const marking = tool !== null && isMarkingTool(tool) ? tool : null;
     if (tool !== null && isMarkerTool(tool)) handle.setMarkerPlacementType(tool);
+    if (marking !== null) handle.setMarkingTool(markingIdFromTool(marking));
     let mode: CityStagePlacementMode = null;
     if (tool !== null) {
       if (isPaintTool(tool)) {
@@ -412,16 +432,17 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         handle.setSculptTool(tool, sculptHeight);
         mode = 'sculpt';
       } else if (isEraseTool(tool)) mode = 'erase';
+      else if (marking !== null) mode = 'marking';
       else if (selectedRoadTool) mode = 'roads';
       else mode = piece ? 'piece' : 'marker';
     }
     handle.setPlacementMode(mode);
     const definition = piece ? getRoadBlockPiece(piece) : undefined;
     const largeBend = isLargeBend(definition);
-    handle.setSelectionModel(largeBend ? '2×2' : 'single-cell');
+    handle.setSelectionModel(largeBend || marking === 'marking-quarter-circle' ? '2×2' : 'single-cell');
     const canGrade = definition?.roadShape === 'straight' || largeBend;
     handle.setRoadHeight(roadStep, canGrade ? roadRise : 0, uphillBendExit);
-    handle.setPlacementPreview(piece, selectedRotation, piece ? toolLabel(piece) : undefined);
+    handle.setPlacementPreview(piece, selectedRotation, piece ? toolLabel(piece) : marking ? toolLabel(marking) : undefined);
   }
   let stageHandle: CityStageHandle | null = null;
   let mode2Handle: Mode2Handle | null = null;
@@ -905,6 +926,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         if (isMarkerTool(selectedTool)) {
           return `Selected ${toolLabel(selectedTool)} · Click a road deck to place, replace, or remove and auto-save.`;
         }
+        if (isMarkingTool(selectedTool)) {
+          return `Selected ${toolLabel(selectedTool)} (${selectedRotation}°) · Click or tap twice on painted ground or a road deck to place and auto-save. R turns clockwise, L turns counterclockwise.`;
+        }
         if (isPaintTool(selectedTool) || isSceneryTool(selectedTool)) {
           if (selectedTool === 'clear-scenery') {
             return 'Clear scenery · Click to clear and auto-save. On touch, tap to preview and tap again to clear.';
@@ -999,6 +1023,10 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (selectedTool !== null && isPieceTool(selectedTool)) {
         setStatus(
           `Rotated ${toolLabel(selectedTool)} to ${selectedRotation}° · Click or tap twice to ${selectedTool === 'overhead-lights' ? 'place' : 'place or replace'}.`,
+        );
+      } else if (selectedTool !== null && isMarkingTool(selectedTool)) {
+        setStatus(
+          `Rotated ${toolLabel(selectedTool)} to ${selectedRotation}° · Click or tap twice on painted ground or a road deck to place.`,
         );
       } else {
         setStatus(`Placement rotation set to ${selectedRotation}°.`);
@@ -1258,6 +1286,19 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       });
     }
 
+    function handleStageEraseMarking(target: PlacedMarking, sourceStage: CityStageHandle): void {
+      if (disposed || currentView !== 'city-builder' || overlay || raceStarting || sourceStage !== stageHandle ||
+          isStageUnavailableForPlacement() || !activeCity) return;
+      const cityName = activeCity.name;
+      const label = MARKING_LABELS[target.id];
+      saveStageEdit({ kind: 'erase-marking', target }, {
+        error: `Could not auto-save removal of ${label} at (${target.x}, ${target.z}) in "${cityName}"`,
+        failed: `Save failed for "${cityName}" — marking removal was not applied.`,
+        rejected: `No ${label} to erase at (${target.x}, ${target.z}).`,
+        saved: `Erased ${label} at (${target.x}, ${target.z}) · Auto-saved to "${cityName}".`,
+      });
+    }
+
     function handleStageMarkerEdit(plan: RaceMarkerEditPlan, sourceStage: CityStageHandle): void {
       if (disposed || currentView !== 'city-builder' || overlay || raceStarting || sourceStage !== stageHandle ||
           isStageUnavailableForPlacement() || !activeCity || selectedTool === null || !isMarkerTool(selectedTool) ||
@@ -1289,12 +1330,24 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       if (isEraseTool(selectedTool)) {
         if (edit?.kind === 'erase') handleStageEraseCell(edit.target, sourceStage);
+        else if (edit?.kind === 'erase-marking') handleStageEraseMarking(edit.target, sourceStage);
         return;
       }
 
       const tool = selectedTool;
       if (isSculptTool(tool) || isMarkerTool(tool)) return;
       const cityName = activeCity.name;
+      if (isMarkingTool(tool)) {
+        if (edit?.kind !== 'place-marking') return;
+        const label = MARKING_LABELS[edit.marking.id];
+        saveStageEdit({ kind: 'place-marking', marking: edit.marking }, {
+          error: `Could not auto-save ${label} at (${coord.x}, ${coord.z}) in "${cityName}"`,
+          failed: `Save failed for "${cityName}" — marking was not applied.`,
+          rejected: `Cannot place ${label} at (${coord.x}, ${coord.z}) — choose supported painted ground or a road deck.`,
+          saved: `Placed ${label} at (${coord.x}, ${coord.z}) · Auto-saved to "${cityName}".`,
+        });
+        return;
+      }
       if (isPaintTool(tool)) {
         saveStageEdit({ kind: 'paint', coord, paint: tool }, {
           error: `Could not auto-save ground paint at (${coord.x}, ${coord.z}) in "${cityName}"`,
@@ -1444,6 +1497,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
             return;
           }
           handleStageEraseCell(target, mountedHandle);
+        },
+        onEraseMarking: (target) => {
+          if (disposed || currentView !== 'city-builder' || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
+            return;
+          }
+          handleStageEraseMarking(target, mountedHandle);
         },
       };
       const handle = mountCityStage(stageHostEl, activeCity!, stageOptions);

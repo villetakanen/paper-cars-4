@@ -898,8 +898,8 @@ body {
 
 @media (max-height: 520px) {
   .builder-tool-strip__trigger {
-    /* Fit all 6 slots above the 42dvh tray and below the 50px rail (8px + 50px + 6px = 64px, strip overhead 16px). */
-    height: clamp(28px, calc((58dvh - 94px) / 6), 44px);
+    /* Fit all 7 slots above the 42dvh tray and below the 50px rail (8px + 50px + 6px = 64px, strip overhead 16px). */
+    height: clamp(26px, calc((58dvh - 96px) / 7), 44px);
   }
 
   .builder-tool-strip__slot:is(:nth-child(3), :nth-child(4)) .builder-tool-strip__flyout {

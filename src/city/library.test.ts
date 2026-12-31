@@ -1211,4 +1211,83 @@ describe('Headless editable grid & saved-city library', () => {
       'empty-city-grid',
     );
   });
+
+  it('loads legacy cities without markings intact and round-trips markings through undo, redo, erase, and reload', () => {
+    const rawWithoutMarkings = JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [STARTER_CITY],
+    });
+    const storage = createMemoryStorage(rawWithoutMarkings);
+    const library = openCityLibrary(storage);
+    expect(library.get(STARTER_CITY_ID)?.markings).toBeUndefined();
+    expect(storage.setCalls).toBe(0);
+
+    const created = library.create('markings-course', 'Markings Course');
+    library.placeBlock(created.id, 'road-straight', { x: 0, z: 0 }, 0);
+    library.placeBlock(created.id, 'road-straight', { x: 1, z: 0 }, 0);
+    library.applyEdit(created.id, { kind: 'paint', coord: { x: 0, z: 2 }, paint: 'asphalt' });
+
+    const m1 = { id: 'solid-line' as const, x: 0, z: 0, rotation: 0 as const, surface: { kind: 'road' as const, elevation: 0 } };
+    const m2 = { id: 'arrow' as const, x: 1, z: 0, rotation: 90 as const, surface: { kind: 'road' as const, elevation: 0 } };
+    const mTerrain = { id: 'striped-zone' as const, x: 0, z: 2, rotation: 180 as const, surface: { kind: 'terrain' as const } };
+
+    const edit1 = library.applyEdit(created.id, { kind: 'place-marking', marking: m1 })!;
+    expect(edit1.after.markings).toEqual([m1]);
+    const edit2 = library.applyEdit(created.id, { kind: 'place-marking', marking: m2 })!;
+    expect(edit2.after.markings).toEqual([m1, m2]);
+    // Duplicate placement is a no-op.
+    expect(library.applyEdit(created.id, { kind: 'place-marking', marking: m2 })).toBeUndefined();
+
+    // Undo second placement leaves first intact; redo restores exact pose and surface.
+    const afterUndo2 = library.restoreLayout(edit2.after, edit2.before)!;
+    expect(afterUndo2.markings).toEqual([m1]);
+    const afterRedo2 = library.restoreLayout(afterUndo2, edit2.after)!;
+    expect(afterRedo2.markings).toEqual([m1, m2]);
+
+    const edit3 = library.applyEdit(created.id, { kind: 'place-marking', marking: mTerrain })!;
+    expect(edit3.after.markings).toEqual([m1, m2, mTerrain]);
+
+    // Erasing one road marking preserves the road and other markings.
+    const erase1 = library.applyEdit(created.id, { kind: 'erase-marking', target: m1 })!;
+    expect(erase1.after.markings).toEqual([m2, mTerrain]);
+    expect(erase1.after.blocks).toHaveLength(2);
+
+    // Undo erase restores m1 exactly; redo and reopen retain only m2 and mTerrain.
+    const afterUndoErase = library.restoreLayout(erase1.after, erase1.before)!;
+    expect(afterUndoErase.markings).toEqual([m1, m2, mTerrain]);
+    const afterRedoErase = library.restoreLayout(afterUndoErase, erase1.after)!;
+    expect(afterRedoErase.markings).toEqual([m2, mTerrain]);
+
+    const reopened = openCityLibrary(storage);
+    expect(reopened.get(created.id)?.markings).toEqual([m2, mTerrain]);
+    expect(reopened.get(created.id)?.blocks).toHaveLength(2);
+
+    // Erasing the supporting road removes its deck marking atomically; undo restores both.
+    const eraseRoad = reopened.applyEdit(created.id, { kind: 'erase', target: { x: 1, z: 0 } })!;
+    expect(eraseRoad.after.markings).toEqual([mTerrain]);
+    const restoredRoad = reopened.restoreLayout(eraseRoad.after, eraseRoad.before)!;
+    expect(restoredRoad.markings).toEqual([m2, mTerrain]);
+    expect(restoredRoad.blocks).toHaveLength(2);
+  });
+
+  it('rejects malformed stored markings', () => {
+    const cases = [
+      [{ id: 'unknown', x: 0, z: 0, rotation: 0, surface: { kind: 'terrain' } }],
+      [{ id: 'arrow', x: 0.5, z: 0, rotation: 0, surface: { kind: 'terrain' } }],
+      [{ id: 'arrow', x: 0, z: 0, rotation: 45, surface: { kind: 'terrain' } }],
+      [{ id: 'arrow', x: 0, z: 0, rotation: 0, surface: { kind: 'road', elevation: 25 } }],
+      [{ id: 'arrow', x: 0, z: 0, rotation: 0, surface: { kind: 'sky' } }],
+      [
+        { id: 'arrow', x: 0, z: 0, rotation: 0, surface: { kind: 'terrain' } },
+        { id: 'arrow', x: 0, z: 0, rotation: 0, surface: { kind: 'terrain' } },
+      ],
+    ];
+    for (const markings of cases) {
+      const storage = createMemoryStorage(JSON.stringify({
+        version: CITY_LIBRARY_FORMAT_VERSION,
+        cities: [{ ...STARTER_CITY, markings }],
+      }));
+      expect(() => openCityLibrary(storage)).toThrow(CityLibraryError);
+    }
+  });
 });

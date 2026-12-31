@@ -36,6 +36,7 @@ The [Toolbar](toolbar/spec.md) reports a tool ID to City Builder. City Builder s
 - [Erase](erase/spec.md)
 - [Elevate terrain](elevate-terrain/spec.md)
 - [Paint terrain](paint-terrain/spec.md)
+- [Markings](markings/spec.md)
 - [Paint scenery](paint-scenery/spec.md)
 - [Roads toolbar group](road-tool/spec.md)
 - [Race markers toolbar group](race-marker-tool/spec.md)

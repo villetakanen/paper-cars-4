@@ -21,6 +21,7 @@ import {
   type GridCoord,
   type PlacedRoadBlock,
 } from './grid.js';
+import { copyNormalizedMarking, pruneUnsupportedRoadMarkings, sameMarkings, type PlacedMarking } from './markings.js';
 import { createHeightProfile, type HeightProfile } from './profile.js';
 import { planCityBlockPlacement } from './roadPlacement.js';
 import { sameScenery, type SceneryCell } from './scenery.js';
@@ -60,6 +61,7 @@ export interface CityDefinition {
   readonly terrain?: readonly TerrainTile[];
   readonly scenery?: readonly SceneryCell[];
   readonly scenerySeed?: number;
+  readonly markings?: readonly PlacedMarking[];
 }
 
 export type CityValidationErrorCode =
@@ -282,6 +284,7 @@ function cloneCitySnapshot(city: CityDefinition): CityDefinition {
     ...(city.terrain === undefined ? {} : { terrain: city.terrain.map((tile) => copyTerrainTile(tile, tile.corners, tile.paint)) }),
     ...(city.scenery === undefined ? {} : { scenery: city.scenery.map(({ x, z, use }) => ({ x, z, use })) }),
     ...(city.scenerySeed === undefined ? {} : { scenerySeed: city.scenerySeed }),
+    ...(city.markings === undefined ? {} : { markings: city.markings.map(copyNormalizedMarking) }),
   };
 }
 
@@ -459,7 +462,13 @@ function applyBlockEdit(
   city: CityDefinition, blocks: readonly PlacedRoadBlock[], terrain?: readonly TerrainTile[],
   neighbours: BlockPlacementPlan['neighbours'] = [],
 ): CityDefinition {
-  const next = { ...city, blocks, ...(terrain ? { terrain } : {}) };
+  const markings = pruneUnsupportedRoadMarkings(city.markings, blocks);
+  const next = {
+    ...city,
+    blocks,
+    ...(terrain ? { terrain } : {}),
+    ...(markings === city.markings ? {} : { markings }),
+  };
   const before = markerGeometry(city);
   const after = markerGeometry(next);
 
@@ -728,6 +737,7 @@ export function areCityLayoutsEqual(a: CityDefinition, b: CityDefinition): boole
     sameTerrain(a.terrain, b.terrain) &&
     a.scenerySeed === b.scenerySeed &&
     sameScenery(a.scenery, b.scenery) &&
+    sameMarkings(a.markings, b.markings) &&
     sameOptionalCoord(a.markers.startFinish, b.markers.startFinish) &&
     sameCoordList(a.markers.routeCheckpoints, b.markers.routeCheckpoints) &&
     sameCoordList(a.markers.repairSlots, b.markers.repairSlots)

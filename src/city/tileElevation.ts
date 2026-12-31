@@ -7,6 +7,7 @@ import {
   blockOverlapReason, gridCoordKey, isDrivableBlock, oppositeCardinalDirection, sameGridCoord,
   type GridCoord, type PlacedRoadBlock,
 } from './grid.js';
+import { findRoadDecksCoveringPoint, getPlacedMarkingShapes, type PlacedMarking } from './markings.js';
 import { roadForMarker, type CityDefinition, type MarkerCoord } from './markers.js';
 
 /** Roads move as a unit with their terrain. Scenery can come along when all of its tiles move. */
@@ -274,4 +275,45 @@ export function moveTileMarkers(
     routeCheckpoints: routeCheckpoints.map(translate),
     repairSlots: repairSlots.map(translate),
   };
+}
+
+function supportingRoadForMarking(
+  blocks: readonly PlacedRoadBlock[],
+  marking: PlacedMarking,
+): PlacedRoadBlock | undefined {
+  if (marking.surface.kind !== 'road') return undefined;
+  const { elevation } = marking.surface;
+  const atAnchor = findRoadDecksCoveringPoint(blocks, marking, elevation);
+  const preferred = atAnchor.find(block => sameGridCoord(block, marking)) ?? atAnchor[0];
+  if (preferred) return preferred;
+  for (const poly of getPlacedMarkingShapes(marking)) {
+    let cx = 0;
+    let cz = 0;
+    for (const [x, z] of poly) {
+      cx += x;
+      cz += z;
+    }
+    const hits = findRoadDecksCoveringPoint(blocks, { x: cx / poly.length, z: cz / poly.length }, elevation);
+    if (hits.length > 0) return hits.find(block => sameGridCoord(block, marking)) ?? hits[0];
+  }
+  return undefined;
+}
+
+export function moveTileMarkings(
+  city: CityDefinition,
+  moved: ReadonlyMap<PlacedRoadBlock, PlacedRoadBlock>,
+): CityDefinition['markings'] {
+  const { markings } = city;
+  if (!markings || markings.length === 0) return markings;
+  let changed = false;
+  const next = markings.map(marking => {
+    if (marking.surface.kind !== 'road') return marking;
+    const road = supportingRoadForMarking(city.blocks, marking);
+    const updated = road && moved.get(road);
+    const nextElevation = updated ? (updated.elevation ?? 0) : marking.surface.elevation;
+    if (nextElevation === marking.surface.elevation) return marking;
+    changed = true;
+    return { ...marking, surface: { kind: 'road' as const, elevation: nextElevation } };
+  });
+  return changed ? next : markings;
 }

@@ -3,6 +3,7 @@ import { CAR_ARCHETYPES } from '../mode2/cars.js';
 import { BRIDGE_VEHICLE_CLEARANCE, createBridgeSpans } from './bridge.js';
 import { isDrivableBlock, validateRoadNetworkConnectivity } from './grid.js';
 import { createHeightProfile, HEIGHT_STEP, type HeightProfile } from './profile.js';
+import { openCityLibrary } from './library.js';
 import type { CityDefinition } from './markers.js';
 import { planSculpt } from './sculpt.js';
 import { STARTER_CITY } from './starterCity.js';
@@ -627,5 +628,81 @@ describe('whole-tile elevation', () => {
     expect(plan.markers).toBe(tall.markers);
     expect(planSculpt(crossing, { tool: 'de-elevate', cells: [at(0)], height: 0 }).reason).toMatch(/Terrain/);
     expect(planSculpt(crossing, { tool: 'elevate', cells: [at(0), at(1)], height: 0 }).reason).toMatch(/one tile/);
+  });
+
+  it('moves road markings with their decks across Rise, Lower, crossings, undo and reload', () => {
+    const marked: CityDefinition = {
+      ...crossing,
+      terrain: [...(crossing.terrain ?? []), { ...tile(1, 0), paint: 'asphalt' }],
+      markings: [
+        { id: 'solid-line', x: 0, z: 0, rotation: 90, surface: { kind: 'road', elevation: 0 } },
+        { id: 'solid-line', x: 0, z: 0, rotation: 0, surface: { kind: 'road', elevation: 4 } },
+        { id: 'arrow', x: 1, z: 0, rotation: 0, surface: { kind: 'terrain' } },
+      ],
+    };
+
+    const raised = planSculpt(marked, { tool: 'elevate', cells: [at(0)], height: 0 });
+    expect(raised.reason).toBeUndefined();
+    expect(raised.blocks[0]?.elevation).toBe(1);
+    expect(raised.blocks[1]?.elevation).toBe(5);
+    expect(raised.markings).toEqual([
+      { id: 'solid-line', x: 0, z: 0, rotation: 90, surface: { kind: 'road', elevation: 1 } },
+      { id: 'solid-line', x: 0, z: 0, rotation: 0, surface: { kind: 'road', elevation: 5 } },
+      { id: 'arrow', x: 1, z: 0, rotation: 0, surface: { kind: 'terrain' } },
+    ]);
+
+    const lowered = planSculpt({ ...marked, ...raised }, { tool: 'de-elevate', cells: [at(0)], height: 0 });
+    expect(lowered.reason).toBeUndefined();
+    expect(lowered.markings).toEqual(marked.markings);
+
+    const blocked = planSculpt(marked, { tool: 'de-elevate', cells: [at(0)], height: 0 });
+    expect(blocked.reason).toBeDefined();
+    expect(blocked.markings).toBe(marked.markings);
+
+    // Library persistence round-trip: Rise, undo, redo, reload.
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value); },
+    };
+    const straightCity: CityDefinition = {
+      ...empty,
+      id: 'marked-road',
+      name: 'Marked Road',
+      blocks: [{ ...at(0), pieceId: 'road-straight', rotation: 0, elevation: 1 }],
+      terrain: [{ ...tile(0, 1), paint: 'asphalt' }],
+      markings: [{ id: 'solid-line', x: 0, z: 0, rotation: 0, surface: { kind: 'road', elevation: 1 } }],
+    };
+    const library = openCityLibrary(storage);
+    const created = library.create(straightCity.id, straightCity.name);
+    library.restoreLayout(created, straightCity);
+
+    const riseEdit = library.applyEdit(straightCity.id, {
+      kind: 'sculpt',
+      stroke: { tool: 'elevate', cells: [at(0)], height: 0 },
+    });
+    expect(riseEdit).toBeDefined();
+    expect(riseEdit!.after.blocks[0]?.elevation).toBe(2);
+    expect(riseEdit!.after.markings).toEqual([
+      { id: 'solid-line', x: 0, z: 0, rotation: 0, surface: { kind: 'road', elevation: 2 } },
+    ]);
+
+    const undone = library.restoreLayout(riseEdit!.after, riseEdit!.before);
+    expect(undone?.blocks[0]?.elevation).toBe(1);
+    expect(undone?.markings).toEqual([
+      { id: 'solid-line', x: 0, z: 0, rotation: 0, surface: { kind: 'road', elevation: 1 } },
+    ]);
+
+    const redone = library.restoreLayout(undone!, riseEdit!.after);
+    expect(redone?.blocks[0]?.elevation).toBe(2);
+    expect(redone?.markings).toEqual([
+      { id: 'solid-line', x: 0, z: 0, rotation: 0, surface: { kind: 'road', elevation: 2 } },
+    ]);
+
+    const reopened = openCityLibrary(storage).get(straightCity.id);
+    expect(reopened?.blocks[0]?.elevation).toBe(2);
+    expect(reopened?.markings).toEqual([
+      { id: 'solid-line', x: 0, z: 0, rotation: 0, surface: { kind: 'road', elevation: 2 } },
+    ]);
   });
 });

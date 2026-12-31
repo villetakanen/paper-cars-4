@@ -25,7 +25,7 @@ const GRAVEL_COLOR = 0xb3ada1;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Intersect with a convex grid polygon, optionally returning the outside pieces. */
-function clipFacet(
+export function clipFacet(
   facet: Facet, clip: GroundPolygon, cellSize: number, outside?: Facet[],
 ): Facet {
   let area = 0;
