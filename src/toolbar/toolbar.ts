@@ -35,38 +35,46 @@ export function createToolbar(options: {
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.className = 'builder-tool-strip__trigger';
-    const group = document.createElement('div');
-    group.className = 'builder-tool-strip__flyout';
-    group.id = `builder-tools-${id}-${options.idSuffix}`;
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', label);
-    trigger.setAttribute('aria-controls', group.id);
+    const hasFlyout = tools.length > 1;
+    let group: HTMLDivElement | null = null;
+    let choices: Array<{ tool: (typeof tools)[number]; choice: HTMLButtonElement }> = [];
 
-    const choices = tools.map((tool) => {
-      const choice = document.createElement('button');
-      choice.type = 'button';
-      choice.className = 'builder-tool-strip__choice';
-      choice.append(toolIcon(tool.icon), tool.label);
-      choice.addEventListener('click', () => {
-        if (interactionBlocked()) return;
-        closeGroup(true);
-        select(tool.id);
-      }, listenerOptions);
-      group.append(choice);
-      return { tool, choice };
-    });
+    if (hasFlyout) {
+      group = document.createElement('div');
+      group.className = 'builder-tool-strip__flyout';
+      group.id = `builder-tools-${id}-${options.idSuffix}`;
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', label);
+      trigger.setAttribute('aria-controls', group.id);
+
+      choices = tools.map((tool) => {
+        const choice = document.createElement('button');
+        choice.type = 'button';
+        choice.className = 'builder-tool-strip__choice';
+        choice.append(toolIcon(tool.icon), tool.label);
+        choice.addEventListener('click', () => {
+          if (interactionBlocked()) return;
+          closeGroup(true);
+          select(tool.id);
+        }, listenerOptions);
+        group!.append(choice);
+        return { tool, choice };
+      });
+    }
 
     trigger.addEventListener('click', () => {
       if (interactionBlocked()) return;
       const displayedTool = selectedByCategory.get(id) ?? tools[0].id;
       if (displayedTool === activeTool) {
+        if (!hasFlyout) return;
         openCategory = openCategory === id ? null : id;
         sync();
       } else {
         select(displayedTool);
       }
     }, listenerOptions);
-    slot.append(trigger, group);
+    if (group) slot.append(trigger, group);
+    else slot.append(trigger);
     element.append(slot);
     return { id, tools, trigger, group, choices };
   });
@@ -85,9 +93,11 @@ export function createToolbar(options: {
         trigger.setAttribute('aria-label', displayed.label);
       }
       trigger.setAttribute('aria-pressed', String(displayed.id === activeTool));
-      trigger.setAttribute('aria-expanded', String(id === openCategory));
+      if (group) {
+        trigger.setAttribute('aria-expanded', String(id === openCategory));
+        group.hidden = id !== openCategory;
+      }
       trigger.disabled = disabled;
-      group.hidden = id !== openCategory;
       for (const { tool, choice } of choices) {
         choice.setAttribute('aria-pressed', String(tool.id === activeTool));
         choice.disabled = disabled;

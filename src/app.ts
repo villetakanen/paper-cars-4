@@ -111,6 +111,7 @@ const TOOLBAR_PLACEMENT_TOOLS = {
   'start-finish': 'start-finish',
   'route-checkpoint': 'route-checkpoint',
   'repair-slot': 'repair-slot',
+  erase: 'erase',
 } as const satisfies Record<ToolId, PlacementTool>;
 
 function paletteToolLabel(tool: PlacementTool): string {

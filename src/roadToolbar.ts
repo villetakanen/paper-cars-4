@@ -182,8 +182,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   rotateArrow.setAttribute('d', 'M20 12a8 8 0 1 0-3.1 6.32M20 6v6h-6');
   rotateIcon.append(rotateArrow);
   rotate.append(rotateIcon);
-  const erase = button('road-toolbar__action road-toolbar__erase', 'Erase');
-  erase.dataset.testid = 'erase-tool-button';
   const deselect = button('road-toolbar__action road-toolbar__deselect', 'Deselect');
   deselect.dataset.testid = 'deselect-road-piece';
   const undo = button('road-toolbar__action', 'Undo');
@@ -194,7 +192,7 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
   redo.dataset.testid = 'redo-button';
   redo.setAttribute('aria-keyshortcuts', 'Meta+Shift+Z Control+Shift+Z Control+Y');
   redo.disabled = true;
-  actions.append(erase, deselect, undo, redo);
+  actions.append(deselect, undo, redo);
 
   const searchRow = element('div', 'road-toolbar__search');
   const search = element('input', 'road-toolbar__search-input');
@@ -416,7 +414,6 @@ export function createRoadPiecesToolbar(options: RoadPiecesToolbarOptions): Road
       }
     }, listenerOptions);
   }
-  bindTool('erase', erase);
 
   function addChoice(list: HTMLElement, choices: Choice[], id: PlacementTool, label: string, palette: PaletteCategoryId): void {
     const marker = isMarkerTool(id);

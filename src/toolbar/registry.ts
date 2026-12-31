@@ -150,6 +150,17 @@ export const TOOLBAR_CATEGORIES = [
       markerTool('repair-slot'),
     ],
   },
+  {
+    id: 'erase',
+    label: 'Erase',
+    tools: [
+      {
+        id: 'erase',
+        label: 'Erase',
+        icon: 'M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14M10 11v5M14 11v5',
+      },
+    ],
+  },
 ] as const satisfies readonly ToolbarCategory[];
 
 export type ToolId = (typeof TOOLBAR_CATEGORIES)[number]['tools'][number]['id'];

@@ -712,7 +712,7 @@ body {
   padding: 0;
 }
 
-.builder-tool-strip__trigger::after {
+.builder-tool-strip__trigger[aria-expanded]::after {
   content: '';
   position: absolute;
   right: 4px;
@@ -779,8 +779,13 @@ body {
 
 @media (max-height: 520px) {
   .builder-tool-strip__trigger {
-    /* Fit all 5 slots above the 42dvh tray and below the 50px rail (8px + 50px + 6px = 64px). */
-    height: clamp(28px, calc(11.6dvh - 18.4px), 44px);
+    /* Fit all 6 slots above the 42dvh tray and below the 50px rail (8px + 50px + 6px = 64px, strip overhead 16px). */
+    height: clamp(28px, calc((58dvh - 94px) / 6), 44px);
+  }
+
+  .builder-tool-strip__slot:is(:nth-child(3), :nth-child(4)) .builder-tool-strip__flyout {
+    inset: 50% auto auto calc(100% + 6px);
+    transform: translateY(-50%);
   }
 }
 
@@ -797,6 +802,7 @@ body {
   .builder-tool-strip__slot:nth-child(n+3) .builder-tool-strip__flyout {
     inset: auto auto 0 calc(100% + 6px);
     grid-auto-flow: row;
+    transform: none;
   }
 
   .builder-tool-strip__slot:nth-child(3) .builder-tool-strip__flyout {
@@ -1018,7 +1024,7 @@ body {
 
 .road-toolbar__actions {
   display: grid;
-  grid-template-columns: repeat(4, auto);
+  grid-template-columns: repeat(3, auto);
   gap: 6px;
   min-width: 0;
 }
@@ -1062,16 +1068,6 @@ body {
 .road-toolbar__action-icon {
   flex: 0 0 auto;
   display: block;
-}
-
-.road-toolbar__erase[aria-pressed='true'] {
-  color: var(--ui-feedback);
-  background: var(--ui-feedback-wash);
-  border-color: var(--ui-feedback-line);
-}
-
-.road-toolbar__erase[aria-pressed='true']:hover:not(:disabled) {
-  border-color: var(--ui-feedback);
 }
 
 .road-toolbar__deselect {
@@ -1826,7 +1822,8 @@ body {
 
 @media (max-width: 640px) {
   .city-builder-view {
-    --tray-height: 38dvh;
+    /* Reserve the 350px rail+strip+gap clearance plus the 8px bottom inset and 52px DRIVE/rotate reserve. */
+    --tray-height: min(38dvh, max(96px, calc(100dvh - 410px)));
   }
 
   .city-builder-workbench {
@@ -1851,7 +1848,7 @@ body {
   }
 
   .road-toolbar__actions {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
   }
 
@@ -1885,6 +1882,20 @@ body {
 @media (max-height: 520px) {
   .city-builder-view {
     --tray-height: 42dvh;
+  }
+}
+
+@media (max-height: 480px) {
+  .city-builder-view {
+    /* Keep the tray below the 6-slot strip (64px top offset + 184px strip + 6px gap = 254px). */
+    --tray-height: min(42dvh, calc(100dvh - 262px));
+  }
+}
+
+@media (max-width: 640px) and (max-height: 520px) {
+  .city-builder-view {
+    /* Reserve the lower 52px for DRIVE/rotate below both the shrinking 42dvh band and the 254px minimum strip clearance. */
+    --tray-height: max(96px, min(calc(42dvh - 52px), calc(100dvh - 314px)));
   }
 }
 

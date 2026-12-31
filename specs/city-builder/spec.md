@@ -33,6 +33,7 @@ The [Toolbar](toolbar/spec.md) reports a tool ID to City Builder. City Builder s
 - [Builder race entry](race-entry/spec.md)
 - [Test Drive](test-drive/spec.md)
 - [Rotate selection](rotate-selection/spec.md)
+- [Erase](erase/spec.md)
 - [Elevate terrain](elevate-terrain/spec.md)
 - [Paint terrain](paint-terrain/spec.md)
 - [Paint scenery](paint-scenery/spec.md)

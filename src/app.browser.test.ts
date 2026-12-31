@@ -980,4 +980,316 @@ describe('City Builder browser integration', () => {
     expect(savedCity().blocks).toEqual(city.blocks);
     await expect.element(undo).toBeDisabled();
   });
+
+  it('registers singleton Erase on the toolbar strip, omits it from the Build Palette, and clears it on tool switch', async () => {
+    await page.viewport(1024, 600);
+    app = mountApp(mountRoot, { createCity: smallCity });
+    await app.openCityBuilder().waitForReady();
+
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    const palette = page.getByTestId('road-pieces-toolbar');
+    const erase = strip.getByRole('button', { name: 'Erase', exact: true });
+    const eraseEl = erase.element() as HTMLButtonElement;
+
+    // Build Palette omits Erase while preserving its other controls.
+    expect(palette.element().querySelector('[data-testid="erase-tool-button"]')).toBeNull();
+    expect(
+      [...palette.element().querySelectorAll('button')].some((node) => node.textContent?.trim() === 'Erase'),
+    ).toBe(false);
+    await expect.element(palette.getByTestId('deselect-road-piece')).toBeVisible();
+    await expect.element(palette.getByTestId('undo-button')).toBeVisible();
+    await expect.element(palette.getByTestId('redo-button')).toBeVisible();
+    await expect.element(page.getByTestId('rotate-piece-button')).toBeVisible();
+
+    // Singleton Erase has no flyout, indicator, aria-controls, or aria-expanded, and has a distinct icon.
+    const triggers = [...strip.element().querySelectorAll<HTMLButtonElement>('.builder-tool-strip__trigger')];
+    expect(triggers).toHaveLength(6);
+    expect(triggers.at(-1)).toBe(eraseEl);
+    expect(eraseEl.hasAttribute('aria-controls')).toBe(false);
+    expect(eraseEl.hasAttribute('aria-expanded')).toBe(false);
+    expect(eraseEl.closest('.builder-tool-strip__slot')?.querySelector('[role="group"]')).toBeNull();
+    expect(getComputedStyle(eraseEl, '::after').content).toBe('none');
+    const multiToolTriggers = triggers.slice(0, -1);
+    for (const trigger of multiToolTriggers) {
+      expect(trigger.hasAttribute('aria-controls')).toBe(true);
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      expect(getComputedStyle(trigger, '::after').content).not.toBe('none');
+    }
+
+    const eraseIcon = eraseEl.querySelector('svg')?.innerHTML;
+    expect(eraseIcon).toBeTruthy();
+    const otherIcons = new Set(
+      [...strip.element().querySelectorAll('button')]
+        .filter((button) => button !== eraseEl)
+        .map((button) => button.querySelector('svg')?.innerHTML),
+    );
+    expect(otherIcons.has(eraseIcon)).toBe(false);
+
+    // Visual and accessible pressed states toggle cleanly; repeated press leaves Erase active.
+    const inactiveStyle = {
+      background: getComputedStyle(eraseEl).backgroundColor,
+      color: getComputedStyle(eraseEl).color,
+      boxShadow: getComputedStyle(eraseEl).boxShadow,
+    };
+    await expect.element(erase).toHaveAttribute('aria-pressed', 'false');
+    await erase.click();
+    await expect.element(erase).toHaveAttribute('aria-pressed', 'true');
+    const activeStyle = {
+      background: getComputedStyle(eraseEl).backgroundColor,
+      color: getComputedStyle(eraseEl).color,
+      boxShadow: getComputedStyle(eraseEl).boxShadow,
+    };
+    expect(activeStyle).not.toEqual(inactiveStyle);
+
+    await erase.click();
+    await expect.element(erase).toHaveAttribute('aria-pressed', 'true');
+    expect(eraseEl.hasAttribute('aria-expanded')).toBe(false);
+    expect(strip.element().querySelectorAll('[role="group"]:not([hidden])')).toHaveLength(0);
+
+    eraseEl.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(erase).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.keyboard(' ');
+    await expect.element(erase).toHaveAttribute('aria-pressed', 'true');
+    expect(strip.element().querySelectorAll('[role="group"]:not([hidden])')).toHaveLength(0);
+
+    // Escape clears Erase selection immediately (no flyout to close first).
+    await userEvent.keyboard('{Escape}');
+    await expect.element(erase).toHaveAttribute('aria-pressed', 'false');
+    expect(getComputedStyle(eraseEl).boxShadow).toBe(inactiveStyle.boxShadow);
+
+    // Select Corner, switch to Erase, then switch back to remembered Corner without opening Roads.
+    const straight = strip.getByRole('button', { name: 'Straight', exact: true }).first();
+    await straight.click();
+    await straight.click();
+    const roadsFlyout = strip.getByRole('group', { name: 'Roads' });
+    await roadsFlyout.getByRole('button', { name: 'Corner', exact: true }).click();
+    const corner = strip.getByRole('button', { name: 'Corner', exact: true }).first();
+    await expect.element(corner).toHaveAttribute('aria-pressed', 'true');
+
+    await erase.click();
+    await expect.element(erase).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(corner).toHaveAttribute('aria-pressed', 'false');
+    expect(app.getSelectedPieceId()).toBeNull();
+
+    await corner.click();
+    await expect.element(corner).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(corner).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(erase).toHaveAttribute('aria-pressed', 'false');
+    expect(getComputedStyle(eraseEl).backgroundColor).toBe(inactiveStyle.background);
+    expect(getComputedStyle(eraseEl).boxShadow).toBe(inactiveStyle.boxShadow);
+    expect(app.getSelectedPieceId()).toBe('road-bend');
+
+    // Navigation modal renders workspace inert so Erase cannot be activated while blocked.
+    const workspaceEl = page.getByTestId('city-builder-workspace').element() as HTMLElement;
+    await page.getByRole('button', { name: 'Open Builder navigation', exact: true }).click();
+    expect(workspaceEl.inert).toBe(true);
+    eraseEl.click();
+    expect(eraseEl.getAttribute('aria-pressed')).toBe('false');
+    await userEvent.keyboard('{Escape}');
+    expect(workspaceEl.inert).toBe(false);
+
+    // Verify all 6 slots (including Erase) and surrounding controls stay reachable without overlap.
+    const checkResponsiveLayout = () => {
+      const railRect = page.getByTestId('builder-navigation-rail').element().getBoundingClientRect();
+      const stripRect = strip.element().getBoundingClientRect();
+      const trayRect = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+      const rotateRect = page.getByTestId('rotate-piece-button').element().getBoundingClientRect();
+      const driveRect = page.getByTestId('builder-drive-button').element().getBoundingClientRect();
+      expect(stripRect.top).toBeGreaterThanOrEqual(railRect.bottom);
+      expect(stripRect.bottom).toBeLessThan(trayRect.top);
+      expect(stripRect.left).toBeGreaterThanOrEqual(0);
+      expect(trayRect.right).toBeLessThanOrEqual(window.innerWidth + 1);
+      expect(driveRect.bottom).toBeLessThanOrEqual(window.innerHeight + 1);
+      expect(rotateRect.bottom).toBeLessThanOrEqual(window.innerHeight + 1);
+      expect(rotateRect.right).toBeLessThanOrEqual(driveRect.left + 1);
+      for (const trigger of triggers) {
+        const rect = trigger.getBoundingClientRect();
+        expect(rect.bottom).toBeLessThanOrEqual(trayRect.top);
+        expect(rect.height).toBeGreaterThanOrEqual(24);
+        const centerHit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        expect(trigger.contains(centerHit)).toBe(true);
+      }
+    };
+    checkResponsiveLayout();
+    await page.viewport(800, 520);
+    checkResponsiveLayout();
+    await page.viewport(375, 667);
+    checkResponsiveLayout();
+    await page.viewport(375, 600);
+    checkResponsiveLayout();
+    await page.viewport(375, 520);
+    checkResponsiveLayout();
+    const sceneryTrigger = strip.getByRole('button', { name: 'Woodland', exact: true }).first();
+    await sceneryTrigger.click();
+    await sceneryTrigger.click();
+    const sceneryFlyout = strip.getByRole('group', { name: 'Scenery' });
+    await expect.element(sceneryFlyout).toBeVisible();
+    const sceneryGroupId = sceneryTrigger.element().getAttribute('aria-controls');
+    expect(sceneryGroupId).toBeTruthy();
+    const railRect = page.getByTestId('builder-navigation-rail').element().getBoundingClientRect();
+    const stripRect = strip.element().getBoundingClientRect();
+    const trayRect = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+    const sceneryFlyoutRect = sceneryFlyout.element().getBoundingClientRect();
+    expect(sceneryFlyoutRect.top).toBeGreaterThanOrEqual(railRect.bottom);
+    expect(sceneryFlyoutRect.left).toBeGreaterThan(stripRect.right);
+    expect(sceneryFlyoutRect.bottom).toBeLessThan(trayRect.top);
+    expect(sceneryFlyoutRect.right).toBeLessThanOrEqual(window.innerWidth);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(sceneryTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById(sceneryGroupId!)?.hidden).toBe(true);
+    await page.viewport(375, 481);
+    checkResponsiveLayout();
+    await corner.click();
+    await corner.click();
+    await expect.element(roadsFlyout).toBeVisible();
+    const roadsRailRect = page.getByTestId('builder-navigation-rail').element().getBoundingClientRect();
+    const roadsStripRect = strip.element().getBoundingClientRect();
+    const roadsTrayRect = page.getByTestId('city-builder-side-sheet').element().getBoundingClientRect();
+    const roadsFlyoutRect = roadsFlyout.element().getBoundingClientRect();
+    expect(roadsFlyoutRect.top).toBeGreaterThanOrEqual(roadsRailRect.bottom);
+    expect(roadsFlyoutRect.left).toBeGreaterThan(roadsStripRect.right);
+    expect(roadsFlyoutRect.bottom).toBeLessThan(roadsTrayRect.top);
+    expect(roadsFlyoutRect.right).toBeLessThanOrEqual(window.innerWidth);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(corner).toHaveAttribute('aria-expanded', 'false');
+    await page.viewport(375, 480);
+    checkResponsiveLayout();
+    await page.viewport(375, 420);
+    checkResponsiveLayout();
+  });
+
+  it.each(['mouse', 'touch'] as const)(
+    'removes a misplaced Straight with %s via toolbar Erase while keeping a later Corner and resumes Corner',
+    async (input) => {
+      await page.viewport(1024, 600);
+      const straightCoord = { x: -1, z: 0 };
+      const cornerCoord = { x: 1, z: 0 };
+      const city: CityDefinition = {
+        ...smallCity(),
+        id: STARTER_CITY_ID,
+        blocks: [],
+      };
+      localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+        version: CITY_LIBRARY_FORMAT_VERSION,
+        cities: [city],
+      }));
+      const savedCity = (): CityDefinition =>
+        JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0];
+      app = mountApp(mountRoot);
+      const stage = app.openCityBuilder();
+      await stage.waitForReady();
+
+      const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+      const canvas = page.getByTestId('city-stage-canvas');
+      const straightTrigger = strip.getByRole('button', { name: 'Straight', exact: true }).first();
+      const roadsFlyout = strip.getByRole('group', { name: 'Roads' });
+      const eraseTrigger = strip.getByRole('button', { name: 'Erase', exact: true });
+      const project = (coord: { x: number; z: number }) =>
+        projectGridCellToViewport(stage.getSnapshot(), coord);
+
+      // Place a Straight first, then switch to Corner and place it elsewhere.
+      await straightTrigger.click();
+      await canvas.click({ position: project(straightCoord) });
+      await stage.waitForReady();
+      const straightBlock = { ...straightCoord, pieceId: 'road-straight', rotation: 0 } as const;
+      expect(savedCity().blocks).toEqual([straightBlock]);
+
+      await straightTrigger.click();
+      await roadsFlyout.getByRole('button', { name: 'Corner', exact: true }).click();
+      const cornerTrigger = strip.getByRole('button', { name: 'Corner', exact: true }).first();
+      await canvas.click({ position: project(cornerCoord) });
+      await stage.waitForReady();
+      const cornerBlock = { ...cornerCoord, pieceId: 'road-bend', rotation: 0 } as const;
+      expect(savedCity().blocks).toEqual([straightBlock, cornerBlock]);
+
+      // Activate Erase from the vertical strip without interacting with the legacy tray.
+      await eraseTrigger.click();
+      await expect.element(eraseTrigger).toHaveAttribute('aria-pressed', 'true');
+      await expect.element(cornerTrigger).toHaveAttribute('aria-pressed', 'false');
+
+      const straightPos = project(straightCoord);
+      if (input === 'mouse') {
+        await canvas.click({ position: straightPos });
+      } else {
+        const tapStraight = () => {
+          const rect = stage.canvas.getBoundingClientRect();
+          for (const type of ['pointerdown', 'pointerup']) {
+            stage.canvas.dispatchEvent(new PointerEvent(type, {
+              bubbles: true,
+              pointerType: 'touch',
+              pointerId: 5,
+              isPrimary: true,
+              button: 0,
+              clientX: rect.left + straightPos.x,
+              clientY: rect.top + straightPos.y,
+              buttons: type === 'pointerdown' ? 1 : 0,
+            }));
+          }
+        };
+        tapStraight();
+        // First touch tap only previews; city remains unchanged until confirmed.
+        await expect.element(page.getByTestId('city-stage')).toHaveAttribute('data-selection-state', 'ready');
+        expect(savedCity().blocks).toEqual([straightBlock, cornerBlock]);
+        tapStraight();
+      }
+
+      await expect.poll(() => savedCity().blocks).toEqual([cornerBlock]);
+      await expect.element(eraseTrigger).toHaveAttribute('aria-pressed', 'true');
+
+      // Resume remembered Corner directly without opening the Roads flyout.
+      await cornerTrigger.click();
+      await expect.element(cornerTrigger).toHaveAttribute('aria-pressed', 'true');
+      await expect.element(cornerTrigger).toHaveAttribute('aria-expanded', 'false');
+      await expect.element(eraseTrigger).toHaveAttribute('aria-pressed', 'false');
+      expect(app.getSelectedPieceId()).toBe('road-bend');
+
+      // Right-click erase continues to remove a targeted block directly.
+      const cornerPos = project(cornerCoord);
+      const rect = stage.canvas.getBoundingClientRect();
+      stage.canvas.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: rect.left + cornerPos.x,
+        clientY: rect.top + cornerPos.y,
+      }));
+      await expect.poll(() => savedCity().blocks).toEqual([]);
+    },
+  );
+
+  it('erases a whole Large Sweeping Corner from a reopened city via a non-anchor tile and undoes once', async () => {
+    await page.viewport(1024, 600);
+    const curve = { x: 0, z: 0, pieceId: 'road-curve', rotation: 90 } as const;
+    const city: CityDefinition = {
+      ...smallCity(),
+      id: STARTER_CITY_ID,
+      blocks: [curve],
+    };
+    localStorage.setItem(CITY_LIBRARY_STORAGE_KEY, JSON.stringify({
+      version: CITY_LIBRARY_FORMAT_VERSION,
+      cities: [city],
+    }));
+    const savedCity = (): CityDefinition =>
+      JSON.parse(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)!).cities[0];
+
+    // Reopen fresh so undo history starts empty.
+    app = mountApp(mountRoot);
+    const stage = app.openCityBuilder();
+    await stage.waitForReady();
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await expect.element(undo).toBeDisabled();
+
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    await strip.getByRole('button', { name: 'Erase', exact: true }).click();
+
+    // At rotation 90 and anchor (0, 0), (-1, 1) is an occupied non-anchor cell on the curve deck.
+    const nonAnchorPos = projectGridCellToViewport(stage.getSnapshot(), { x: -1, z: 1 });
+    await page.getByTestId('city-stage-canvas').click({ position: nonAnchorPos });
+    await expect.poll(() => savedCity().blocks).toEqual([]);
+
+    // One Undo restores the entire multi-tile corner at its original position and rotation.
+    await undo.click();
+    await expect.poll(() => savedCity().blocks).toEqual([curve]);
+  });
 });

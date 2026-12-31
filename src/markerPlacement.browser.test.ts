@@ -121,7 +121,8 @@ test('saves crossing checkpoints on their selected decks through erase, undo, re
     await picker.selectOptions('3');
     await expectCheckpointBadgeVisibility(1, true);
     await expectCheckpointBadgeVisibility(2, false);
-    await button('Erase').click();
+    const strip = page.getByRole('toolbar', { name: 'Builder tool strip' });
+    await strip.getByRole('button', { name: 'Erase', exact: true }).click();
     await clickDeck(3);
     await waitForMarkers(1);
     expect(saved().blocks).toEqual([upper, ...otherRoads]);
@@ -172,6 +173,13 @@ test('registers Race markers in the vertical strip with remembered selection and
     await expect.element(strip).toHaveAttribute('aria-orientation', 'vertical');
     const groups = [...strip.element().querySelectorAll('[role="group"]')].map((node) => node.getAttribute('aria-label'));
     expect(groups).toEqual(['Elevate terrain', 'Paint terrain', 'Roads', 'Scenery', 'Race markers']);
+    const stripTriggers = [...strip.element().querySelectorAll<HTMLButtonElement>('.builder-tool-strip__trigger')];
+    expect(stripTriggers).toHaveLength(6);
+    const eraseSlotTrigger = stripTriggers[5]!;
+    expect(eraseSlotTrigger.getAttribute('aria-label')).toBe('Erase');
+    expect(eraseSlotTrigger.hasAttribute('aria-controls')).toBe(false);
+    expect(eraseSlotTrigger.hasAttribute('aria-expanded')).toBe(false);
+    expect(eraseSlotTrigger.closest('.builder-tool-strip__slot')?.querySelector('[role="group"]')).toBeNull();
 
     const trigger = startTrigger.element() as HTMLButtonElement;
     await expect.element(startTrigger).toHaveAttribute('data-tool', 'start-finish');
@@ -217,6 +225,7 @@ test('registers Race markers in the vertical strip with remembered selection and
       expect(stripRect.top).toBeGreaterThanOrEqual(railRect.bottom);
       expect(stripRect.bottom).toBeLessThan(trayRect.top);
       expect(triggerRect.bottom).toBeLessThan(trayRect.top);
+      expect(eraseSlotTrigger.getBoundingClientRect().bottom).toBeLessThan(trayRect.top);
       expect(flyoutRect.left).toBeGreaterThan(triggerRect.right);
       expect(flyoutRect.top).toBeGreaterThanOrEqual(railRect.bottom);
       expect(flyoutRect.bottom).toBeLessThan(trayRect.top);

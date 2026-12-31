@@ -1,0 +1,38 @@
+{
+  "schema_version": 2,
+  "run_id": "1798710586901985000-90098",
+  "recorded_at": "2026-12-31T10:35:30Z",
+  "loop": "Builder Erase #77 and single-tool groups on feat/0-6",
+  "worked": [
+    "The human verified the separate Erase and Toolbar specs before the run. The managed snapshot included both.",
+    "Assemble ran one assignment. Review passed. Each repair passed the native and changed-browser checks. The final writer reported 704 fast tests, 30 affected Chromium cases, 12 pages built and 3 smoke cases passing. Studio had no matching changes.",
+    "An independent reviewer found no demonstrated defect in the final eight-file diff. I checked its SHA-256 against the reviewed diff (71038fa5409326727abbdb3ecb7be081317db34699fffab0457dc639d56b4313) and confirmed it applies cleanly with git apply --check only.",
+    "I ran typechecking, all 709 headless tests and 3 smoke cases successfully in the managed worktree. My Chromium checks showed repeated Erase activation, touch preview, removal, autosave and undo. I selected Corner at 375×481 and Industrial at 375×520, switched back to Erase and inspected the screenshots. The original preview server was stopped."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I put Erase behavior in Toolbar, then gave a user example where the human wanted software feature intent. I also initially inferred that a second press should clear Erase.",
+      "effect": "The human clarified feature ownership and selection. The final specifications separate Erase from Toolbar and keep single tools active on a repeated press.",
+      "interpretation": "I focused too narrowly on the wording of the request to move a control."
+    },
+    {
+      "area": "project",
+      "observation": "The initial toolbar overlapped the tray at 375×420. The three critiques identified remaining collisions at narrow intermediate heights, first for the strip, then Scenery and then Roads.",
+      "effect": "The three repairs made room for the strip and flyouts and added regression cases. The legacy palette remains visible by default. I tested erasing without using the palette, but could not demonstrate a closed palette.",
+      "interpretation": null
+    },
+    {
+      "area": "harness",
+      "observation": "The writer reported EPERM for Vite and Astro writes in the sandbox.",
+      "effect": "The writer retried the project checks outside the sandbox and reported successful results.",
+      "interpretation": null
+    },
+    {
+      "area": "harness",
+      "observation": "FAB stopped before a fourth critique with 'visit limit reached at critique', status failed, outcome retry_exhausted, integration unavailable and no pending recovery token.",
+      "effect": "The final factory critique and smoke stage did not run. Independent review and my smoke checks do not change the FAB result. I preserved the candidate in the managed worktree and left it unapplied pending a human decision.",
+      "interpretation": null
+    }
+  ]
+}

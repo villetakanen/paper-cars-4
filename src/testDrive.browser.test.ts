@@ -179,10 +179,14 @@ test('shows a standalone Light Jade lower-right DRIVE action outside rail and Bu
   expect(hit).toBe(driveEl);
   expect(hit).not.toBe(canvasEl);
 
-  // Tool strip flyouts start closed.
+  // Tool strip multi-tool flyouts start closed; singleton tools omit flyout ARIA attributes.
   const triggers = [...root.querySelectorAll<HTMLButtonElement>('.builder-tool-strip__trigger')];
-  expect(triggers.length).toBeGreaterThan(0);
-  expect(triggers.every((trigger) => trigger.getAttribute('aria-expanded') === 'false')).toBe(true);
+  const multiToolTriggers = triggers.filter((trigger) => trigger.hasAttribute('aria-controls'));
+  const singletonTriggers = triggers.filter((trigger) => !trigger.hasAttribute('aria-controls'));
+  expect(multiToolTriggers.length).toBeGreaterThan(0);
+  expect(singletonTriggers.length).toBeGreaterThan(0);
+  expect(multiToolTriggers.every((trigger) => trigger.getAttribute('aria-expanded') === 'false')).toBe(true);
+  expect(singletonTriggers.every((trigger) => !trigger.hasAttribute('aria-expanded'))).toBe(true);
 
   // Hover shows Orange Yellow leading edge feedback.
   await drive.hover();
@@ -224,7 +228,8 @@ test('shows a standalone Light Jade lower-right DRIVE action outside rail and Bu
   expect(app.getView()).toBe('race');
   expect(app.getActiveCity()).toEqual(city);
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
-  expect(triggers.every((trigger) => trigger.getAttribute('aria-expanded') === 'false')).toBe(true);
+  expect(multiToolTriggers.every((trigger) => trigger.getAttribute('aria-expanded') === 'false')).toBe(true);
+  expect(singletonTriggers.every((trigger) => !trigger.hasAttribute('aria-expanded'))).toBe(true);
   expect(handle.getRaceState().cars[0]).toMatchObject({
     x: 0, z: 0, y: 0, heading: Math.PI / 2, archetype: 'rally', speed: 0, grounded: true, surface: 'road',
   });
