@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "run_id": "551fb96d-5076-4b8b-b8ba-ffa6ca60985d",
+  "recorded_at": "2026-12-31T19:44:25Z",
+  "loop": "Defining title screen ownership and implementing #81",
+  "worked": [
+    "Separating the current map from the way the session chooses it gave the title screen a simple input. The preview and Time Trial now use the same city.",
+    "I checked the live link at three viewport sizes and independently saw all 19 revised browser tests pass. Assemble added invalid Grid coverage and passed its final checks. I compared the applied files with the reviewed candidate."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "I initially proposed the shared drawer spec, then the Builder spec, and carried the fixed starter backdrop into the first title screen draft.",
+      "effect": "The user had to clarify both feature ownership and what the preview represents over several turns.",
+      "interpretation": "I treated the location of existing text and code as stronger evidence of feature ownership than the purpose of the screen."
+    },
+    {
+      "area": "harness",
+      "observation": "Assemble run 1798742006009631000-98897 rejected two scout responses. The writer also reported sandbox cache write failures.",
+      "effect": "The third scout attempt succeeded in the same run. The writer repeated checks outside the sandbox.",
+      "interpretation": null
+    },
+    {
+      "area": "project",
+      "observation": "I ran the browser suite while the developer was still revising it. Three tests failed, including a city selection timeout and two launch error checks.",
+      "effect": "I repeated the suite after the edits settled. The later run passed.",
+      "interpretation": "The changing test file made the first result hard to compare with the final candidate. I cannot attribute the timeout to a specific cause."
+    }
+  ]
+}

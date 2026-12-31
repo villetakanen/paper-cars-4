@@ -296,7 +296,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
   const eyebrowEl = document.createElement('p');
   eyebrowEl.className = 'entry-menu__eyebrow';
-  eyebrowEl.textContent = `Slicks & Stunts over three.js · v${version}`;
+  eyebrowEl.textContent = 'Slicks & Stunts over three.js';
 
   const titleEl = createShellLogo('h1');
   titleEl.classList.add('entry-menu__title');
@@ -322,6 +322,14 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   entryAlertEl.hidden = true;
 
   menuEl.append(eyebrowEl, titleEl, summaryEl, entryActionsEl, entryAlertEl);
+
+  const versionLinkEl = document.createElement('a');
+  versionLinkEl.className = 'entry-screen__version';
+  versionLinkEl.dataset.testid = 'entry-version-link';
+  versionLinkEl.href = 'https://github.com/villetakanen/paper-cars-4';
+  versionLinkEl.textContent = `v${version}`;
+  versionLinkEl.setAttribute('aria-label', `v${version}, Paper Cars 4 repository on GitHub`);
+
   // The launch menu repeats the choices in the shared drawer and adds the way into Studio.
   const entryNavigation = createMenu({
     id: `entry-navigation-${instanceId}`,
@@ -333,10 +341,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   const entryNavigationTitleEl = document.createElement('p');
   entryNavigationTitleEl.className = 'menu-drawer__title';
   entryNavigationTitleEl.textContent = 'Paper Cars';
-  const entryNavigationMetaEl = document.createElement('p');
-  entryNavigationMetaEl.className = 'menu-drawer__meta';
-  entryNavigationMetaEl.textContent = `v${version}`;
-  entryIdentityEl.append(entryNavigationTitleEl, entryNavigationMetaEl);
+  entryIdentityEl.append(entryNavigationTitleEl);
   const entryNavigationPlates = [
     [createMenuPlate('Split-screen'), twoPlayerButtonEl],
     [createMenuPlate('Track Builder'), openButtonEl],
@@ -351,8 +356,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     racePlate!,
   );
 
-  // The menu button follows the launch choices so Race stays first in keyboard order.
-  entryEl.append(backdropEl, menuEl, entryNavigation.opener, entryNavigation.scrim, entryNavigation.drawer);
+  // The menu button follows the launch choices and version link so Race stays first in keyboard order.
+  entryEl.append(backdropEl, menuEl, versionLinkEl, entryNavigation.opener, entryNavigation.scrim, entryNavigation.drawer);
   appEl.append(entryEl);
   root.replaceChildren(appEl);
 
@@ -443,7 +448,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
   function refreshEntryBackdrop(): void {
     try {
-      const city = getSessionLibrary().get(STARTER_CITY_ID);
+      const city = getSessionLibrary().get(lastOpenedCityId);
       if (city && backdropCity && areCityLayoutsEqual(city, backdropCity)) return;
       stopEntryBackdrop();
       if (city) {
@@ -2227,6 +2232,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   function setEntryNavigationOpen(open: boolean, moveFocus = true): void {
     setMenuOpen(entryNavigation, open);
     menuEl.inert = open;
+    versionLinkEl.inert = open;
     if (moveFocus) (open ? entryNavigation.close : entryNavigation.opener).focus();
   }
   const entryNavigationListeners = new AbortController();

@@ -1,5 +1,7 @@
+import * as THREE from 'three';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent, type Locator } from 'vitest/browser';
+import { version } from '../package.json';
 import { mountApp, type AppController } from './app.js';
 import {
   CITY_LIBRARY_FORMAT_VERSION,
@@ -12,9 +14,10 @@ import {
 } from './city/index.js';
 import { mountMode2 } from './mode2/mountMode2.js';
 import { createRoadPiecesToolbar } from './roadToolbar.js';
-import { createShellThumbnailRenderer } from './stage/shellPreviews.js';
+import { createShellThumbnailRenderer, mountStarterBackdrop } from './stage/shellPreviews.js';
 
 vi.mock('./mode2/mountMode2.js', { spy: true });
+vi.mock('./stage/shellPreviews.js', { spy: true });
 
 let root: HTMLElement;
 let app: AppController | undefined;
@@ -458,6 +461,9 @@ test('locks Builder during handoff, rechecks the saved city and restores it on r
   const race = navigationAction('Race');
   const modeChooser = page.getByRole('dialog', { name: 'Choose race mode' });
 
+  const startFinishTool = page.getByRole('button', { name: 'Start / Finish', exact: true });
+  activate(startFinishTool);
+  activate(startFinishTool);
   activate(page.getByRole('button', { name: 'Repair slot', exact: true }));
   expect(stage.element.dataset.placementMode).toBe('marker');
   activate(navigationToggle());
@@ -562,4 +568,392 @@ test('split-screen uses the injected storage for sound settings', { tags: ['game
   activate(sound);
   expect(memory.get(soundKey)).toBe('0');
   expect(localStorage.getItem(soundKey)).toBe(initialSound);
+});
+
+const VERSION_REPO_URL = 'https://github.com/villetakanen/paper-cars-4';
+const expectedVersionLabel = `v${version}`;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function rectsOverlap(a: DOMRect, b: DOMRect): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function captureBackdropFrames() {
+  const frames: Array<{ canvas: HTMLCanvasElement; cameraX: number; cameraZ: number; pixels: Uint8ClampedArray }> = [];
+  const sample = document.createElement('canvas');
+  sample.width = 32;
+  sample.height = 18;
+  const ctx = sample.getContext('2d', { willReadFrequently: true })!;
+  const originalGetContext = HTMLCanvasElement.prototype.getContext;
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+    this: HTMLCanvasElement,
+    contextId: string,
+    options?: unknown,
+  ) {
+    if (contextId === 'webgl2' || contextId === 'webgl') {
+      return originalGetContext.call(this, contextId, {
+        ...(options && typeof options === 'object' ? options : {}),
+        preserveDrawingBuffer: true,
+      });
+    }
+    return originalGetContext.call(this, contextId, options as never);
+  } as typeof HTMLCanvasElement.prototype.getContext);
+
+  const originalSetViewOffset = THREE.PerspectiveCamera.prototype.setViewOffset;
+  vi.spyOn(THREE.PerspectiveCamera.prototype, 'setViewOffset').mockImplementation(function (
+    this: THREE.PerspectiveCamera,
+    ...args
+  ) {
+    originalSetViewOffset.apply(this, args);
+    const canvas = root.querySelector<HTMLCanvasElement>('.entry-backdrop .shell-backdrop-canvas');
+    if (canvas) {
+      ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
+      const { data } = ctx.getImageData(0, 0, sample.width, sample.height);
+      frames.push({
+        canvas,
+        cameraX: this.position.x,
+        cameraZ: this.position.z,
+        pixels: data.slice(),
+      });
+    }
+  });
+  return {
+    frames,
+    sampleCanvas(canvas: HTMLCanvasElement): Uint8ClampedArray {
+      ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
+      return ctx.getImageData(0, 0, sample.width, sample.height).data.slice();
+    },
+  };
+}
+
+function pixelDelta(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    diff += Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!);
+  }
+  return diff / (a.length / 4);
+}
+
+test('shows the exact tagline, summary, and one bottom version link clear of actions on mobile and desktop', { tags: ['design-menu'] }, async () => {
+  for (const [width, height] of [[844, 390], [1280, 800]] as const) {
+    app?.dispose();
+    await page.viewport(width, height);
+    app = mountApp(root);
+
+    const entryScreen = page.getByTestId('entry-screen').element() as HTMLElement;
+    const eyebrow = entryScreen.querySelector('.entry-menu__eyebrow')!;
+    const summary = entryScreen.querySelector('.entry-menu__summary')!;
+    expect(eyebrow.textContent).toBe('Slicks & Stunts over three.js');
+    expect(eyebrow.textContent).not.toContain(version);
+    expect(summary.textContent).toBe('Build open-grid streets and race across the tracks.');
+
+    const link = page.getByRole('link', {
+      name: new RegExp(`${escapeRegExp(expectedVersionLabel)}.*Paper Cars 4.*GitHub`, 'i'),
+    });
+    await expect.element(link).toBeVisible();
+    await expect.element(link).toHaveAttribute('href', VERSION_REPO_URL);
+    await expect.element(link).toHaveTextContent(expectedVersionLabel);
+    expect(entryScreen.querySelectorAll('a[data-testid="entry-version-link"]')).toHaveLength(1);
+    const versionMatches = () => (entryScreen.textContent ?? '').match(new RegExp(escapeRegExp(version), 'g')) ?? [];
+    expect(versionMatches()).toHaveLength(1);
+
+    const linkEl = link.element() as HTMLAnchorElement;
+    expect(parseFloat(getComputedStyle(linkEl).fontSize)).toBeGreaterThanOrEqual(11);
+    const linkRect = linkEl.getBoundingClientRect();
+    expect(linkRect.left).toBeGreaterThanOrEqual(0);
+    expect(linkRect.top).toBeGreaterThanOrEqual(0);
+    expect(linkRect.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(linkRect.bottom).toBeLessThanOrEqual(window.innerHeight);
+
+    for (const action of entryScreen.querySelectorAll('.entry-menu__action')) {
+      const actionRect = action.getBoundingClientRect();
+      expect(rectsOverlap(linkRect, actionRect)).toBe(false);
+      expect(linkRect.top).toBeGreaterThanOrEqual(actionRect.bottom);
+    }
+    const openerRect = page.getByRole('button', { name: 'Open Paper Cars menu', exact: true }).element().getBoundingClientRect();
+    expect(rectsOverlap(linkRect, openerRect)).toBe(false);
+
+    // Tab reaches the version link with visible focus and Enter activates its href.
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(menuButton('1 Player')).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(menuButton('2 Player')).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(menuButton('Track Builder')).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    await expect.element(link).toHaveFocus();
+    expect(getComputedStyle(linkEl).outlineStyle).toBe('solid');
+    expect(getComputedStyle(linkEl).outlineWidth).toBe('2px');
+    expect(parseRgba(getComputedStyle(linkEl).outlineColor)).toEqual([252, 186, 3, 1]);
+
+    let defaultPreventedOnClick: boolean | undefined;
+    const interceptNavigation = (event: MouseEvent) => {
+      defaultPreventedOnClick = event.defaultPrevented;
+      event.preventDefault();
+    };
+    linkEl.addEventListener('click', interceptNavigation, { once: true });
+    await userEvent.keyboard('{Enter}');
+    expect(defaultPreventedOnClick).toBe(false);
+    expect(linkEl.href).toBe(VERSION_REPO_URL);
+
+    // Drawer must not duplicate the version.
+    await page.getByRole('button', { name: 'Open Paper Cars menu', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: 'Paper Cars menu', exact: true });
+    await expect.element(drawer).toBeVisible();
+    expect(drawer.element().textContent).not.toContain(version);
+    expect(versionMatches()).toHaveLength(1);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(drawer).not.toBeInTheDocument();
+  }
+});
+
+test('previews the current map on fresh launch and after returning from another city, and routes shortcuts to the right cities', { tags: ['gameplay-circuit'], timeout: 45_000 }, async () => {
+  await page.viewport(1280, 800);
+  const { frames, sampleCanvas } = captureBackdropFrames();
+  const backdropSpy = vi.mocked(mountStarterBackdrop);
+
+  // Clean profile fresh launch renders starter with gentle camera motion without writing saves.
+  app = mountApp(root);
+  await expect.poll(() => backdropSpy.mock.calls.length, { timeout: 10_000 }).toBe(1);
+  expect(backdropSpy.mock.lastCall?.[1]).toEqual(STARTER_CITY);
+  await expect.poll(() => frames.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  const starterFrame = frames[0]!;
+  await expect.poll(() => frames.some((frame) =>
+    frame.canvas === starterFrame.canvas &&
+    (Math.abs(frame.cameraX - starterFrame.cameraX) > 1e-4 || Math.abs(frame.cameraZ - starterFrame.cameraZ) > 1e-4),
+  ), { timeout: 10_000 }).toBe(true);
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
+  const starterDisposeSpy = vi.spyOn(backdropSpy.mock.results[0]!.value, 'dispose');
+
+  // Opening Builder disposes the title backdrop.
+  await menuButton('Track Builder').click();
+  await app.getStage()!.waitForReady();
+  expect(starterDisposeSpy).toHaveBeenCalledTimes(1);
+  app.dispose();
+
+  // Save edited starter plus two distinct custom cities, open A then B in Builder, then update B in storage.
+  const cityA: CityDefinition = { ...editedStarter, id: 'city-a', name: 'Harbor Run' };
+  const cityB: CityDefinition = {
+    id: 'city-b',
+    name: 'Mesa Loop',
+    cellSize: GRID_CELL_SIZE,
+    blocks: [0, 1, 2, 3, 4].map((x) => ({ x, z: 0, pieceId: 'road-straight', rotation: 0 })),
+    markers: {
+      startFinish: { x: 2, z: 0 },
+      routeCheckpoints: [{ x: 1, z: 0 }],
+      repairSlots: [{ x: 3, z: 0 }],
+    },
+  };
+  const updatedCityB: CityDefinition = {
+    ...cityB,
+    markers: {
+      ...cityB.markers,
+      routeCheckpoints: [{ x: 1, z: 0 }, { x: 4, z: 0 }],
+    },
+  };
+  save([editedStarter, cityA, cityB]);
+  frames.length = 0;
+  backdropSpy.mockClear();
+
+  app = mountApp(root);
+  await expect.poll(() => frames.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  expect(backdropSpy.mock.lastCall?.[1]).toEqual(editedStarter);
+  const editedStarterPixels = sampleCanvas(frames.at(-1)!.canvas);
+
+  await menuButton('Track Builder').click();
+  await app.getStage()!.waitForReady();
+  await navigationToggle().click();
+  await navigationAction('Saved cities').click();
+  const sheet = page.getByRole('dialog', { name: 'Saved cities' });
+  await sheet.getByRole('button', { name: cityA.name, exact: true }).click();
+  await expect.poll(() => app!.getActiveCity()?.id).toBe(cityA.id);
+  await navigationToggle().click();
+  await navigationAction('Saved cities').click();
+  await sheet.getByRole('button', { name: cityB.name, exact: true }).click();
+  await expect.poll(() => app!.getActiveCity()?.id).toBe(cityB.id);
+
+  // Update City B's save after opening it in Builder, then return to launch menu.
+  const latestSaved = save([editedStarter, cityA, updatedCityB]);
+  frames.length = 0;
+  backdropSpy.mockClear();
+  await navigationToggle().click();
+  await navigationAction('Back to menu').click();
+
+  await expect.poll(() => frames.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  expect(backdropSpy.mock.lastCall?.[1]).toEqual(updatedCityB);
+  const cityBPixels = sampleCanvas(frames.at(-1)!.canvas);
+  expect(pixelDelta(editedStarterPixels, cityBPixels)).toBeGreaterThan(0.5);
+
+  // Time Trial uses City B's latest saved layout and ordered markers.
+  await menuButton('1 Player').click();
+  await expect.element(page.getByRole('heading', { name: cityB.name, exact: true })).toBeVisible();
+  expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(updatedCityB);
+  expect(vi.mocked(mountMode2).mock.lastCall?.[2]?.mode).toBe('time-trial');
+  await leaveButton().click();
+  await expect.element(menuButton('1 Player')).toHaveFocus();
+
+  // Split-screen and Track Builder still target the edited starter.
+  await menuButton('2 Player').click();
+  await expect.element(startButton()).toBeVisible();
+  expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(editedStarter);
+  expect(vi.mocked(mountMode2).mock.lastCall?.[2]?.mode).toBe('split-screen');
+  await leaveButton().click();
+  await expect.element(menuButton('2 Player')).toHaveFocus();
+
+  await menuButton('Track Builder').click();
+  await expect.poll(() => app!.getActiveCity()).toEqual(editedStarter);
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(latestSaved);
+});
+
+test('refreshes the current-map preview on storage changes and keeps the menu usable when rendering fails', { tags: ['gameplay-circuit'], timeout: 25_000 }, async () => {
+  await page.viewport(1024, 768);
+  const backdropSpy = vi.mocked(mountStarterBackdrop);
+  const cityB: CityDefinition = {
+    id: 'city-b',
+    name: 'Mesa Loop',
+    cellSize: GRID_CELL_SIZE,
+    blocks: [0, 1, 2, 3, 4].map((x) => ({ x, z: 0, pieceId: 'road-straight', rotation: 0 })),
+    markers: {
+      startFinish: { x: 2, z: 0 },
+      routeCheckpoints: [{ x: 1, z: 0 }],
+      repairSlots: [{ x: 3, z: 0 }],
+    },
+  };
+  const expandedCityB: CityDefinition = {
+    ...cityB,
+    blocks: [...cityB.blocks, { x: 5, z: 0, pieceId: 'road-straight', rotation: 0 }],
+  };
+  save([editedStarter, cityB]);
+  app = mountApp(root);
+
+  await menuButton('Track Builder').click();
+  await app.getStage()!.waitForReady();
+  await navigationToggle().click();
+  await navigationAction('Saved cities').click();
+  await page.getByRole('dialog', { name: 'Saved cities' }).getByRole('button', { name: cityB.name, exact: true }).click();
+  await expect.poll(() => app!.getActiveCity()?.id).toBe(cityB.id);
+  await navigationToggle().click();
+  await navigationAction('Back to menu').click();
+
+  await expect.poll(() => backdropSpy.mock.lastCall?.[1]).toEqual(cityB);
+  backdropSpy.mockClear();
+  save([editedStarter, expandedCityB]);
+  window.dispatchEvent(new StorageEvent('storage', {
+    key: CITY_LIBRARY_STORAGE_KEY,
+    storageArea: window.localStorage,
+  }));
+  await expect.poll(() => backdropSpy.mock.calls.length, { timeout: 10_000 }).toBe(1);
+  expect(backdropSpy.mock.lastCall?.[1]).toEqual(expandedCityB);
+  app.dispose();
+
+  // If preview rendering throws, the launch menu stays visible and operable.
+  backdropSpy.mockImplementationOnce(() => { throw new Error('WebGL init failed'); });
+  app = mountApp(root);
+  await expect.element(menuButton('1 Player')).toBeVisible();
+  await expect.element(menuButton('1 Player')).toBeEnabled();
+  await expect.element(menuButton('2 Player')).toBeEnabled();
+  await expect.element(menuButton('Track Builder')).toBeEnabled();
+  expect(root.querySelector('.entry-backdrop canvas')).toBeNull();
+});
+
+test('clean profile 2 Player and Track Builder use starter without writing saves', { tags: ['gameplay-circuit'], timeout: 20_000 }, async () => {
+  await page.viewport(1280, 800);
+  app = mountApp(root);
+  await menuButton('2 Player').click();
+  await expect.element(startButton()).toBeVisible();
+  expect(vi.mocked(mountMode2).mock.lastCall?.[1]).toEqual(STARTER_CITY);
+  expect(vi.mocked(mountMode2).mock.lastCall?.[2]?.mode).toBe('split-screen');
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
+
+  await leaveButton().click();
+  await expect.element(menuButton('2 Player')).toHaveFocus();
+  await menuButton('Track Builder').click();
+  await expect.poll(() => app!.getActiveCity()).toEqual(STARTER_CITY);
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBeNull();
+});
+
+test.each(['1 Player', '2 Player'] as const)('%s refuses invalid grids, missing repair slots, unsafe start poses, and unavailable cities without substituting or saving', { tags: ['gameplay-circuit'], timeout: 20_000 }, async (action) => {
+  const overlappingGrid: CityDefinition = {
+    ...editedStarter,
+    blocks: [
+      ...editedStarter.blocks,
+      { x: 12, z: 4, pieceId: 'road-straight', rotation: 0 },
+    ],
+  };
+  const missingRepair: CityDefinition = {
+    ...editedStarter,
+    markers: { ...editedStarter.markers, repairSlots: [] },
+  };
+  const unsafeStart: CityDefinition = {
+    ...editedStarter,
+    blocks: [
+      ...editedStarter.blocks,
+      { x: 10, z: 6, pieceId: 'road-curve', rotation: 0 },
+    ],
+    markers: {
+      ...editedStarter.markers,
+      startFinish: { x: 10, z: 7 },
+    },
+  };
+
+  // Invalid Grid: overlapping ordinary ground blocks on the same tile.
+  const overlappingRaw = save([overlappingGrid]);
+  app = mountApp(root);
+  await menuButton(action).click();
+  await expect.element(page.getByRole('alert')).toMatchTextContent(/Overlapping block at \(12, 4\)/i);
+  expect(app.getView()).toBe('entry');
+  expect(mountMode2).not.toHaveBeenCalled();
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(overlappingRaw);
+  app.dispose();
+
+  // Missing Repair slot.
+  const noRepairRaw = save([missingRepair]);
+  app = mountApp(root);
+  await menuButton(action).click();
+  await expect.element(page.getByRole('alert')).toMatchTextContent(/not race-ready.*Repair slot/i);
+  expect(app.getView()).toBe('entry');
+  expect(mountMode2).not.toHaveBeenCalled();
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(noRepairRaw);
+  app.dispose();
+
+  // Unsafe Start / Finish poses with all required markers present.
+  const unsafeRaw = save([unsafeStart]);
+  app = mountApp(root);
+  await menuButton(action).click();
+  await expect.element(page.getByRole('alert')).toMatchTextContent(/Start \/ Finish.*safe starting poses/i);
+  expect(app.getView()).toBe('entry');
+  expect(mountMode2).not.toHaveBeenCalled();
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(unsafeRaw);
+  app.dispose();
+
+  // Unavailable city (no starter saved for 2 Player or missing last-opened custom city for 1 Player).
+  const onlyCustomRaw = save([customCity]);
+  app = mountApp(root);
+  await menuButton(action).click();
+  await expect.element(page.getByRole('alert')).toMatchTextContent(/no longer available/i);
+  expect(app.getView()).toBe('entry');
+  expect(mountMode2).not.toHaveBeenCalled();
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(onlyCustomRaw);
+  app.dispose();
+});
+
+test.each(['cancel car selection', 'leave the race'] as const)('returning from %s restores the menu and initiating focus even if the course became unavailable', { tags: ['gameplay-circuit'], timeout: 20_000 }, async (exitAction) => {
+  const initialSave = save([editedStarter, customCity]);
+  app = mountApp(root);
+  await menuButton('1 Player').click();
+  await expect.element(startButton()).toBeVisible();
+  if (exitAction === 'leave the race') await startFromGarage();
+
+  // Delete the starter city while away so the course is unavailable on return.
+  const withoutStarter = save([customCity]);
+  await leaveButton().click();
+  await expect.element(menuButton('1 Player')).toBeVisible();
+  await expect.element(menuButton('1 Player')).toHaveFocus();
+  expect(app.getView()).toBe('entry');
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(withoutStarter);
+  expect(withoutStarter).not.toBe(initialSave);
 });

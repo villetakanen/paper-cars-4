@@ -1,17 +1,17 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-30T07:26:04Z"
+  at: "2026-12-31T16:41:50Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-29T06:49:19Z" # Per-driver speed readout only
+    at: "2026-12-31T18:32:14Z" # Title screen changes only
 ---
 
 # Mode 2 racing
 
 ## Context
 
-[City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open. The [shared shell rule](../city-builder/spec.md#scenarios) in City Builder defines the visual style for both the launch menu and car selection.
+[City Builder](../city-builder/spec.md) supplies open-city courses for solo runs against the clock and head-to-head races on one keyboard. The supplied city determines what players drive and the order in which they clear checkpoints, while leaving the route between them open. The [title screen](../title-screen/spec.md#scenarios) defines the visual style shared by the launch menu and car selection.
 
 [Free Drive](free-drive/spec.md) shares Mode 2 driving and lets players try an unfinished Builder layout or explore Playground.
 
@@ -31,7 +31,7 @@ On phones and tablets, tilt steering lets the player steer while keeping their t
 
 ### Race modes and car choice
 
-- **Time Trial** is a solo race in a single full-screen viewport. **Split-screen** is a shared-keyboard race: two players drive simultaneously in separate views of the same city. [City Builder and the launch menu](../city-builder/spec.md) select which city's snapshot to supply.
+- **Time Trial** is a solo race in a single full-screen viewport. **Split-screen** is a shared-keyboard race: two players drive simultaneously in separate views of the same city. Races launched from [City Builder](../city-builder/spec.md) use the open city. For races launched from the [title screen](../title-screen/spec.md), the session supplies the map described in [Saved cities](../city-builder/saved-cities/spec.md).
 - Both modes use the same [car roster and display order](../../src/mode2/cars.ts).
 
 The Sports Car and Truck are described in the driving scenarios below. The other handling profiles are:

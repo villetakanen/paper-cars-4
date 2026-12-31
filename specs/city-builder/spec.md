@@ -1,17 +1,17 @@
 ---
 generated:
-  by: google/gemini-helium-high
-  at: "2026-12-26T07:03:23Z"
+  by: openai-codex/gpt-6
+  at: "2026-12-31T16:41:50Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
+    at: "2026-12-31T18:32:14Z" # Title screen changes only
 ---
 
 # City builder
 
 ## Context
 
-Track Builder lets players build racing courses in an open city. They arrange streets with intersections and shortcuts, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. The live starter city shows the game world at launch without implying which course a shortcut will open. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
+Track Builder lets players build racing courses in an open city. They arrange streets with intersections and shortcuts, then race across checkpoints by any route ([vision.md](../../vision.md)). Compact controls keep the city in view while players edit, and racing directly from Builder lets them try the open city without navigating back through the launch menu. [Saved cities](saved-cities/spec.md) defines how the session chooses the current map. Separating headless city domain logic from Three.js rendering and browser UI keeps core behaviour unit-testable and lets visual and domain slices evolve independently.
 
 Players can lay a road through a developed lot or change the ground beneath
 scenery without clearing each piece first. Roads take precedence over terrain
@@ -57,63 +57,6 @@ The [Toolbar](toolbar/spec.md) reports a tool ID to City Builder. City Builder s
 
 ```gherkin
 Feature: City builder
-
-  Rule: Launch menu style and action order do not depend on saved edits, and car selection shares the launch menu style
-
-    Scenario Outline: Present the launch menu over the live starter city
-      Given the current starter city is <starter>
-      When the launch menu is shown
-      Then a live render of that starter layout is visible behind the menu with gentle camera motion
-      And the launch menu uses dark translucent surfaces rather than cardboard or parchment styling
-      And it shows the current package.json version alongside “Slicks & Stunts over three.js”
-      And the summary reads “Build open-grid streets and race across the tracks.”
-      And it uses the Paper Cars logo, display type for headings, and one primary UI accent harmonized with the Northern Dusk palette
-      And it clearly distinguishes the three ordered actions, stacked as 1 Player (labelled Race), 2 Player (labelled Split-screen), and Track Builder in that order
-      And Race is the sole primary action and launches Time Trial mode, while Split-screen and Track Builder are secondary
-      And showing the launch menu does not write a city save
-
-      Examples:
-        | starter                                      |
-        | the preloaded layout on a clean profile      |
-        | the starter layout including its saved edits |
-
-  Rule: Launch shortcuts choose a city independently of the live backdrop
-
-    1 Player targets the last city opened in City Builder during this app session,
-    or the current starter city if none has been opened. 2 Player targets the
-    current starter city. Both race shortcuts use the targeted city's current
-    saved snapshot, including saved edits. Track Builder opens the current starter
-    city for editing, including any saved edits.
-
-    Scenario: Choose starter racing or editing on a clean profile
-      Given the launch menu is open and the game has no saved city data
-      When the player chooses 2 Player and confirms both car choices
-      Then a playable split-screen race starts on the preloaded starter city without creating a save
-      When the player leaves the race and chooses Track Builder
-      Then the same starter city opens for editing without creating a save
-
-    Scenario: Open the edited starter through the starter shortcuts
-      Given the starter city has saved edits and its current snapshot is race-ready
-      And a different city was last opened in Builder
-      When the player chooses 2 Player and confirms both car choices
-      Then split-screen uses the edited starter city's saved layout and markers
-      When the player leaves the race and chooses Track Builder
-      Then the edited starter city opens for editing
-
-    Scenario: Start Time Trial on a fresh launch
-      Given no city has been opened in City Builder this app session
-      And the current starter city snapshot is race-ready
-      When the player chooses 1 Player and selects a car
-      Then a solo race starts on the current starter city, including any saved edits, without creating a city save
-
-    Scenario: Open Time Trial on the current save of the last city opened this session
-      Given this app session the player opens race-ready saved city A and then race-ready saved city B in City Builder
-      And both cities differ from the starter city
-      And the player returns to the launch menu
-      And city B's current save already includes a route checkpoint added since it was last opened in Builder
-      When the player chooses 1 Player and confirms a car choice
-      Then Time Trial uses city B's current saved layout and markers, including the added checkpoint in its saved order
-      And it uses neither the earlier version of city B, city A, nor the starter city shown behind the menu
 
   Rule: Edit history applies to the open city's layout, terrain heights and paint, scenery paint, and race markers
 
@@ -188,36 +131,4 @@ Feature: City builder
         | action                             |
         | switches to a different saved city |
         | creates and opens a new city       |
-
-  Rule: Launch shortcuts refuse an unavailable city or any failure of the Grid or Race markers prerequisites without substituting a course or altering saves
-
-    Scenario Outline: Explain why the launch shortcut's targeted city cannot be raced
-      Given the city targeted by <action> <condition>
-      When the player attempts to race it from the launch menu
-      Then they remain at the launch menu and it explains why the race cannot start
-      And no race starts, no other city is selected, and saved cities are unchanged
-
-      Examples:
-        | action   | condition                                                                     |
-        | 1 Player | is missing a Repair slot                                                      |
-        | 2 Player | is missing a Repair slot                                                      |
-        | 1 Player | is unavailable                                                                |
-        | 2 Player | is unavailable                                                                |
-        | 1 Player | has all required markers but Start / Finish cannot support safe starting poses |
-        | 2 Player | has all required markers but Start / Finish cannot support safe starting poses |
-
-  Rule: Cancelling car selection or leaving a race entered from a launch shortcut returns to the launch menu without writing city saves
-
-    Scenario Outline: Return to the launch menu regardless of course availability
-      Given the player entered car selection or racing from the launch menu
-      When the player <action>
-      Then the launch menu and its actions are visible again
-      And keyboard focus returns to the shortcut that initiated entry
-      And the return does not write city saves
-
-      Examples:
-        | action                |
-        | cancels car selection |
-        | leaves the race       |
-
 ```

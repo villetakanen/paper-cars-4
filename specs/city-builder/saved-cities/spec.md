@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-25T07:33:02Z"
+  at: "2026-12-31T16:42:04Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-25T06:18:36Z" # Scenery painting changes only
+    at: "2026-12-31T18:32:14Z" # Title screen changes only
 ---
 
 # Saved cities
@@ -12,6 +12,10 @@ verified:
 ## Context
 
 Players should be able to race or start editing immediately on launch without building from scratch, maintain multiple saved cities across browser sessions, and keep edits automatically without manual save steps ([City builder](../spec.md)). Names and current layout thumbnails help players recognize the city they want to reopen. Separating persistence from rendering and UI keeps storage behaviour testable in isolation. During pre-alpha, compatible saves remain usable across changes to the game. There is no guarantee of backwards compatibility and no migration requirement.
+
+The app session keeps track of the current map so players can preview and
+race the city they just edited from the [title screen](../../title-screen/spec.md).
+Saved cities persist across sessions. The choice of current map lasts for one session.
 
 ## Blueprint
 
@@ -21,6 +25,9 @@ Players should be able to race or start editing immediately on launch without bu
 - Saved cities persist all placed [Grid](../grid/spec.md) blocks with their rotations, terrain heights and paint, and all [Race markers](../race-markers/spec.md) with their recorded road steps and route-checkpoint order across sessions. A block replacement or erase and its marker changes are saved together.
 - The saved city snapshot includes [scenery paint](../paint-scenery/spec.md) and the seed used to generate that city's painted scenery.
 - Persistence logic is headless and decoupled from Three.js rendering and browser UI.
+- Before handing off to [Mode 2 racing](../../mode-2/spec.md), the shell selects
+  and validates the saved city snapshot against the [Grid](../grid/spec.md)
+  and [Race markers](../race-markers/spec.md) prerequisites.
 
 ## Scenarios
 
@@ -73,6 +80,54 @@ Feature: Saved cities
     And painted Woodland follows the western valley hillsides and extends beyond the outer streets
     And painted Industrial lots add warehouses and service yards near the pumping station and works
     And the town centre keeps its shops and homes, with the workshop, terminal and grandstand framing the pit straight
+
+  Rule: The current map is the last city opened in Builder this session, or the starter before any city has been opened
+
+    Scenario Outline: Supply the starter as the current map on a fresh launch
+      Given no city has been opened in Builder this app session
+      And the current starter city is <starter>
+      When the launch menu appears
+      Then the app supplies that starter layout as the current map for the preview
+
+      Examples:
+        | starter                                      |
+        | the preloaded layout on a clean profile      |
+        | the starter layout including its saved edits |
+
+  Rule: Time Trial uses the latest saved layout and markers of the current map
+
+    Scenario: Start Time Trial on a fresh launch
+      Given no city has been opened in City Builder this app session
+      And the current starter city snapshot is race-ready
+      When the player chooses 1 Player and selects a car
+      Then a solo race starts on the current starter city, including any saved edits, without creating a city save
+
+    Scenario: Open Time Trial on the current save of the last city opened this session
+      Given this app session the player opens race-ready saved city A and then race-ready saved city B in City Builder
+      And both cities differ from the starter city
+      And city B's current save includes a route checkpoint added since it was last opened in Builder
+      When the player returns to the launch menu
+      Then city B is the current map supplied for the preview
+      When the player chooses 1 Player and confirms a car choice
+      Then Time Trial uses city B's current saved layout and markers, including the added checkpoint in its saved order
+      And it uses neither the earlier version of city B, city A, nor the starter city
+
+  Rule: Split-screen and Track Builder use the starter city, including its saved edits
+
+    Scenario: Choose starter racing or editing on a clean profile
+      Given the launch menu is open and the game has no saved city data
+      When the player chooses 2 Player and confirms both car choices
+      Then a playable split-screen race starts on the preloaded starter city without creating a save
+      When the player leaves the race and chooses Track Builder
+      Then the same starter city opens for editing without creating a save
+
+    Scenario: Open the edited starter through the starter shortcuts
+      Given the starter city has saved edits and its current snapshot is race-ready
+      And a different city was last opened in Builder
+      When the player chooses 2 Player and confirms both car choices
+      Then split-screen uses the edited starter city's saved layout and markers
+      When the player leaves the race and chooses Track Builder
+      Then the edited starter city opens for editing
 
   Rule: Use compatible saves as they are during pre-alpha
 
