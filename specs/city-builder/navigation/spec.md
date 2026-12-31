@@ -1,20 +1,22 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T20:58:52Z"
-verified: []
+  at: "2026-12-30T21:27:06Z"
+verified:
+  - by: human:ville-takanen
+    at: "2026-12-30T21:29:50Z"
 ---
 
 # Builder navigation
 
 ## Context
 
-Players can race the current city, open a saved city, or return to launch from
-[City Builder](../spec.md). The navigation rail keeps these destinations
-separate from the editing toolbar at every screen size. The expanded rail
-shows the action labels and the status of the open city.
+[City Builder](../spec.md) gives players a standalone DRIVE button to test
+the current city. The navigation rail offers Race, Saved cities and Back to
+menu. It stays separate from the editing toolbar at every screen size.
+The expanded rail shows the action labels and the status of the open city.
 
-[Toolbar](../toolbar/spec.md) · [Race entry](../race-entry/spec.md) · [Saved cities](../saved-cities/spec.md) · [Race markers](../race-markers/spec.md)
+[Toolbar](../toolbar/spec.md) · [Test Drive](../test-drive/spec.md) · [Race entry](../race-entry/spec.md) · [Saved cities](../saved-cities/spec.md) · [Race markers](../race-markers/spec.md)
 
 The [UI Chrome system](../../../DESIGN.md#5-ui-chrome-hud--typography-system)
 guides the rail's appearance.
@@ -40,8 +42,18 @@ Feature: Builder navigation
     Scenario: Show a single menu button at every viewport width
       Given the player is editing a city
       When navigation is collapsed
-      Then the only navigation control is a hamburger with three bold strokes
+      Then the collapsed rail’s only control is a hamburger with three bold strokes
       And it overlays the Stage without reserving space for a header or sidebar
+      And Builder shows a DRIVE button in the lower right corner
+
+  Rule: Players can start Test Drive directly from Builder
+
+    Scenario: Drive without opening the Build Palette
+      Given the player is editing a city with a valid Start / Finish
+      And navigation is collapsed and the Build Palette is closed
+      When the player activates DRIVE
+      Then Test Drive starts without opening the Build Palette
+      And the action does not edit the city beneath the button
 
   Rule: The expanded rail is modal over the same city view
 
@@ -54,7 +66,7 @@ Feature: Builder navigation
       And a labelled, brand-green Race action at the bottom of the rail fades toward its trailing edge
       And any editor identity shown reads “Paper Cars · Track Builder”
       And the Stage keeps the same viewport and camera framing
-      And the editing controls and Stage are unavailable for interaction while the rail is open
+      And DRIVE, the editing controls and the Stage are unavailable for interaction while the rail is open
 
     Scenario: Read updated race readiness after a saved edit
       Given the open city is race-ready

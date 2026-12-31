@@ -416,6 +416,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   }
   let stageHandle: CityStageHandle | null = null;
   let mode2Handle: Mode2Handle | null = null;
+  let activeTestDriveHost: HTMLElement | null = null;
+  let exitActiveTestDrive: (() => void) | null = null;
   let toolbarHandle: RoadPiecesToolbarHandle | null = null;
   let toolStrip: ToolbarHandle | null = null;
   let stageUpdateFailed = false;
@@ -460,6 +462,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   refreshEntryBackdrop();
 
   function openCityBuilder(returnCity?: CityDefinition): CityStageHandle {
+    if (activeTestDriveHost !== null || exitActiveTestDrive !== null) {
+      exitActiveTestDrive?.();
+    }
     if (stageHandle) {
       return stageHandle;
     }
@@ -679,7 +684,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
 
     function historyBlocked(): boolean {
-      return disposed || overlay !== null || raceStarting || library === null || strokeOpen ||
+      return disposed || currentView !== 'city-builder' || overlay !== null || raceStarting || library === null || strokeOpen ||
         stageHandle?.getState() !== 'ready' || isStageUnavailableForPlacement();
     }
 
@@ -697,6 +702,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       toolStrip?.setDisabled(toolsDisabled);
       const navigationBlocked = strokeOpen || raceStarting;
       for (const button of navigationButtons) button.disabled = navigationBlocked;
+      driveButton.disabled = navigationBlocked;
       syncHistoryControls();
     }
 
@@ -1019,6 +1025,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     workbenchEl.append(feedbackBarEl, toolbarHandle.element);
     const rotateButton = toolbarHandle.rotateButton;
 
+    const driveButton = makeButton('DRIVE', 'builder-drive-button');
+    driveButton.dataset.testid = 'builder-drive-button';
+
     // 3. 3D Stage Host
     const stageHostEl = document.createElement('div');
     stageHostEl.className = 'city-builder-stage-host';
@@ -1027,7 +1036,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     const leftControlsEl = document.createElement('div');
     leftControlsEl.className = 'builder-left-controls';
     leftControlsEl.append(toolStrip.element);
-    workspaceEl.append(stageHostEl, leftControlsEl, workbenchEl, rotateButton);
+    workspaceEl.append(stageHostEl, leftControlsEl, workbenchEl, rotateButton, driveButton);
     builderViewEl.append(railEl, workspaceEl, navigationScrimEl, navigationPanel, savedSheet.panel, raceChooser.panel);
     appEl.replaceChildren(builderViewEl);
 
@@ -1163,8 +1172,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
 
     function handleStageEraseCell(coord: PlacedRoadBlock, sourceStage: CityStageHandle): void {
-      if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement() ||
-          !activeCity) return;
+      if (disposed || currentView !== 'city-builder' || overlay || raceStarting || sourceStage !== stageHandle ||
+          isStageUnavailableForPlacement() || !activeCity) return;
       const cityName = activeCity.name;
       saveStageEdit({ kind: 'erase', target: coord }, {
         error: `Could not auto-save removal at (${coord.x}, ${coord.z}) in "${cityName}"`,
@@ -1175,8 +1184,9 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
 
     function handleStageMarkerEdit(plan: RaceMarkerEditPlan, sourceStage: CityStageHandle): void {
-      if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement() ||
-          !activeCity || selectedTool === null || !isMarkerTool(selectedTool) || plan.type !== selectedTool) return;
+      if (disposed || currentView !== 'city-builder' || overlay || raceStarting || sourceStage !== stageHandle ||
+          isStageUnavailableForPlacement() || !activeCity || selectedTool === null || !isMarkerTool(selectedTool) ||
+          plan.type !== selectedTool) return;
       const { coord } = plan;
       const cityName = activeCity.name;
       const label = toolLabel(plan.type);
@@ -1199,8 +1209,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
 
     function handleStageTargetCell(coord: MarkerCoord, sourceStage: CityStageHandle, edit?: CityStageBlockEdit): void {
-      if (disposed || overlay || raceStarting || sourceStage !== stageHandle || isStageUnavailableForPlacement() ||
-          !activeCity || selectedTool === null) return;
+      if (disposed || currentView !== 'city-builder' || overlay || raceStarting || sourceStage !== stageHandle ||
+          isStageUnavailableForPlacement() || !activeCity || selectedTool === null) return;
 
       if (isEraseTool(selectedTool)) {
         if (edit?.kind === 'erase') handleStageEraseCell(edit.target, sourceStage);
@@ -1241,7 +1251,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
 
     function handleStageSculpt(stroke: SculptStroke, reason?: string, plan?: SculptPlan): void {
-      if (!activeCity || !library || isStageUnavailableForPlacement()) return;
+      if (disposed || currentView !== 'city-builder' || overlay || raceStarting || !activeCity || !library ||
+          isStageUnavailableForPlacement()) return;
       const elevation = isTileElevationTool(stroke.tool);
       const target = elevation ? 'tile' : 'terrain';
       const action = stroke.tool === 'elevate' ? 'raise' : stroke.tool === 'de-elevate' ? 'lower' : 'sculpt';
@@ -1319,8 +1330,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
       let mountedHandle: CityStageHandle | null = null;
       const stageOptions: MountCityStageOptions = {
-        // Include the feedback bar that the pointer crosses on its way to the controls.
-        toolControls: [workbenchEl, rotateButton],
+        // Include the feedback bar and standalone controls so hovering them preserves the selection.
+        toolControls: [workbenchEl, rotateButton, driveButton],
         onSelectionChange: options.onSelectionChange,
         onSelectionConfirm: options.onSelectionConfirm,
         eraseEnabled: false,
@@ -1335,18 +1346,18 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           if (mountedHandle !== null && mountedHandle === stageHandle) finishStroke();
         },
         onSculpt: (stroke, reason, plan) => {
-          if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) return;
+          if (disposed || currentView !== 'city-builder' || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) return;
           handleStageSculpt(stroke, reason, plan);
           options.onSculpt?.(stroke, reason);
         },
         onMarkerEdit: (plan) => {
-          if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
+          if (disposed || currentView !== 'city-builder' || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
             return;
           }
           handleStageMarkerEdit(plan, mountedHandle);
         },
         onTargetCell: (coord, edit) => {
-          if (disposed || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
+          if (disposed || currentView !== 'city-builder' || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
             return;
           }
           handleStageTargetCell(coord, mountedHandle, edit);
@@ -1354,7 +1365,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
           else options.onTargetCell?.(coord);
         },
         onEraseCell: (_coord, target) => {
-          if (disposed || mountedHandle === null || mountedHandle !== stageHandle) {
+          if (disposed || currentView !== 'city-builder' || raceStarting || overlay || mountedHandle === null || mountedHandle !== stageHandle) {
             return;
           }
           handleStageEraseCell(target, mountedHandle);
@@ -1547,6 +1558,115 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       if (!canNavigate()) return;
       teardownBuilder();
       showEntry(openButtonEl);
+    });
+
+    const stopDriveEventPropagation = (event: Event): void => {
+      event.stopPropagation();
+    };
+    driveButton.addEventListener('pointerdown', stopDriveEventPropagation);
+    driveButton.addEventListener('pointerup', stopDriveEventPropagation);
+    driveButton.addEventListener('touchstart', stopDriveEventPropagation);
+    driveButton.addEventListener('click', stopDriveEventPropagation);
+    builderCleanupListeners.push(
+      () => driveButton.removeEventListener('pointerdown', stopDriveEventPropagation),
+      () => driveButton.removeEventListener('pointerup', stopDriveEventPropagation),
+      () => driveButton.removeEventListener('touchstart', stopDriveEventPropagation),
+      () => driveButton.removeEventListener('click', stopDriveEventPropagation),
+    );
+
+    async function startTestDrive(): Promise<void> {
+      if (disposed || raceStarting || strokeOpen || overlay !== null || currentView !== 'city-builder' || activeCity === null) {
+        return;
+      }
+      raceStarting = true;
+      driveButton.disabled = true;
+      railEl.inert = true;
+      workspaceEl.inert = true;
+      toolStrip?.closeGroup();
+      clearAppError();
+
+      const hostEl = document.createElement('div');
+      hostEl.className = 'test-drive-host';
+      hostEl.dataset.testid = 'test-drive-host';
+      hostEl.dataset.view = 'city-builder';
+      let launched = false;
+      let exitedSynchronously = false;
+      let handle: Mode2Handle | undefined;
+      let exitTestDrive: (() => void) | undefined;
+
+      const restoreBuilderFromTestDrive = (): void => {
+        exitedSynchronously = true;
+        if (handle && mode2Handle === handle) mode2Handle = null;
+        if (activeTestDriveHost === hostEl) activeTestDriveHost = null;
+        if (exitTestDrive && exitActiveTestDrive === exitTestDrive) exitActiveTestDrive = null;
+        hostEl.remove();
+        if (disposed) return;
+        currentView = 'city-builder';
+        appEl.dataset.view = 'city-builder';
+        builderViewEl.inert = false;
+        builderViewEl.removeAttribute('aria-hidden');
+        builderViewEl.style.visibility = '';
+        raceStarting = false;
+        railEl.inert = overlay !== null;
+        workspaceEl.inert = overlay !== null;
+        syncStrokeControls();
+        syncRecoveryButtons();
+        if (!overlay) syncStageTool();
+        const returnFocus = driveButton.getClientRects().length ? driveButton : navigationToggle;
+        returnFocus.focus();
+      };
+
+      try {
+        const { mountFreeDrive } = await import('./mode2/freeDrive.js');
+        if (disposed || currentView !== 'city-builder' || overlay !== null || activeCity === null) {
+          return;
+        }
+        appEl.append(hostEl);
+        const citySnapshot = activeCity;
+        const mounted = mountFreeDrive(hostEl, citySnapshot, {
+          assetBaseUrl: options.assetBaseUrl,
+          storage,
+          onLeave: restoreBuilderFromTestDrive,
+        });
+        handle = mounted;
+        exitTestDrive = () => {
+          mounted.dispose();
+          restoreBuilderFromTestDrive();
+        };
+        launched = true;
+        if (!exitedSynchronously) {
+          activeTestDriveHost = hostEl;
+          mode2Handle = mounted;
+          exitActiveTestDrive = exitTestDrive;
+          builderViewEl.inert = true;
+          builderViewEl.setAttribute('aria-hidden', 'true');
+          builderViewEl.style.visibility = 'hidden';
+          currentView = 'race';
+          appEl.dataset.view = 'race';
+        }
+      } catch (cause) {
+        hostEl.remove();
+        if (!disposed && currentView === 'city-builder') {
+          showAppError(`Cannot start Test Drive: ${formatErrorMessage(cause)}`);
+        }
+      } finally {
+        if (!launched || exitedSynchronously) {
+          raceStarting = false;
+          if (!disposed && currentView === 'city-builder') {
+            railEl.inert = overlay !== null;
+            workspaceEl.inert = overlay !== null;
+            syncStrokeControls();
+            if (document.activeElement === document.body) {
+              (driveButton.getClientRects().length ? driveButton : navigationToggle).focus();
+            }
+          }
+        } else {
+          raceStarting = false;
+        }
+      }
+    }
+    bindClick(driveButton, () => {
+      void startTestDrive();
     });
 
     const onSavedCityClick = (event: MouseEvent): void => {
@@ -1918,6 +2038,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
 
   function teardownBuilder(): void {
     cityEpoch += 1;
+    if (activeTestDriveHost) {
+      activeTestDriveHost.remove();
+      activeTestDriveHost = null;
+    }
+    exitActiveTestDrive = null;
     for (const remove of builderCleanupListeners) {
       remove();
     }
@@ -2070,6 +2195,8 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     teardownBuilder();
     mode2Handle?.dispose();
     mode2Handle = null;
+    activeTestDriveHost?.remove();
+    activeTestDriveHost = null;
   }
 
   async function openRace(raceOptions: OpenRaceOptions = {}): Promise<Mode2Handle | null> {
@@ -2089,8 +2216,11 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
         mode2Handle.dispose();
         mode2Handle = null;
       }
-      if (currentView === 'city-builder') teardownBuilder();
-      else if (currentView === 'entry') stopEntryBackdrop();
+      if (currentView === 'city-builder' || activeTestDriveHost !== null || stageHandle !== null) {
+        teardownBuilder();
+      } else if (currentView === 'entry') {
+        stopEntryBackdrop();
+      }
       mode2Handle = mountMode2(appEl, latestCity, {
         assetBaseUrl: options.assetBaseUrl,
         mode: raceOptions.mode ?? 'time-trial',

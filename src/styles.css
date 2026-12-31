@@ -347,12 +347,15 @@ body {
 
 /* City Builder View Shell */
 .city-builder-view {
+  --font-display: 'Kanit', 'Arial Black', var(--ui-font-sans);
   --builder-top: max(8px, env(safe-area-inset-top));
   --builder-right: max(8px, env(safe-area-inset-right));
   --builder-bottom: max(8px, env(safe-area-inset-bottom));
   --builder-left: max(8px, env(safe-area-inset-left));
   --rotate-selection-size: 44px;
   --rotate-selection-space: calc(var(--rotate-selection-size) + 8px);
+  --drive-button-height: 44px;
+  --drive-button-space: 128px;
   --tray-height: min(33dvh, 284px);
   position: relative;
   isolation: isolate;
@@ -521,8 +524,9 @@ body {
   place-self: end;
   position: relative;
   z-index: 1;
-  width: min(calc(100% - var(--rotate-selection-space)), 46rem);
+  width: min(calc(100% - var(--rotate-selection-space) - var(--drive-button-space)), 46rem);
   max-height: min(100%, var(--tray-height));
+  margin-inline-end: var(--drive-button-space);
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -584,6 +588,68 @@ body {
   stroke-linejoin: round;
 }
 
+.builder-drive-button {
+  grid-area: 1 / 1;
+  place-self: end end;
+  position: relative;
+  z-index: 2;
+  isolation: isolate;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 110px;
+  min-height: var(--drive-button-height);
+  margin-inline: 5px;
+  padding: 8px 22px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-black);
+  font: italic 900 1.25rem/1.05 var(--font-display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.builder-drive-button::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--ui-cta);
+  transform: skewX(-10deg);
+  pointer-events: none;
+}
+
+.builder-drive-button:not(:disabled):is(:hover, :focus-visible, :active)::before {
+  border-inline-start: 4px solid var(--ui-feedback);
+}
+
+.builder-drive-button:focus-visible {
+  outline: 2px solid var(--ui-feedback);
+  outline-offset: 3px;
+}
+
+.builder-drive-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.builder-drive-button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.test-drive-host {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: #0d1118;
+}
+
 .builder-left-controls {
   grid-area: 1 / 1;
   place-self: start;
@@ -603,6 +669,7 @@ body {
   .builder-navigation-rail,
   .builder-left-controls,
   .builder-rotate-selection,
+  .builder-drive-button,
   .city-builder-workbench,
   .city-stage__legend,
   .city-stage__placement-overlay
@@ -1717,7 +1784,7 @@ body {
   position: absolute;
   bottom: var(--builder-bottom);
   left: calc(var(--builder-left) + var(--rotate-selection-space));
-  max-width: calc(100% - 46rem - var(--builder-left) - var(--rotate-selection-space) - var(--builder-right) - 8px);
+  max-width: calc(100% - 46rem - var(--builder-left) - var(--rotate-selection-space) - var(--drive-button-space) - var(--builder-right) - 8px);
   justify-content: flex-start;
   gap: 4px 10px;
   padding: 6px 9px;
@@ -1762,6 +1829,12 @@ body {
     --tray-height: 38dvh;
   }
 
+  .city-builder-workbench {
+    width: 100%;
+    margin-inline-end: 0;
+    margin-block-end: calc(var(--drive-button-height) + 8px);
+  }
+
   .city-create-input,
   .city-library-select,
   .road-toolbar__search-input {
@@ -1793,7 +1866,8 @@ body {
 }
 
 @media (forced-colors: active) {
-  .entry-menu__action::before {
+  .entry-menu__action::before,
+  .builder-drive-button::before {
     border-block-end: 1px solid ButtonText;
   }
 }

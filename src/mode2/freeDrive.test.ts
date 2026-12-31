@@ -3,7 +3,7 @@ import { type CityDefinition, type MarkerCoord } from '../city/index.js';
 import { HEIGHT_STEP, createHeightProfile } from '../city/profile.js';
 import { createCourseGeometry } from './courseGeometry.js';
 import { createFreeDrive } from './freeDrive.js';
-import { prepareRaceCourse, stepDriving } from './race.js';
+import { createRaceState, prepareRaceCourse, stepDriving, stepRace } from './race.js';
 
 const gas = { accelerate: true, brake: false, left: false, right: false };
 const reverse = { ...gas, accelerate: false, brake: true };
@@ -163,4 +163,48 @@ test('crossing the ordered route and finish never scores or stops exploration', 
   expect(state.cars[0].z).toBeGreaterThanOrEqual(0.6);
   expect(state.cars[0].checkpointsCleared).toBe(0);
   expect(state).toMatchObject({ winner: null, elapsedSeconds: 0, finishSeconds: null });
+});
+
+test.each(['time-trial', 'split-screen'] as const)('%s rejects start-only cities and preserves countdown and completion on race-ready cities', (mode) => {
+  const startOnly = painted('asphalt');
+  expect(() => createFreeDrive(startOnly)).not.toThrow();
+  expect(() => prepareRaceCourse(startOnly)).toThrow(/route checkpoint|Repair slot/);
+
+  const ready: CityDefinition = {
+    ...painted('asphalt'),
+    terrain: [],
+    blocks: [0, 1, 2, 3, 4].map((x) => ({ x, z: 0, pieceId: 'road-straight', rotation: 0 })),
+    markers: {
+      startFinish: { x: 0, z: 0 },
+      routeCheckpoints: [{ x: 1, z: 0 }],
+      repairSlots: [{ x: 2, z: 0 }],
+    },
+  };
+  const course = prepareRaceCourse(ready);
+  const choices = mode === 'time-trial' ? ['rally'] as const : ['rally', 'jeep'] as const;
+  let state = createRaceState(course, choices);
+  expect(state.prestartRemainingSeconds).toBeGreaterThan(0);
+
+  const inputs = choices.map(() => gas);
+  // Advance past countdown and across checkpoint 1, then reverse back over Start / Finish.
+  const startPositions = state.cars.map((car) => car?.x);
+  state = stepRace(course, state, inputs, 0.25);
+  expect(state.cars.map((car) => car?.x)).toEqual(startPositions);
+  expect(state.prestartRemainingSeconds).toBeGreaterThan(0);
+
+  for (let i = 0; i < 60 && state.prestartRemainingSeconds > 0; i++) {
+    state = stepRace(course, state, inputs, 0.1);
+  }
+  expect(state.prestartRemainingSeconds).toBe(0);
+  for (let i = 0; i < 120 && state.cars[0].checkpointsCleared < 1; i++) {
+    state = stepRace(course, state, inputs, 1 / 60);
+  }
+  expect(state.cars[0].checkpointsCleared).toBe(1);
+  const reverseInputs = choices.map(() => reverse);
+  for (let i = 0; i < 360 && state.finishSeconds === null; i++) {
+    state = stepRace(course, state, reverseInputs, 1 / 60);
+  }
+  expect(state.finishSeconds).not.toBeNull();
+  if (mode === 'split-screen') expect(state.winner).toBe(0);
+  else expect(state.winner).toBeNull();
 });
