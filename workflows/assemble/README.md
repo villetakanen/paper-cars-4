@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-30T10:23:39Z"
+  at: "2026-12-31T11:34:52Z"
 verified: []
 ---
 
@@ -78,20 +78,62 @@ The independent gates still run after development and repair. Changed-file
 selectors include nested paths. No match is recorded as skipped. Final
 browser smoke remains mandatory.
 
-If a binding is missing, record the validation failure and stop.
-Do not install project adapters or add scripts to finish a run.
+## Launch
+
+Set `work_order` to the authorized brief and `scope` to the narrowest
+checkout-relative path covering the edits. For UI work, cite the affected
+feature sections, supported environments, exclusions and evidence required.
+Confirm missing, unverified, stale or conflicting requirements with the human
+before commissioning a product change. Follow [First Mate](../../FIRST-MATE.md)
+when activated.
+
+Validate the bindings and check the resolved worker instructions and
+context-map inputs in the plan. If a binding is missing, record the validation
+failure and stop. Do not install project adapters or add scripts to finish a run.
 
 ```sh
 fab-run validate --factory workflows/assemble/factory.yaml
 fab-run plan --factory workflows/assemble/factory.yaml
-fab-run run --factory workflows/assemble/factory.yaml --workspace snapshot --scope . \
-  --task 'Authorized change, specs, constraints and acceptance criteria'
 ```
 
-Use the narrowest scope covering the assignment. Run any additional
-[project checks](../../README.md#verification--build-commands) in the managed worktree. Follow [First Mate](../../FIRST-MATE.md) when activated.
+For UI work, append the current [Platform support](../../specs/platform-support/spec.md)
+text from the repository root. For unrelated work, pass `--task "$work_order"` alone
+with the same factory, workspace and scope options.
 
-Keep the run ID from the started event. Inspect the result from the caller.
+```sh
+(
+  : "${work_order:?Set the authorized brief}" "${scope:?Set the edit scope}"
+  spec=specs/platform-support/spec.md
+  platform=$(cat "$spec") || exit 1
+  printf '%s\n' "$platform" | grep -q '[^[:space:]]' || exit 1
+  fab-run run --factory workflows/assemble/factory.yaml \
+    --workspace snapshot --scope "$scope" --task "$work_order
+
+Platform support ($spec)
+$platform"
+)
+```
+
+Every model stage receives the original task, including review, critique
+and repair. Assignment selection and history filtering leave it intact.
+Worker instructions and the scout's context map also point to the local
+specs for direct launches and repeat visits.
+
+## Review and recovery
+
+Block only on a governing instruction, requirement or established contract.
+Cite its source, affected path and supported use case, observed failure and
+consequence. For example, overlapping Builder tools on a phone are an
+observation. A reproduced regression that hides the road tool on a supported
+iPad and prevents placement blocks the Builder editing scenario. Keep
+suggestions separate. Tests, device presets and accessibility guidelines
+alone cannot add requirements. Report failed checks even when their
+assumptions are disputed. Never silently weaken or skip them.
+
+Keep the run ID from the started event. From the caller, verify that
+the `task` in status contains the brief and, for UI work, the labelled
+spec text. Run any additional [project checks](../../README.md#verification--build-commands)
+in the managed worktree.
 
 ```sh
 fab-run status --run "$id"

@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-26T09:37:13Z"
+  at: "2026-12-31T11:33:44Z"
 verified: []
 ---
 
@@ -36,6 +36,18 @@ wrecking cars.
 
 - Present the exact diff of any changes to this file in
   the conversation before applying them.
+
+## Product requirements
+
+Read [Platform support](specs/platform-support/spec.md) and
+the relevant feature specs before changing or reviewing UI.
+Only humans adopt new product requirements. Tests, device
+presets and external guidelines can suggest improvements.
+
+For a blocking finding, cite the governing requirement or
+contract, where it applies, evidence of failure and impact.
+Keep suggestions separate. Report failing checks even when
+their assumptions need review.
 
 ## Repository Map
 

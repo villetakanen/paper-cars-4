@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "run_id": "995cafd4-f7ab-433a-9233-317be3a02c83",
+  "recorded_at": "2026-12-31T12:36:48Z",
+  "loop": "First Mate — Erase in the Builder toolbar (#77) and platform support for Assemble reviews",
+  "worked": [
+    "The one-member group rule gave Erase the same selection model as the other Builder tools. Pressing Erase again keeps it active.",
+    "Separating supported layouts from feature-specific accessibility guarantees made it possible to explain which review findings should block a change.",
+    "I checked the compiled instructions for all six model stages and exercised the UI launch example with a stand-in. An independent reviewer distinguished a phone-only Builder overlap from a blocked iPad tool, a missing accessible name and a failed required check in hypothetical cases."
+  ],
+  "issues": [
+    {
+      "area": "context",
+      "observation": "Assemble run 1798710586901985000-90098 exhausted three critique visits on Builder overlaps at successive 375-pixel-wide viewports. The human subsequently clarified that Builder targets iPad and laptop.",
+      "effect": "The candidate accumulated phone layout work and tests. The human had to decide whether to integrate it after critique stopped.",
+      "interpretation": "I suspect the absence of an explicit support boundary allowed viewport examples to become acceptance criteria. The new guidance has yet to be exercised in a live implementation run."
+    },
+    {
+      "area": "context",
+      "observation": "The human pointed out that my initial platform spec described starting a race and placing roads without clearly defining the layout responsibility.",
+      "effect": "I rewrote the opening, support matrix and scenarios around what stays visible and operable in each mode.",
+      "interpretation": "I think I used familiar user journeys as a substitute for defining the feature. Those journeys already had their own specs."
+    }
+  ]
+}

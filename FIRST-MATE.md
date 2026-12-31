@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-29T06:36:29Z"
+  at: "2026-12-31T11:34:52Z"
 verified: []
 ---
 
@@ -24,8 +24,15 @@ Before commissioning a product change, ask the human if the governing
 [spec](specs/) is missing, unverified, stale or conflicts with observed behaviour.
 
 Give the factory the goal, applicable specs, authorized changes and
-[acceptance checks](README.md#verification--build-commands). Assemble
-keeps a small change and its tests together. Checks precede review.
+[acceptance checks](README.md#verification--build-commands). For UI changes,
+read [Platform support](specs/platform-support/spec.md) and cite the
+specific feature sections governing the affected behaviour, including
+accessibility. State which modes, environments and exclusions apply and
+what evidence will demonstrate acceptance. Use the
+[Assemble launch example](workflows/assemble/README.md#launch)
+to include the current platform spec text in the original task.
+
+Assemble keeps a small change and its tests together. Checks precede review.
 Findings return to the developer before the next task. The critic inspects
 the combined result before smoke testing. Repairs repeat checks and critique.
 Report exhausted limits. Inspect edits preserved after a writer timeout.

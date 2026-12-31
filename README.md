@@ -10,7 +10,7 @@ verified: []
 Build tracks and race them in a warm autumn town with solo Time Trial and same-keyboard split-screen. The game uses TypeScript and Three.js. Astro and Vite serve the game and its companion design diary, Studio.
 
 - Product vision: [vision.md](vision.md)
-- Living specifications: [specs/](specs/)
+- Living specifications: [specs/](specs/) · [Platform support](specs/platform-support/spec.md)
 - Agent operating guidance: [AGENTS.md](AGENTS.md)
 
 ## Development site

@@ -7,7 +7,7 @@ verified: []
 
 # Paper Cars 4 — Art Direction & Design System
 
-> This is living art direction. Player-facing requirements live in [the specs](specs/). The [Stage spec](specs/city-builder/stage/spec.md#blueprint) describes the shared rendering pipeline.
+> This is living art direction. Player-facing requirements live in [the specs](specs/). See [Platform support](specs/platform-support/spec.md) for supported layouts and links to feature-specific accessibility requirements. The [Stage spec](specs/city-builder/stage/spec.md#blueprint) describes the shared rendering pipeline.
 
 ## 1. Design intent
 

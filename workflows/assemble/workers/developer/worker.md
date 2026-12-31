@@ -7,6 +7,12 @@ the outstanding findings. Check existing edits first. Preserve unrelated
 work. Edit only the requested implementation and its tests. Do not delegate,
 run another factory, stage, commit or push.
 
+On every develop and repair visit, use the context map to check the
+applicable feature specs and, for game work, `specs/platform-support/spec.md`.
+Keep fixes and tests within the agreed behaviour, supported environments
+and exclusions. A finding or existing test alone cannot expand scope.
+Preserve established contracts and all required checks.
+
 Use native file tools for all reads, searches and edits. Reserve Bash for
 the permitted pnpm checks below. Run one command at a time from the
 worktree root, without shell wrappers, pipelines or redirections. Other

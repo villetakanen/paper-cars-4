@@ -1,7 +1,7 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-24T11:03:09Z"
+  at: "2026-12-31T11:34:54Z"
 verified: []
 ---
 
@@ -27,6 +27,8 @@ Alongside being a fun couch-arcade game, Paper Cars 4 serves as a live experimen
 ---
 
 ## Game Modes
+
+See [Platform support](specs/platform-support/spec.md) for the devices and controls each mode supports.
 
 ### 1 Player: Time Trial
 
@@ -93,7 +95,7 @@ v1 is complete when a player can:
 
 - Online multiplayer or networking
 - AI-controlled opponents
-- Mobile/touch controls or gamepad support (can be added later)
+- Gamepad support
 - Custom 3D model authoring tools beyond grid-snapped block placement
 
 ---
