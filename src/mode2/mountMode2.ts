@@ -11,7 +11,7 @@ import {
   type GraphicStyle,
 } from '../render/graphicStyle.js';
 import { chaseAtmosphere, createPostProcessing } from '../render/postProcessing.js';
-import { DEFAULT_CAR } from './cars.js';
+import { DEFAULT_CAR, type CarId } from './cars.js';
 import { CAR_PAINTS } from './carPaint.js';
 import { resetCarMotion, updateCarMotion } from './carMotion.js';
 import { createCarGrounding } from './carGrounding.js';
@@ -45,7 +45,7 @@ import {
   type PlayerIndex,
   type RaceState,
 } from './race.js';
-import { createGarage, type CarChoices, type ControlScheme } from './garage.js';
+import { automaticControlScheme, createGarage, type CarChoices, type ControlScheme } from './garage.js';
 import { mountGaragePreviews } from './garagePreview.js';
 import { createMobileControls } from './mobileControls.js';
 import {
@@ -134,9 +134,9 @@ export function mountMode2(root: HTMLElement, city: CityDefinition, options: Mod
 }
 
 export function mountDrivingSession(root: HTMLElement, options: Mode2Options,
-  session: { course: RaceCourse } | { course: DrivingCourse; initial: RaceState }): Mode2Handle {
+  session: { course: RaceCourse } | { course: DrivingCourse; spawn: (car: CarId) => RaceState }): Mode2Handle {
   const { course } = session;
-  const free = 'initial' in session;
+  const free = 'spawn' in session;
   const circuit = free ? undefined : session.course;
   const solo = free || options.mode === 'time-trial';
   const modeName = free ? 'Free Drive' : solo ? 'Time Trial' : 'Split-screen race';
@@ -148,15 +148,19 @@ export function mountDrivingSession(root: HTMLElement, options: Mode2Options,
   const splitOverride = search.get('split');
   const enableTuning = !free && import.meta.env.DEV && search.has('tune');
   const players: readonly PlayerIndex[] = solo ? [0] : [0, 1];
-  const defaults: CarChoices = free ? ['rally'] : solo ? [DEFAULT_CAR] : [DEFAULT_CAR, DEFAULT_CAR];
+  const defaults: CarChoices = solo ? [free && options.skipGarage ? 'rally' : DEFAULT_CAR] : [DEFAULT_CAR, DEFAULT_CAR];
   const keyCodes = new Set<string>(players.flatMap((player) => [...CONTROLS[player].keys, ...CONTROLS[player].brakeKeys]));
   const throttleCodes = new Set<string>(players.map((player) => CONTROLS[player].keys[0]));
   const best = solo && !free ? createLocalBest(course.city.id, options.storage) : undefined;
   const bestText = () => `Local best: ${best?.seconds != null ? formatRaceTime(best.seconds) : '—'}`;
-  const garage = free ? undefined : createGarage(defaults, players.map((player) => CONTROLS[player].hint), solo ? bestText() : undefined, options.storage);
+  const garage = free && options.skipGarage ? undefined : createGarage(defaults, players.map((player) => CONTROLS[player].hint), {
+    bestLabel: best ? bestText() : undefined,
+    storage: options.storage,
+    freeDrive: free,
+  });
   let hudConfig: MarkerHudConfig = resolveMarkerHudConfig(options.hudConfig);
   let choices = defaults;
-  const initialState = () => free ? session.initial : createRaceState(session.course, choices);
+  const initialState = () => free ? session.spawn(choices[0]) : createRaceState(session.course, choices);
   let race = initialState();
   let cameraStates = initialCameras(race);
   const view = element('main', 'mode2');
@@ -168,7 +172,7 @@ export function mountDrivingSession(root: HTMLElement, options: Mode2Options,
     element('p', 'mode2__eyebrow', `Paper Cars · ${modeName}`),
     element('h1', 'mode2__city', course.city.name),
   );
-  const leave = element('button', 'mode2__leave mode2__garage-plate', 'Leave race');
+  const leave = element('button', 'mode2__leave mode2__garage-plate', free ? 'Cancel' : 'Leave race');
   leave.type = 'button';
   // Music plays from the Garage on; engines join at the countdown.
   const audio = createRaceAudio(options.storage);
@@ -248,7 +252,7 @@ export function mountDrivingSession(root: HTMLElement, options: Mode2Options,
     if (mobile || !keyCodes.has(event.code) || event.ctrlKey || event.metaKey || event.altKey) return;
     if (phase === 'garage' || phase === 'finished') {
       // Remember throttle across screen changes without interfering with native UI keys.
-      if (throttleCodes.has(event.code) && !event.repeat) pressed.add(event.code);
+      if (!free && throttleCodes.has(event.code) && !event.repeat) pressed.add(event.code);
       return;
     }
     if (phase !== 'loading' && phase !== 'prestart' && phase !== 'playing') return;
@@ -1055,8 +1059,8 @@ export function mountDrivingSession(root: HTMLElement, options: Mode2Options,
     choices = garage?.choices() ?? defaults;
     scheme = !solo
       ? 'keyboard'
-      : options.skipGarage
-        ? (window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard')
+      : free || options.skipGarage
+        ? automaticControlScheme()
         : garage?.scheme() ?? 'keyboard';
     releasePreviews();
     view.dataset.mode2State = 'loading';

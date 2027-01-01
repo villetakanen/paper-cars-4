@@ -6,6 +6,10 @@ export type CarChoices = readonly [CarId] | readonly [CarId, CarId];
 export type ControlScheme = 'tilt' | 'touch' | 'keyboard';
 export const CONTROL_SCHEME_KEY = 'paper-cars-4.time-trial-controls';
 
+export function automaticControlScheme(): 'keyboard' | 'touch' {
+  return window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard';
+}
+
 const CONTROL_SCHEMES = [
   { value: 'tilt', label: 'Tilt' },
   { value: 'touch', label: 'Touch' },
@@ -56,11 +60,16 @@ function telemetry(id: CarId, descriptionId: string): HTMLSpanElement {
 
 let nextGarageId = 0;
 
-export function createGarage(initial: CarChoices, hints: readonly string[], bestLabel?: string, storage?: BestStorage) {
+export function createGarage(
+  initial: CarChoices,
+  hints: readonly string[],
+  { bestLabel, storage, freeDrive = false }: { bestLabel?: string; storage?: BestStorage; freeDrive?: boolean } = {},
+) {
   const garageId = nextGarageId++;
   const solo = initial.length === 1;
   const getStorage = () => storage ?? window.localStorage;
-  let scheme: ControlScheme = solo ? preferredScheme(getStorage) : 'keyboard';
+  const chooseScheme = solo && !freeDrive;
+  let scheme: ControlScheme = chooseScheme ? preferredScheme(getStorage) : freeDrive ? automaticControlScheme() : 'keyboard';
   const garage = document.createElement('section');
   garage.className = 'mode2__garage';
   garage.classList.toggle('mode2__garage--solo', solo);
@@ -98,7 +107,8 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
     const title = document.createElement('h3');
     title.className = 'mode2__garage-player mode2__garage-plate';
     title.id = `${playerId}-title`;
-    title.textContent = `Player ${player + 1}`;
+    title.textContent = freeDrive ? 'Cars' : `Player ${player + 1}`;
+    title.hidden = freeDrive;
     const hint = document.createElement('p');
     hint.className = 'mode2__garage-hint';
     hint.id = `${playerId}-hint`;
@@ -164,10 +174,10 @@ export function createGarage(initial: CarChoices, hints: readonly string[], best
   const start = document.createElement('button');
   start.type = 'button';
   start.className = 'mode2__start mode2__garage-plate';
-  start.textContent = 'Start Stage';
+  start.textContent = freeDrive ? 'Start Free Drive' : 'Start Stage';
   footer.append(start);
   bay.append(footer);
-  if (solo) {
+  if (chooseScheme) {
     const hint = bay.querySelector<HTMLParagraphElement>('.mode2__garage-hint')!;
     const controls = document.createElement('fieldset');
     controls.className = 'mode2__scheme';

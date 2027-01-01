@@ -3,6 +3,7 @@ import { createBuilderNavigation } from '@design/builderNav.js';
 import { createMenu, createMenuPlate, setMenuOpen } from '@design/menu/menu.js';
 import { version } from '../package.json';
 import {
+  AIRFIELD_CITY,
   CITY_LIBRARY_FORMAT_VERSION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,
@@ -327,11 +328,12 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   onePlayerButtonEl.classList.add('entry-menu__action--primary');
   const twoPlayerButtonEl = createLaunchAction('02', 'Split-screen', 'launch-2-player', instanceId, '2 Player');
   const openButtonEl = createLaunchAction('03', 'Track Builder', 'open-city-builder', instanceId);
+  const playgroundButtonEl = createLaunchAction('04', 'Playground', 'launch-playground', instanceId);
 
   const entryActionsEl = document.createElement('div');
   entryActionsEl.className = 'entry-menu__actions';
   entryActionsEl.dataset.testid = 'entry-actions';
-  entryActionsEl.append(onePlayerButtonEl, twoPlayerButtonEl, openButtonEl);
+  entryActionsEl.append(onePlayerButtonEl, twoPlayerButtonEl, openButtonEl, playgroundButtonEl);
 
   const entryAlertEl = document.createElement('p');
   entryAlertEl.className = 'entry-menu__alert';
@@ -2274,7 +2276,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     }
   }
 
-  const entryButtons = [onePlayerButtonEl, twoPlayerButtonEl, openButtonEl];
+  const entryButtons = [onePlayerButtonEl, twoPlayerButtonEl, openButtonEl, playgroundButtonEl];
   function launchFromEntry(mode: RaceMode, cityId: string, button: HTMLButtonElement): void {
     if (disposed || currentView !== 'entry' || raceStarting) return;
     hideEntryAlert();
@@ -2283,10 +2285,52 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
       entryAlertEl.hidden = false;
     });
   }
+  async function launchPlayground(): Promise<void> {
+    if (disposed || currentView !== 'entry' || raceStarting) return;
+    hideEntryAlert();
+    raceStarting = true;
+    const hadFocus = document.activeElement === playgroundButtonEl;
+    for (const control of entryButtons) control.disabled = true;
+    entryNavigation.opener.disabled = true;
+    try {
+      const { mountFreeDrive } = await import('./mode2/freeDrive.js');
+      if (disposed || currentView !== 'entry') return;
+      mode2Handle = mountFreeDrive(appEl, AIRFIELD_CITY, {
+        assetBaseUrl: options.assetBaseUrl,
+        storage,
+        showGarage: true,
+        onLeave: () => {
+          mode2Handle = null;
+          if (disposed) return;
+          showEntry(playgroundButtonEl);
+        },
+      });
+      appEl.querySelector('.mode2__garage-intro')?.prepend(createShellLogo('p'));
+      appEl.querySelector('.mode2__leave')?.classList.add('shell-action');
+      stopEntryBackdrop();
+      currentView = 'race';
+      appEl.dataset.view = 'race';
+    } catch (cause) {
+      if (!disposed && currentView === 'entry') {
+        entryAlertEl.textContent = `Cannot start Playground: ${formatErrorMessage(cause)}`;
+        entryAlertEl.hidden = false;
+      }
+    } finally {
+      raceStarting = false;
+      for (const control of entryButtons) control.disabled = false;
+      entryNavigation.opener.disabled = false;
+      if (!disposed && currentView === 'entry' && hadFocus && document.activeElement === document.body) {
+        playgroundButtonEl.focus();
+      }
+    }
+  }
   const onOnePlayerClick = (): void => launchFromEntry('time-trial', lastOpenedCityId, onePlayerButtonEl);
   const onTwoPlayerClick = (): void => launchFromEntry('split-screen', STARTER_CITY_ID, twoPlayerButtonEl);
   const onOpenClick = (): void => {
     if (!disposed && !raceStarting && currentView === 'entry') openCityBuilder();
+  };
+  const onPlaygroundClick = (): void => {
+    void launchPlayground();
   };
   function setEntryNavigationOpen(open: boolean, moveFocus = true): void {
     setMenuOpen(entryNavigation, open);
@@ -2315,6 +2359,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
   onePlayerButtonEl.addEventListener('click', onOnePlayerClick);
   twoPlayerButtonEl.addEventListener('click', onTwoPlayerClick);
   openButtonEl.addEventListener('click', onOpenClick);
+  playgroundButtonEl.addEventListener('click', onPlaygroundClick);
   for (const button of entryButtons) button.addEventListener('keydown', guardRepeatedActivation);
 
   function dispose(): void {
@@ -2324,6 +2369,7 @@ export function mountApp(root: HTMLElement, options: MountAppOptions = {}): AppC
     onePlayerButtonEl.removeEventListener('click', onOnePlayerClick);
     twoPlayerButtonEl.removeEventListener('click', onTwoPlayerClick);
     openButtonEl.removeEventListener('click', onOpenClick);
+    playgroundButtonEl.removeEventListener('click', onPlaygroundClick);
     for (const button of entryButtons) button.removeEventListener('keydown', guardRepeatedActivation);
     if (usesWindowLocalStorage) window.removeEventListener('storage', onEntryStorage);
     stopEntryBackdrop();

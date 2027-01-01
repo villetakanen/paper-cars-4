@@ -1,10 +1,10 @@
 ---
 generated:
   by: openai-codex/gpt-6
-  at: "2026-12-31T16:42:04Z"
+  at: "2027-01-01T17:59:48Z"
 verified:
   - by: human:ville-takanen
-    at: "2026-12-31T18:32:14Z"
+    at: "2027-01-01T19:45:04Z"
 ---
 
 # Title screen
@@ -12,8 +12,11 @@ verified:
 ## Context
 
 The title screen is the game's entry point. Players can start a solo Time
-Trial, race another player in split-screen or open
-[Track Builder](../city-builder/spec.md) to edit a course.
+Trial, race another player in split-screen, open
+[Track Builder](../city-builder/spec.md) to edit a course or use Playground to
+practise driving in [Free Drive](../mode-2/free-drive/spec.md). Playground
+uses the [solo Garage](../mode-2/spec.md#scenarios) so players can try the same
+cars they can race.
 
 The live backdrop shows players the current map before they start Time Trial.
 
@@ -37,9 +40,47 @@ Feature: Title screen
       And it shows “Slicks & Stunts over three.js”
       And the summary reads “Build open-grid streets and race across the tracks.”
       And it uses the Paper Cars logo, display type for headings, and one primary UI accent harmonized with the Northern Dusk palette
-      And it clearly distinguishes the three ordered actions, stacked as 1 Player (labelled Race), 2 Player (labelled Split-screen), and Track Builder in that order
-      And Race is the sole primary action and launches Time Trial mode, while Split-screen and Track Builder are secondary
+      And it clearly distinguishes the four ordered actions, stacked as 1 Player (labelled Race), 2 Player (labelled Split-screen), Track Builder, and Playground in that order
+      And Race is the sole primary action and launches Time Trial mode, while Split-screen, Track Builder and Playground are secondary
       And showing the launch menu does not write a city save
+
+  Rule: Playground uses the solo Garage independently of the current city's race readiness
+
+    Scenario: Open Playground from the title screen
+      Given the title screen is visible and the current city has no usable starting point
+      When the player tabs from Track Builder to Playground
+      Then Playground has visible focus
+      When the player activates Playground
+      Then the solo Garage opens for a practice drive on the bundled Airfield with Sports Car selected
+      And the car choices appear in roster order as Sports Car, Truck, Rally Car, Family Car and Jeep
+
+    Scenario Outline: Choose a car for practice
+      Given the Playground Garage is open
+      When the player selects a car by <input>
+      Then the selected car's model, name and speed, drift and grip ratings appear
+      And the choice is identifiable without relying on colour and is exposed to assistive technology
+      And keyboard navigation has visible focus
+      And the player can start Free Drive with the selected car using the same input
+
+      Examples:
+        | input    |
+        | keyboard |
+        | pointer  |
+        | touch    |
+
+    Scenario Outline: Return to the title screen from Playground
+      Given the player has selected a different car in the Playground Garage
+      When the player <action>
+      Then the title screen returns with keyboard focus on Playground
+      And the current city is unchanged and remains the backdrop's source
+      And no city save is written
+      When the player activates Playground again
+      Then the solo Garage opens with Sports Car selected
+
+      Examples:
+        | action                      |
+        | cancels car selection       |
+        | starts and exits Free Drive |
 
   Rule: The version identifies the build and links to the project
 

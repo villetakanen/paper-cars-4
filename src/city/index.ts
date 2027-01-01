@@ -157,6 +157,12 @@ export {
 } from './starterCity.js';
 
 export {
+  AIRFIELD_CITY,
+  AIRFIELD_CITY_NAME,
+  AIRFIELD_PAINT_ORDER,
+} from './airfield.js';
+
+export {
   CITY_LIBRARY_FORMAT_VERSION,
   CITY_LIBRARY_STORAGE_KEY,
   CityLibraryError,

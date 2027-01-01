@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
-import { type CityDefinition, type MarkerCoord } from '../city/index.js';
+import { AIRFIELD_CITY, type CityDefinition, type MarkerCoord } from '../city/index.js';
 import { HEIGHT_STEP, createHeightProfile } from '../city/profile.js';
+import { CAR_IDS } from './cars.js';
 import { createCourseGeometry } from './courseGeometry.js';
 import { createFreeDrive } from './freeDrive.js';
 import { createRaceState, prepareRaceCourse, stepDriving, stepRace } from './race.js';
@@ -91,6 +92,15 @@ test('spawns a stationary Rally Car from a sole Start / Finish marker and drives
   const moved = stepDriving(course, initial, [gas], 1 / 120);
   expect(moved.cars[0].x).toBeGreaterThan(0);
   expect(moved.cars[0].z).toBeCloseTo(0);
+});
+
+test.each(CAR_IDS)('spawns %s stationary at the shared Airfield start and drives on the first tick', (archetype) => {
+  const { course, initial } = createFreeDrive(AIRFIELD_CITY, archetype);
+  expect(initial).toMatchObject({
+    cars: [{ archetype, x: 0, z: 3, y: 0, heading: 0, speed: 0, grounded: true, surface: 'road' }],
+    prestartRemainingSeconds: 0, elapsedSeconds: 0, winner: null, finishSeconds: null,
+  });
+  expect(stepDriving(course, initial, [gas], 1 / 120).cars[0].z).toBeLessThan(3);
 });
 
 test.each([

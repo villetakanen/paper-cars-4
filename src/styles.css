@@ -1967,6 +1967,37 @@ body {
   }
 }
 
+@media (max-height: 460px) {
+  .entry-screen {
+    gap: 6px;
+    padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom));
+  }
+
+  .entry-menu__eyebrow {
+    margin-bottom: 6px;
+  }
+
+  .entry-menu__title {
+    margin-bottom: 6px;
+    font-size: clamp(2rem, min(7.8vw, 10.5dvh), 5.3rem);
+  }
+
+  .entry-menu__summary {
+    margin-bottom: 12px;
+    font-size: 0.92rem;
+    line-height: 1.4;
+  }
+
+  .entry-menu__actions {
+    gap: 6px;
+  }
+
+  .entry-menu__action {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+}
+
 @media (max-height: 520px) {
   .city-builder-view {
     --tray-height: 42dvh;

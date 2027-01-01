@@ -41,7 +41,7 @@ afterEach(async () => {
   if (window.innerWidth !== 1280 || window.innerHeight !== 800) await page.viewport(1280, 800);
 });
 
-function menuButton(name: '1 Player' | '2 Player' | 'Track Builder') {
+function menuButton(name: '1 Player' | '2 Player' | 'Track Builder' | 'Playground') {
   return page.getByRole('button', { name, exact: true });
 }
 
@@ -275,7 +275,12 @@ test('launch menu uses the shared palette with Race as the sole primary action',
   const entryScreen = page.getByTestId('entry-screen').element() as HTMLElement;
   const actions = page.getByTestId('entry-actions').element() as HTMLElement;
   const buttons = [...actions.querySelectorAll('button')];
-  const [race, splitScreen, builder] = buttons as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+  const [race, splitScreen, builder, playground] = buttons as [
+    HTMLButtonElement,
+    HTMLButtonElement,
+    HTMLButtonElement,
+    HTMLButtonElement,
+  ];
   await expect.element(menuButton('1 Player')).toBeVisible();
 
   const tokens = getComputedStyle(entryScreen);
@@ -303,20 +308,24 @@ test('launch menu uses the shared palette with Race as the sole primary action',
     menuButton('1 Player').element(),
     menuButton('2 Player').element(),
     menuButton('Track Builder').element(),
+    menuButton('Playground').element(),
   ]);
   expect(buttons.map((button) => button.dataset.testid)).toEqual([
     'launch-1-player',
     'launch-2-player',
     'open-city-builder',
+    'launch-playground',
   ]);
   expect(buttons.map((button) => button.querySelector('.entry-menu__label')?.textContent)).toEqual([
     'Race',
     'Split-screen',
     'Track Builder',
+    'Playground',
   ]);
   expect(buttons.map((button) => button.querySelector('.entry-menu__players')?.textContent)).toEqual([
     '1 Player',
     '2 Player',
+    undefined,
     undefined,
   ]);
   expect(buttons.filter((button) => button.classList.contains('entry-menu__action--primary'))).toEqual([race]);
@@ -334,6 +343,7 @@ test('launch menu uses the shared palette with Race as the sole primary action',
   expect(getComputedStyle(race, '::before').borderInlineStartWidth).toBe('0px');
   expectSecondaryNeutral(splitScreen);
   expectSecondaryNeutral(builder);
+  expectSecondaryNeutral(playground);
 
   await page.getByTestId('launch-1-player').hover();
   expect(parseRgba(getComputedStyle(race, '::before').backgroundColor)).toEqual([0, 214, 155, 1]);
@@ -344,6 +354,7 @@ test('launch menu uses the shared palette with Race as the sole primary action',
   for (const [testId, button] of [
     ['launch-2-player', splitScreen],
     ['open-city-builder', builder],
+    ['launch-playground', playground],
   ] as const) {
     await page.getByTestId(testId).hover();
     expect(parseRgba(getComputedStyle(button, '::before').backgroundColor)).toEqual([252, 186, 3, 1]);
@@ -366,6 +377,7 @@ test('launch menu uses the shared palette with Race as the sole primary action',
   for (const [name, button] of [
     ['2 Player', splitScreen],
     ['Track Builder', builder],
+    ['Playground', playground],
   ] as const) {
     await userEvent.keyboard('{Tab}');
     await expect.element(menuButton(name)).toHaveFocus();
@@ -386,6 +398,7 @@ test('launch menu uses the shared palette with Race as the sole primary action',
   expect(getComputedStyle(race, '::before').borderInlineStartWidth).toBe('0px');
   expectSecondaryNeutral(splitScreen);
   expectSecondaryNeutral(builder);
+  expectSecondaryNeutral(playground);
 
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty('--light-jade', '#6c70c1');
@@ -400,7 +413,7 @@ test('1 Player starts a solo Time Trial on the clean starter and returns without
   await page.viewport(720, 440);
   app = mountApp(root);
   expect([...page.getByTestId('entry-actions').element().querySelectorAll('button')])
-    .toEqual((['1 Player', '2 Player', 'Track Builder'] as const).map((name) => menuButton(name).element()));
+    .toEqual((['1 Player', '2 Player', 'Track Builder', 'Playground'] as const).map((name) => menuButton(name).element()));
   await pressEnter(menuButton('1 Player'));
   await expect.element(page.getByRole('heading', { name: STARTER_CITY.name })).toBeVisible();
   const jeep = page.getByRole('radio', { name: 'Jeep', exact: true });
@@ -685,6 +698,8 @@ test('shows the exact tagline, summary, and one bottom version link clear of act
     await userEvent.keyboard('{Tab}');
     await expect.element(menuButton('Track Builder')).toHaveFocus();
     await userEvent.keyboard('{Tab}');
+    await expect.element(menuButton('Playground')).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
     await expect.element(link).toHaveFocus();
     expect(getComputedStyle(linkEl).outlineStyle).toBe('solid');
     expect(getComputedStyle(linkEl).outlineWidth).toBe('2px');
@@ -857,6 +872,7 @@ test('refreshes the current-map preview on storage changes and keeps the menu us
   await expect.element(menuButton('1 Player')).toBeEnabled();
   await expect.element(menuButton('2 Player')).toBeEnabled();
   await expect.element(menuButton('Track Builder')).toBeEnabled();
+  await expect.element(menuButton('Playground')).toBeEnabled();
   expect(root.querySelector('.entry-backdrop canvas')).toBeNull();
 });
 
@@ -956,4 +972,84 @@ test.each(['cancel car selection', 'leave the race'] as const)('returning from %
   expect(app.getView()).toBe('entry');
   expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(withoutStarter);
   expect(withoutStarter).not.toBe(initialSave);
+});
+
+test('Playground opens Airfield Garage past unready saves, guards held Enter, and restores return focus', { tags: ['gameplay-driving'], timeout: 35_000 }, async () => {
+  const unreadyStarter: CityDefinition = {
+    ...editedStarter,
+    markers: { ...editedStarter.markers, startFinish: null, repairSlots: [] },
+  };
+  const saved = save([unreadyStarter]);
+  localStorage.setItem(starterBestKey, JSON.stringify(14.5));
+  app = mountApp(root);
+  const playground = menuButton('Playground');
+  const opener = page.getByRole('button', { name: 'Open Paper Cars menu', exact: true });
+  const garageHeading = page.getByRole('heading', { name: 'Choose your car', exact: true });
+  const sports = page.getByRole('radio', { name: 'Sports Car', exact: true });
+  const truck = page.getByRole('radio', { name: 'Truck', exact: true });
+  const jeep = page.getByRole('radio', { name: 'Jeep', exact: true });
+  await expect.element(playground).toBeVisible();
+  (menuButton('Track Builder').element() as HTMLElement).focus();
+  await userEvent.keyboard('{Tab}');
+  await expect.element(playground).toHaveFocus();
+  expect(getComputedStyle(playground.element()).outlineStyle).not.toBe('none');
+
+  // The launch handler reaches the pending import before this click listener runs.
+  playground.element().addEventListener('click', () => activate(opener), { once: true });
+  await userEvent.keyboard('{Enter>4/}');
+  await expect.element(garageHeading).toHaveFocus();
+  await expect.element(sports).toBeChecked();
+  await userEvent.keyboard('{Tab}{ArrowRight}');
+  await expect.element(truck).toBeChecked();
+  await expect.element(truck).toHaveFocus();
+  expect(getComputedStyle(truck.element().nextElementSibling!).outlineStyle).not.toBe('none');
+
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  (cancel.element() as HTMLElement).focus();
+  await userEvent.keyboard('{Enter>4/}');
+  await expect.element(playground).toHaveFocus();
+  await expect.element(opener).toBeEnabled();
+  await expect.element(opener).toHaveAttribute('aria-expanded', 'false');
+  expect(app.getMode2?.() ?? null).toBeNull();
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(sports).toBeChecked();
+  await userEvent.keyboard('{Tab}{ArrowLeft}');
+  await expect.element(jeep).toBeChecked();
+  await userEvent.keyboard('{Tab}');
+  const start = page.getByRole('button', { name: 'Start Free Drive', exact: true });
+  await expect.element(start).toHaveFocus();
+  expect(getComputedStyle(start.element()).outlineStyle).not.toBe('none');
+  await userEvent.keyboard('{Enter>4/}');
+  await expect.poll(() => root.querySelector('[data-mode2-state]')?.getAttribute('data-mode2-state'), {
+    timeout: 15_000,
+  }).toBe('playing');
+  expect(app.getView()).toBe('race');
+  expect(app.getMode2?.()?.getRaceState().cars[0]).toMatchObject({
+    x: 0, z: 3, y: 0, heading: 0, archetype: 'jeep', speed: 0,
+  });
+  expect(root.querySelector('.mode2__garage')).toBeNull();
+  expect(root.querySelector('.mode2__start-cue')).toBeNull();
+  expect(root.querySelector('.mode2__clock')).toBeNull();
+  expect(root.querySelector('.mode2__objective')).toBeNull();
+  expect(root.querySelector('[aria-label="Player 2 view"]')).toBeNull();
+
+  // Held Enter on Leave Free Drive must not immediately relaunch Playground.
+  const exit = page.getByRole('button', { name: 'Leave Free Drive', exact: true });
+  (exit.element() as HTMLButtonElement).focus();
+  await userEvent.keyboard('{Enter>4/}');
+  await expect.element(playground).toHaveFocus();
+  await expect.element(opener).toBeEnabled();
+  await expect.element(opener).toHaveAttribute('aria-expanded', 'false');
+  expect(app.getView()).toBe('entry');
+  expect(app.getMode2?.() ?? null).toBeNull();
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
+  expect(localStorage.getItem(starterBestKey)).toBe(JSON.stringify(14.5));
+
+  // Unready starter remains refused by Time Trial and Split-screen without substitution.
+  await menuButton('1 Player').click();
+  await expect.element(page.getByRole('alert')).toMatchTextContent(/not race-ready.*Repair slot/i);
+  expect(app.getView()).toBe('entry');
+  expect(localStorage.getItem(CITY_LIBRARY_STORAGE_KEY)).toBe(saved);
 });
